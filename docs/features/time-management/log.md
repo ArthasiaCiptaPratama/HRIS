@@ -11,6 +11,12 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — Rencana kode Tahap G disetujui (Mat)
+- **Dikerjakan:** docs saja, tanpa kode/DB. README: TM-D51–TM-D58 setelah TM-D50; checklist Tahap G "(menunggu rencana kode)" jadi "(rencana kode disetujui 2026-11-30)" (tetap `[ ]`, catatan yes eksplisit pengaturan per unit dipertahankan); sub-item Paket B "Inti approval (B1)" ditambah, item "Mesin approval" diubah jadi "Rantai atasan dari bagan (B2)" agar tidak dobel. Dokumen rancangan: baris tabel bagian 5 notification (FCM sudah ada, MOB-D6), attendance (cuti menunggu belum dikecualikan dari Alpha; perlu pengecualian di `markNoAttendanceAlpha` dan `alphaCandidates`) dan approval (mode berjenjang baru); rujukan TM-D51–D54 di bagian 4; kalimat model akses (yes eksplisit tetap); baris TM-D55/D56 di bagian 3; bullet shell HP `/absen` bagian 6 diganti; header status.
+- **Keputusan:** TM-D51–TM-D58.
+- **Verifikasi:** lihat laporan perintah di bawah (grep sisa "menunggu rencana kode"/"belum disetujui", hitung TM-D51–58, `bunx biome ci .`).
+- **Berikutnya:** D1 (dua migrasi lokal, masing-masing butuh yes pengguna), lalu B1.
+
 ### 2026-11-30 — Rancangan Tahap G: lapor cepat & approval berjenjang (Mat)
 - **Dikerjakan:** hanya dokumen. README: blok "Tahap G — Lapor cepat & approval berjenjang (rancangan 2026-11-30)" di Fase 6 (P0 `[x]`, sisanya `[ ]` menunggu rencana kode), TM-D38–TM-D50, TM-OD1–TM-OD3. Baru: `lapor-cepat-approval-berjenjang.md` (alur, aturan, rantai atasan, dampak modul sebagai usulan, UI, akses, risiko, rencana tes, backlog).
 - **Keputusan:** TM-D38–TM-D49 baru (sumber: Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2). **TM-D50 (blokir semua cuti saat saldo habis) = MENUNGGU RATIFIKASI pemilik projek, belum aktif; D-072 tetap berlaku.** Pengecualian sebagian atas TM-D3/D-071 (hari "Menunggu alasan" bukan Alpha); TM-D2 diperluas FCM. Terbuka: TM-OD1 (lapor cepat saat saldo nol), TM-OD2 (dasar tertulis potongan, HR/PKB), TM-OD3 (hubungan dengan OD-15).

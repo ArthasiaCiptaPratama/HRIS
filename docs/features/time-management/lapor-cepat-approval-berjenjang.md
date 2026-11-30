@@ -1,6 +1,6 @@
 # Rancangan — Lapor cepat "Saya tidak masuk" & approval berjenjang (Tahap G)
 
-> **Status:** rancangan 2026-11-30, **disetujui Mat 2026-11-30 sebagai dasar; rencana kode Paket A/B belum disetujui**. Belum ada kode. Keputusan: [TM-D38–TM-D50](README.md#keputusan) (TM-D50 menunggu ratifikasi pemilik projek, D-072 tetap berlaku); pertanyaan terbuka: TM-OD1–TM-OD3 (README, "Keputusan terbuka").
+> **Status:** rancangan 2026-11-30, **disetujui Mat 2026-11-30 sebagai dasar. Rencana kode Paket A/B disetujui 2026-11-30 (TM-D51–D58)**. Belum ada kode. Keputusan: [TM-D38–TM-D50](README.md#keputusan) (TM-D50 menunggu ratifikasi pemilik projek, D-072 tetap berlaku); pertanyaan terbuka: TM-OD1–TM-OD3 (README, "Keputusan terbuka").
 > Sumber keputusan: Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2.
 > Semua bagian "Dampak ke modul" adalah **usulan teknis — diputuskan di readiness check paket**, bukan keputusan.
 > Tanpa nominal rupiah di dokumen ini.
@@ -56,6 +56,8 @@ Pengingat hari ke-5. Jenis yang berlaku saat otomatis: pilihan karyawan (mis. sa
 | 6 | Ditolak: penolak memilih konsekuensi cuti tahunan (bawaan) atau tanpa upah; alasan wajib; HR boleh mengubah (alasan wajib); diaudit. "Tanpa upah" = data saja | D43 |
 | 7 | **Lonceng (pengingat ke approver).** Per pengajuan maks 2 per hari, jarak minimal 1 jam; hanya setelah alasan diisi; ke approver yang sedang menunggu (termasuk HR bila langkah HR menunggu); in-app + FCM | D44 |
 | 8 | Notifikasi saat laporan: atasan dalam rantai + HR PT, in-app + FCM, hanya tanggal (tanpa alasan/dokumen pribadi); preferensi per akun menyusul setelah Oatse setuju (Backlog) | D45 |
+| 9 | Laporan ditolak: hari itu BUKAN Alpha; dicatat sebagai cuti berlabel "Potong cuti" atau "Tanpa upah" sesuai konsekuensi (TM-D43) | D55 |
+| 10 | Approval dibuat hanya saat laporan dilengkapi jenis + alasan (approver belum bisa memutus sebelumnya); hari ke-7 tanpa alasan: approval dibuat lalu disetujui otomatis (`approval.auto_approve`) | D56 |
 
 Hubungan dengan aturan lama: hari "Menunggu alasan" adalah pengecualian sebagian atas [TM-D3](README.md) / [D-071](../../decisions.md#d-071) (hari kerja tanpa absen langsung Alpha); TM-D2 (notifikasi in-app saja) diperluas dengan FCM untuk kejadian ini; TM-D9 (ajukan ulang ≤ 6 bulan, hari lewat yang disetujui menggantikan Alpha) tetap.
 
@@ -64,8 +66,8 @@ Hubungan dengan aturan lama: hari "Menunggu alasan" adalah pengecualian sebagian
 Cakupan: subjek `LEAVE` dan `PERMIT` (termasuk lapor cepat) saja (TM-D46).
 
 **Membangun rantai dari bagan:**
-- Jumlah tingkat atasan per divisi/unit: **1–3**, diatur SA + HR ber-grant `org.structure.manage` ([ORG-D2](../organisasi/README.md)).
-- Tingkat 1 = atasan langsung (pemegang pos tepat di atas; [ORG-D9](../organisasi/README.md)); tingkat 2 = atasan dari atasan; tingkat 3 = berikutnya.
+- Jumlah tingkat atasan per divisi/unit: **1–3**, diatur SA + HR ber-grant `org.structure.manage` ([ORG-D2](../organisasi/README.md)). Melekat pada unit pengaju; kosong = mewarisi unit induk terdekat; bawaan puncak 1 (TM-D52).
+- Tingkat 1 = atasan langsung (pemegang pos tepat di atas; [ORG-D9](../organisasi/README.md)); tingkat 2 = atasan dari atasan; tingkat 3 = berikutnya. Semua mengikuti rantai `managerId` (menghormati override manual; TM-D51).
 - "Ditugaskan ke" otomatis dari rantai, tanpa pilih manual (TM-D48).
 
 **Urutan & lewati:**
@@ -73,7 +75,8 @@ Cakupan: subjek `LEAVE` dan `PERMIT` (termasuk lapor cepat) saja (TM-D46).
 - Tingkat kosong dilewati: tanpa atasan, atasan tanpa akun aktif, atau atasan = pengaju. Tanpa tingkat sama sekali → HR saja (EMP-D9).
 - Pengaju tidak memutus pengajuannya sendiri; satu orang maksimal satu langkah; batasan [IAM-D3](../iam/README.md) berlaku.
 - Keputusan otomatis hari ke-7 mencakup seluruh rantai.
-- Satu tolak = ditolak final (seperti paralel sekarang); override SA/HR PT dengan alasan tetap.
+- Satu tolak = ditolak final (seperti paralel sekarang); override SA/HR PT dengan alasan tetap, menutup semua tingkat atasan yang masih menunggu sekaligus (TM-D53).
+- Atasan berganti saat menunggu: approver berjenjang tetap seperti saat dibuat, tidak dialihkan (TM-D54; EMP-D8 tetap untuk jalur lama).
 
 **Contoh (tanpa nama sungguhan):**
 
@@ -84,17 +87,17 @@ Cakupan: subjek `LEAVE` dan `PERMIT` (termasuk lapor cepat) saja (TM-D46).
 | 3 tingkat, tingkat 2 kosong | Tingkat 1 → (lewati) → tingkat 3; HR paralel | Tingkat 2 dilewati karena pos kosong; tingkat 3 menunggu tingkat 1 |
 | 2 tingkat, X sendiri atasan tingkat 1 | Tingkat 1 dilewati (pengaju) → tingkat 2; HR paralel | X tidak memutus pengajuannya sendiri |
 
-Mengubah model akses (grant `org.structure.manage` memengaruhi siapa memutus) **butuh yes eksplisit pengguna saat implementasi** (TM-D47).
+Mengubah model akses (grant `org.structure.manage` memengaruhi siapa memutus) **tetap butuh yes eksplisit pengguna saat implementasi** (TM-D47).
 
 ## 5. Dampak ke modul — usulan teknis, diputuskan di readiness check paket
 
 | Modul | Usulan |
 |---|---|
 | leave | Status pengajuan baru (mis. menunggu alasan) + kolom (waktu lapor, jenis tertunda, konsekuensi tolak, hitungan lonceng); lapor tanpa jenis; job `leave-daily` menjalankan keputusan otomatis hari ke-7 (+ pengingat hari ke-5); kuota bulanan dari pengaturan SA |
-| attendance | Hari "Menunggu alasan" tidak menjadi Alpha (`attendance-daily`, TM-D3); pratinjau Tutup Periode menampilkan hasil otomatis lebih awal; lewat `modules/attendance/leave-bridge.ts`/`index.ts` saja |
-| approval | Langkah atasan berurutan + HR paralel (`createApprovalRequest`, `decideInTx`, `listActionable`, `toView`); Paket A memanggil approval **hanya via `modules/approval/index.ts`**; mode `SINGLE`/`PARALLEL` lama harus tetap kompatibel (dipakai subjek lain dan reimbursement ESS-D10) |
+| attendance | Hari "Menunggu alasan" tidak menjadi Alpha. Saat ini cuti yang masih menunggu TIDAK dikecualikan dari Alpha, jadi perlu pengecualian baru di `markNoAttendanceAlpha` (`modules/attendance/alpha.service.ts`) dan `alphaCandidates` (`modules/attendance/period.service.ts`) (TM-D3); pratinjau Tutup Periode menampilkan hasil otomatis lebih awal; lewat `modules/attendance/leave-bridge.ts`/`index.ts` saja |
+| approval | Mode berjenjang baru; jalur PARALLEL/SINGLE lama utuh; langkah atasan per tingkat dengan approver tersimpan per langkah; atasan berurutan + HR paralel (`createApprovalRequest`, `decideInTx`, `listActionable`, `toView`); Paket A memanggil approval **hanya via `modules/approval/index.ts`**; mode `SINGLE`/`PARALLEL` lama harus tetap kompatibel (dipakai subjek lain dan reimbursement ESS-D10) |
 | organization | Pengaturan jumlah tingkat per unit/divisi; resolver rantai atasan (memakai ORG-D9) |
-| notification | Notifikasi laporan, lonceng, pengingat; FCM; dedupe; preferensi per akun = Backlog (modul notifikasi milik fondasi) |
+| notification | Notifikasi laporan, lonceng, pengingat; FCM sudah ada ([MOB-D6](../mobile/README.md)): `notify()` di `modules/notification/notification.service.ts` sudah mendorong ke semua perangkat akun lewat `apps/api/src/core/push.ts`, jadi tanpa kode push baru; dedupe; preferensi per akun = Backlog (modul notifikasi milik fondasi) |
 | kontrak aplikasi | `/approvals/*`, `/time/queue`, `/leave-requests*` ada di `APP_OPERATION_IDS` (`apps/api/src/core/openapi.ts`); perubahan bentuk = ubah peta + kabari tim mobile. Operasi baru (mis. lapor cepat, lonceng) = operationId baru |
 | portal ESS | Halaman cuti dipasang di tab Pengajuan ([ESS-D5](../ess/README.md): "logika cuti tidak diubah") — Paket A/B mengubah logika; koordinasi dengan Oatse |
 
@@ -110,7 +113,7 @@ Mengikuti UI yang sudah ada di aplikasi (komponen bersama, tanpa input tanggal n
 - `DateRangePicker` (`components/ui/date-range-picker.tsx`), tanpa input tanggal native.
 - `LeaveStatusBadge` / `LEAVE_STATUS_VARIANT` (`features/time-management/components/leave-status.tsx`). Status baru (mis. "Menunggu alasan") memperluas peta tunggal ini, bukan peta baru.
 - `ApprovalSteps` (`features/time-management/components/display.tsx`) dan `RequestCard` (`features/time-management/pages/leave-page.tsx`).
-- Shell HP `/absen`: `MobileShell`/`AbsenHome` (`features/time-management/pages/absen-page.tsx`); di develop terbaru bercabang saklar `essPortal` (portal ESS), halaman cuti tetap `/absen/cuti` — cek ulang setelah merge develop berikutnya.
+- Shell HP `/absen`: `MobileShell` (`features/time-management/pages/absen-page.tsx`). Saklar `essPortal` (bawaan `true`; `portalOn()` di `features/ess/portal.ts`): portal = 5 tab (Beranda · Absen · Pengajuan · Slip · Profil); `/absen` = `PortalHomePage` (`features/ess/pages/portal-home.tsx`, kartu `TodayPanel` berisi Clock In/Out), `AbsenHome` pindah ke `/absen/kehadiran`; portal mati = `AbsenHome` di `/absen`. Halaman cuti tetap `/absen/cuti` = `LeavePage` (`leave-page.tsx`, sama dengan `/time/cuti`), dibuka dari tab Pengajuan. Tombol "Saya tidak masuk" dipasang di `LeavePage` saja; file portal ESS (milik Oatse) tidak diubah.
 
 Layar baru:
 

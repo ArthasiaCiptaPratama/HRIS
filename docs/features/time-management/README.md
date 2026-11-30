@@ -126,17 +126,18 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 
 **Tahap G — Lapor cepat & approval berjenjang (rancangan 2026-11-30, dokumen disetujui Mat 2026-11-30 sebagai dasar)** — desain: [lapor-cepat-approval-berjenjang.md](lapor-cepat-approval-berjenjang.md); keputusan TM-D38–TM-D50 (TM-D50 menunggu ratifikasi pemilik projek)
 - [x] P0 dokumen keputusan & rancangan (TM-D38–D50, TM-OD1–OD3, dokumen rancangan)
-- [ ] Paket A — Lapor cepat (menunggu rencana kode)
-  - [ ] Status "Menunggu alasan" + lapor tanpa jenis + kuota & jendela 7 hari (menunggu rencana kode)
-  - [ ] Keputusan otomatis hari ke-7 + pengingat hari ke-5 + Tutup Periode lebih awal (menunggu rencana kode)
-  - [ ] Konsekuensi tolak (cuti tahunan / tanpa upah) + audit (menunggu rencana kode)
-  - [ ] Notifikasi laporan + lonceng (in-app + FCM) (menunggu rencana kode)
-  - [ ] Web: tombol, banner, daftar "Menunggu alasan" + test (menunggu rencana kode)
-- [ ] Paket B — Approval berjenjang (menunggu rencana kode)
-  - [ ] Mesin approval: langkah atasan berurutan + HR paralel, lewati tingkat kosong (menunggu rencana kode)
-  - [ ] Pengaturan tingkat per divisi/unit (`org.structure.manage`) — butuh yes eksplisit pengguna (menunggu rencana kode)
-  - [ ] Web: `ApprovalSteps` multi-tingkat + halaman pengaturan + test (menunggu rencana kode)
-  - [ ] Kabari Oatse (mesin approval & kontrak aplikasi dipakai bersama) (menunggu rencana kode)
+- [ ] Paket A — Lapor cepat (rencana kode disetujui 2026-11-30)
+  - [ ] Status "Menunggu alasan" + lapor tanpa jenis + kuota & jendela 7 hari (rencana kode disetujui 2026-11-30)
+  - [ ] Keputusan otomatis hari ke-7 + pengingat hari ke-5 + Tutup Periode lebih awal (rencana kode disetujui 2026-11-30)
+  - [ ] Konsekuensi tolak (cuti tahunan / tanpa upah) + audit (rencana kode disetujui 2026-11-30)
+  - [ ] Notifikasi laporan + lonceng (in-app + FCM) (rencana kode disetujui 2026-11-30)
+  - [ ] Web: tombol, banner, daftar "Menunggu alasan" + test (rencana kode disetujui 2026-11-30)
+- [ ] Paket B — Approval berjenjang (rencana kode disetujui 2026-11-30)
+  - [ ] Inti approval: mode berjenjang + langkah per tingkat (B1) (rencana kode disetujui 2026-11-30)
+  - [ ] Rantai atasan dari bagan: berurutan + HR paralel, lewati tingkat kosong (B2) (rencana kode disetujui 2026-11-30)
+  - [ ] Pengaturan tingkat per divisi/unit (`org.structure.manage`) — butuh yes eksplisit pengguna (rencana kode disetujui 2026-11-30)
+  - [ ] Web: `ApprovalSteps` multi-tingkat + halaman pengaturan + test (rencana kode disetujui 2026-11-30)
+  - [ ] Kabari Oatse (mesin approval & kontrak aplikasi dipakai bersama) (rencana kode disetujui 2026-11-30)
 
 ## Keputusan
 
@@ -206,6 +207,14 @@ Isi lengkap di [decisions.md](../../decisions.md).
 | TM-D48 | **Urutan & lewati.** Tingkat atasan memutus berurutan 1→2→3; **HR paralel sejak awal**. Tingkat kosong (tanpa atasan, tanpa akun aktif, atau atasan = pengaju) dilewati; tanpa tingkat sama sekali → HR saja ([EMP-D9](../karyawan/README.md)). "Ditugaskan ke" otomatis dari rantai (tanpa pilih manual). Pengaju tidak memutus pengajuannya sendiri; satu orang maks satu langkah; batasan IAM-D3 berlaku; keputusan otomatis 7 hari mencakup seluruh rantai. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
 | TM-D49 | **Pengiriman paralel.** Paket A dan B dikerjakan paralel dengan kepemilikan file terpisah: A = cuti/absen/web TM; B = approval/organisasi/pengaturan; A memanggil approval hanya lewat `modules/approval/index.ts`. **B boleh di-push tanpa menunggu Oatse** (tiap push tetap butuh yes pengguna; Oatse wajib diberi tahu) karena mesin approval dan kontrak aplikasi (`/approvals/*`, `APP_OPERATION_IDS`) dipakai bersama. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
 | TM-D50 | **MENUNGGU RATIFIKASI pemilik projek — belum diimplementasikan; sampai diratifikasi [D-072](../../decisions.md#d-072) (hutang cuti boleh) tetap berlaku.** Pilihan pengguna: bila saldo cuti tahunan habis, **blokir semua cuti**. Ini **mengubah D-072**, keputusan pemilik projek. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 (belum aktif) |
+| TM-D51 | **Sumber tingkat 2–3.** Mengikuti rantai `managerId`: atasan dari atasan, dst. Menghormati override atasan manual dan sumbernya sama dengan tingkat 1 ([ORG-D9](../organisasi/README.md)). Tingkat kosong, tanpa akun aktif, atau pengaju = approver dilewati (seperti TM-D48). | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
+| TM-D52 | **Tingkat per unit.** Pengaturan melekat pada unit pengaju; bila kosong, mewarisi dari unit induk terdekat (pola sama dengan zona, [ORG-D5](../organisasi/README.md)). Bawaan puncak = 1 (sama dengan perilaku sekarang). | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
+| TM-D53 | **Override SA/HR pada rantai.** Satu override menutup sekaligus semua tingkat atasan yang masih menunggu; alasan wajib; diaudit. | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
+| TM-D54 | **Atasan berganti saat pengajuan menunggu.** Untuk pengajuan berjenjang, approver tetap seperti saat pengajuan dibuat; langkah rantai yang menunggu tidak dialihkan. Berbeda dari EMP-D8, yang tetap berlaku utuh untuk jalur PARALLEL/SINGLE lama (langkah MANAGER yang menunggu mengikuti atasan baru). | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
+| TM-D55 | **Laporan cepat ditolak.** Hari itu BUKAN Alpha; dicatat sebagai cuti berlabel "Potong cuti" atau "Tanpa upah" sesuai konsekuensi yang dipilih (TM-D43). | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
+| TM-D56 | **Kapan approval dibuat.** Approval dibuat hanya saat laporan dilengkapi jenis + alasan; sebelum itu approver tidak bisa memutus. Hari ke-7 tanpa alasan: sistem membuat approval lalu menyetujuinya otomatis (audit `approval.auto_approve`, TM-D41/D42). | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
+| TM-D57 | **Kontrak aplikasi.** Operasi baru (lapor, lengkapi, lonceng, konsekuensi) dan field tambahan langkah approval masuk `APP_OPERATION_IDS` (`apps/api/src/core/openapi.ts`); status/enum yang dibaca aplikasi ikut dimasukkan. Oatse dan tim mobile dikabari sebelum push. | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
+| TM-D58 | **Urutan kerja (melengkapi TM-D49).** Pertama tugas DB (dua migrasi lokal) dan inti API approval (B1); lalu organisasi/rantai (B2) dan backend lapor cepat (A1) paralel; lalu dua tugas web paralel; lalu QA/docs. Alasan: Paket A memakai inti API approval. | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
 
 ## Keputusan terbuka
 
