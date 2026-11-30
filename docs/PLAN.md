@@ -670,6 +670,8 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [PAY-D22](features/payroll/README.md#pay-d22) | Info pendukung "hari tidak hadir" = Alpha saja | [PAY](features/payroll/README.md) |
 | [PAY-D23](features/payroll/README.md#pay-d23) | Periode E1 & rentang info pendukung = bulan kalender; cut-off hanya tampilan | [PAY](features/payroll/README.md) |
 | [PAY-D24](features/payroll/README.md#pay-d24) | Dua jalur (impor E1 / hitung Fase 8 Mat), satu skema `payroll`; PAY-D13–D20 dicadangkan untuk keputusan Mat | [PAY](features/payroll/README.md) |
+| [PAY-D25](features/payroll/README.md#pay-d25) | PDF slip serah (SA/HR ber-grant) memuat NPWP/rekening utuh; layar admin tetap tersamar tanpa grant baca | [PAY](features/payroll/README.md) |
+| [PAY-D26](features/payroll/README.md#pay-d26) | Batasan E1: PT tabel massal = PT karyawan saat ini (riwayat PT → Backlog) | [PAY](features/payroll/README.md) |
 
 ## 9. Keputusan Terbuka
 

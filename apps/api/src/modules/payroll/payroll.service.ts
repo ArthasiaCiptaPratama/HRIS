@@ -564,7 +564,9 @@ export async function downloadPdf(ctx: RequestContext, id: string, own: boolean)
   const password = payslipPdfPassword(birthDate);
   if (!password)
     throw new BusinessRuleError("Lengkapi tanggal lahir lewat Ubah data untuk mengunduh PDF");
-  const dto = slipDto(ctx, s, own);
+  // PAY-D25: PDF serah (karyawan sendiri atau SA/HR ber-grant untuk diserahkan) memuat NPWP/rekening utuh;
+  // tetap bersandi tanggal lahir karyawan dan diaudit. Layar admin tetap tersamar (slipDto tanpa `own`).
+  const dto = slipDto(ctx, s, true);
   const bytes = await buildPayslipPdf(
     { ...dto, period: periodDto(p), ...(await supporting(s, p)) },
     password,

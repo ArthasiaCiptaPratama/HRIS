@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { PDFDocument } from "@cantoo/pdf-lib";
 import { z } from "@hono/zod-openapi";
 import { strFromU8, unzipSync } from "fflate";
@@ -13,6 +13,7 @@ import {
   periodSchema,
   slipSchema,
 } from "../../../src/modules/payroll/payroll.contract.ts";
+import * as payslipPdf from "../../../src/modules/payroll/payslip-pdf.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { createTestCompany } from "../../helpers/company.ts";
@@ -610,7 +611,19 @@ describe("publish and version lifecycle", () => {
       where: { id: employee },
       data: { isActive: false, endDate: date("2026-11-30"), exitReason: "RESIGNATION" },
     });
-    expect((await call("GET", `/payslips/${edited.id}/pdf`, hr)).status).toBe(200);
+    // PAY-D25: the handover PDF carries the full NPWP/account even for HR without personal/bank read grants,
+    // while the admin screen above stays masked.
+    const spy = spyOn(payslipPdf, "buildPayslipPdf");
+    try {
+      expect((await call("GET", `/payslips/${edited.id}/pdf`, hr)).status).toBe(200);
+      const header = spy.mock.calls.at(-1)?.[0].header;
+      expect(header?.npwp).not.toContain("****");
+      expect(header?.accountNumber).not.toContain("****");
+      expect(header?.npwp?.endsWith("2345")).toBe(true);
+      expect(header?.accountNumber?.endsWith("0123")).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

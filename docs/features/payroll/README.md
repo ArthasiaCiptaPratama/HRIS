@@ -79,6 +79,8 @@ Isi lengkap keputusan lama di [decisions.md](../../decisions.md).
 | <a id="pay-d22"></a>PAY-D22 | **"Hari tidak hadir" di info pendukung = hari Alpha (tanpa keterangan) saja**; izin/sakit/cuti tidak dihitung (rumus A7). | Q-E1b, KUTIPAN PENGGUNA 2026-11-30 16:5x WIB: "Hanya Alpha (Recommended)" |
 | <a id="pay-d23"></a>PAY-D23 | **Rentang info pendukung & periode E1 = bulan kalender periode** (tgl 1 s.d. akhir bulan = `period_start`–`period_end`); cut-off hanya tampilan (rumus A6–A8). | Q-E1c, KUTIPAN PENGGUNA 2026-11-30 16:5x WIB: "Bulan kalender periode (Recommended)" |
 | <a id="pay-d24"></a>PAY-D24 | **Dua jalur, satu skema.** Slip **impor** (E1, Oatse) jalan sekarang sebagai jalur pertama; **hitung penuh** (Fase 8, PIC Mat) menjadi lanjutan yang mengisi tabel slip yang sama. Skema E1 mengikuti sketsa data rancangan Mat: `payroll_periods` (`period_start`/`period_end`, `kind`, + `source`, `cutoff_date`), `payroll_runs` (`IMPORT`/`CALCULATE`), `payslips` (+ `version`/`superseded_at` untuk Revisi n jalur impor), `payslip_items` (`component_code`, `group`). PAY-D1–D12 tetap; keputusan Mat dinomori ulang PAY-D13–D20 saat merge. Untuk slip berlaku PAY-D5 (PDF bersandi) dan PAY-D4 (revisi jalur impor); jalur hitung tetap kunci final (PLAN §5.5). | KUTIPAN PENGGUNA 2026-11-30 17:0x WIB (dialog bentrok payroll Mat): "Dua jalur, satu skema (Recommended)" |
+| <a id="pay-d25"></a>PAY-D25 | **PDF serah memuat NPWP & nomor rekening utuh.** PDF slip yang diunduh SA/HR ber-grant `payroll.payslip.manage` (mis. untuk karyawan nonaktif, PAY-D12) — sama seperti PDF karyawan sendiri — tidak disamarkan; tetap bersandi tanggal lahir karyawan (PAY-D5) dan setiap unduhan diaudit. **Layar admin** (pratinjau periode, riwayat versi) tetap menyamarkan NPWP/rekening bila aktor tanpa `employee.personal.read` / `employee.bank.read`. | KUTIPAN PENGGUNA 2026-11-30 16:4x WIB (dialog supervisor-ad): "Utuh khusus PDF serah (Recommended)" |
+| <a id="pay-d26"></a>PAY-D26 | **Batasan E1: PT tabel massal = PT karyawan saat ini.** Riwayat penempatan PT belum tersimpan, jadi "PT saat cut-off" (PAY-D12) dibaca sebagai PT saat tabel diunduh/diimpor; karyawan yang pindah PT di tengah bulan muncul di PT barunya. Rentang aktif mengikuti PAY-D23 (bulan kalender: masuk ≤ akhir bulan, keluar ≥ awal bulan; cut-off hanya tampilan). Riwayat PT → Backlog. | KUTIPAN PENGGUNA 2026-11-30 16:4x WIB (dialog supervisor-ad): "Terima, catat sebagai batasan (Recommended)" |
 
 ### Penomoran keputusan jalur hitung (Mat)
 
@@ -100,8 +102,8 @@ digabung ke develop** nomornya digeser (oleh yang menggabungkan; file di branch 
 | PAY-OD2 | PAY-OD7 | Pembagi potongan harian (menunggu HR) |
 
 Nomor **PAY-D13–D20** dan **PAY-OD6–OD7** dicadangkan untuk keputusan Mat (WA supervisor ke Mat 2026-11-30 15:44 WIB:
-"mulai PAY-D13"). Keputusan Q-E1a/b/c = PAY-D21–D23, dua jalur satu skema = PAY-D24; keputusan baru berikutnya mulai
-PAY-D25 / PAY-OD8.
+"mulai PAY-D13"). Keputusan Q-E1a/b/c = PAY-D21–D23, dua jalur satu skema = PAY-D24, PDF serah utuh = PAY-D25, batasan PT = PAY-D26; keputusan baru berikutnya mulai
+PAY-D27 / PAY-OD8.
 
 ## Keputusan terbuka
 

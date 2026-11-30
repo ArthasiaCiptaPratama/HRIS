@@ -11,11 +11,18 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — PAY-D25 PDF serah utuh, PAY-D26 batasan PT (Oatse)
+- **Dikerjakan:** `downloadPdf` jalur admin tidak lagi menyamarkan NPWP/rekening (layar admin tetap tersamar); test integrasi memata-matai `buildPayslipPdf` untuk PDF HR tanpa grant baca (uji mutasi: merah tanpa fix). PAY-D26 + Backlog "riwayat PT" di PROGRESS.
+- **Keputusan:** PAY-D25, PAY-D26 — KUTIPAN PENGGUNA 16:4x WIB lewat supervisor-ad. Catatan: PAY-D12 "masuk ≤ cut-off" dibaca menurut PAY-D23 (bulan kalender, cut-off hanya tampilan) — perilaku E1a tetap.
+- **Verifikasi:** lihat entri commit di bawah / laporan.
+- **Berikutnya:** E1b web admin (mockup letak menu dulu).
+
 ### 2026-11-30 — E1a backend Slip Gaji impor (Oatse + Codex sol-high)
 - **Dikerjakan:** checklist jalur impor E1: skema + migrasi `20261130084845_payroll_e1_payslip_import` + grant `payroll.payslip.manage`; shared `payroll.ts`; policy + matriks; API periode / tabel massal xlsx 2 sheet / impor pratinjau+commit semua-atau-tidak / terbit / Revisi n (hanya baris berubah, versi lama `superseded_at`) / edit per karyawan / riwayat versi / portal `me` / PDF bersandi AES-256 (`@cantoo/pdf-lib` 2.11.1); fungsi bersama attendance `overtimeHoursByEmployee` + `alphaDaysByEmployee` (reviewer Mat) dan employee `listPayslipEmployees` + `getPayslipHeaders`. Codex `1130-155102-e1a-payroll` terputus karena kernel panic ±16:05; diff parsialnya diterapkan ke tree, lalu diselesaikan dan direview di sesi Claude (import organization di `directory.service.ts` dijadikan statis; test `grants-batch` memakai `PERMISSIONS.length + 1` karena izin bertambah 15 → 16).
 - **Keputusan:** tidak ada keputusan baru. Asumsi: PT di tabel massal = PT karyawan **saat ini** (riwayat PT belum ada; PAY-D12 menyebut PT saat cut-off); kepala slip dibekukan ulang saat terbit; PDF admin memasking NPWP/rekening bila aktor tanpa `employee.personal.read`/`employee.bank.read`.
 - **Verifikasi:** `bun run typecheck` ✔ · `bunx biome ci .` ✔ (1 peringatan lama `roster-edit.service.ts:584`) · `bun run check:boundaries` ✔ 0 pelanggaran · `bun run test` ✔ shared 514 · api 1689 · web 604 · `db:check` tanpa selisih (DB lokal).
 - **Masalah / catatan:** API tidak bersaklar (ESS-D8: saklar hanya web) → commit E1 **tidak** di-merge ke rilis sampai kata pengguna. Retensi PAY-OD3 masih terbuka (blok produksi).
+- **Commit:** `9b346de` (CI 46389859788 ✔) + `8989a4b` (CI 46390551793 ✔), push `HRIS/Oatse/Linux-Windows`.
 - **Tambahan (review keamanan setelah push):** `deletePeriod` → 403 untuk HR bila draf memuat baris yang hanya boleh disentuh SA (baris dirinya sendiri PAY-D10 / karyawan tersembunyi IAM-D3) + test integrasi. Terbit tetap aksi tingkat PT (tidak mengubah angka).
 - **Berikutnya:** E1b web admin Payroll › Slip Gaji (mockup letak menu dulu), E1c tab Slip portal.
 

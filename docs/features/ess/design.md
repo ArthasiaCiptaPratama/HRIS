@@ -352,7 +352,7 @@ tidak dipindah file-nya — mengurangi bentrok dengan branch Mat.
 | Nominal gaji bocor (respons, log, notifikasi, cache, ekspor) | Respons disaring di API per aktor; test matriks per fase; notifikasi/email tanpa angka; PDF `Cache-Control: no-store`; tidak ada nominal di URL/pesan error; audit lihat/unduh |
 | Salah unggah (PT/bulan keliru, kolom bergeser) | Tabel massal dibuat sistem (NIP terkunci, urutan kolom tetap); validasi semua-atau-tidak; pratinjau + ringkasan total per PT sebelum terbit; revisi berversi |
 | Kepala slip berubah setelah terbit (pindah jabatan, ganti rekening) | Snapshot kepala ke versi slip saat terbit |
-| NPWP & rekening penuh di slip = data sensitif | Tampil ke pemilik saja; di layar admin pratinjau ikut grant `employee.personal.read`/`bank.read` atau dimasking **(usulan, dikunci di rencana E1)** |
+| NPWP & rekening penuh di slip = data sensitif | Tampil ke pemilik saja; di layar admin pratinjau ikut grant `employee.personal.read`/`bank.read` atau dimasking; PDF serah (SA/HR ber-grant) utuh, bersandi & diaudit — [PAY-D25](../payroll/README.md#pay-d25) |
 | Sandi tanggal lahir mudah ditebak orang dekat | Diterima pengguna (Q5); PDF hanya bisa diunduh setelah login; audit unduh |
 | Pustaka PDF baru (enkripsi) | Cek versi ≥ 2 minggu, lisensi, jalan di Bun + Vercel; uji buka PDF di HP Android/iOS & Acrobat |
 | Kolom template berubah (komponen baru) | PAY-D3 = kolom tetap; perubahan = keputusan baru + migrasi; Fase 8 hitung memakai `salary_components` (tabel) |
