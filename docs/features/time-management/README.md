@@ -120,8 +120,22 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 - [x] Pengajuan + approval paralel + pembatalan (yang masih menunggu); sisa tahun lalu dipakai dulu hanya selama masih berlaku (saldo sebelum 2026 s.d. 31 Maret; sejak TM-D9 saldo 2026 hangus 31 Desember, jadi tidak ada sisa dibawa); disetujui → hari absen ditandai LEAVE; tolak absen yang sudah ada / rentang bentrok / periode tertutup
 - [x] Policy + test: 9 unit (prorata, hitung hari, pembebanan, pelunasan, ringkasan) + 9 integration (tahan/terpakai/kembali, sakit + lampiran, cuti bersama, pelunasan, hangus, tabel saldo)
 - [x] Web/PWA: Cuti, Izin & Sakit (saldo, pratinjau hari, lampiran, riwayat saldo), Persetujuan Cuti, Saldo Cuti (rincian buku besar, penyesuaian, import), Master Cuti
-  - [x] (tambahan 2026-11-30: rapikan UI cuti sesuai panduan UI payroll P0) tanggal pengajuan memakai pemilih rentang bersama (bukan input tanggal native), peringatan memakai `Alert`, satu peta badge status (`components/leave-status.tsx`), detail pengajuan Persetujuan Cuti di panel samping (keputusan tetap di Dialog), tabel Saldo Cuti disamakan visualnya (endpoint belum berhalaman/urut, jadi belum `DataTable`). Hanya UI: tanpa perubahan API, skema, atau akses.
+  - [x] (tambahan 2026-11-30: rapikan UI cuti memakai komponen bersama aplikasi) tanggal pengajuan memakai pemilih rentang bersama (bukan input tanggal native), peringatan memakai `Alert`, satu peta badge status (`components/leave-status.tsx`), detail pengajuan Persetujuan Cuti di panel samping (keputusan tetap di Dialog), tabel Saldo Cuti disamakan visualnya (endpoint belum berhalaman/urut, jadi belum `DataTable`). Hanya UI: tanpa perubahan API, skema, atau akses.
   - `vercel.json` belum ditambah cron `leave-daily`/`attendance-daily`/`roster-extend` (tambahkan saat rilis) → ✔ 2026-10-21 `apps/api/vercel.json` (UTC): `roster-extend` 17:15, `attendance-daily` 17:30, `leave-daily` 17:45 (= 00:15/00:30/00:45 WIB), `attendance-reminders` tiap 30 menit, `approval-digest` 00:00 (07:00 WIB); Vercel Pro (FND-D1). ⚠ Cron ikut jalan di staging begitu `vercel.json` ini dirilis, walau saklar web `timeManagement` `false` — putuskan saat persiapan rilis
+
+**Tahap G — Lapor cepat & approval berjenjang (rancangan 2026-11-30, dokumen disetujui Mat 2026-11-30 sebagai dasar)** — desain: [lapor-cepat-approval-berjenjang.md](lapor-cepat-approval-berjenjang.md); keputusan TM-D38–TM-D50 (TM-D50 menunggu ratifikasi pemilik projek)
+- [x] P0 dokumen keputusan & rancangan (TM-D38–D50, TM-OD1–OD3, dokumen rancangan)
+- [ ] Paket A — Lapor cepat (menunggu rencana kode)
+  - [ ] Status "Menunggu alasan" + lapor tanpa jenis + kuota & jendela 7 hari (menunggu rencana kode)
+  - [ ] Keputusan otomatis hari ke-7 + pengingat hari ke-5 + Tutup Periode lebih awal (menunggu rencana kode)
+  - [ ] Konsekuensi tolak (cuti tahunan / tanpa upah) + audit (menunggu rencana kode)
+  - [ ] Notifikasi laporan + lonceng (in-app + FCM) (menunggu rencana kode)
+  - [ ] Web: tombol, banner, daftar "Menunggu alasan" + test (menunggu rencana kode)
+- [ ] Paket B — Approval berjenjang (menunggu rencana kode)
+  - [ ] Mesin approval: langkah atasan berurutan + HR paralel, lewati tingkat kosong (menunggu rencana kode)
+  - [ ] Pengaturan tingkat per divisi/unit (`org.structure.manage`) — butuh yes eksplisit pengguna (menunggu rencana kode)
+  - [ ] Web: `ApprovalSteps` multi-tingkat + halaman pengaturan + test (menunggu rencana kode)
+  - [ ] Kabari Oatse (mesin approval & kontrak aplikasi dipakai bersama) (menunggu rencana kode)
 
 ## Keputusan
 
@@ -178,6 +192,19 @@ Isi lengkap di [decisions.md](../../decisions.md).
 | TM-D35 | _(Semula ditulis TM-D33 di commit `f6c5cd8`; dinomori ulang 2026-11-25 jadi TM-D34 karena TM-D33 sudah dipakai Mat (`8a12a9d`, Data Absen Harian per karyawan), lalu 2026-11-26 jadi TM-D35 karena TM-D34 dipakai Mat (`52d5012`, export detail absen).)_ **Shift site (nilai jam).** Dua pola site per PT: **"2 Shift 12 jam"** — S1 07:00–19:00, S2 19:00–07:00 (karyawan level 2–5, mis. Foreman/Supervisor); **"3 Shift 8 jam"** — S1 07:00–15:00, S2 15:00–23:00, S3 23:00–07:00 (level 1 di Jetty & PIT; tutup 24 jam). Catatan pengguna "S2 15–22, S3 22–01" dianggap salah ketik. Dibuat sebagai master shift per PT (paket K5, [kontrak](../kontrak/README.md)). | Grill supervisor-82 G9, kutipan pengguna 2026-11-25 "a, sesuai rekomendasi" |
 | TM-D36 | **Saran pola saat menyusun jadwal, bukan blokir.** Sistem **menyarankan**: L2–L5 di site → 2 shift; L1A/L1B di Jetty/PIT → 3 shift. Menyimpang = **peringatan**, tidak diblokir. Tidak diatur (bebas, tanpa peringatan): L6–L7, L0, level 1 di site selain Jetty/PIT, karyawan tanpa level. | Grill supervisor-82 G10, kutipan pengguna 2026-11-25 |
 | TM-D37 | **Jam kerja fleksibel HO (sementara).** Karyawan Head Office tetap wajib absen masuk & pulang; label **Telat/Pulang cepat tidak dihitung**; jam masuk bebas, tanpa minimal jam kerja. Dikendalikan saklar **"Jam kerja fleksibel HO" per PT** di Pengaturan (bawaan menyala) supaya HR bisa mematikannya tanpa ubah kode. Menjawab sebagian Backlog "mode jam fleksibel / shift tanpa Telat" (2026-11-19) untuk HO. | Grill supervisor-82 G11, kutipan pengguna 2026-11-25 |
+| TM-D38 | **Lapor cepat "Saya tidak masuk" (Paket A).** Karyawan melapor tanpa jenis; kemudian melengkapi jenis (cuti tahunan/sakit/izin) + alasan + dokumen, lalu menjadi pengajuan cuti biasa lewat approval biasa. Selama menunggu alasan, hari berstatus **"Menunggu alasan" dan bukan Alpha** (pengecualian sebagian atas [TM-D3](#keputusan) / [D-071](../../decisions.md#d-071)). Desain: [lapor-cepat-approval-berjenjang.md](lapor-cepat-approval-berjenjang.md). | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D39 | **Jendela & ukuran laporan.** Lapor paling lambat 7 hari setelah hari absen pertama; satu laporan maks 7 hari; hanya selama periode absen belum ditutup. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D40 | **Kuota laporan:** 2 per bulan, bisa diatur SA. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D41 | **Keputusan otomatis hari ke-7.** Jendela 7 hari dihitung dari laporan dibuat; pengingat hari ke-5; hari ke-7 tanpa alasan atau keputusan → sistem menyetujui dan memotong. Bila Tutup Periode terjadi sebelum hari ke-7, hasil yang sama diterapkan lebih awal dan tampil di pratinjau tutup periode. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D42 | **Jenis saat disetujui otomatis** = jenis pilihan karyawan (mis. sakit dengan surat dokter tidak memotong saldo); tanpa jenis dihitung cuti tahunan. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D43 | **Bila ditolak:** penolak memilih konsekuensi **cuti tahunan** (bawaan) atau **tanpa upah**; alasan wajib; HR boleh mengubah (alasan wajib); diaudit. "Tanpa upah" **hanya data** untuk sekarang: membantu HR mengisi kolom "Potongan Absen" impor slip E1 ([PAY-D6](../payroll/README.md)) dan menyuplai Fase 8 nanti. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D44 | **Lonceng (pengingat ke approver).** Per pengajuan maks 2 per hari, jarak minimal 1 jam; hanya setelah alasan diisi; ke approver yang sedang menunggu (termasuk HR bila langkah HR menunggu); in-app + FCM (memperluas [TM-D2](#keputusan) yang in-app saja). | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D45 | **Notifikasi saat laporan:** atasan dalam rantai + HR PT, in-app + FCM, hanya tanggal (tanpa alasan/dokumen pribadi). Preferensi notifikasi per akun **menyusul setelah Oatse setuju** (modul notifikasi milik fondasi); sampai itu bawaan berlaku (Backlog di dokumen rancangan). | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D46 | **Approval berjenjang (Paket B), cakupan** cuti, izin, dan lapor cepat saja (subjek `LEAVE`/`PERMIT`). Absen, lembur, roster tidak berubah. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D47 | **Tingkat atasan per divisi/unit: 1–3**, diatur SA + HR ber-grant `org.structure.manage` ([ORG-D2](../organisasi/README.md)); approver dari bagan: atasan langsung, atasan dari atasan, dst. **Perubahan model akses: butuh yes eksplisit pengguna saat implementasi.** | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D48 | **Urutan & lewati.** Tingkat atasan memutus berurutan 1→2→3; **HR paralel sejak awal**. Tingkat kosong (tanpa atasan, tanpa akun aktif, atau atasan = pengaju) dilewati; tanpa tingkat sama sekali → HR saja ([EMP-D9](../karyawan/README.md)). "Ditugaskan ke" otomatis dari rantai (tanpa pilih manual). Pengaju tidak memutus pengajuannya sendiri; satu orang maks satu langkah; batasan IAM-D3 berlaku; keputusan otomatis 7 hari mencakup seluruh rantai. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D49 | **Pengiriman paralel.** Paket A dan B dikerjakan paralel dengan kepemilikan file terpisah: A = cuti/absen/web TM; B = approval/organisasi/pengaturan; A memanggil approval hanya lewat `modules/approval/index.ts`. **B boleh di-push tanpa menunggu Oatse** (tiap push tetap butuh yes pengguna; Oatse wajib diberi tahu) karena mesin approval dan kontrak aplikasi (`/approvals/*`, `APP_OPERATION_IDS`) dipakai bersama. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 |
+| TM-D50 | **MENUNGGU RATIFIKASI pemilik projek — belum diimplementasikan; sampai diratifikasi [D-072](../../decisions.md#d-072) (hutang cuti boleh) tetap berlaku.** Pilihan pengguna: bila saldo cuti tahunan habis, **blokir semua cuti**. Ini **mengubah D-072**, keputusan pemilik projek. | Kata pengguna (Mat) 2026-11-30, brainstorm supervisor ronde 1–2 (belum aktif) |
 
 ## Keputusan terbuka
 
@@ -187,7 +214,14 @@ Isi lengkap di [decisions.md](../../decisions.md).
 
 Belum diputus (Backlog [PROGRESS](../../PROGRESS.md#backlog), 2026-11-19): mode **jam fleksibel / shift tanpa Telat**; toleransi telat shift maksimal 240 menit.
 
-OD baru: `TM-OD1`, … (tulis di sini + ringkasan di [PROGRESS](../../PROGRESS.md#keputusan-terbuka)).
+- **TM-OD1** — Lapor cepat saat saldo cuti nol, bila TM-D50 diratifikasi (usulan 2026-11-30, belum diputus):
+  - (a) tetap boleh, tercatat **tanpa upah** — **rekomendasi**, supaya ketidakhadiran tetap tercatat;
+  - (b) diblokir, hari menjadi Alpha;
+  - (c) boleh, diputuskan atasan.
+- **TM-OD2** — Dasar tertulis potongan (cuti tahunan / tanpa upah) harus dikonfirmasi HR (PKB / peraturan perusahaan) sebelum berdampak ke gaji. Rekomendasi: HR mengonfirmasi sebelum fitur dirilis.
+- **TM-OD3** — Hubungan dengan [OD-15](../../decisions.md#od-15) (batas waktu approval absen): jendela 7 hari lapor cepat dan batas approval hari absen (`approvalDueDays`, bawaan 2 hari; usulan OD-15: H+2) belum disatukan. Tidak diputus; catatan saja. Rekomendasi: bahas bersama OD-15 sebelum Tahap D selesai.
+
+OD baru berikutnya: `TM-OD4`, … (tulis di sini + ringkasan di [PROGRESS](../../PROGRESS.md#keputusan-terbuka)).
 
 ## Kode
 
