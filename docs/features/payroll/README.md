@@ -90,35 +90,3 @@ Belum ada. Rencana file: [ESS design §11](../ess/design.md#11-struktur-folder-u
 Belum ada dokumen QA.
 
 Aturan & templat QA: skill `hris-qa-docs` ([docs/qa/README.md](../../qa/README.md)).
-
-## Usulan Fase 8 hitung (Mat, belum diputuskan)
-
-Bukan keputusan. Untuk E1 berlaku PAY-D1–D12 di atas. Diajukan ke Oatse/pemilik projek untuk Fase 8.
-
-| ID | Usulan | Status terhadap develop |
-|---|---|---|
-| PAY-U1 | THR dihitung sistem sebagai payroll run khusus, termasuk prorata < 12 bulan (menjawab OD-2 untuk Fase 8). | Untuk E1 **digantikan** PAY-D6 (THR = angka impor Kompensasi); tetap usulan Fase 8. OD-2 tetap terbuka untuk Fase 8. |
-| PAY-U2 | PIC Mat; kode P1 dimulai setelah izin Oatse/pemilik projek. | **Digantikan:** PIC E1 = Oatse. Usulan: Mat menawarkan diri untuk Fase 8 hitung, menunggu Oatse/pemilik projek. |
-| PAY-U3 | Struktur gaji payroll terpisah dari Upah Grade (TM-D6); nominal hanya SA (D-011); Upah Grade tetap untuk estimasi/dashboard; THL di luar payroll (KTR-D8). | Bagian "nominal hanya SA" **digantikan** PAY-D2 (SA + grant `payroll.payslip.manage` per PT); sisanya usulan Fase 8. |
-| PAY-U4 | Lembur di slip = jam setara lembur disetujui dari TM × 1/173 upah sebulan (pokok + tunjangan tetap). | Usulan Fase 8 (di E1 lembur = angka impor, PAY-D6). |
-| PAY-U5 | Alpha dan izin/cuti tanpa upah memotong prorata; jenis lain dibayar penuh; penanda `isPaid` di `leave_types` pada P5. | Usulan Fase 8 (di E1 = "Potongan Absen" impor, PAY-D6). |
-| PAY-U6 | Hak cuti karyawan keluar dibayar lewat slip terakhir; status hak keluar menjadi dibayar otomatis saat slip terbit; slip orang lain hanya SA. | Bagian akses **digantikan** PAY-D2/PAY-D12; hak keluar di slip = usulan Fase 8. |
-| PAY-U7 | Slip di web + HP + PDF server-side (pdf-lib); PDF tanpa sandi tahap 1; unduh lewat endpoint ber-auth + audit; email tanpa nominal. | "Tanpa sandi" **digantikan** PAY-D5/PAY-D9 (PDF bersandi, dibuat saat unduh); bagian lain sejalan. |
-| PAY-U8 | Periode payroll = tanggal mulai + akhir, bawaan satu bulan kalender per PT. | Sejalan dengan PAY-D4 (bulan + PT + cut-off). |
-
-Keputusan terbuka usulan:
-- **PAY-UOD1** (dulu PAY-OD2 Mat; bukan PAY-OD2 develop) Pembagi potongan harian (mis. 21/22/25 hari kerja, atau 30 hari kalender)? Menunggu HR. Pertanyaan cut-off Mat (dulu PAY-OD1) terjawab PAY-D4 develop.
-
-Usulan paket Fase 8 (dulu daftar P0–P7 Mat):
-- [x] **P0 — Rancangan + panduan UI + demo statis + dokumentasi cepat** (selesai: design.md, panduan UI, demo statis `rancangan/`, dokumentasi cepat)
-- [ ] **P1 — Fondasi:** skema + migrasi lokal, konfigurasi tarif BPJS/TER/PTKP, CRUD komponen/struktur gaji, policy deny-by-default + audit, test 200/400/401/403, layar web di balik saklar `payroll`
-- [ ] **P2 — Mesin hitung (TDD):** BPJS, lembur, potongan prorata, PPh 21 TER (setelah OD-1), golden cases oleh pihak luar (setelah OD-3)
-- [ ] **P3 — Periode:** hitung → tinjau → kunci → terbit; snapshot; notifikasi tanpa nominal
-- [ ] **P4 — Slip:** web, PDF server (pdf-lib), `/absen/slip`
-- [ ] **P5 — Integrasi TM/cuti:** periode tertutup, lembur, Alpha, cuti tanpa upah (`isPaid`), hak keluar → slip terakhir
-- [ ] **P6 — App HP:** Arthasia-Mobile `HRIS/Mat/IOS`, cek cepat + pengajuan cepat, koordinasi Oatse
-- [ ] **P7 — THR**
-
-Tautan: [design.md](design.md) · [rancangan/index.html](rancangan/index.html) · [dokumentasi cepat QA](../../qa/quick/2026-11-30-payroll-cuti-demo.md)
-
-Asal: commit 4cbd60f (Mat), dinomori ulang 2026-11-30 setelah merge develop (pilihan pengguna P(a)).

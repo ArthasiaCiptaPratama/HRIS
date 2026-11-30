@@ -8,7 +8,7 @@ Jejak **aturan (PLAN) → kasus uji → test otomatis/manual → hasil**. Format
 
 | Jenis | File | Keterangan |
 |---|---|---|
-| Cepat | [quick/2026-11-30-payroll-cuti-demo.md](quick/2026-11-30-payroll-cuti-demo.md) | DEMO: rancangan HTML payroll P0 + cuti + cek cepat HP (data fiktif, bukan hasil uji) |
+| Cepat | [quick/2026-11-30-cuti-demo.md](quick/2026-11-30-cuti-demo.md) | DEMO: halaman HTML statis Cuti, Izin & Sakit, Persetujuan, dan Saldo Cuti mengikuti tampilan aplikasi (data fiktif, bukan hasil uji) |
 | Rencana | [plans/2026-09-29-staging.md](plans/2026-09-29-staging.md) | Staging Vercel (D-036): smoke, auth sungguhan, matriks akses, UI per role |
 | Rencana | [plans/2026-09-29-personal-management.md](plans/2026-09-29-personal-management.md) | Target D-035: web Personal Management + API employee/organization |
 | Rencana | [plans/2026-09-29-detail-print.md](plans/2026-09-29-detail-print.md) | Detail pegawai layar penuh, riwayat "diubah oleh", Print data (.xlsx) |
