@@ -3,6 +3,12 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-11-30 — Test ekspor EMP-D7 flaky di CI (Oatse)
+- **Gejala:** CI #45928411548 percobaan 1 (PR #117): test ekspor "grant personal/bank…" dan "nilai enum…" macet tepat 5 dtk berturut-turut; lulus saat rerun.
+- **Analisis:** lokal 5× + seluruh suite api dikunci 1 CPU (1655 lulus): ekspor 30–80 ms; tidak ada bukti endpoint lambat (dugaan: koneksi DB runner tertahan sesaat). Kode produksi tidak diubah.
+- **Dikerjakan:** batas waktu 20 dtk (`FILE_TIMEOUT`) untuk 5 test yang membuat & membaca file; assertion tidak berubah.
+- **Verifikasi:** `export.test.ts` 5× 19/19 ✔; suite lengkap ✔.
+
 ### 2026-11-24 — EMP-D8 Paket 2 + EMP-D9 Paket 1 dirilis ke staging gel. 36 (supervisor/Oatse)
 - **Rilis:** develop `703c334` → rilis PR #109 merge `304277c`, PR #110 merge `2c35c99`, Deploy staging #45340144173 ✔ (tanpa migrasi). Pasca-rilis: health 200, web 200, filter "Atasan tanpa akun" dan teks EMP-D9 di Data Absen Harian tampil (Zen SA). Catatan rilis: `HRIS-rilis/docs/RELEASE.md` `2d09e84`.
 - **Antrean absen lama (Q-B):** dry-run `db:approve-normal-punches` di staging = 90 absen normal PENDING (PT Arthasia Cipta Pratama; Okt 1, Nov 89). `--apply` **dibatalkan pengguna** 13:3x WIB ("gausah diubh datanya samsek") → antrean tetap PENDING, diputus manual oleh atasan/HR.

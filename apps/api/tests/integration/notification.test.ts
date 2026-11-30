@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { ErrorBody } from "@hris/shared";
 import { createApp } from "../../src/app.ts";
+import { settleBackground } from "../../src/core/background.ts";
 import { disconnectPrisma, getPrisma } from "../../src/core/db.ts";
 import { createLogger } from "../../src/core/logger.ts";
 import type { PushMessage, PushOutcome, PushSender } from "../../src/core/push.ts";
@@ -10,6 +11,7 @@ import {
   notify,
   retryEmailOutbox,
 } from "../../src/modules/notification/index.ts";
+import { BACKGROUND_LOCK_MS } from "../../src/modules/notification/notification.service.ts";
 import { createAuthFixture, testVerifier } from "../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../helpers/auth-admin.ts";
 import { createFakeEmailSender } from "../helpers/email.ts";
@@ -86,7 +88,18 @@ describe("notify()", () => {
       link: "/profil",
       email: true,
     });
-    expect(result).toMatchObject({ created: 2, emailed: 2, queued: 0, failed: 0 });
+    expect(result).toMatchObject({ created: 2, queued: 2, failed: 0 });
+    await settleBackground();
+    expect(email.sent).toHaveLength(2);
+    // Terkirim → baris antrean dihapus (outbox hanya berisi yang tertunda/gagal).
+    expect(
+      await prisma.emailOutbox.count({
+        where: {
+          toEmail: { in: [a.account.email, b.account.email] },
+          subject: "[Akselerasi Arthasia] Halo",
+        },
+      }),
+    ).toBe(0);
     expect(email.sent[0]?.subject).toBe("[Akselerasi Arthasia] Halo");
     expect(email.sent[0]?.text).toContain("http://localhost:5173/profil");
   });
@@ -100,24 +113,95 @@ describe("notify()", () => {
       email: true,
     };
     expect((await notify(input)).created).toBe(1);
-    expect(await notify(input)).toMatchObject({ created: 0, skippedDuplicates: 1, emailed: 0 });
+    expect(await notify(input)).toMatchObject({ created: 0, skippedDuplicates: 1, queued: 0 });
+    await settleBackground();
     expect(email.sent).toHaveLength(1);
   });
 
-  test("SMTP gagal → notifikasi tetap dibuat, email masuk outbox (tidak melempar)", async () => {
+  test("SMTP gagal → notifikasi tetap dibuat, email tetap di outbox dengan backoff (tidak melempar)", async () => {
     email.setFail(true);
-    const result = await notify({
-      recipients: [{ accountId: b.account.id, email: outboxTo("gagal") }],
-      type: "test.fail",
-      title: "Gagal kirim",
-      email: true,
-    });
-    expect(result).toMatchObject({ created: 1, emailed: 0, queued: 1 });
+    const now = new Date();
+    const result = await notify(
+      {
+        recipients: [{ accountId: b.account.id, email: outboxTo("gagal") }],
+        type: "test.fail",
+        title: "Gagal kirim",
+        email: true,
+      },
+      now,
+    );
+    expect(result).toMatchObject({ created: 1, queued: 1 });
+    await settleBackground();
     const row = await prisma.emailOutbox.findFirstOrThrow({
       where: { toEmail: outboxTo("gagal") },
     });
     expect(row).toMatchObject({ status: "PENDING", attempts: 1 });
     expect(row.lastError).toContain("fake SMTP failure");
+    expect(row.nextAttemptAt?.getTime()).toBe(now.getTime() + 30 * 60_000);
+  });
+
+  test("respons tidak menunggu SMTP: email dikirim di latar, baris baru dikunci dari cron", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = createFakeEmailSender();
+    configureNotification({
+      sender: {
+        kind: "log",
+        async send(message) {
+          await gate;
+          await slow.sender.send(message);
+        },
+      },
+      appUrl: "http://localhost:5173",
+      logger,
+    });
+    const now = new Date();
+    const started = performance.now();
+    const result = await notify(
+      {
+        recipients: [{ accountId: a.account.id, email: outboxTo("lambat") }],
+        type: "test.slow",
+        title: "Lambat",
+        email: true,
+      },
+      now,
+    );
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(result).toMatchObject({ created: 1, queued: 1 });
+    expect(slow.sent).toHaveLength(0);
+    const pending = await prisma.emailOutbox.findFirstOrThrow({
+      where: { toEmail: outboxTo("lambat") },
+    });
+    expect(pending).toMatchObject({ status: "PENDING", attempts: 0, lastError: null });
+    expect(pending.nextAttemptAt?.getTime()).toBe(now.getTime() + BACKGROUND_LOCK_MS);
+    // Selama dikirim latar, cron yang jalan sekarang tidak mengambil baris ini (tidak dobel).
+    await retryEmailOutbox(new Date(now.getTime() + BACKGROUND_LOCK_MS - 1000));
+    expect(email.sent.map((m) => m.to)).not.toContain(outboxTo("lambat"));
+
+    release();
+    await settleBackground();
+    expect(slow.sent.map((m) => m.to)).toEqual([outboxTo("lambat")]);
+    expect(await prisma.emailOutbox.count({ where: { toEmail: outboxTo("lambat") } })).toBe(0);
+  });
+
+  test("latar terpotong (baris tetap PENDING) → cron mengirimnya setelah kunci lewat", async () => {
+    const now = new Date(Date.now() - BACKGROUND_LOCK_MS - 60_000);
+    const row = await prisma.emailOutbox.create({
+      data: {
+        toEmail: outboxTo("terpotong"),
+        subject: "s",
+        textBody: "t",
+        attempts: 0,
+        nextAttemptAt: new Date(now.getTime() + BACKGROUND_LOCK_MS),
+      },
+    });
+    await retryEmailOutbox();
+    expect(email.sent.map((m) => m.to)).toContain(outboxTo("terpotong"));
+    expect((await prisma.emailOutbox.findUniqueOrThrow({ where: { id: row.id } })).status).toBe(
+      "SENT",
+    );
   });
 });
 
