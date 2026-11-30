@@ -691,6 +691,26 @@ test("draft delete and concurrent duplicate creation stay atomic", async () => {
   expect((await call("GET", `${base}/${p.id}`, sa)).status).toBe(404);
 });
 
+test("HR cannot delete a draft that holds rows only SA may touch (PAY-D10)", async () => {
+  const p = await data(
+    await call("POST", base, sa, {
+      companyId: company,
+      month: "2027-01",
+      cutoffDate: "2027-01-25",
+    }),
+    periodSchema,
+    201,
+  );
+  const commit = await call("POST", `${base}/${p.id}/import/commit`, sa, {
+    slip: [row(hrEmployee)],
+    compensation: [],
+  });
+  expect(commit.status).toBe(200);
+  expect((await call("DELETE", `${base}/${p.id}`, hr)).status).toBe(403);
+  expect((await call("GET", `${base}/${p.id}`, sa)).status).toBe(200);
+  expect((await call("DELETE", `${base}/${p.id}`, sa)).status).toBe(204);
+});
+
 test("notification, email, audit and errors have no monetary or personal data", async () => {
   const accounts = [sa, hr, hrOther, noGrant, personnel, manager, self, outsider].map(
     (l) => l.account.id,

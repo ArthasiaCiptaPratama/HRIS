@@ -143,6 +143,19 @@ export async function deletePeriod(ctx: RequestContext, id: string) {
     await repo.lockPeriod(tx, id);
     const p = await loadPeriod(ctx, id, tx);
     if (p.status !== "DRAFT") throw new ConflictError("Hanya periode draf yang bisa dihapus.");
+    // PAY-D10 / IAM-D3: menghapus periode ikut menghapus baris yang tak boleh disentuh aktor (baris dirinya
+    // sendiri yang diisi SA, karyawan tersembunyi) → hanya SA bila ada baris seperti itu.
+    const slips = await repo.activeSlips(id, tx);
+    if (
+      slips.some(
+        (s) =>
+          !policy.canEditPayslipRow(ctx.actor, {
+            employeeId: s.employeeId,
+            companyId: p.companyId,
+          }),
+      )
+    )
+      throw new ForbiddenError("Periode memuat baris yang hanya bisa diubah SA.");
     await repo.deletePeriod(tx, id);
     await audit(ctx, "payroll.period.delete", id, undefined, tx);
   });

@@ -16,6 +16,7 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Keputusan:** tidak ada keputusan baru. Asumsi: PT di tabel massal = PT karyawan **saat ini** (riwayat PT belum ada; PAY-D12 menyebut PT saat cut-off); kepala slip dibekukan ulang saat terbit; PDF admin memasking NPWP/rekening bila aktor tanpa `employee.personal.read`/`employee.bank.read`.
 - **Verifikasi:** `bun run typecheck` ✔ · `bunx biome ci .` ✔ (1 peringatan lama `roster-edit.service.ts:584`) · `bun run check:boundaries` ✔ 0 pelanggaran · `bun run test` ✔ shared 514 · api 1689 · web 604 · `db:check` tanpa selisih (DB lokal).
 - **Masalah / catatan:** API tidak bersaklar (ESS-D8: saklar hanya web) → commit E1 **tidak** di-merge ke rilis sampai kata pengguna. Retensi PAY-OD3 masih terbuka (blok produksi).
+- **Tambahan (review keamanan setelah push):** `deletePeriod` → 403 untuk HR bila draf memuat baris yang hanya boleh disentuh SA (baris dirinya sendiri PAY-D10 / karyawan tersembunyi IAM-D3) + test integrasi. Terbit tetap aksi tingkat PT (tidak mengubah angka).
 - **Berikutnya:** E1b web admin Payroll › Slip Gaji (mockup letak menu dulu), E1c tab Slip portal.
 
 ### 2026-11-30 — Dua jalur satu skema, rumus.md, PAY-D21–D24 (Oatse)
