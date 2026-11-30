@@ -11,7 +11,7 @@ import {
   Phone,
   ShieldAlert,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { FEATURES } from "@/app/feature-flags";
@@ -52,13 +52,23 @@ const PERSONAL_SHOWN = [
   "bpjsHealthNumber",
 ];
 
-export function EssPage() {
+/** `embedded` = di dalam Profil portal (ESS-D1): judul halaman web disembunyikan. */
+export function EssPage({ embedded = false }: { embedded?: boolean } = {}) {
   const mine = useMyData();
   const [section, setSection] = useState<DataChangeSection | null>(null);
+  // Di layar HP daftar tab bergeser horizontal; tab dari tautan (mis. `?tab=sp`) digeser agar terlihat.
+  const tabsRef = useRef<HTMLDivElement>(null);
   // Tab mengikuti URL `?tab=` supaya tautan notifikasi (mis. `/ess?tab=sp`, ARS-D13) tetap berpindah tab
   // walau halaman ini sudah terbuka (audit 2026-10-15).
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "data";
+  const dataReady = Boolean(mine.data);
+  useEffect(() => {
+    if (!dataReady) return;
+    tabsRef.current
+      ?.querySelector<HTMLElement>(`[role="tab"][id$="-trigger-${tab}"]`)
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [tab, dataReady]);
   const setTab = (next: string) =>
     setParams(
       (prev) => {
@@ -70,10 +80,12 @@ export function EssPage() {
     );
   return (
     <div>
-      <PageHeader
-        title="Layanan Mandiri"
-        description="Lihat data diri Anda dan ajukan perubahan — data baru berlaku setelah disetujui HR. Absensi, cuti, dan slip gaji menyusul."
-      />
+      {embedded ? null : (
+        <PageHeader
+          title="Layanan Mandiri"
+          description="Lihat data diri Anda dan ajukan perubahan — data baru berlaku setelah disetujui HR. Absensi, cuti, dan slip gaji menyusul."
+        />
+      )}
       {mine.isPending ? (
         <Skeleton className="h-64" />
       ) : mine.isError || !mine.data ? (
@@ -84,7 +96,8 @@ export function EssPage() {
         />
       ) : (
         <Tabs value={tab} onValueChange={setTab} className="gap-6">
-          <TabsList>
+          {/* Portal (layar HP): tab dibungkus ke baris berikut supaya semua terlihat, termasuk "Data saya". */}
+          <TabsList ref={tabsRef} className={embedded ? "flex-wrap gap-x-5 gap-y-1" : undefined}>
             <TabsTrigger value="data">
               <CircleUser /> Data saya
             </TabsTrigger>

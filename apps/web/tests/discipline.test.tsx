@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
+import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
 
 vi.mock("@/lib/supabase", async () => ({
@@ -328,11 +329,18 @@ describe.skipIf(!FEATURES.discipline || !FEATURES.selfService)(
           },
         ],
       });
-      renderAt("/ess");
+      const { router } = renderAt("/ess");
       const dataTab = await screen.findByRole("tab", { name: /Data saya/ });
       expect(dataTab).toHaveAttribute("aria-selected", "true");
-      await userEvent.click(screen.getByRole("button", { name: /Notifikasi/ }));
-      await userEvent.click(await screen.findByText("Ada surat untuk Anda"));
+      if (portalOn()) {
+        // ESS-D1: akun karyawan berada di Profil portal; tautan notifikasi /ess?tab=sp tetap berpindah tab.
+        expect(router.state.location.pathname).toBe("/absen/profil");
+        await act(() => router.navigate("/ess?tab=sp"));
+        expect(router.state.location.pathname).toBe("/absen/profil");
+      } else {
+        await userEvent.click(screen.getByRole("button", { name: /Notifikasi/ }));
+        await userEvent.click(await screen.findByText("Ada surat untuk Anda"));
+      }
       await waitFor(() =>
         expect(screen.getByRole("tab", { name: /Surat peringatan/ })).toHaveAttribute(
           "aria-selected",

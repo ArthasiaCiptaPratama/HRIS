@@ -51,6 +51,22 @@ export const pages = {
       Component: m.OnboardingReviewPage,
     })),
   ess: () => import("@/features/ess/pages/ess-page").then((m) => ({ Component: m.EssPage })),
+  // Portal Karyawan (ESS-D1): /ess dialihkan ke /absen/profil untuk akun portal.
+  essEntry: () => import("@/features/ess/pages/ess-entry").then((m) => ({ Component: m.EssEntry })),
+  portalHome: () =>
+    import("@/features/ess/pages/portal-home").then((m) => ({ Component: m.PortalHomePage })),
+  portalRequests: () =>
+    import("@/features/ess/pages/portal-requests").then((m) => ({
+      Component: m.PortalRequestsPage,
+    })),
+  portalPayslip: () =>
+    import("@/features/ess/pages/portal-payslip").then((m) => ({
+      Component: m.PortalPayslipPage,
+    })),
+  portalProfile: () =>
+    import("@/features/ess/pages/portal-profile").then((m) => ({
+      Component: m.PortalProfilePage,
+    })),
   onboardingWizard: () =>
     import("@/features/onboarding/pages/onboarding-wizard-page").then((m) => ({
       Component: m.OnboardingWizardPage,

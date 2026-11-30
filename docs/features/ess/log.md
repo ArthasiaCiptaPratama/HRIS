@@ -11,6 +11,28 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — E0 Kerangka Portal Karyawan (web) (Oatse)
+- **Dikerjakan:** rencana E0 disetujui (supervisor-17 atas nama pengguna); nav **B** dipilih pengguna (KUTIPAN 16:0x
+  "B — lima tab biasa"). Saklar `essPortal`/`payslip`/`reimbursement`/`adminRequests`; rute portal di bawah `/absen`
+  (Beranda, `kehadiran`, `pengajuan`, `slip`, `profil`) + `/ess` → `/absen/profil`; `MobileShell` bercabang saklar
+  (`PortalBottomNav`, `TodayPanel`); halaman Beranda/Pengajuan/Slip/Profil di `features/ess/`. Tanpa API/migrasi;
+  logika cuti/absen/koreksi/lembur tidak diubah (ESS-D5). Poin 5–6 rencananya Codex `sol-medium`, tetapi kuota Codex
+  habis → dikerjakan Claude.
+- **Verifikasi:** typecheck ✔ · biome ✔ (1 warning lama `roster-edit.service.ts`, bukan perubahan ini) · boundaries ✔
+  · test penuh: shared 490 ✔ · api 1662 ✔ · web 602 ✔ (76 file; termasuk `ess-portal` + `ess-portal-off` 23,
+  `employee-absen-home` 13, `discipline` disesuaikan: tautan `/ess?tab=sp` di portal → `/absen/profil?tab=sp`)
+  · screenshot lokal (Zen headless, akun uji karyawan & manager, iframe 390 px + desktop):
+  `/mnt/winD/WORK/Magang/QA/2026-11-30-ess-e0/` (8 png + 4 `-v2`).
+- **Revisi dari pengguna (KUTIPAN 16:3x "Perbaiki 1–3 dulu, lalu commit"):** (1) saldo cuti Beranda vs tab Absen kini
+  satu komponen `LeaveBalanceTile` (`home-insights.tsx`, kerangka saat memuat, bukan "—"); (2) "Pengajuan saya" di tab
+  Pengajuan (`my-requests.tsx`: cuti, koreksi, lembur 30 hari, ubah data; terbaru dulu, status + tautan; endpoint yang
+  ada, tanpa API baru); (3) teks kosong SP sudah ada ("Tidak ada surat peringatan") — tidak tampil di screenshot pertama
+  karena tab Zen headless `hidden` membekukan animasi fade-in (bukan bug aplikasi); tab Profil dibungkus dua baris di
+  portal sehingga "Data saya" selalu terlihat. Web 604 ✔.
+- **Masalah / catatan:** tab Profil di HP bergeser horizontal → tab dari tautan (`?tab=sp`) kini digeser ke layar
+  (`ess-page.tsx`); kartu saldo cuti selebar penuh sampai kartu slip ada (E1).
+- **Berikutnya:** ✔ screenshot v2 disetujui pengguna (KUTIPAN 16:4x "Commit + push") → commit `feat: kerangka portal karyawan ess (ess-d1)` + push develop; WA Mat lewat supervisor (setelah konfirmasi pengguna); rencana E1.
+
 ### 2026-11-30 — ESS-OD1, PAY-OD1, PAY-OD4 dijawab pengguna (Oatse)
 - **Keputusan:** KUTIPAN PENGGUNA 15:5x WIB lewat supervisor-17: ESS-OD1 "Ya, sesuai tafsiran (Recommended)" → ESS-D11;
   PAY-OD1 "Tahan unduhan PDF (Recommended)" → PAY-D11; PAY-OD4 "Ikut periode + HR unduhkan (Recommended)" → PAY-D12.

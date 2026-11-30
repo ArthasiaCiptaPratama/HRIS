@@ -1,7 +1,7 @@
 # ESS — Portal Karyawan (Employee Self Service)
 
 > **Kode prefix:** `ESS` (portal & pengajuan) · slip gaji & kompensasi memakai `PAY` ([payroll](../payroll/README.md)) · **Fase:** E0–E4 (lihat [ESS-D6](#ess-d6)) · **PIC:** Oatse · **Branch:** `HRIS/Oatse/Linux-Windows` (develop) · **Saklar `FEATURES`:** `essPortal`, `payslip`, `reimbursement`, `adminRequests` ([ESS-D8](#ess-d8))
-> **Status:** Rencana — docs disusun 2026-11-30 dari grill pengguna Q1–Q15 (lewat supervisor-17); **belum ada kode**. Kode baru dimulai setelah rencana implementasi E0 disetujui.
+> **Status:** Berjalan — rencana docs 2026-11-30 (grill Q1–Q15, ESS-D1–D11); **E0 kerangka Portal Karyawan ✔ develop 2026-11-30** (saklar `essPortal`, rilis `false`); berikutnya rencana E1 Slip Gaji + Kompensasi
 
 Satu **Portal Karyawan** mobile-first untuk semua yang dikerjakan karyawan sendiri: absen, cuti, koreksi, lembur,
 **reimbursement**, **form administrasi**, **slip gaji + kompensasi**, dan profil (data diri, dokumen, aset, SP).
@@ -29,14 +29,18 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
   - [x] Docs rencana di develop: commit `docs: rencana portal karyawan ess dan slip gaji impor` (2026-11-30; hash & CI di handoff Hasil + laporan supervisor)
   - [~] Keputusan terbuka dijawab bertahap — ✔ ESS-OD2/OD3/OD5 → ESS-D8–D10, PAY-OD2/OD5 → PAY-D9/D10 (2026-11-30 ±15:4x); ✔ ESS-OD1 → ESS-D11, PAY-OD1 → PAY-D11, PAY-OD4 → PAY-D12 (pengguna 15:5x); sisa ESS-OD4/PAY-OD3 (retensi, bersama OD-11, tidak memblokir develop)
   - [ ] Rencana implementasi E0 disetujui
-- [ ] **E0 Kerangka Portal Karyawan** (web; [design §8](design.md#8-susunan-portal--mockup))
-  - [ ] Mockup/screenshot susunan baru ditunjukkan ke pengguna (lewat supervisor) **sebelum commit** (Q6)
-  - [ ] Bottom nav [Beranda][Absen][Pengajuan][Slip][Profil]; Beranda: absen hari ini, saldo cuti, slip terakhir (E1), pengajuan menunggu
-  - [ ] Tab Pengajuan: Cuti · Koreksi · Lembur (halaman yang ada, logika/API tidak diubah; ESS-D5) · Reimbursement (E2) · Form Administrasi (E3) · Ubah data (D-054)
-  - [ ] Tab Profil: isi `/ess` (data diri, dokumen, aset, SP, riwayat pengajuan ubah data) pindah ke sini; `/ess` dialihkan
-  - [ ] Saklar `essPortal` (develop true, rilis false); TM-D30 tetap (EMPLOYEE → portal)
-  - [ ] Kabari Mat (halaman cuti/absen miliknya ikut pindah; lewat supervisor)
-  - [ ] Test web + test pengalihan `/ess`; docs (codemap ess, TM README, RELEASE)
+- [x] **E0 Kerangka Portal Karyawan** (web; [design §8](design.md#8-susunan-portal--mockup)) — rencana disetujui 2026-11-30 (supervisor atas nama pengguna); screenshot v2 disetujui pengguna (KUTIPAN 16:4x "Commit + push"); commit `feat: kerangka portal karyawan ess (ess-d1)` di develop (hash & CI di [log.md](log.md))
+  - [x] Mockup nav: pengguna memilih **B — lima tab biasa** (KUTIPAN PENGGUNA 2026-11-30 16:0x WIB); Clock In/Out pindah ke kartu "Absen hari ini" di Beranda + tab Absen
+  - [x] Screenshot 390 px + desktop (`QA/2026-11-30-ess-e0/`, 8 png + 4 `-v2`) dilihat pengguna sebelum commit (Q6); revisi 1–3 (saldo cuti sama, "Pengajuan saya", tab Profil) dikerjakan dulu (KUTIPAN 16:3x)
+  - [x] Bottom nav [Beranda][Absen][Pengajuan][Slip][Profil] (`PortalBottomNav`, `portalTabFor`); Beranda: banner data, absen hari ini (`TodayPanel`), saldo cuti, slip terakhir (tersembunyi sampai `payslip`), Perlu ditindaklanjuti, Perlu keputusan Anda (atasan/HR)
+  - [x] Tab Absen `/absen/kehadiran` = layar absen lama tanpa ubin yang pindah (Koreksi, Ajukan Lembur, Cuti, Approval, Layanan Mandiri, Profil)
+  - [x] Tab Pengajuan: Cuti · Koreksi · Ajukan Lembur (halaman yang ada, logika/API tidak diubah; ESS-D5) · Reimbursement & Form Administrasi "Segera" · Ubah Data (`/absen/profil?tab=data`) + daftar "Pengajuan saya" (status, terbaru dulu; revisi pengguna 16:3x)
+  - [x] Tab Slip: "Slip gaji segera hadir" (E1)
+  - [x] Tab Profil: `MobileProfilePage` + isi `/ess` (`EssPage embedded`); `/ess` → `/absen/profil` (query ikut) untuk akun tertaut karyawan, akun lain tetap halaman web
+  - [x] Saklar `essPortal` (develop true; rilis false = PWA lama utuh), `payslip`/`reimbursement`/`adminRequests` false; TM-D30 tetap (EMPLOYEE → `/absen` = Beranda portal)
+  - [~] Kabari Mat — draf dikirim ke supervisor 2026-11-30; WA dikirim supervisor setelah pengguna konfirmasi
+  - [x] Test web: `ess-portal.test.tsx` (nav, tab aktif, Beranda, Pengajuan, Slip, Profil, `/ess`), `ess-portal-off.test.tsx` (saklar mati), `employee-absen-home.test.tsx` disesuaikan; tanpa ubahan API/migrasi
+  - (tambahan 2026-11-30: kuota Codex habis) poin 5–6 dikerjakan Claude sendiri, bukan Codex
 - [ ] **E1 Slip Gaji + Kompensasi** ([payroll README](../payroll/README.md), PAY-D1–D8)
   - [ ] Skema `payroll` (periode impor, slip berversi, kompensasi) + migrasi; grant `payroll.payslip.manage`
   - [ ] Unduh tabel massal (2 sheet) → unggah → validasi semua-atau-tidak → pratinjau → terbitkan → revisi n
