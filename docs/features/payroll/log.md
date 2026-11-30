@@ -11,5 +11,15 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — Jalur Slip Gaji impor direncanakan (Oatse)
+- **Dikerjakan:** README diperbarui: jalur pertama = Slip Gaji impor per periode (E1 portal [ESS](../ess/README.md)),
+  Fase 8 hitung = lanjutan; checklist E1 baru; item Fase 8 "Slip gaji (lihat & unduh)" dialihkan ke E1. Rancangan di
+  [ESS design §4](../ess/design.md#4-slip-gaji-e1). Tanpa kode.
+- **Keputusan:** PAY-D1–D8 (grill pengguna Q1–Q5, Q9, Q15, 2026-11-30 lewat supervisor-17). D-012 ditunda sadar;
+  D-011/PROMPT §3 #6 diubah sebagian (PAY-D2); PLAN §5.5 lock → revisi berversi untuk jalur impor (PAY-D4).
+  Terbuka: PAY-OD1–OD5.
+- **Verifikasi:** dokumen saja (cek tautan & ID, lihat log ESS).
+- **Berikutnya:** jawaban PAY-OD1–OD5 → rencana implementasi E1 setelah E0.
+
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 

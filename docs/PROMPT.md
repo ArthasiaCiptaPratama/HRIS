@@ -45,7 +45,7 @@ Sesi tidak dianggap selesai sebelum langkah 5 dilakukan.
 3. **Batas modul mutlak:** modul lain hanya boleh di-import lewat `modules/<modul>/index.ts`. Tidak ada query ke tabel modul lain, termasuk lewat `include` Prisma.
 4. **FK lintas modul hanya ke modul inti** (`employee`, `organization`).
 5. **Setiap endpoint punya cek akses eksplisit** di `<modul>.policy.ts`. Default-nya **tolak**. UI yang menyembunyikan tombol bukan pengganti cek di API.
-6. **Nominal gaji hanya untuk SUPER_ADMIN.** Tidak ada endpoint, log, email, atau respons lain yang membocorkannya ke role lain.
+6. **Nominal gaji hanya untuk SUPER_ADMIN**, kecuali pengecualian yang diputus pengguna: HR_ADMIN ber-grant `labor.cost.read` untuk upah harian THL (KTR-D13) dan ber-grant `payroll.payslip.manage` untuk slip gaji impor ([PAY-D2](features/payroll/README.md#pay-d2)), masing-masing hanya di PT yang ditugaskan; karyawan melihat slipnya sendiri. Tidak ada endpoint, log, email, notifikasi, atau respons lain yang membocorkannya ke pihak lain.
 7. **Data sensitif** (NIK, NPWP, KK, rekening, alamat, gaji, selfie, dokumen) **tidak pernah** ditulis ke log, pesan error, atau email.
 8. **Semua input divalidasi dengan Zod** di batas sistem: body, query, params, env, file import, dan respons pihak luar.
 9. **Waktu absensi selalu dari server.** Jam perangkat tidak pernah dipercaya.
