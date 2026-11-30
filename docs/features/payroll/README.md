@@ -1,7 +1,7 @@
 # Payroll
 
 > **Kode prefix:** `PAY` · **Fase:** E1 Slip Gaji impor (portal [ESS](../ess/README.md)) → 8 hitung payroll · **PIC:** Oatse (E1) · **Branch:** `HRIS/Oatse/Linux-Windows` (develop) · **Saklar `FEATURES`:** `payslip` ([ESS-D8](../ess/README.md#ess-d8))
-> **Status:** Rencana — jalur pertama **Slip Gaji dari impor per periode** (PAY-D1–D12, 2026-11-30), belum ada kode. Fase 8 hitung otomatis tetap rencana lanjutan (menunggu OD-1–OD-3)
+> **Status:** Rencana — jalur pertama **Slip Gaji dari impor per periode** (PAY-D1–D12, PAY-D21–D24, 2026-11-30), belum ada kode. Fase 8 hitung otomatis tetap rencana lanjutan (menunggu OD-1–OD-3)
 
 Dua jalur, berurutan:
 1. **Slip Gaji impor (E1, PAY-D1):** gaji dihitung di luar sistem, angka per periode diunggah lewat tabel massal,
@@ -10,19 +10,24 @@ Dua jalur, berurutan:
 2. **Payroll hitung (Fase 8, D-012):** komponen & struktur gaji, BPJS, PPh 21 TER, periode hitung → review → lock →
    terbit. **Ditunda sadar** oleh PAY-D1, tidak dibatalkan; nanti mengisi slip yang sama dengan `source = CALCULATED`.
 
+**Dua jalur, satu skema ([PAY-D24](#pay-d24), keputusan pengguna 2026-11-30 17:0x WIB):** jalur impor (E1, Oatse) dan
+jalur hitung (Fase 8, PIC Mat, rancangan di branch `HRIS/Mat/Mac` `design.md`) memakai tabel `payroll` yang sama
+(`payroll_periods` mulai–akhir, `payroll_runs`, `payslips`, `payslip_items`). Untuk slip, keputusan pengguna yang
+berlaku: PDF bersandi (PAY-D5), revisi untuk jalur impor (PAY-D4); jalur hitung tetap kunci final.
+
 Nominal gaji hanya SUPER_ADMIN + pemegang grant `payroll.payslip.manage` untuk PT yang di-grant (PAY-D2) + karyawan atas slipnya sendiri.
 
-Dokumen fitur ini: **README** (status, checklist, keputusan) · [log.md](log.md). Rancangan slip impor ada di
+Dokumen fitur ini: **README** (status, checklist, keputusan) · [rumus.md](rumus.md) (semua rumus, satu tempat) · [log.md](log.md). Rancangan slip impor ada di
 [ESS design §4](../ess/design.md#4-slip-gaji-e1) (satu rancangan bersama portal). Induk: [PROGRESS](../../PROGRESS.md).
 
 ## Checklist
 
 Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditunda. Langkah baru: sub-item `(tambahan YYYY-MM-DD) alasan`.
 
-### E1 — Slip Gaji impor (jalur pertama, 2026-11-30)
+### Jalur impor E1 — Slip Gaji impor (jalur pertama, 2026-11-30)
 - [x] Rencana + keputusan PAY-D1–D8 (grill Q1–Q5, Q9, Q15; 2026-11-30) → [ESS design §4](../ess/design.md#4-slip-gaji-e1)
 - [x] Keputusan terbuka yang memblokir E1 — ✔ PAY-OD2/OD5 → PAY-D9/D10, PAY-OD1/OD4 → PAY-D11/D12 (2026-11-30); PAY-OD3 (retensi) tetap terbuka bersama OD-11, hanya memblokir produksi
-- [ ] Skema `payroll` (`payslip_periods`, `payslips`, `payslip_versions`, `payslip_imports`) + grant `payroll.payslip.manage` + migrasi
+- [ ] Skema `payroll` (`payroll_periods`, `payroll_runs`, `payslips`, `payslip_items` — PAY-D24, kompatibel rancangan Mat) + grant `payroll.payslip.manage` + migrasi
 - [ ] Policy + test matriks dulu (TDD): SA, HR ber-grant PT sendiri/lain, HR tanpa grant, HR_PERSONNEL, MANAGER, EMPLOYEE sendiri/orang lain
 - [ ] Tabel massal (2 sheet) → unggah → validasi semua-atau-tidak → pratinjau → terbitkan → Revisi n (versi lama tersimpan)
 - [ ] Layar slip karyawan (portal) + PDF bersandi DDMMYYYY (pustaka PDF berenkripsi dipilih) + audit lihat/unduh
@@ -30,7 +35,11 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 - [ ] Web admin Payroll › Slip Gaji; notifikasi terbit/revisi tanpa angka
 - [ ] Docs: codemap payroll, database, ERD, RELEASE (commit ditahan dari rilis sampai kata pengguna)
 
-### Fase 8 — Payroll hitung (lanjutan; ditunda sadar oleh PAY-D1)
+### Jalur hitung P0–P7 (PIC Mat; rancangan di `HRIS/Mat/Mac` `4cbd60f`, digabung Mat saat merge develop)
+
+Checklist paket P0–P7, `design.md`, dan `rancangan/` milik Mat **tidak disalin ke develop**; Mat yang menggabungkan
+dan menyelesaikan konflik README/log saat merge develop ↔ `HRIS/Mat/Mac`. Butir lama Fase 8 di bawah tetap sebagai
+penanda sampai digantikan checklist Mat.
 - [ ] Keputusan OD-1 (metode pajak), OD-2 (THR), OD-3 (verifikator)
 - [ ] Golden cases disusun & diverifikasi pihak luar
 - [ ] Skema + migrasi (tabel konfigurasi & struktur gaji; slip memakai tabel E1)
@@ -66,6 +75,33 @@ Isi lengkap keputusan lama di [decisions.md](../../decisions.md).
 | <a id="pay-d10"></a>PAY-D10 | **HR pemegang `payroll.payslip.manage` tidak boleh mengimpor/merevisi baris slip dirinya sendiri**: baris itu dilewati dengan pesan, SA yang mengisi (pola `canAdjustBalance`, PLAN §4.5 #1); HR tetap melihat slipnya sendiri seperti karyawan. | PAY-OD5 = a, persetujuan supervisor-17 atas nama pengguna 2026-11-30 ±15:4x WIB |
 | <a id="pay-d11"></a>PAY-D11 | **Tanggal lahir kosong → unduhan PDF ditahan** dengan pesan "Lengkapi tanggal lahir lewat Ubah data untuk mengunduh PDF"; rincian di layar tetap tampil; halaman periode admin menampilkan daftar slip tanpa tanggal lahir agar HR melengkapi. Tanpa sandi pengganti (NIP/NIK) dan tanpa PDF tanpa sandi. | PAY-OD1; KUTIPAN PENGGUNA 2026-11-30 15:5x WIB (dialog supervisor-17): "Tahan unduhan PDF (Recommended)" |
 | <a id="pay-d12"></a>PAY-D12 | **Cakupan periode:** tabel massal memuat karyawan yang **aktif kapan pun dalam bulan periode** di PT itu (masuk ≤ cut-off, keluar ≥ awal bulan); PT = PT saat cut-off. **Karyawan nonaktif** (tidak bisa login): SA/HR ber-grant mengunduh PDF bersandi slipnya untuk diserahkan (diaudit) — memenuhi PP 36/2021 Pasal 53 ayat (2). | PAY-OD4; KUTIPAN PENGGUNA 2026-11-30 15:5x WIB (dialog supervisor-17): "Ikut periode + HR unduhkan (Recommended)" |
+| <a id="pay-d21"></a>PAY-D21 | **Total bersih Kompensasi = Lembur + THR + Bonus − Potongan Absen − Cicilan Kasbon** ([rumus A5](rumus.md#a-jalur-impor-e1--berlaku)). | Q-E1a, KUTIPAN PENGGUNA 2026-11-30 16:5x WIB: "Lembur+THR+Bonus−Potongan−Kasbon (Recommended)" |
+| <a id="pay-d22"></a>PAY-D22 | **"Hari tidak hadir" di info pendukung = hari Alpha (tanpa keterangan) saja**; izin/sakit/cuti tidak dihitung (rumus A7). | Q-E1b, KUTIPAN PENGGUNA 2026-11-30 16:5x WIB: "Hanya Alpha (Recommended)" |
+| <a id="pay-d23"></a>PAY-D23 | **Rentang info pendukung & periode E1 = bulan kalender periode** (tgl 1 s.d. akhir bulan = `period_start`–`period_end`); cut-off hanya tampilan (rumus A6–A8). | Q-E1c, KUTIPAN PENGGUNA 2026-11-30 16:5x WIB: "Bulan kalender periode (Recommended)" |
+| <a id="pay-d24"></a>PAY-D24 | **Dua jalur, satu skema.** Slip **impor** (E1, Oatse) jalan sekarang sebagai jalur pertama; **hitung penuh** (Fase 8, PIC Mat) menjadi lanjutan yang mengisi tabel slip yang sama. Skema E1 mengikuti sketsa data rancangan Mat: `payroll_periods` (`period_start`/`period_end`, `kind`, + `source`, `cutoff_date`), `payroll_runs` (`IMPORT`/`CALCULATE`), `payslips` (+ `version`/`superseded_at` untuk Revisi n jalur impor), `payslip_items` (`component_code`, `group`). PAY-D1–D12 tetap; keputusan Mat dinomori ulang PAY-D13–D20 saat merge. Untuk slip berlaku PAY-D5 (PDF bersandi) dan PAY-D4 (revisi jalur impor); jalur hitung tetap kunci final (PLAN §5.5). | KUTIPAN PENGGUNA 2026-11-30 17:0x WIB (dialog bentrok payroll Mat): "Dua jalur, satu skema (Recommended)" |
+
+### Penomoran keputusan jalur hitung (Mat)
+
+Branch `HRIS/Mat/Mac` (`4cbd60f`, 2026-11-30) memakai PAY-D1–D8 dan PAY-OD1–OD2 untuk rancangan hitung, bertabrakan
+dengan nomor di develop (sudah dipakai di PLAN §8, PROGRESS, dan pesan commit). Sesuai PAY-D24, **saat branch Mat
+digabung ke develop** nomornya digeser (oleh yang menggabungkan; file di branch Mat tidak diubah dari develop):
+
+| Nomor di branch Mat | Nomor di develop | Isi singkat |
+|---|---|---|
+| PAY-D1 | PAY-D13 | THR dihitung sistem (run khusus, prorata < 12 bulan) — menjawab OD-2 untuk jalur hitung |
+| PAY-D2 | PAY-D14 | PIC Mat; kode P1 setelah izin |
+| PAY-D3 | PAY-D15 | Struktur gaji terpisah dari Upah Grade (TM-D6) |
+| PAY-D4 | PAY-D16 | Lembur = jam setara × 1/173 × upah sebulan |
+| PAY-D5 | PAY-D17 | Alpha & izin/cuti tanpa upah memotong prorata |
+| PAY-D6 | PAY-D18 | Hak cuti keluar dibayar di slip terakhir. *"Slip orang lain hanya SA"* digantikan PAY-D2 (grant `payroll.payslip.manage`) |
+| PAY-D7 | PAY-D19 | Slip web + HP + PDF server. *"PDF tanpa password tahap 1"* digantikan PAY-D5 (PDF bersandi) |
+| PAY-D8 | PAY-D20 | Periode = tanggal mulai + akhir, bawaan satu bulan kalender per PT (dipakai skema E1, PAY-D24) |
+| PAY-OD1 | PAY-OD6 | Cut-off periode payroll (bukan bulan kalender)? — sebagian dijawab: cut-off = kolom tampilan (PAY-D23) |
+| PAY-OD2 | PAY-OD7 | Pembagi potongan harian (menunggu HR) |
+
+Nomor **PAY-D13–D20** dan **PAY-OD6–OD7** dicadangkan untuk keputusan Mat (WA supervisor ke Mat 2026-11-30 15:44 WIB:
+"mulai PAY-D13"). Keputusan Q-E1a/b/c = PAY-D21–D23, dua jalur satu skema = PAY-D24; keputusan baru berikutnya mulai
+PAY-D25 / PAY-OD8.
 
 ## Keputusan terbuka
 

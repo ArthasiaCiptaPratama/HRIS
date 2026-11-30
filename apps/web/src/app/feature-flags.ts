@@ -15,6 +15,13 @@ export const FEATURES = {
   onboarding: true, // Administrasi › Penerimaan Karyawan Baru (D-045–D-048)
   archive: true, // Personal Management › Arsip, Master Data › Jenis dokumen, kelola Arsip di detail (D-054–D-058)
   selfService: true, // Akun Saya › Layanan Mandiri & Administrasi › Pengajuan Perubahan Data (D-054)
+  // Portal Karyawan (ESS-D1/D8): /absen jadi portal 5 tab (Beranda·Absen·Pengajuan·Slip·Profil), isi /ess
+  // pindah ke Profil. `false` = PWA absen lama (beranda absen TM-D30, /ess halaman web) utuh.
+  essPortal: true,
+  // Fitur portal per fase (ESS-D8): `false` = tampil "Segera" di portal sampai fasenya selesai (E1–E3).
+  payslip: false, // Slip Gaji + Kompensasi (E1, PAY-D1–D12)
+  reimbursement: false, // Reimbursement (E2, ESS-D2/D3)
+  adminRequests: false, // Form Administrasi (E3, ESS-D4/D11)
   // Personal Management › Arsip › Data Assets, Master Data › Aset & APD, tab Aset, Aset saya (ARS-D1–D6)
   assets: true,
   // Personal Management › Arsip › Riwayat Peringatan, Master Data › Jenis Pelanggaran, tab SP, SP saya

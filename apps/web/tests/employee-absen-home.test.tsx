@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES, tmOn } from "@/app/feature-flags";
 import { visibleGroups } from "@/app/navigation";
+import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
 
 vi.mock("@/lib/supabase", async () => ({
@@ -86,7 +87,13 @@ function mockBackend({
   return paths;
 }
 
-const onAbsenHome = () => screen.findByText("Menu", {}, { timeout: 15000 });
+// ESS-D1: dengan saklar `essPortal`, beranda = Beranda Portal Karyawan (nav 5 tab); tanpa saklar = beranda absen
+// lama (kartu "Menu"). Mode saklar mati diuji juga di ess-portal-off.test.tsx.
+const portal = portalOn();
+const onAbsenHome = () =>
+  portal
+    ? screen.findByRole("navigation", { name: "Menu portal" }, { timeout: 15000 })
+    : screen.findByText("Menu", {}, { timeout: 15000 });
 
 beforeEach(() => {
   authState.session = { access_token: "t", user: { id: "u" } };
@@ -127,6 +134,7 @@ describe.skipIf(!tmOn("tmAbsen"))("#102: karyawan berberanda di halaman absen", 
       await screen.findByRole("heading", { name: /Profil/ }, { timeout: 15000 }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Menu")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Menu portal" })).not.toBeInTheDocument();
   });
 
   it("atur password (tautan undangan) → setelah simpan mendarat di beranda absen", async () => {
@@ -163,6 +171,7 @@ describe.skipIf(!tmOn("tmAbsen"))("#102: karyawan berberanda di halaman absen", 
     expect(
       within(tasks).getByRole("link", { name: /1 hari Alpha belum ada surat pernyataan/ }),
     ).toHaveAttribute("href", "/absen/koreksi");
+    if (portal) return; // menu Lembur & SPL / Ubah Data portal: ess-portal.test.tsx
     if (tmOn("tmOvertime")) {
       expect(screen.getByRole("link", { name: "Lembur & SPL" })).toHaveAttribute(
         "href",
