@@ -38,6 +38,11 @@ export const APPROVAL_REQUEST_STATUS_LABELS = {
   CANCELLED: "Dibatalkan",
 } as const;
 export const APPROVAL_STEP_LABELS = { MANAGER: "Atasan", HR: "HR" } as const;
+/** TM-D47: label langkah; tingkat atasan 2–3 diberi nomor (level 0/1 = "Atasan"). Kunci unik UI = kind + level. */
+export function approvalStepLabel(step: { kind: "MANAGER" | "HR"; level: number }): string {
+  if (step.kind === "HR") return APPROVAL_STEP_LABELS.HR;
+  return step.level >= 2 ? `Atasan tingkat ${step.level}` : APPROVAL_STEP_LABELS.MANAGER;
+}
 
 /** Keputusan dari web: setujui / tolak (tolak wajib alasan; override langkah atasan wajib alasan). */
 export const approvalDecisionBodySchema = z
