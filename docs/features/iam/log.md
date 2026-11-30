@@ -11,6 +11,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — Email notifikasi di latar (backlog IAM-D2) (Oatse)
+- **Permintaan:** serah-terima supervisor-77 (KUTIPAN PENGGUNA 13:2x WIB "lanjut kerjakan 5-7", dialog 7: "Test EMP-D7 flaky, SMTP latar (grant)"); rencana + keputusan kecil disetujui supervisor atas nama pengguna.
+- **Dikerjakan:** `notify({ email: true })` mencatat email di `email_outbox` (PENDING, attempts 0, `next_attempt_at` +15 menit sebagai kunci agar cron tidak mengirim dobel) lalu mengirim SMTP di latar (`core/background.ts` `runInBackground`: `waitUntil` @vercel/functions bila ada, tidak pernah melempar; `settleBackground()` untuk test). Sukses → baris dihapus; gagal → percobaan 1 + backoff lama. Cron `email-retry` `0 2 * * *` → `*/15 * * * *` (paket Pro terverifikasi: cron `*/5` attendance-reminders sudah ter-deploy; FND-D1). `NotifyResult.emailed` dihapus (tidak dipakai pemanggil). Tanpa migrasi. Codex tidak dipakai (kuota habis), dikerjakan sendiri.
+- **Verifikasi:** ukur dengan SMTP buatan 3 dtk/email: `POST /grants` 3056 → 48 ms, `POST /grants/batch` (3 akun) 9036 → 33 ms. Test baru `grants-email-background.test.ts` (SMTP ditahan sampai respons kembali), `background.test.ts` (4), `notification.test.ts` (+2: kunci cron, latar terpotong). typecheck ✔, biome ci ✔ (1 peringatan lama), boundaries ✔, `bun run test` shared 490 / api 1662 / web 579 ✔.
+- **Catatan:** perilaku `waitUntil` di runtime Bun Vercel belum diverifikasi (dok resmi hanya Node/Edge); bila terpotong email terkirim lewat cron ≤15 menit. Isi email sekarang tersimpan sebentar di `email_outbox` untuk setiap email (bukan hanya yang gagal); tetap tanpa data sensitif (PLAN §5.6).
+- **Berikutnya:** cek log staging setelah rilis (email grant sampai; tidak ada `background task failed`).
+
 ### 2026-11-27 — Perbaikan race dialog "Atur PT" (temuan verifikasi staging gel. 41) (Oatse)
 - **Gejala:** dialog dibuka sebelum daftar PT (`/master-data`) termuat → pilihan kosong → Simpan melepas semua PT akun.
 - **Perbaikan:** web — Simpan nonaktif + "Memuat daftar perusahaan…" sampai termuat, pilihan diisi ulang dari akun setelah termuat, melepas semua PT butuh centang konfirmasi; API — `PUT /accounts/:id/companies` menolak (422) pengosongan semua PT akun yang punya penugasan kecuali `allowEmpty: true`.
