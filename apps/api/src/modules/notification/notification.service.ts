@@ -1,4 +1,5 @@
 import type { Actor } from "../../core/access/index.ts";
+import { runInBackground } from "../../core/background.ts";
 import { createLogSender, type EmailSender } from "../../core/email.ts";
 import { NotFoundError } from "../../core/errors.ts";
 import { createLogger, type Logger } from "../../core/logger.ts";
@@ -62,7 +63,7 @@ export interface NotifyInput {
 export interface NotifyResult {
   created: number;
   skippedDuplicates: number;
-  emailed: number;
+  /** Email yang dicatat di `email_outbox` dan dikirim di latar (hasil SMTP tidak ditunggu). */
   queued: number;
   failed: number;
   pushed: number;
@@ -72,6 +73,46 @@ export interface NotifyResult {
 export const MAX_EMAIL_ATTEMPTS = 5;
 function nextAttempt(now: Date, attempts: number): Date {
   return new Date(now.getTime() + (attempts <= 1 ? 30 * 60_000 : attempts * 3_600_000));
+}
+
+/** Sejak diantrekan, baris baru dianggap "sedang dikirim latar" selama 15 menit dan dilewati cron `email-retry`. */
+export const BACKGROUND_LOCK_MS = 15 * 60_000;
+
+interface QueuedEmail {
+  id: string;
+  message: { to: string; subject: string; text: string };
+}
+
+/** Kirim email yang baru diantrekan. Sukses → baris dihapus; gagal → percobaan ke-1 + backoff untuk cron. */
+async function deliverQueued(
+  sender: EmailSender,
+  logger: Logger,
+  emails: QueuedEmail[],
+  now: Date,
+): Promise<void> {
+  for (const email of emails) {
+    try {
+      await sender.send(email.message);
+    } catch (error) {
+      try {
+        await repository.markEmailRetry(email.id, {
+          attempts: 1,
+          lastError: safeError(error),
+          nextAttemptAt: nextAttempt(now, 1),
+          failed: false,
+        });
+      } catch (markError) {
+        logger.error("email outbox reschedule failed", { error: safeError(markError) });
+      }
+      continue;
+    }
+    try {
+      await repository.deleteEmail(email.id);
+    } catch (deleteError) {
+      // Baris tertinggal → cron bisa mengirim ulang sekali; dicatat supaya terlihat.
+      logger.error("email outbox cleanup failed", { error: safeError(deleteError) });
+    }
+  }
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -98,12 +139,12 @@ export async function notify(input: NotifyInput, now: Date = new Date()): Promis
   const result: NotifyResult = {
     created: 0,
     skippedDuplicates: 0,
-    emailed: 0,
     queued: 0,
     failed: 0,
     pushed: 0,
   };
   const seen = new Set<string>();
+  const outgoing: QueuedEmail[] = [];
 
   for (const recipient of input.recipients) {
     if (seen.has(recipient.accountId)) continue;
@@ -156,27 +197,32 @@ export async function notify(input: NotifyInput, now: Date = new Date()): Promis
       text: emailText(input, appUrl),
     };
     try {
-      await sender.send(message);
-      result.emailed += 1;
-    } catch (error) {
-      try {
-        await repository.enqueueEmail({
-          toEmail: message.to,
-          subject: message.subject,
-          textBody: message.text,
-          attempts: 1,
-          lastError: safeError(error),
-          nextAttemptAt: nextAttempt(now, 1),
-        });
-        result.queued += 1;
-      } catch (queueError) {
-        result.failed += 1;
-        logger.error("email outbox enqueue failed", {
-          type: input.type,
-          error: safeError(queueError),
-        });
-      }
+      // Dicatat dulu di dalam request; SMTP dikirim di latar. Kunci `nextAttemptAt` mencegah cron
+      // `email-retry` mengirim baris yang sedang dikirim latar; bila latar terpotong, cron yang mengirim.
+      const row = await repository.enqueueEmail({
+        toEmail: message.to,
+        subject: message.subject,
+        textBody: message.text,
+        attempts: 0,
+        lastError: null,
+        nextAttemptAt: new Date(now.getTime() + BACKGROUND_LOCK_MS),
+      });
+      outgoing.push({ id: row.id, message });
+      result.queued += 1;
+    } catch (queueError) {
+      result.failed += 1;
+      logger.error("email outbox enqueue failed", {
+        type: input.type,
+        error: safeError(queueError),
+      });
     }
+  }
+  if (outgoing.length > 0) {
+    runInBackground(
+      `notify-email:${input.type}`,
+      () => deliverQueued(sender, logger, outgoing, now),
+      logger,
+    );
   }
   return result;
 }

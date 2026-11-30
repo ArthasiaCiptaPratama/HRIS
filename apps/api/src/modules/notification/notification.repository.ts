@@ -53,10 +53,15 @@ export async function enqueueEmail(data: {
   subject: string;
   textBody: string;
   attempts: number;
-  lastError: string;
+  lastError: string | null;
   nextAttemptAt: Date;
 }) {
   return getPrisma().emailOutbox.create({ data: { ...data, status: "PENDING" } });
+}
+
+/** Email sudah terkirim → baris antrean tidak disimpan (outbox hanya berisi yang tertunda/gagal). */
+export async function deleteEmail(id: string) {
+  await getPrisma().emailOutbox.deleteMany({ where: { id } });
 }
 
 export async function findDueEmails(now: Date, take: number) {
