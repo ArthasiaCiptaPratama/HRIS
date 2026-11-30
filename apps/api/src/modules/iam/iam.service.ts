@@ -12,7 +12,7 @@ import {
   requiresEmployeeLink,
   usesAssignedCompanies,
 } from "@hris/shared";
-import { type Actor, isGrantActive } from "../../core/access/index.ts";
+import { type Actor, isGrantActive, visibleEmployeeIds } from "../../core/access/index.ts";
 import { listAuditLogs as listAuditLogRows, writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
@@ -30,14 +30,18 @@ import type {
   AccountDto,
   AssignCompaniesInput,
   AuditLogDto,
+  CreateGrantBatchInput,
   CreateGrantInput,
   DashboardLayoutState,
+  GrantBatchResult,
   GrantDto,
   InviteAccountInput,
   ListAccountsQuery,
   ListAuditLogsQuery,
   ListGrantsQuery,
   MeResponse,
+  RevokeGrantBatchInput,
+  RevokeGrantBatchResult,
 } from "./iam.schema.ts";
 
 // Enum Prisma memakai nama TS (EMPLOYEE_PERSONAL_READ); kode publik mengikuti PLAN §4.2.
@@ -69,14 +73,20 @@ export const PASSWORD_REAUTH_WINDOW_MS = 5 * 60 * 1000;
 // D-040: cakupan PT untuk akun yang tertaut karyawan. Data ada di modul employee, yang sudah
 // meng-import iam — jadi disuntik lewat app.ts (PLAN §3.2: iam tidak membaca tabel employee).
 export interface IamEmployeeScope {
+  /** IAM-D3: id semua karyawan (aktif/nonaktif/calon) yang lokasi kerjanya kini berpenanda Head Office. */
+  headOfficeEmployeeIds(): Promise<string[]>;
   companyOfEmployees(employeeIds: string[]): Promise<Map<string, string>>;
-  employeeIdsInCompanies(companyIds: string[]): Promise<string[]>;
+  employeeIdsInCompanies(companyIds: string[], actor: Actor): Promise<string[]>;
   /** Label karyawan untuk audit log: "Nama (nomor induk)". */
   employeeLabels(employeeIds: string[]): Promise<Map<string, string>>;
   /** ONB-D2: data karyawan calon tautan akun. */
   linkCandidates(employeeIds: string[]): Promise<Map<string, EmployeeLinkCandidate>>;
   /** ONB-D2: karyawan aktif & disetujui yang email pribadi/kerjanya sama (null = semua PT). */
-  employeesByEmail(email: string, companyIds: string[] | null): Promise<AccountLinkSuggestion[]>;
+  employeesByEmail(
+    email: string,
+    companyIds: string[] | null,
+    actor: Actor,
+  ): Promise<AccountLinkSuggestion[]>;
   /** ONB-D2 (Q1a): undangan role Karyawan = "Undang Karyawan Terdaftar" (D-045 poin 9). */
   inviteExisting(
     ctx: RequestContext,
@@ -128,6 +138,7 @@ const toTarget = (a: AccountRow, companyId: string | null = null): policy.Accoun
   isPrimarySuperAdmin: a.isPrimarySuperAdmin,
   isActive: a.isActive,
   companyId,
+  employeeId: a.employeeId,
 });
 
 /** Target lengkap dengan PT karyawan tertaut (D-040). */
@@ -157,6 +168,7 @@ export function toAccountDto(a: AccountRow, companyIds: string[] = []): AccountD
     role: a.role,
     isActive: a.isActive,
     isPrimarySuperAdmin: a.isPrimarySuperAdmin,
+    restrictHeadOffice: a.restrictHeadOffice && usesAssignedCompanies(a.role),
     employeeId: a.employeeId,
     companyIds,
     lastLoginAt: a.lastLoginAt?.toISOString() ?? null,
@@ -251,6 +263,30 @@ async function notifyGrantee(
   });
 }
 
+/** Batch: satu notifikasi per penerima berisi semua izin yang diberikan/dicabut. */
+async function notifyGranteeBatch(
+  account: { id: string; email: string },
+  type: "iam.grant_created" | "iam.grant_revoked",
+  permissions: Permission[],
+  expiresAt: Date | null,
+) {
+  if (permissions.length === 0) return;
+  if (permissions.length === 1)
+    return notifyGrantee(account, type, permissions[0] as Permission, expiresAt);
+  const labels = permissions.map((p) => `"${PERMISSION_LABELS[p]}"`).join(", ");
+  const created = type === "iam.grant_created";
+  await notify({
+    recipients: [{ accountId: account.id, email: account.email }],
+    type,
+    title: created ? "Anda mendapat izin akses baru" : "Izin akses Anda dicabut",
+    body: created
+      ? `${permissions.length} izin diberikan${expiresAt ? ` sampai ${DATE_ID.format(expiresAt)}` : ""}: ${labels}.`
+      : `${permissions.length} izin tidak berlaku lagi: ${labels}.`,
+    link: MY_ACCESS_LINK,
+    email: true,
+  });
+}
+
 /** Cron `grant-expiry` (CODEMAP §7): ingatkan pemilik grant yang kedaluwarsa dalam `withinDays` hari. */
 export async function notifyExpiringGrants(now: Date = new Date(), withinDays = 3) {
   const until = new Date(now.getTime() + withinDays * 86_400_000);
@@ -280,7 +316,16 @@ export async function notifyExpiringGrants(now: Date = new Date(), withinDays = 
 export async function loadActor(authUserId: string, now: Date = new Date()): Promise<Actor | null> {
   const account = await repository.findActiveAccountByAuthUserId(authUserId, now);
   if (!account) return null;
+  // IAM-D3: dihitung per request (D-008) → karyawan yang dipindah ke/dari lokasi HO langsung berlaku.
+  // Data karyawan milik akun sendiri tidak pernah disembunyikan (layanan diri: absen, cuti, profil).
+  const hidden =
+    account.restrictHeadOffice && usesAssignedCompanies(account.role)
+      ? new Set(
+          (await scopeSource().headOfficeEmployeeIds()).filter((id) => id !== account.employeeId),
+        )
+      : undefined;
   return {
+    ...(hidden ? { hiddenEmployeeIds: hidden } : {}),
     accountId: account.id,
     authUserId: account.authUserId,
     email: account.email,
@@ -370,9 +415,13 @@ export async function listAccounts(ctx: RequestContext, query: ListAccountsQuery
     ctx.actor.role === ROLE.HR_ADMIN
       ? {
           employeeScope: {
-            employeeIds: await scopeSource().employeeIdsInCompanies([
-              ...(ctx.actor.companyIds ?? []),
-            ]),
+            employeeIds: visibleEmployeeIds(
+              ctx.actor,
+              await scopeSource().employeeIdsInCompanies(
+                [...(ctx.actor.companyIds ?? [])],
+                ctx.actor,
+              ),
+            ),
           },
         }
       : {};
@@ -406,7 +455,10 @@ export async function getAccount(ctx: RequestContext, id: string): Promise<Accou
 /** ONB-D2: karyawan tujuan tautan — ada, dalam cakupan aktor, aktif, disetujui, belum berakun. */
 async function assertLinkableEmployee(ctx: RequestContext, employeeId: string) {
   const candidate = (await scopeSource().linkCandidates([employeeId])).get(employeeId);
-  if (!candidate || !policy.canPickEmployeeOfCompany(ctx.actor, candidate.companyId)) {
+  if (
+    !candidate ||
+    !policy.canPickEmployeeOfCompany(ctx.actor, { companyId: candidate.companyId, employeeId })
+  ) {
     throw new NotFoundError("Karyawan tidak ditemukan.");
   }
   if (!candidate.isActive || !candidate.approved) {
@@ -508,7 +560,12 @@ export async function linkAccountEmployee(
     throw new ConflictError("Akun ini sudah tertaut ke data karyawan.");
   }
   const candidate = await assertLinkableEmployee(ctx, employeeId);
-  if (!policy.canLinkEmployee(ctx.actor, toTarget(target), candidate.companyId)) {
+  if (
+    !policy.canLinkEmployee(ctx.actor, toTarget(target), {
+      companyId: candidate.companyId,
+      employeeId,
+    })
+  ) {
     throw new ForbiddenError();
   }
   try {
@@ -550,7 +607,9 @@ export async function listLinkSuggestions(
     ctx.actor.role === ROLE.SUPER_ADMIN || ctx.actor.companyIds === null
       ? null
       : [...ctx.actor.companyIds];
-  const found = await scopeSource().employeesByEmail(target.email, scope);
+  const found = (await scopeSource().employeesByEmail(target.email, scope, ctx.actor)).filter(
+    (row) => !ctx.actor.hiddenEmployeeIds?.has(row.employeeId),
+  );
   const linked = new Set(
     (await repository.findAccountsForEmployees(found.map((f) => f.employeeId))).map(
       (a) => a.employeeId,
@@ -592,6 +651,9 @@ export async function changeRole(ctx: RequestContext, id: string, newRole: Role,
     if (removedCompanies.length > 0) {
       await repository.replaceCompanyAssignments(tx, target.id, [], ctx.actor.accountId);
     }
+    // IAM-D3: "Tanpa akses karyawan Head Office" hanya bermakna untuk role HR berpenugasan PT.
+    const clearedRestrict = !usesAssignedCompanies(newRole) && target.restrictHeadOffice;
+    if (clearedRestrict) await repository.setRestrictHeadOffice(tx, target.id, false);
     await writeAudit(
       {
         ...auditBase(ctx),
@@ -603,6 +665,7 @@ export async function changeRole(ctx: RequestContext, id: string, newRole: Role,
           role: newRole,
           revokedGrants: stale.map((g) => PERMISSION_CODE[g.permission]),
           ...(removedCompanies.length > 0 ? { removedCompanyIds: removedCompanies } : {}),
+          ...(clearedRestrict ? { restrictHeadOffice: false } : {}),
         },
       },
       tx,
@@ -685,15 +748,37 @@ export async function assignCompanies(
       throw new BusinessRuleError("Perusahaan tidak ditemukan atau sudah tidak aktif.");
     }
   }
-  const { dto, changed } = await repository.withTransaction(async (tx) => {
+  const { dto, changed, restrictChanged } = await repository.withTransaction(async (tx) => {
     const target = await loadTarget(id, tx);
     if (!policy.canAssignCompanies(ctx.actor, toTarget(target))) throw new ForbiddenError();
     const before = (await repository.findCompanyAssignments([target.id], tx)).map(
       (a) => a.companyId,
     );
+    if (input.companyIds.length === 0 && before.length > 0 && !input.allowEmpty) {
+      throw new BusinessRuleError(
+        "Melepas semua perusahaan akun ini perlu konfirmasi. Muat ulang dialog dan coba lagi.",
+      );
+    }
     const same =
       before.length === input.companyIds.length &&
       input.companyIds.every((companyId) => before.includes(companyId));
+    // IAM-D3: opsi "Tanpa akses karyawan Head Office" ikut diatur di dialog Atur PT.
+    const restrict = input.restrictHeadOffice ?? target.restrictHeadOffice;
+    const restrictChanged = restrict !== target.restrictHeadOffice;
+    if (restrictChanged) {
+      await repository.setRestrictHeadOffice(tx, target.id, restrict);
+      await writeAudit(
+        {
+          ...auditBase(ctx),
+          action: "iam.account.restrict_head_office",
+          entityType: "iam.account",
+          entityId: target.id,
+          before: { restrictHeadOffice: target.restrictHeadOffice },
+          after: { restrictHeadOffice: restrict },
+        },
+        tx,
+      );
+    }
     if (!same) {
       await repository.replaceCompanyAssignments(
         tx,
@@ -713,8 +798,24 @@ export async function assignCompanies(
         tx,
       );
     }
-    return { dto: toAccountDto(target, input.companyIds), changed: !same };
+    return {
+      dto: toAccountDto({ ...target, restrictHeadOffice: restrict }, input.companyIds),
+      changed: !same,
+      restrictChanged,
+    };
   });
+  if (restrictChanged) {
+    await notify({
+      recipients: [{ accountId: dto.id, email: dto.email }],
+      type: "iam.companies_assigned",
+      title: "Cakupan akses Anda diperbarui",
+      body: dto.restrictHeadOffice
+        ? "Karyawan Head Office tidak lagi terlihat di akun Anda."
+        : "Karyawan Head Office kini terlihat di akun Anda.",
+      link: "/personal/pegawai-aktif/semua",
+      email: false,
+    });
+  }
   if (changed) {
     const codes = input.companyIds.map((companyId) => lookup.companies.get(companyId)?.code ?? "?");
     await notify({
@@ -786,7 +887,9 @@ export async function listGrants(ctx: RequestContext, query: ListGrantsQuery, no
   const { rows, total } = await repository.listGrants(
     {
       accountId: query.accountId,
+      accountIds: query.accountIds,
       permission: query.permission ? DB_PERMISSION[query.permission] : undefined,
+      permissions: query.permissions?.map((p) => DB_PERMISSION[p]),
       active: query.active,
     },
     now,
@@ -842,6 +945,137 @@ export async function createGrant(ctx: RequestContext, input: CreateGrantInput, 
   });
   await notifyGrantee(result.grantee, "iam.grant_created", input.permission, expiresAt);
   return result.dto;
+}
+
+/**
+ * IAM-D2 (batch): banyak akun × banyak izin. Validasi global (SA, masa berlaku, akun dikenal) → 4xx
+ * tanpa menulis apa pun; kombinasi dinilai sendiri-sendiri (nonaktif / tidak sesuai role / sudah aktif
+ * → dilewati, bukan error); yang sah dibuat dalam SATU transaksi + audit per grant (batchId);
+ * notifikasi digabung per penerima setelah commit. `dryRun` = pratinjau tanpa menulis.
+ */
+export async function createGrantBatch(
+  ctx: RequestContext,
+  input: CreateGrantBatchInput,
+  now = new Date(),
+): Promise<GrantBatchResult> {
+  if (!policy.canManageGrants(ctx.actor)) throw new ForbiddenError();
+  const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+  if (expiresAt && expiresAt.getTime() <= now.getTime()) {
+    throw new BusinessRuleError("Masa berlaku grant harus di masa depan.");
+  }
+  const accountIds = [...new Set(input.accountIds)];
+  const permissions = [...new Set(input.permissions)];
+  const batchId = input.dryRun ? null : crypto.randomUUID();
+  const run = async (tx: repository.IamTx) => {
+    const accounts = await repository.findAccountsForGrant(tx, accountIds);
+    if (accounts.length !== accountIds.length) throw new NotFoundError("Akun tidak ditemukan.");
+    const byId = new Map(accounts.map((a) => [a.id, a]));
+    const active = await repository.findActiveGrantsOf(tx, accountIds, now);
+    const has = new Set(active.map((g) => `${g.accountId}:${PERMISSION_CODE[g.permission]}`));
+    const items: GrantBatchResult["items"] = [];
+    const created = new Map<string, { email: string; permissions: Permission[] }>();
+    for (const accountId of accountIds) {
+      const target = byId.get(accountId) as AccountRow;
+      for (const permission of permissions) {
+        const status: GrantBatchResult["items"][number]["status"] = !target.isActive
+          ? "skipped_inactive"
+          : !policy.canGrantTo(ctx.actor, toTarget(target), permission)
+            ? "skipped_not_grantable"
+            : has.has(`${accountId}:${permission}`)
+              ? "skipped_active"
+              : "created";
+        if (status !== "created" || !batchId) {
+          items.push({ accountId, permission, status, grantId: null });
+          continue;
+        }
+        const grant = await repository.createGrant(tx, {
+          accountId,
+          permission: DB_PERMISSION[permission],
+          expiresAt,
+          reason: input.reason ?? null,
+          grantedBy: ctx.actor.accountId,
+        });
+        await writeAudit(
+          {
+            ...auditBase(ctx),
+            action: "iam.grant.create",
+            entityType: "iam.permission_grant",
+            entityId: grant.id,
+            after: { accountId, permission, expiresAt: input.expiresAt ?? null, batchId },
+            reason: input.reason ?? null,
+          },
+          tx,
+        );
+        items.push({ accountId, permission, status, grantId: grant.id });
+        const entry = created.get(accountId) ?? { email: target.email, permissions: [] };
+        entry.permissions.push(permission);
+        created.set(accountId, entry);
+      }
+    }
+    return { items, created };
+  };
+  const { items, created } = batchId
+    ? await repository.withTransaction(run)
+    : await run(repository.readClient());
+  for (const [accountId, { email, permissions: granted }] of created)
+    await notifyGranteeBatch({ id: accountId, email }, "iam.grant_created", granted, expiresAt);
+  const createdCount = items.filter((i) => i.status === "created").length;
+  return { batchId, items, created: createdCount, skipped: items.length - createdCount };
+}
+
+/** IAM-D2 (batch): cabut banyak grant; id tak dikenal → 404 tanpa mencabut apa pun; yang sudah tidak aktif dilewati. */
+export async function revokeGrantBatch(
+  ctx: RequestContext,
+  input: RevokeGrantBatchInput,
+  now = new Date(),
+): Promise<RevokeGrantBatchResult> {
+  if (!policy.canManageGrants(ctx.actor)) throw new ForbiddenError();
+  const ids = [...new Set(input.ids)];
+  const batchId = crypto.randomUUID();
+  const result = await repository.withTransaction(async (tx) => {
+    const grants = await repository.findGrantsByIds(tx, ids);
+    if (grants.length !== ids.length) throw new NotFoundError("Grant tidak ditemukan.");
+    const items: RevokeGrantBatchResult["items"] = [];
+    const revokedBy = new Map<string, Permission[]>();
+    for (const grant of grants) {
+      const permission = PERMISSION_CODE[grant.permission];
+      if (!isGrantActive(grant, now)) {
+        items.push({
+          id: grant.id,
+          accountId: grant.accountId,
+          permission,
+          status: "skipped_inactive",
+        });
+        continue;
+      }
+      await repository.revokeGrant(tx, grant.id, ctx.actor.accountId, now);
+      await writeAudit(
+        {
+          ...auditBase(ctx),
+          action: "iam.grant.revoke",
+          entityType: "iam.permission_grant",
+          entityId: grant.id,
+          before: { accountId: grant.accountId, permission },
+          after: { batchId },
+          reason: input.reason ?? null,
+        },
+        tx,
+      );
+      items.push({ id: grant.id, accountId: grant.accountId, permission, status: "revoked" });
+      revokedBy.set(grant.accountId, [...(revokedBy.get(grant.accountId) ?? []), permission]);
+    }
+    const owners = await repository.findAccountsForGrant(tx, [...revokedBy.keys()]);
+    return { items, revokedBy, owners };
+  });
+  for (const owner of result.owners)
+    await notifyGranteeBatch(
+      { id: owner.id, email: owner.email },
+      "iam.grant_revoked",
+      result.revokedBy.get(owner.id) ?? [],
+      null,
+    );
+  const revoked = result.items.filter((i) => i.status === "revoked").length;
+  return { batchId, items: result.items, revoked, skipped: result.items.length - revoked };
 }
 
 export async function revokeGrant(
@@ -1320,6 +1554,7 @@ export interface EmployeeAccountState {
   authEmail: string;
   hasLoggedIn: boolean;
   isActive: boolean;
+  restrictHeadOffice: boolean;
 }
 
 /** Status akun per karyawan (daftar penerimaan & kirim ulang). */
@@ -1330,10 +1565,11 @@ export interface EmployeeAccountState {
 export async function listOnboardingReviewers(
   companyId: string,
   now: Date = new Date(),
+  headOfficeSubject = false,
 ): Promise<{ accountId: string; email: string }[]> {
   const [admins, hrs] = await Promise.all([
     repository.listActiveSuperAdmins(),
-    repository.findOnboardingReviewerHrs(companyId, now),
+    repository.findOnboardingReviewerHrs(companyId, now, headOfficeSubject),
   ]);
   return [...admins, ...hrs].map((a) => ({ accountId: a.id, email: a.email }));
 }
@@ -1346,11 +1582,13 @@ export async function listDocumentReminderRecipients(
   companyId: string,
   sensitive: boolean,
   now: Date = new Date(),
+  headOfficeSubject = false,
 ): Promise<{ accountId: string; email: string }[]> {
   const hrs = await repository.findCompanyHrs(
     companyId,
     sensitive ? "EMPLOYEE_DOCUMENTS_READ" : null,
     now,
+    headOfficeSubject,
   );
   const rows = hrs.length > 0 ? hrs : await repository.listActiveSuperAdmins();
   return rows.map((a) => ({ accountId: a.id, email: a.email }));
@@ -1364,6 +1602,7 @@ export async function listDataChangeReviewers(
   companyId: string,
   sectionGrants: readonly Permission[],
   now: Date = new Date(),
+  headOfficeSubject = false,
 ): Promise<{ accountId: string; email: string }[]> {
   const [admins, hrs] = await Promise.all([
     repository.listActiveSuperAdmins(),
@@ -1371,6 +1610,7 @@ export async function listDataChangeReviewers(
       companyId,
       ["EMPLOYEE_CHANGES_REVIEW", ...sectionGrants.map((p) => DB_PERMISSION[p])],
       now,
+      headOfficeSubject,
     ),
   ]);
   return [...admins, ...hrs].map((a) => ({ accountId: a.id, email: a.email }));
@@ -1399,10 +1639,11 @@ export async function listApproverAccounts(): Promise<
 export async function listAssetManagers(
   companyId: string,
   now: Date = new Date(),
+  headOfficeSubject = false,
 ): Promise<{ accountId: string; email: string }[]> {
   const [admins, hrs] = await Promise.all([
     repository.listActiveSuperAdmins(),
-    repository.findCompanyHrsWithAll(companyId, ["ASSET_MANAGE"], now),
+    repository.findCompanyHrsWithAll(companyId, ["ASSET_MANAGE"], now, headOfficeSubject),
   ]);
   return [...admins, ...hrs].map((a) => ({ accountId: a.id, email: a.email }));
 }
@@ -1411,10 +1652,16 @@ export async function listAssetManagers(
 export async function listDisciplineWriters(
   companyId: string,
   now: Date = new Date(),
+  headOfficeSubject = false,
 ): Promise<{ accountId: string; email: string }[]> {
   const [admins, hrs] = await Promise.all([
     repository.listActiveSuperAdmins(),
-    repository.findCompanyHrsWithAll(companyId, ["EMPLOYEE_DISCIPLINE_WRITE"], now),
+    repository.findCompanyHrsWithAll(
+      companyId,
+      ["EMPLOYEE_DISCIPLINE_WRITE"],
+      now,
+      headOfficeSubject,
+    ),
   ]);
   return [...admins, ...hrs].map((a) => ({ accountId: a.id, email: a.email }));
 }
@@ -1429,12 +1676,18 @@ export async function getEmployeeAccountStates(
     email: row.email,
     authEmail: row.loginEmail ?? row.email,
     hasLoggedIn: row.lastLoginAt !== null,
+    restrictHeadOffice:
+      row.restrictHeadOffice && (row.role === ROLE.HR_ADMIN || row.role === ROLE.HR_PERSONNEL),
     isActive: row.isActive,
   }));
 }
 
 /** Active HR administrators assigned to a company, without a permission requirement (KTR-D13). */
-export async function listCompanyHrRecipients(companyId: string, now = new Date()) {
-  const rows = await repository.findCompanyHrs(companyId, null, now);
+export async function listCompanyHrRecipients(
+  companyId: string,
+  now = new Date(),
+  headOfficeSubject = false,
+) {
+  const rows = await repository.findCompanyHrs(companyId, null, now, headOfficeSubject);
   return rows.map((a) => ({ accountId: a.id, email: a.email }));
 }

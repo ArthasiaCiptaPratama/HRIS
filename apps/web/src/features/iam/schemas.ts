@@ -16,6 +16,8 @@ export const accountSchema = z.object({
   employeeId: z.string().nullable(),
   /** D-040: perusahaan yang ditugaskan (HR_ADMIN). */
   companyIds: z.array(z.string()),
+  /** IAM-D3: "Tanpa akses karyawan Head Office" (HR_ADMIN/HR_PERSONNEL). */
+  restrictHeadOffice: z.boolean().default(false),
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
   /** ONB-D2: akun Karyawan/Manager tanpa data karyawan tertaut. */
@@ -50,6 +52,35 @@ export const grantSchema = z.object({
   createdAt: z.string(),
 });
 export type Grant = z.infer<typeof grantSchema>;
+
+// IAM-D2: hasil grant/cabut banyak sekaligus (per kombinasi akun × izin).
+export const grantBatchResultSchema = z.object({
+  batchId: z.string().nullable(),
+  items: z.array(
+    z.object({
+      accountId: z.string(),
+      permission: permissionSchema,
+      status: z.enum(["created", "skipped_active", "skipped_not_grantable", "skipped_inactive"]),
+      grantId: z.string().nullable(),
+    }),
+  ),
+  created: z.number(),
+  skipped: z.number(),
+});
+export type GrantBatchResult = z.infer<typeof grantBatchResultSchema>;
+export const revokeGrantBatchResultSchema = z.object({
+  batchId: z.string(),
+  items: z.array(
+    z.object({
+      id: z.string(),
+      accountId: z.string(),
+      permission: permissionSchema,
+      status: z.enum(["revoked", "skipped_inactive"]),
+    }),
+  ),
+  revoked: z.number(),
+  skipped: z.number(),
+});
 
 export const auditLogSchema = z.object({
   id: z.string(),

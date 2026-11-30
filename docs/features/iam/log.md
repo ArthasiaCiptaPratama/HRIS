@@ -11,6 +11,31 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-27 — Perbaikan race dialog "Atur PT" (temuan verifikasi staging gel. 41) (Oatse)
+- **Gejala:** dialog dibuka sebelum daftar PT (`/master-data`) termuat → pilihan kosong → Simpan melepas semua PT akun.
+- **Perbaikan:** web — Simpan nonaktif + "Memuat daftar perusahaan…" sampai termuat, pilihan diisi ulang dari akun setelah termuat, melepas semua PT butuh centang konfirmasi; API — `PUT /accounts/:id/companies` menolak (422) pengosongan semua PT akun yang punya penugasan kecuali `allowEmpty: true`.
+- **Verifikasi:** test API `companies.test.ts` (+1), web `company-scope.test.tsx` (+2); verifikasi penuh sebelum commit.
+- **Persetujuan:** supervisor-af atas nama pengguna (bugfix).
+
+### 2026-11-27 — Tanpa akses karyawan Head Office (IAM-D3) (Oatse)
+- **Permintaan:** pengguna via supervisor-af ±10:2x WIB (admin site tidak melihat/mengubah karyawan HO, termasuk absensi); keputusan kecil A–D persetujuan supervisor.
+- **Skema:** migrasi `20261127033900_iam_d3_head_office_restriction` (`work_locations.is_head_office` + backfill "Kantor Head Office", `accounts.restrict_head_office`).
+- **API:** `Actor.hiddenEmployeeIds` dimuat per request di `loadActor`; `isInCompanyScope` kini wajib `employeeId`; penyaring `hiddenFilter` dipasang di daftar karyawan, direktori, absensi/lembur/cuti/approval/roster, aset, SP, onboarding, laporan, analitik, akun, export; tulis/pindah/import ke lokasi HO → 422; tutup periode → 403; penerima notifikasi HR mengecualikan akun dibatasi untuk karyawan HO. SA mengatur lewat `PUT /accounts/:id/companies` (`restrictHeadOffice`, audit `iam.account.restrict_head_office`); ganti role ke non-HR mematikannya; master lokasi kerja punya `isHeadOffice`.
+- **Web:** dialog Atur PT (centang "Tanpa akses karyawan Head Office") + badge "Tanpa Head Office"; master Lokasi kerja (centang + kolom Head Office).
+- **Pengerjaan:** inti & API SA oleh Claude; pemasangan mekanis oleh Codex sol-high (berhenti di tengah karena kuota, diff diterapkan lalu ditinjau penuh); perbaikan review: data karyawan milik akun sendiri tidak pernah disembunyikan, pengingat untuk diri sendiri tidak dilewati, sinkron atasan bagan tidak melewati karyawan HO, tutup periode ditolak walau tanpa karyawan HO.
+- **Review independen (subagen Claude):** diperbaiki — notifikasi pengajuan lembur & perubahan roster tidak lagi ke HR dibatasi untuk karyawan HO; karyawan HO tidak bisa dipilih sebagai atasan (create/update, pesan sama dengan "tidak ada"); pola/crew yang dipakai karyawan HO tidak bisa diubah/diarsipkan akun dibatasi (422). Dicatat (Backlog): akun dibatasi yang menjadi atasan langsung karyawan HO masih menerima notifikasi atasan & langkah atasannya macet sampai HR/SA mengambil alih; sinkron atasan bagan oleh akun dibatasi ikut menghitung ulang atasan karyawan HO (sengaja, konsistensi data); nama atasan HO tetap tampil pada karyawan yang terlihat; hitungan agregat master (jumlah karyawan per lokasi/jabatan/status, anggota template, pemegang pos) masih termasuk HO; tukar shift layanan diri dengan rekan HO ditolak.
+- **Keputusan:** IAM-D3.
+- **Verifikasi:** lihat laporan akhir sesi (typecheck, biome, boundaries, test shared/api/web, `head-office-restriction.test.ts` 16 test termasuk kinerja ±100 karyawan HO).
+- **Berikutnya:** rilis staging + set opsi akun admin.site (kata pengguna, oleh supervisor).
+
+### 2026-11-27 — Grant & cabut banyak sekaligus (IAM-D2) (Oatse)
+- **Permintaan:** pengguna via supervisor (26 Nov 17:4x, "Setuju dialog ini"; "Cabut terpilih" ikut sekarang).
+- **API:** `POST /iam/grants/batch` (akun × izin, `dryRun`, status per kombinasi `created`/`skipped_active`/`skipped_not_grantable`/`skipped_inactive`), `POST /iam/grants/revoke-batch`; satu transaksi, audit per grant + `batchId`, notifikasi digabung per penerima; filter `GET /grants?accountIds=&permissions=` (dipisah koma).
+- **Web:** `components/grant-batch-dialog.tsx` (pilih akun + filter PT + "Semua HR Admin/Manager", izin dengan peringatan role, berlaku sampai + alasan untuk semua, pratinjau server, tabel hasil); halaman Grant izin: kolom centang, filter akun & izin, "Cabut terpilih" + dialog konfirmasi + alasan.
+- **Keputusan:** IAM-D2.
+- **Verifikasi:** `tests/integration/iam/grants-batch.test.ts` (campuran, pratinjau tak menulis, audit + notifikasi, 400/401/403/404/422, atomik, batas 50 akun/15 izin, revoke batch); web `tests/grants-batch.test.tsx` 3 test; verifikasi penuh + screenshot `QA/2026-11-26-ux-kontrak/grant-*`.
+- **Berikutnya:** rilis staging (butuh kata pengguna).
+
 ### 2026-10-28 — Reset sandi Auth akun QA `hr.arthasia` di staging (Oatse, sesi HRIS-mobile)
 - **Dikerjakan:** login `hr.arthasia@gmail.com` ditolak di web staging (temuan supervisor; akun aktif, terkonfirmasi, tidak dibanned). Atas kutipan pengguna 16:13 WIB "reset sandi hr.arthasia di staging ke …" (sandi tidak dicatat di repo), 16:14 WIB sandi Auth diganti lewat Supabase Auth Admin API `updateUserById` (service role dari `.env` lokal, tidak dicetak) di project staging `iwgzuwcxsxnbjibhbqgh`.
 - **Keputusan:** —

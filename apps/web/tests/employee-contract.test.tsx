@@ -1,10 +1,11 @@
-import { evaluateThlAttendance, THL_STATUS_LABELS, type ThlStatus } from "@hris/shared";
+import { evaluateThlAttendance, type ThlStatus } from "@hris/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FEATURES } from "@/app/feature-flags";
 import { EmploymentContractDialog } from "@/features/employee/components/employment-contract-dialog";
 import {
   EmployeeContractHistory,
@@ -204,21 +205,42 @@ describe("Kepegawaian kontrak K1", () => {
     expect(remaining()).toHaveAttribute("data-tone", "ok");
     expect(screen.getByText("Masa kerja tahap ini")).toBeVisible();
     expect(screen.getByRole("progressbar", { name: "Total masa PKWT" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Perpanjang ke PKWT 2" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Perpanjang ke PKWT 2" })).toHaveAttribute(
       "data-variant",
       "brand",
     );
-    expect(screen.getByRole("button", { name: "Jadikan Karyawan Tetap" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Jadikan Karyawan Tetap" })).toBeVisible();
     // Riwayat kontrak tidak diduplikasi di kartu (hanya di tab Riwayat).
     expect(screen.queryByRole("region", { name: "Riwayat kontrak" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Akhiri kontrak" })).not.toBeInTheDocument();
+    // Menu dropdown modal menyembunyikan sisa halaman dari pembaca layar → cek tautan dulu.
+    expect(screen.getByRole("link", { name: "Perpanjang ke PKWT 2" })).toHaveAttribute(
+      "href",
+      "/personal/ubah-status?pegawai=e1&aksi=perpanjang&kembali=%2F",
+    );
     expect(await menuItems()).toEqual(["Koreksi data kontrak", "Akhiri kontrak"]);
     expect(screen.getByRole("menuitem", { name: "Akhiri kontrak" })).toHaveAttribute(
       "data-variant",
       "destructive",
     );
-    await userEvent.click(screen.getByRole("menuitem", { name: "Akhiri kontrak" }));
-    expect(await screen.findByText(/akun login ikut nonaktif/)).toBeVisible();
+    // KTR-D14: aksi status membuka halaman Ubah Status (aksi + kembali terisi); koreksi tetap dialog.
+    expect(screen.getByRole("menuitem", { name: "Akhiri kontrak" })).toHaveAttribute(
+      "href",
+      "/personal/ubah-status?pegawai=e1&aksi=akhiri&kembali=%2F",
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Koreksi data kontrak" }));
+    expect(await screen.findByRole("heading", { name: "Koreksi data kontrak" })).toBeVisible();
+  });
+  it("KTR-D14 fallback: saklar Ubah Status mati → aksi tetap membuka dialog", async () => {
+    (FEATURES as { changeStatus: boolean }).changeStatus = false;
+    try {
+      await card();
+      expect(screen.queryByRole("link", { name: "Perpanjang ke PKWT 2" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Perpanjang ke PKWT 2" }));
+      expect(await screen.findByRole("heading", { name: "Perpanjang kontrak" })).toBeVisible();
+    } finally {
+      (FEATURES as { changeStatus: boolean }).changeStatus = true;
+    }
   });
   it("tautan Riwayat kontrak (n) memanggil onOpenHistory", async () => {
     response = data({});
@@ -236,9 +258,9 @@ describe("Kepegawaian kontrak K1", () => {
     expect(
       screen.getByText("Batas PKWT tercapai: jadikan Karyawan Tetap atau akhiri kontrak."),
     ).toBeVisible();
-    expect(screen.queryByRole("button", { name: /PKWTT/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Perpanjang/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Jadikan Karyawan Tetap" })).toHaveAttribute(
+    expect(screen.queryByRole("link", { name: /PKWTT/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Perpanjang/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Jadikan Karyawan Tetap" })).toHaveAttribute(
       "data-variant",
       "brand",
     );
@@ -247,7 +269,7 @@ describe("Kepegawaian kontrak K1", () => {
     await card("PKWT", { contracts: [{ ...contract, endDate: "2026-11-20" }] });
     expect(remaining()).toHaveTextContent("Sisa kontrak: Kontrak lewat 5 hari");
     expect(remaining()).toHaveAttribute("data-tone", "expired");
-    expect(screen.getByRole("button", { name: /Perpanjang/ })).toBeEnabled();
+    expect(screen.getByRole("link", { name: /Perpanjang/ })).toBeEnabled();
   });
   it.each(["2026-12-20", "2026-11-20"])(
     "Masa Percobaan %s: lulus dan tidak lulus",
@@ -257,7 +279,7 @@ describe("Kepegawaian kontrak K1", () => {
           { ...contract, kind: "PROBATION", sequence: null, startDate: "2026-10-01", endDate },
         ],
       });
-      expect(screen.getByRole("button", { name: "Lulus → Permanen" })).toBeVisible();
+      expect(screen.getByRole("link", { name: "Lulus → Permanen" })).toBeVisible();
       expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
       if (endDate < "2026-11-25") expect(remaining()).toHaveTextContent(/Masa percobaan lewat/);
       else expect(remaining()).toHaveTextContent("Sisa masa percobaan: 25 hari lagi");
@@ -275,7 +297,9 @@ describe("Kepegawaian kontrak K1", () => {
     expect(screen.getByText("Masa kerja di perusahaan")).toBeVisible();
     expect(screen.getByText("Masa kerja PKWTT")).toBeVisible();
     expect(screen.getByText(/6 th 10 bln/)).toBeVisible();
-    expect(screen.getByText(/0 th 10 bln/)).toBeVisible();
+    // Bagian nol tidak ditulis: "10 bln", bukan "0 th 10 bln" (2026-11-26).
+    expect(screen.getByText("10 bln")).toBeVisible();
+    expect(screen.queryByText(/0 th/)).not.toBeInTheDocument();
     // Kontrak lama hanya di tab Riwayat; tanpa aksi kontrak untuk Karyawan Tetap.
     expect(screen.queryByText("Dijadikan Karyawan Tetap")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -283,7 +307,7 @@ describe("Kepegawaian kontrak K1", () => {
   it.each(["PKWT", "PROBATION"] as const)("data lama %s: tahap belum diisi", async (category) => {
     await card(category, { contracts: [] });
     expect(screen.getByText("Tahap belum diisi")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Isi tahap kontrak" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Isi tahap kontrak" })).toBeVisible();
     expect(
       screen.getByText(
         category === "PKWT"
@@ -295,7 +319,7 @@ describe("Kepegawaian kontrak K1", () => {
   it("THL: pengangkatan tanpa tahap", async () => {
     await card("DAILY_WORKER", { contracts: [] });
     expect(screen.getByText("Harian Lepas (THL)")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Jadikan Karyawan Tetap" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Jadikan Karyawan Tetap" })).toBeVisible();
     expect(screen.queryByText("Tahap belum diisi")).not.toBeInTheDocument();
   });
   it.each(["INTERNSHIP", "OUTSOURCING", "VENDOR"] as const)(
@@ -557,16 +581,38 @@ describe("K4 THL", () => {
     "kartu %s: tiga bulan penuh dan bulan berjalan",
     async (status) => {
       await card("DAILY_WORKER", { contracts: [], tier: "THL", thl: thl(status) });
-      expect(screen.getByText(THL_STATUS_LABELS[status])).toBeVisible();
-      for (const month of ["Agu 2026", "Sep 2026", "Okt 2026"])
-        expect(screen.getByText(month)).toBeVisible();
-      expect(screen.getByText("2 menunggu persetujuan")).toBeVisible();
-      expect(screen.getByText(/Bulan berjalan.*Nov 2026/)).toBeVisible();
+      // Chip: status + n/3 bulan (kartu THL disetujui pengguna 2026-11-26).
+      const chip = document.querySelector("[data-status]") as HTMLElement;
+      expect(chip).toHaveAttribute("data-status", status);
+      expect(chip).toHaveTextContent(
+        {
+          REQUIRED: "Wajib diangkat PKWTT · 3/3 bulan",
+          APPROACHING: "Mendekati batas · 2/3 bulan",
+          NONE: "0/3 bulan",
+        }[status],
+      );
+      expect(screen.getByText(/Diangkat PKWTT bila hadir ≥ 21 hari/)).toBeVisible();
+      const boxes = within(screen.getByRole("region", { name: "Kehadiran" })).getAllByRole(
+        "listitem",
+      );
+      const counts = { REQUIRED: [22, 22, 22], APPROACHING: [14, 21, 22], NONE: [10, 10, 10] };
+      expect(boxes.map((box) => box.getAttribute("aria-label"))).toEqual([
+        `Agu 2026: ${counts[status][0]} hari hadir`,
+        `Sep 2026: ${counts[status][1]} hari hadir`,
+        `Okt 2026: ${counts[status][2]} hari hadir`,
+        "Nov 2026 (berjalan): 0 hari hadir",
+      ]);
+      expect(within(boxes[2] as HTMLElement).getByText("+2 tunggu")).toBeVisible();
+      expect(within(boxes[3] as HTMLElement).getByText("berjalan")).toBeVisible();
+      // Progres bulan berjalan (kutipan pengguna 16:2x WIB).
+      expect(within(boxes[3] as HTMLElement).getByText("21 lagi ke 21")).toBeVisible();
+      expect(boxes[3]).toHaveClass("border-dashed");
       expect(screen.getByText("Rp 150.000")).toBeVisible();
+      expect(screen.getByText("Masa kerja")).toBeVisible();
+      expect(screen.getByText("6 th 10 bln")).toBeVisible();
       if (status === "REQUIRED") {
-        expect(screen.getByText(/PP 35\/2021 Ps. 10/)).toBeVisible();
         // Opsi A: aksi utama tetap warna brand; urgensi lewat badge merah "Wajib diangkat PKWTT".
-        expect(screen.getByRole("button", { name: "Jadikan Karyawan Tetap" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Jadikan Karyawan Tetap" })).toHaveAttribute(
           "data-variant",
           "brand",
         );
@@ -578,7 +624,24 @@ describe("K4 THL", () => {
     expect(screen.queryByText(/Upah harian/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Rp /)).not.toBeInTheDocument();
     expect(screen.queryByText(/tersembunyi/i)).not.toBeInTheDocument();
-    expect(screen.getByText("Mendekati batas")).toBeVisible();
+    expect(screen.getByText("Mendekati batas · 2/3 bulan")).toBeVisible();
+  });
+  it("bulan sebelum tanggal masuk tampil – dan tidak dinilai; riwayat upah lewat popover", async () => {
+    await card("DAILY_WORKER", {
+      contracts: [],
+      tier: "THL",
+      joinDate: "2026-09-20",
+      thl: thl("REQUIRED"),
+    });
+    const boxes = within(screen.getByRole("region", { name: "Kehadiran" })).getAllByRole(
+      "listitem",
+    );
+    expect(boxes[0]).toHaveAttribute("aria-label", "Agu 2026: sebelum tanggal masuk");
+    expect(within(boxes[0] as HTMLElement).getByText("–")).toBeVisible();
+    expect(boxes[1]).toHaveAttribute("aria-label", "Sep 2026: 22 hari hadir");
+    await userEvent.click(screen.getByRole("button", { name: "Riwayat →" }));
+    expect(await screen.findByText("Riwayat upah harian")).toBeVisible();
+    expect(screen.getByText("Penetapan")).toBeVisible();
   });
   it("dialog memvalidasi, PUT upah, lalu menyegarkan kartu", async () => {
     await card("DAILY_WORKER", { contracts: [], tier: "THL", thl: thl() });
