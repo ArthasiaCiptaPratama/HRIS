@@ -91,7 +91,7 @@ template otomatis dulu (ESS-OD1).
   pustaka lain atau fork; dipilih di rencana E1 setelah cek registry npm (versi, lisensi, umur ≥ 2 minggu).
 - **(dicek)** `apps/web/package.json`: `read-excel-file` 9.3.10 untuk membaca Excel di web.
 - **(dicek)** Mesin approval: mode `PARALLEL` / `SINGLE`, langkah `MANAGER` / `HR` (`apps/api/prisma/schema/approval.prisma`);
-  belum ada mode berurutan → ESS-OD5.
+  belum ada mode berurutan → ESS-D10.
 - **(dicek)** Data kepala slip yang sudah ada: `employees` (NIP, nama, PT, jabatan, unit, grade/level),
   `employee_personal.birth_date/ptkp_status/npwp_number`, `employee_bank_accounts`. Belum ada: cut-off, nominal.
 - **(dicek)** Template pengguna dibaca dari `xl/sharedStrings.xml` + `xl/worksheets/sheet1.xml` (rumus D21, H21, H23 di §4.1 design).
@@ -100,4 +100,4 @@ template otomatis dulu (ESS-OD1).
 
 **(belum diverifikasi)** — agy: slip memuat data pribadi keuangan; praktik baik = PDF bersandi atau portal
 terautentikasi. Rancangan: akses login + audit + PDF bersandi + tanpa kirim email/WA (PAY-D5); bukti reimburse di bucket
-private (ESS-OD3); masa simpan ikut OD-11 (ESS-OD4, PAY-OD3).
+private (ESS-D9); masa simpan ikut OD-11 (ESS-OD4, PAY-OD3).

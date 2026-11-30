@@ -10,7 +10,7 @@
 | Pemilik       | Oatse                                                                      |
 | Repo          | https://github.com/ArthasiaCiptaPratama/HRIS.git                           |
 | Branch kerja  | `HRIS/Oatse/Linux-Windows`                                                 |
-| Dasar         | Sesi grill 2026-09-25 (keputusan D-001 s.d. D-022), revisi 2026-09-28 (D-023 s.d. D-034), 2026-09-29 (D-035 s.d. D-037), 2026-09-30 (D-038 s.d. D-042), 2026-10-01 (D-043 s.d. D-049), 2026-10-02 (D-050), 2026-10-05 (D-051 s.d. D-058); keputusan berprefix fitur sesudahnya di §8 (terbaru: ESS-D1–D7 + PAY-D1–D8, 2026-11-30), 2026-10-07 (D-059), 2026-10-08 (D-060, D-061), 2026-10-09 (D-062 s.d. D-064) |
+| Dasar         | Sesi grill 2026-09-25 (keputusan D-001 s.d. D-022), revisi 2026-09-28 (D-023 s.d. D-034), 2026-09-29 (D-035 s.d. D-037), 2026-09-30 (D-038 s.d. D-042), 2026-10-01 (D-043 s.d. D-049), 2026-10-02 (D-050), 2026-10-05 (D-051 s.d. D-058); keputusan berprefix fitur sesudahnya di §8 (terbaru: ESS-D1–D10 + PAY-D1–D10, 2026-11-30), 2026-10-07 (D-059), 2026-10-08 (D-060, D-061), 2026-10-09 (D-062 s.d. D-064) |
 | File terkait  | [CODEMAP](./CODEMAP.md) · [PROGRESS](./PROGRESS.md) · [PROMPT](./PROMPT.md) |
 
 ---
@@ -658,6 +658,11 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [PAY-D6](features/payroll/README.md#pay-d6) | Kompensasi (lembur, THR, bonus, potongan absen, cicilan kasbon) = sheet kedua impor, total bersih sendiri, THP tetap | [PAY](features/payroll/README.md) |
 | [PAY-D7](features/payroll/README.md#pay-d7) | File impor = tabel massal dari sistem; validasi semua-atau-tidak; total & THP dihitung sistem | [PAY](features/payroll/README.md) |
 | [PAY-D8](features/payroll/README.md#pay-d8) | Template pengguna = tampilan slip (layar + PDF); kepala dibekukan saat terbit | [PAY](features/payroll/README.md) |
+| [ESS-D8](features/ess/README.md#ess-d8) | Saklar portal: `essPortal`, `payslip`, `reimbursement`, `adminRequests`; `selfService` tetap untuk admin ubah data | [ESS](features/ess/README.md) |
+| [ESS-D9](features/ess/README.md#ess-d9) | Bukti reimbursement & lampiran form di bucket private baru `ess-attachments` | [ESS](features/ess/README.md) |
+| [ESS-D10](features/ess/README.md#ess-d10) | Reimbursement memakai approval `PARALLEL` yang ada + tanda "menunggu atasan" | [ESS](features/ess/README.md) |
+| [PAY-D9](features/payroll/README.md#pay-d9) | PDF slip dibuat saat diunduh dari versi beku, tidak disimpan | [PAY](features/payroll/README.md) |
+| [PAY-D10](features/payroll/README.md#pay-d10) | HR ber-grant slip tidak mengimpor/merevisi baris slip dirinya; SA yang mengisi | [PAY](features/payroll/README.md) |
 
 ## 9. Keputusan Terbuka
 

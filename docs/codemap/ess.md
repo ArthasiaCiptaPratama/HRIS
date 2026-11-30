@@ -9,7 +9,7 @@
 | `apps/web/src/features/ess/` | shell portal + bottom nav (Beranda/Absen/Pengajuan/Slip/Profil), Beranda, hub Pengajuan, tab Slip (E1), Profil (isi `pages/ess-page.tsx` lama) |
 | `apps/web/src/app/router.tsx` | rute `/absen/*` disusun ulang (index = Beranda; layar absen `/absen/kehadiran`, usulan); `/ess` → `/absen/profil`; alamat lama dialihkan |
 | `apps/web/src/features/time-management/` | **tetap** (halaman absen, cuti, koreksi, lembur milik Mat dipasang ke portal, tidak dipindah; ESS-D5) |
-| `apps/web/src/app/feature-flags.ts` | saklar baru (ESS-OD2, usulan `essPortal`, `reimbursement`, `adminRequests`; `payslip` di payroll) |
+| `apps/web/src/app/feature-flags.ts` | saklar baru (ESS-D8: `essPortal`, `reimbursement`, `adminRequests`; `payslip` di payroll) |
 | `apps/web/src/features/request/` | admin antrean reimbursement & form administrasi + master kategori/jenis (E2–E3) |
 
 Yang ada sekarang (dasar E0): `apps/web/src/features/ess/pages/ess-page.tsx` (Layanan Mandiri `/ess`, saklar `selfService`, D-054), PWA `/absen` di `router.tsx` (`tmAccess.punch`, `pages.mobileShell`), beranda absen TM-D30.
@@ -36,4 +36,4 @@ Yang ada sekarang (dasar E0): `apps/web/src/features/ess/pages/ess-page.tsx` (La
 | `admin_request_types` | jenis form administrasi (bawaan: SKK, Permintaan Dokumen, Lainnya) |
 | `admin_requests` | karyawan, PT, jenis, keperluan, lampiran, status, penangan, dokumen balasan, alasan tolak |
 
-Approval: nilai enum `ApprovalSubjectType.REIMBURSEMENT` (skema `approval`). Storage: bucket private usulan `ess-attachments` (ESS-OD3).
+Approval: nilai enum `ApprovalSubjectType.REIMBURSEMENT` (skema `approval`). Storage: bucket private usulan `ess-attachments` (ESS-D9).

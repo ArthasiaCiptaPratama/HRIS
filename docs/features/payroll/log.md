@@ -11,6 +11,12 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — PAY-OD2/OD5 terjawab (Oatse)
+- **Keputusan:** PAY-D9 (PDF dibuat saat unduh dari versi beku, tidak disimpan), PAY-D10 (HR ber-grant tidak
+  mengimpor/merevisi baris slip dirinya; SA yang mengisi) — persetujuan supervisor-17 atas nama pengguna ±15:4x WIB.
+  Sisa: PAY-OD1, PAY-OD4 (ke pengguna), PAY-OD3 (retensi, OD-11).
+- **Verifikasi:** dokumen saja.
+
 ### 2026-11-30 — Jalur Slip Gaji impor direncanakan (Oatse)
 - **Dikerjakan:** README diperbarui: jalur pertama = Slip Gaji impor per periode (E1 portal [ESS](../ess/README.md)),
   Fase 8 hitung = lanjutan; checklist E1 baru; item Fase 8 "Slip gaji (lihat & unduh)" dialihkan ke E1. Rancangan di

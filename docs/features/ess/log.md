@@ -11,6 +11,16 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — OD teknis terjawab (Oatse)
+- **Dikerjakan:** keputusan dicatat di README ESS & payroll, PLAN §8, PROGRESS; rujukan OD di design/codemap/research
+  diganti ID keputusan; PROGRESS Fokus & baris iam: gel. 43 ✔ staging (bukan lagi "sedang dirilis").
+- **Keputusan:** persetujuan supervisor-17 atas nama pengguna ±15:4x WIB — ESS-OD2 → ESS-D8 (empat saklar),
+  ESS-OD3 → ESS-D9 (`ess-attachments`), ESS-OD5 → ESS-D10 (`PARALLEL`), PAY-OD2 → PAY-D9 (PDF saat unduh),
+  PAY-OD5 → PAY-D10 (baris diri sendiri ditolak). Tetap terbuka: ESS-OD1, PAY-OD1, PAY-OD4 (ke pengguna); ESS-OD4,
+  PAY-OD3 (retensi, bersama OD-11). Docs pertama: `5b2518a` (CI 46376970034 ✔).
+- **Verifikasi:** cek tautan relatif + anchor (lihat laporan).
+- **Berikutnya:** rencana E0 + mockup nav (KUTIPAN PENGGUNA 15:2x "lanjut E0 setelah docs selesai").
+
 ### 2026-11-30 — Rencana ESS + Slip Gaji (dokumen saja) (Oatse)
 - **Dikerjakan:** sesi HRIS dari handoff `.handoff/2026-11-30-1500-supervisor-ke-HRIS-rencana-ess-slip-gaji.md`
   (rencana docs disetujui supervisor-17 atas nama pengguna ±15:10 WIB). Orientasi (PROGRESS, PLAN §1/§4/§5.5/§7/§8,

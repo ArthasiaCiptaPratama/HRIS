@@ -1,7 +1,7 @@
 # Payroll
 
-> **Kode prefix:** `PAY` · **Fase:** E1 Slip Gaji impor (portal [ESS](../ess/README.md)) → 8 hitung payroll · **PIC:** Oatse (E1) · **Branch:** `HRIS/Oatse/Linux-Windows` (develop) · **Saklar `FEATURES`:** usulan `payslip` ([ESS-OD2](../ess/README.md#ess-od2))
-> **Status:** Rencana — jalur pertama **Slip Gaji dari impor per periode** (PAY-D1–D8, 2026-11-30), belum ada kode. Fase 8 hitung otomatis tetap rencana lanjutan (menunggu OD-1–OD-3)
+> **Kode prefix:** `PAY` · **Fase:** E1 Slip Gaji impor (portal [ESS](../ess/README.md)) → 8 hitung payroll · **PIC:** Oatse (E1) · **Branch:** `HRIS/Oatse/Linux-Windows` (develop) · **Saklar `FEATURES`:** `payslip` ([ESS-D8](../ess/README.md#ess-d8))
+> **Status:** Rencana — jalur pertama **Slip Gaji dari impor per periode** (PAY-D1–D10, 2026-11-30), belum ada kode. Fase 8 hitung otomatis tetap rencana lanjutan (menunggu OD-1–OD-3)
 
 Dua jalur, berurutan:
 1. **Slip Gaji impor (E1, PAY-D1):** gaji dihitung di luar sistem, angka per periode diunggah lewat tabel massal,
@@ -21,7 +21,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 
 ### E1 — Slip Gaji impor (jalur pertama, 2026-11-30)
 - [x] Rencana + keputusan PAY-D1–D8 (grill Q1–Q5, Q9, Q15; 2026-11-30) → [ESS design §4](../ess/design.md#4-slip-gaji-e1)
-- [ ] Keputusan terbuka PAY-OD1–OD5 dijawab
+- [~] Keputusan terbuka — ✔ PAY-OD2/OD5 → PAY-D9/D10 (2026-11-30); sisa PAY-OD1, PAY-OD4 (ke pengguna), PAY-OD3 (retensi, bersama OD-11)
 - [ ] Skema `payroll` (`payslip_periods`, `payslips`, `payslip_versions`, `payslip_imports`) + grant `payroll.payslip.manage` + migrasi
 - [ ] Policy + test matriks dulu (TDD): SA, HR ber-grant PT sendiri/lain, HR tanpa grant, HR_PERSONNEL, MANAGER, EMPLOYEE sendiri/orang lain
 - [ ] Tabel massal (2 sheet) → unggah → validasi semua-atau-tidak → pratinjau → terbitkan → Revisi n (versi lama tersimpan)
@@ -62,6 +62,8 @@ Isi lengkap keputusan lama di [decisions.md](../../decisions.md).
 | <a id="pay-d6"></a>PAY-D6 | **Kompensasi ikut file impor periode:** sheet kedua (Lembur, THR, Bonus, Potongan Absen, Cicilan Kasbon), terbit bersama slip dengan **total bersih sendiri**; info pendukung otomatis tanpa rupiah (jam lembur disetujui, hari tidak hadir periode itu). **THP slip tidak berubah.** KUTIPAN PENGGUNA: "lembur, THR, bonus, potongan absen, cicilan kasbon nanti masuk ke ESS kategori Kompensasi". | Pengguna Q9 "Ikut file impor periode (Recommended)" |
 | <a id="pay-d7"></a>PAY-D7 | **File impor = tabel massal dibuat sistem:** semua karyawan aktif PT (NIP + nama terisi); sheet "Slip" 12 kolom, sheet "Kompensasi" 5 kolom. Validasi **semua-atau-tidak**: NIP dikenal dan ada di PT itu, angka ≥ 0, sel kosong = 0. Total & THP dihitung sistem. | Pengguna Q15 "Tabel massal dari sistem (Recommended)" |
 | <a id="pay-d8"></a>PAY-D8 | **Template pengguna (`Template_Kosong_Slip_Gaji.xlsx`) = tampilan slip** di layar dan PDF (kepala CONFIDENTIAL, Payroll CutOff, ID/Name, Job Position, Organization, Grade/Level, PTKP, NPWP, Bank; Earnings/Deduction/THP; Benefits* + catatan). Kepala dibekukan ke versi slip saat terbit. | Pengguna Q15 (bagian "template dipakai sebagai tampilan slip"); permintaan awal 30 Nov |
+| <a id="pay-d9"></a>PAY-D9 | **PDF slip dibuat saat diunduh** dari versi slip yang beku (hasil identik), **tidak disimpan** di storage; sandi = tanggal lahir terkini. | PAY-OD2, persetujuan supervisor-17 atas nama pengguna 2026-11-30 ±15:4x WIB |
+| <a id="pay-d10"></a>PAY-D10 | **HR pemegang `payroll.payslip.manage` tidak boleh mengimpor/merevisi baris slip dirinya sendiri**: baris itu dilewati dengan pesan, SA yang mengisi (pola `canAdjustBalance`, PLAN §4.5 #1); HR tetap melihat slipnya sendiri seperti karyawan. | PAY-OD5 = a, persetujuan supervisor-17 atas nama pengguna 2026-11-30 ±15:4x WIB |
 
 ## Keputusan terbuka
 
@@ -72,10 +74,10 @@ Isi lengkap keputusan lama di [decisions.md](../../decisions.md).
 | Kode | Pertanyaan | Rekomendasi | Memblokir | Status |
 |---|---|---|---|---|
 | <a id="pay-od1"></a>PAY-OD1 | Sandi PDF bila **tanggal lahir kosong** | **Unduh PDF ditahan** dengan pesan "Lengkapi tanggal lahir lewat Ubah data untuk mengunduh PDF"; rincian di layar tetap tampil; daftar "slip tanpa tanggal lahir" di halaman periode admin agar HR melengkapi. Alternatif ditolak: NIP (diketahui banyak orang), NIK (data sensitif lain), tanpa sandi (melanggar PAY-D5) | E1 | Menunggu |
-| <a id="pay-od2"></a>PAY-OD2 | PDF **dibuat saat unduh** atau **disimpan** di storage saat terbit | **Dibuat saat unduh** dari versi slip (data beku → hasil sama), tidak ada file slip mengendap di storage; sandi selalu tanggal lahir terkini. Simpan file hanya bila nanti perlu arsip PDF identik | E1 | Menunggu |
+| <a id="pay-od2"></a>PAY-OD2 | PDF **dibuat saat unduh** atau **disimpan** di storage saat terbit | **Dibuat saat unduh** dari versi slip (data beku → hasil sama), tidak ada file slip mengendap di storage; sandi selalu tanggal lahir terkini. Simpan file hanya bila nanti perlu arsip PDF identik | E1 | **terjawab → [PAY-D9](#pay-d9)** (2026-11-30) |
 | <a id="pay-od3"></a>PAY-OD3 | **Masa simpan** slip/versi & audit lihat/unduh | Slip & versi **10 tahun** (dokumen dasar pembukuan/pajak, UU KUP Pasal 28 ayat (11) — **belum diverifikasi**), audit ikut kebijakan audit yang ada; dikunci bersama [OD-11](../../decisions.md#od-11) | Rilis produksi E1 | Menunggu |
 | <a id="pay-od4"></a>PAY-OD4 | Karyawan **keluar/masuk/pindah PT di tengah periode**: masuk tabel massal yang mana? Karyawan nonaktif (tidak bisa login, PLAN §4.5 #2) mendapat slip terakhirnya bagaimana? | Tabel massal = karyawan yang **aktif kapan pun dalam bulan periode** di PT itu (masuk ≤ cut-off, keluar ≥ awal bulan); PT = PT saat cut-off. Karyawan nonaktif: HR ber-grant/SA bisa **unduh PDF bersandi** slipnya untuk diserahkan (diaudit) | E1 | Menunggu |
-| <a id="pay-od5"></a>PAY-OD5 | Pemegang grant (HR) **mengimpor/merevisi baris slip dirinya sendiri** | **Ditolak** untuk HR (baris diri sendiri dilewati dengan pesan; SA yang mengisi), pola `canAdjustBalance` cuti & PLAN §4.5 #1; HR tetap melihat slipnya sendiri seperti karyawan lain | E1 | Menunggu |
+| <a id="pay-od5"></a>PAY-OD5 | Pemegang grant (HR) **mengimpor/merevisi baris slip dirinya sendiri** | **Ditolak** untuk HR (baris diri sendiri dilewati dengan pesan; SA yang mengisi), pola `canAdjustBalance` cuti & PLAN §4.5 #1; HR tetap melihat slipnya sendiri seperti karyawan lain | E1 | **terjawab → [PAY-D10](#pay-d10)** (2026-11-30) |
 
 ## Kode
 

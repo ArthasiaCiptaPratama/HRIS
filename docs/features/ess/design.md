@@ -20,7 +20,7 @@ Prinsip:
    dan karyawan untuk slipnya sendiri. Tidak pernah di log, email, notifikasi, pesan error, atau URL.
 4. **Ikut aturan repo:** modul per domain + skema Postgres sendiri (D-004), lintas modul via `index.ts`, policy murni +
    test dulu, kontrak OpenAPI bernama (MOB-D7/D17) supaya app Flutter bisa langsung membangun layar (E4), Zod di batas.
-5. **Di balik saklar** `FEATURES` per fase (ESS-OD2) sampai pengguna bilang rilis; commit yang membawa skema/API ditahan
+5. **Di balik saklar** `FEATURES` per fase (ESS-D8) sampai pengguna bilang rilis; commit yang membawa skema/API ditahan
    dari jalur rilis (PROMPT §8).
 
 ## 2. Istilah
@@ -112,7 +112,7 @@ Template memuat logo PT (`xl/media/image1.png`): logo diambil per PT dari profil
 - **Total & THP dihitung sistem** (Decimal, PROMPT §4), tidak dibaca dari file.
 - Baris karyawan yang tidak ada di file = tetap tanpa slip (pratinjau menandai "belum ada angka"); semua 0 = slip
   tidak dibuat untuk orang itu **(usulan)**.
-- Baris milik **pemegang grant sendiri** pada impor oleh HR: PAY-OD5.
+- Baris milik **pemegang grant sendiri** pada impor oleh HR: PAY-D10.
 - Pembacaan Excel: web memakai `read-excel-file` (sudah terpasang) lalu mengirim JSON yang divalidasi Zod di API (pola
   import karyawan). Pembuatan `.xlsx` tabel massal: cek dulu pola ekspor Excel yang sudah dipakai TM-D31/laporan; **tanpa
   pustaka baru bila bisa**.
@@ -135,8 +135,8 @@ Template memuat logo PT (`xl/media/image1.png`): logo diambil per PT dari profil
   versi — tanpa nilai). Lihat oleh SA/HR ber-grant juga diaudit.
 - **Pustaka PDF:** `pdf-lib` 1.17.1 yang terpasang **tidak mendukung enkripsi/sandi**. E1 butuh pustaka yang bisa
   (kandidat: `pdfkit` enkripsi bawaan, atau fork pdf-lib dengan enkripsi) — dipilih di rencana E1 setelah cek versi,
-  lisensi, ukuran bundle, jalan di Bun/Vercel (**belum diverifikasi**, research §5). Disimpan atau dibuat saat unduh:
-  PAY-OD2.
+  lisensi, ukuran bundle, jalan di Bun/Vercel (**belum diverifikasi**, research §6). PDF dibuat saat diunduh, tidak disimpan:
+  PAY-D9.
 
 ## 5. Reimbursement (E2)
 
@@ -144,14 +144,14 @@ Template memuat logo PT (`xl/media/image1.png`): logo diambil per PT dari profil
 - Kepala: **keperluan** (teks ≤ 200), PT = PT karyawan, total = jumlah item (dihitung sistem).
 - Item tak terbatas (batas teknis usulan 50 item/pengajuan): **tanggal** (≤ hari ini), **kategori** (daftar dikelola SA/HR
   **(usulan)**: Transport, Makan, Akomodasi, Pembelian kebutuhan kantor, Medis, Lainnya), **keterangan**, **nominal**
-  (> 0, Decimal), **bukti** foto/PDF **wajib per item** (ESS-OD3).
+  (> 0, Decimal), **bukti** foto/PDF **wajib per item** (ESS-D9).
 - Belum ada batas nominal (ESS-D2).
 - Simpan sebagai draf boleh **(usulan)**; kirim mengunci isi.
 
 ### 5.2 Mesin status
 
 ```
-DRAFT ──kirim──▶ SUBMITTED (approval: Atasan + HR PT; ESS-OD5) ──semua setuju──▶ APPROVED ──tandai Dibayar──▶ PAID
+DRAFT ──kirim──▶ SUBMITTED (approval: Atasan + HR PT; ESS-D10) ──semua setuju──▶ APPROVED ──tandai Dibayar──▶ PAID
   │                 │  └─ satu tolak ─▶ REJECTED (alasan wajib; boleh ajukan ulang sebagai pengajuan baru)
   └─ hapus          └─ batal oleh pemilik selama belum ada keputusan ─▶ CANCELLED
 ```
@@ -289,7 +289,7 @@ Master: kategori reimbursement & jenis form administrasi. Letak grup menu dikunc
 
 | Aksi | SA | HR_ADMIN | HR_PERSONNEL | MANAGER | EMPLOYEE |
 |---|---|---|---|---|---|
-| Buat periode slip, unduh tabel, unggah, pratinjau, terbitkan, revisi | ✅ | 🔑 `payroll.payslip.manage` (PT di-grant; baris diri sendiri: PAY-OD5) | ❌ | ❌ | ❌ |
+| Buat periode slip, unduh tabel, unggah, pratinjau, terbitkan, revisi | ✅ | 🔑 `payroll.payslip.manage` (PT di-grant; baris diri sendiri: PAY-D10) | ❌ | ❌ | ❌ |
 | Lihat slip (nominal) karyawan lain | ✅ | 🔑 `payroll.payslip.manage` (PT di-grant) | ❌ | ❌ | ❌ |
 | Lihat & unduh slip + kompensasi sendiri | ✅* | ✅* | ✅* | ✅* | ✅ |
 | Ajukan reimbursement / form administrasi sendiri | ✅* | ✅* | ✅* | ✅* | ✅ |
@@ -325,7 +325,7 @@ tidak dipindah file-nya — mengurangi bentrok dengan branch Mat.
 - **Audit** (`audit_logs`, tanpa nilai rupiah/PII): `payroll.period.{create,delete,publish}`, `payroll.import.commit`,
   `payroll.payslip.{revise,view,download}`, `iam.grant.*` (yang ada), `request.reimbursement.{submit,cancel,paid}`,
   `request.admin.{take,done,reject}`, master kategori/jenis.
-- **Saklar** (ESS-OD2): `essPortal`, `payslip`, `reimbursement`, `adminRequests`; develop `true`, rilis `false`.
+- **Saklar** (ESS-D8): `essPortal`, `payslip`, `reimbursement`, `adminRequests`; develop `true`, rilis `false`.
 
 ## 13. Benturan dengan keputusan lama
 
@@ -335,7 +335,7 @@ tidak dipindah file-nya — mengurangi bentrok dengan branch Mat.
 | [PLAN §5.5](../../PLAN.md#55-payroll) | Hitung → review → lock → terbit; "payroll yang sudah di-lock tidak bisa diubah, koreksi di periode berikutnya" | PAY-D4 (Q4) | Jalur impor: terbit **boleh direvisi berversi** (versi lama disimpan + audit + notifikasi). Aturan lock tetap berlaku untuk jalur hitung Fase 8 |
 | PROMPT §3 #6, [D-011](../../decisions.md#d-011), PLAN §4.1/§4.2 | Nominal gaji hanya SUPER_ADMIN; "gaji tidak pernah bisa di-grant" (pengecualian KTR-D13) | PAY-D2 (Q2) | Pengecualian kedua: pemegang `payroll.payslip.manage` melihat & mengisi slip PT yang di-grant. Tanpa grant, HR tetap tidak melihat nominal (D-011 inti tetap) |
 | TM-D30 | EMPLOYEE tertaut berberanda di halaman absen; menu Lembur & Layanan Mandiri dari beranda absen | ESS-D1 | Beranda absen menjadi **Beranda portal**; layar absen pindah ke tab Absen; pengalihan `/` → `/absen` tetap |
-| Saklar `selfService` / `/ess` (D-054) | Halaman Layanan Mandiri web + admin Pengajuan Perubahan Data | ESS-D1, ESS-OD2 | Isi `/ess` pindah ke Profil portal; `/ess` dialihkan; halaman admin tetap di `selfService` |
+| Saklar `selfService` / `/ess` (D-054) | Halaman Layanan Mandiri web + admin Pengajuan Perubahan Data | ESS-D1, ESS-D8 | Isi `/ess` pindah ke Profil portal; `/ess` dialihkan; halaman admin tetap di `selfService` |
 | IAM-D1 | HR_PERSONNEL hanya melihat data kerja, tanpa aksi | ESS-D4 (Q14) | HR_PERSONNEL boleh memproses Form Administrasi PT-nya (aksi baru yang disengaja) |
 | PLAN §1.2/§1.3 | Modul v1 tidak memuat reimbursement/form administrasi; kasbon tidak disebut | ESS-D2/D4/D7 | Modul `request` masuk cakupan (usulan); kasbon & hitung payroll di backlog |
 
