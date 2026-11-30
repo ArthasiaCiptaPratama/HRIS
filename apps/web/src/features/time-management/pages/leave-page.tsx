@@ -2,20 +2,20 @@ import {
   LEAVE_ATTACHMENT_TYPES,
   LEAVE_CATEGORY_LABELS,
   LEAVE_LEDGER_KIND_LABELS,
-  LEAVE_REQUEST_STATUS_LABELS,
   type LeaveCategory,
   type LeaveLedgerKind,
-  type LeaveRequestStatus,
   leaveBalanceLastDay,
 } from "@hris/shared";
-import { CalendarPlus, FileText, Inbox, Paperclip, RotateCcw } from "lucide-react";
+import { AlertTriangle, CalendarPlus, FileText, Inbox, Paperclip, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { FormSelect } from "@/components/form-select";
 import { PageHeader } from "@/components/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DateRangePicker } from "@/components/ui/date-range-picker";
 import {
   Dialog,
   DialogContent,
@@ -26,12 +26,20 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/errors";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ApprovalSteps, addDays, todayIn, workDateLabel } from "../components/display";
+import { LeaveStatusBadge } from "../components/leave-status";
 import {
   type BalanceSummary,
   type LeaveRequest,
@@ -45,14 +53,6 @@ import {
 // Atasan + HR. TM-D9: mulai saldo 2026 sisa cuti hangus 31 Desember tahun itu (tidak dibawa ke tahun
 // berikutnya); pengajuan yang ditolak boleh diajukan ulang ≤ 6 bulan, hanya untuk tanggal ke depan.
 
-const STATUS_VARIANT: Record<LeaveRequestStatus, "warning" | "success" | "destructive" | "muted"> =
-  {
-    PENDING: "warning",
-    APPROVED: "success",
-    REJECTED: "destructive",
-    CANCELLED: "muted",
-  };
-
 /** Aturan lampiran sebuah jenis untuk ditampilkan ke karyawan (null = tidak pernah wajib). */
 function documentRule(requiredAfterDays: number | null): string {
   if (requiredAfterDays === null) return "opsional";
@@ -60,14 +60,8 @@ function documentRule(requiredAfterDays: number | null): string {
   return `wajib bila lebih dari ${requiredAfterDays} hari, selain itu opsional`;
 }
 
-export function LeaveStatusBadge({ status }: { status: string }) {
-  const key = status as LeaveRequestStatus;
-  return (
-    <Badge variant={STATUS_VARIANT[key] ?? "muted"}>
-      {LEAVE_REQUEST_STATUS_LABELS[key] ?? status}
-    </Badge>
-  );
-}
+// Dipertahankan agar import lama tetap jalan; sumber tunggal ada di components/leave-status.tsx.
+export { LeaveStatusBadge };
 
 export function dateRange(start: string, end: string) {
   return start === end ? workDateLabel(start) : `${workDateLabel(start)} – ${workDateLabel(end)}`;
@@ -303,6 +297,39 @@ export function ResubmittedFromNote({ request }: { request: LeaveRequest }) {
   );
 }
 
+/**
+ * Detail pengajuan (baca saja) di panel samping, seperti detail karyawan. Isi (`children`) ditaruh di
+ * dalam kartu; keputusan (`footer`) memakai Dialog sendiri untuk yang butuh isian/konfirmasi.
+ */
+export function RequestDetailSheet({
+  request,
+  onClose,
+  footer,
+  children,
+}: {
+  request: LeaveRequest;
+  onClose: () => void;
+  footer?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent aria-describedby="leave-detail-desc">
+        <SheetHeader className="pr-14">
+          <SheetTitle>Detail pengajuan</SheetTitle>
+          <SheetDescription id="leave-detail-desc">
+            {request.type.name} · {dateRange(request.startDate, request.endDate)}
+          </SheetDescription>
+        </SheetHeader>
+        <ul className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+          <RequestCard request={request}>{children}</RequestCard>
+        </ul>
+        {footer ? <div className="bg-background border-t px-6 py-4">{footer}</div> : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 function RequestDialog({
   onClose,
   resubmit,
@@ -406,31 +433,17 @@ function RequestDialog({
               </p>
             ) : null}
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="lv-start">Mulai</Label>
-              <Input
-                id="lv-start"
-                type="date"
-                min={resubmit ? tomorrow : undefined}
-                value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
-                  if (e.target.value > endDate) setEndDate(e.target.value);
-                }}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="lv-end">Selesai</Label>
-              <Input
-                id="lv-end"
-                type="date"
-                min={startDate}
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-              />
-            </div>
-          </div>
+          <DateRangePicker
+            idPrefix="lv"
+            fromLabel="Mulai"
+            toLabel="Selesai"
+            invalid={startTooEarly}
+            value={{ from: startDate, to: endDate }}
+            onChange={(r) => {
+              setStartDate(r.from);
+              setEndDate(r.to < r.from ? r.from : r.to);
+            }}
+          />
           {startTooEarly ? (
             <p className="text-destructive text-xs">
               Pengajuan ulang hanya untuk tanggal ke depan — mulai paling cepat{" "}
@@ -454,34 +467,47 @@ function RequestDialog({
                   boleh minus (hutang), dilunasi dari jatah tahun berikutnya.
                 </p>
               ) : p.annualDays > 0 ? (
-                <p className="text-xs text-amber-700 dark:text-amber-300">
-                  <b>{p.days - p.annualDays}</b> hari {type.name} +{" "}
-                  <b>{p.annualDays} hari memotong cuti tahunan</b> (
-                  {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}) karena melebihi jatah{" "}
-                  {type.maxDaysPerRequest} hari. Saldo boleh minus (hutang).
-                </p>
+                <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                  <AlertTriangle />
+                  <AlertDescription className="text-current">
+                    <b>{p.days - p.annualDays}</b> hari {type.name} +{" "}
+                    <b>{p.annualDays} hari memotong cuti tahunan</b> (
+                    {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}) karena melebihi jatah{" "}
+                    {type.maxDaysPerRequest} hari. Saldo boleh minus (hutang).
+                  </AlertDescription>
+                </Alert>
               ) : (
                 <p className="text-muted-foreground text-xs">Tidak memotong saldo cuti tahunan.</p>
               )}
               {expired !== null ? (
-                <p className="text-destructive text-xs" role="alert">
-                  Saldo cuti {expired} sudah hangus (berlaku s.d.{" "}
-                  {formatDate(leaveBalanceLastDay(expired))}). Cuti tahunan untuk tanggal ini tidak
-                  dapat diajukan.
-                </p>
+                <Alert variant="destructive">
+                  <AlertDescription className="text-destructive/90">
+                    Saldo cuti {expired} sudah hangus (berlaku s.d.{" "}
+                    {formatDate(leaveBalanceLastDay(expired))}). Cuti tahunan untuk tanggal ini
+                    tidak dapat diajukan.
+                  </AlertDescription>
+                </Alert>
               ) : null}
               {p.days === 0 ? (
-                <p className="text-destructive text-xs">
-                  Tidak ada hari kerja jadwal di rentang ini.
-                </p>
+                <Alert variant="destructive">
+                  <AlertDescription className="text-destructive/90">
+                    Tidak ada hari kerja jadwal di rentang ini.
+                  </AlertDescription>
+                </Alert>
               ) : null}
               {tooMany ? (
-                <p className="text-destructive text-xs">Melebihi kuota jenis ini.</p>
+                <Alert variant="destructive">
+                  <AlertDescription className="text-destructive/90">
+                    Melebihi kuota jenis ini.
+                  </AlertDescription>
+                </Alert>
               ) : null}
               {p.conflicts.length ? (
-                <p className="text-destructive text-xs">
-                  Sudah ada absen pada: {p.conflicts.join(", ")}.
-                </p>
+                <Alert variant="destructive">
+                  <AlertDescription className="text-destructive/90">
+                    Sudah ada absen pada: {p.conflicts.join(", ")}.
+                  </AlertDescription>
+                </Alert>
               ) : null}
             </div>
           ) : null}

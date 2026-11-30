@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
 import { addDays, todayIn } from "@/features/time-management/components/display";
 import { authState, me, renderAt } from "./helpers";
@@ -87,7 +87,11 @@ const exitRow = (id: string, name: string, extra: Record<string, unknown> = {}) 
 
 function mockFetch(
   role: Role,
-  opts: { preview?: Record<string, unknown>; exits?: unknown[] } = {},
+  opts: {
+    preview?: Record<string, unknown>;
+    exits?: unknown[];
+    approval?: { canDecide: boolean; canOverride: boolean };
+  } = {},
 ): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -177,9 +181,23 @@ function mockFetch(
               },
               resubmitUntil: null,
               canResubmit: false,
+              approval: opts.approval
+                ? {
+                    id: "55555555-5555-4555-8555-555555555555",
+                    subjectType: "LEAVE",
+                    subjectId: "44444444-4444-4444-8444-444444444444",
+                    status: "PENDING",
+                    createdAt: "2026-10-30T03:00:00.000Z",
+                    decidedAt: null,
+                    steps: [],
+                    ...opts.approval,
+                  }
+                : null,
             },
           ],
         });
+      if (/^\/approvals\/[^/]+\/decision$/.test(path))
+        return json(200, { data: { requestId: path.split("/")[2], status: "APPROVED" } });
       if (path === "/leave-exit-settlements") return json(200, { data: opts.exits ?? [] });
       if (/^\/leave-exit-settlements\/[^/]+\/(paid|recalculate)$/.test(path)) {
         const id = path.split("/")[2];
@@ -200,6 +218,12 @@ const withCost = (role: Role): Role => ({
   ...role,
   grants: [{ permission: "labor.cost.read", expiresAt: null }],
 });
+
+// Halaman dimuat malas; pemilih tanggal (react-day-picker) membuat muat pertama lebih lama dari batas findBy.
+beforeAll(async () => {
+  await import("@/features/time-management/pages/leave-page");
+  await import("@/features/time-management/pages/leave-admin-pages");
+}, 60_000);
 
 beforeEach(() => {
   authState.session = { access_token: "tok", user: { id: "u1" } };
@@ -229,9 +253,10 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Cuti (TM-D9)", ()
     expect(within(dialog).getByText("Ajukan ulang pengajuan yang ditolak")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Alasan")).toHaveValue("Acara keluarga di kampung");
     const tomorrow = addDays(todayIn(), 1);
-    const start = within(dialog).getByLabelText("Mulai");
-    expect(start).toHaveValue(tomorrow);
-    expect(start).toHaveAttribute("min", tomorrow);
+    // Tanggal memakai pemilih rentang bersama (bukan input native); mulai terisi besok.
+    const start = within(dialog).getByRole("button", { name: /Mulai/ });
+    expect(start).toHaveTextContent(String(Number(tomorrow.slice(8))));
+    expect(within(dialog).getByRole("button", { name: /Selesai/ })).toBeInTheDocument();
 
     const send = within(dialog).getByRole("button", { name: "Kirim" });
     await waitFor(() => expect(send).toBeEnabled());
@@ -281,6 +306,38 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Persetujuan Cuti 
       within(dialog).getByText(/Sebelumnya ditolak: Kapal sedang sandar, tim kurang orang/),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/Pengajuan ulang dari/)).toBeInTheDocument();
+    // Panel samping: judul, badge status dari peta tunggal, dan tanpa tombol keputusan.
+    expect(within(dialog).getByText("Detail pengajuan")).toBeInTheDocument();
+    expect(within(dialog).getByText("Menunggu persetujuan")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Setujui" })).toBeNull();
+  });
+
+  it("Tolak di panel samping membuka Dialog catatan wajib; Setujui langsung memanggil API", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(me("HR_ADMIN"), { approval: { canDecide: true, canOverride: false } });
+    renderAt("/time/persetujuan-cuti");
+    const row = (await screen.findByText("Agus Pratama")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Detail" }));
+    const sheet = await screen.findByRole("dialog");
+    await user.click(within(sheet).getByRole("button", { name: "Tolak" }));
+    const note = await screen.findByLabelText("Catatan keputusan");
+    const dialog = note.closest('[role="dialog"]') as HTMLElement;
+    await user.click(within(dialog).getByRole("button", { name: "Tolak" }));
+    expect(calls.some((c) => c.path.endsWith("/decision"))).toBe(false);
+    await user.type(note, "Tim kurang orang");
+    await user.click(within(dialog).getByRole("button", { name: "Tolak" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path.endsWith("/decision"))?.body).toMatchObject({
+        decision: "REJECTED",
+        note: "Tim kurang orang",
+      }),
+    );
+    await user.click(within(sheet).getByRole("button", { name: "Setujui" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path.endsWith("/decision")).at(-1)?.body).toMatchObject({
+        decision: "APPROVED",
+      }),
+    );
   });
 });
 
