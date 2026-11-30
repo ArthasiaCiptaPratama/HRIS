@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panduan UI - Rancangan Payroll</title>
+<meta name="description" content="Sepuluh aturan konsistensi supaya layar payroll dan cuti terlihat seperti satu aplikasi.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="disclaimer" role="note">CONTOH &mdash; bukan aplikasi; tanpa input/CRUD; data fiktif</div>
+<nav class="topnav" aria-label="Halaman rancangan"><ul><li><a href="index.html">Ringkasan</a></li><li><a href="panduan-ui.html" aria-current="page">Panduan UI</a></li><li><a href="demo-payroll.html">Demo Payroll</a></li><li><a href="demo-akses.html">Demo Akses</a></li><li><a href="demo-cuti.html">Demo Cuti</a></li><li><a href="demo-app.html">Demo App HP</a></li></ul></nav>
+<main class="wrap">
+<header class="page-header">
+<div>
+<div class="crumb">Rancangan Payroll P0 &rsaquo; Panduan</div>
+<h1>Panduan UI</h1>
+<p>Sepuluh aturan konsistensi supaya layar payroll dan cuti terlihat seperti satu aplikasi.</p>
+</div>
+
+</header>
+
+<div class="alert"><span class="ic" aria-hidden="true">i</span><div><div class="t">Cara membaca</div><div class="d">Setiap aturan punya contoh statis, komponen yang dipakai (jalur file nyata), dan pola yang dihindari. Kolom isian digambar sebagai kotak teks, bukan input.</div></div></div>
+<article class="rule" id="r1">
+<h2><span class="nr">1.</span>Setiap halaman memakai PageHeader</h2>
+<div class="sample"><div class="page-header with-actions" style="margin:0"><div><div class="crumb">Payroll &rsaquo; Periode</div><h1 style="font-size:24px">Periode Payroll</h1><p>Satu periode dihitung per PT; setelah dikunci angkanya tidak berubah.</p></div><div class="actions"><button type="button" class="btn brand" aria-disabled="true" tabindex="-1" >+ Buat periode</button></div></div></div>
+<p class="pakai"><b>pakai:</b> <code>apps/web/src/components/page-header.tsx</code>: judul, satu kalimat aturan bisnis, aksi di kanan. Aksi utama <code>variant="brand"</code> + ikon.</p>
+<p class="hindari"><b>hindari:</b> judul <code>&lt;h1&gt;</code> buatan sendiri per halaman, aksi utama berwarna default, deskripsi panjang.</p>
+</article><article class="rule" id="r2">
+<h2><span class="nr">2.</span>Tiga keadaan wajib: memuat, kosong/galat, hasil aksi</h2>
+<div class="sample"><div class="grid cols-3">
+<div class="card tight"><p class="small muted">Memuat: Skeleton</p><span class="skel" style="width:80%"></span><span class="skel" style="width:60%"></span><span class="skel" style="width:70%"></span></div>
+<div class="card tight empty" style="padding:16px"><div class="ico" aria-hidden="true">&#8709;</div><p class="t">Belum ada periode</p><p class="d">Buat periode pertama untuk mulai menghitung.</p></div>
+<div class="card tight empty" style="padding:16px"><div class="ico" aria-hidden="true">!</div><p class="t">Gagal memuat periode</p><p class="d">Pesan dari <code>errorMessage</code>. Coba muat ulang.</p></div>
+</div>
+<div class="alert" style="margin-top:12px"><span class="ic" aria-hidden="true">&#10003;</span><div><div class="t">Toast (contoh): Periode 2026-11 dikunci.</div><div class="d">Hasil aksi muncul sebagai toast, bukan teks di halaman.</div></div></div></div>
+<p class="pakai"><b>pakai:</b> <code>apps/web/src/components/ui/skeleton.tsx</code>, <code>apps/web/src/components/empty-state.tsx</code> (kosong dan galat, judul + <code>errorMessage</code>), <code>apps/web/src/components/ui/sonner.tsx</code> untuk toast.</p>
+<p class="hindari"><b>hindari:</b> layar putih saat memuat, teks galat mentah, <code>alert()</code>, spinner tanpa kerangka.</p>
+</article><article class="rule" id="r3">
+<h2><span class="nr">3.</span>Detail baca-saja = Sheet; isian dan keputusan = Dialog; alur bertahap = halaman dengan stepper</h2>
+<div class="sample"><div class="grid cols-3">
+<div class="card tight"><h3>Sheet</h3><p class="desc">Panel kanan. Untuk melihat detail tanpa mengubah.</p><span class="badge brand">Detail karyawan</span></div>
+<div class="card tight"><h3>Dialog</h3><p class="desc">Jendela tengah. Untuk mengisi atau memutuskan.</p><span class="badge warning">Tolak pengajuan</span></div>
+<div class="card tight"><h3>Halaman + stepper</h3><p class="desc">Alur beberapa langkah.</p><span class="badge success">Siapkan, Hitung, Tinjau, Kunci</span></div>
+</div></div>
+<p class="pakai"><b>pakai:</b> <code>apps/web/src/components/ui/sheet.tsx</code>, <code>apps/web/src/components/ui/dialog.tsx</code>; stepper mengikuti halaman periode (lihat Demo Payroll).</p>
+<p class="hindari"><b>hindari:</b> Dialog besar untuk membaca detail, Sheet untuk isian yang menentukan, alur panjang di dalam satu Dialog.</p>
+</article><article class="rule" id="r4">
+<h2><span class="nr">4.</span>Aksi tak bisa dibatalkan: pratinjau, peringatan, ketik nilai, tombol destructive</h2>
+<div class="sample"><div class="stack">
+<p class="small"><b>1.</b> Pratinjau dampak: 120 slip akan dikunci (contoh).</p>
+<div class="alert amber"><span class="ic" aria-hidden="true">!</span><div><div class="t">Periode tidak bisa diubah setelah dikunci</div><div class="d">Koreksi lewat penyesuaian periode berikutnya.</div></div></div>
+<div><div class="confirm-line">Ketik <span class="mono">2026-11</span> untuk konfirmasi</div><div class="field"><div class="box ph">2026-11</div></div></div>
+<div><button type="button" class="btn outline" aria-disabled="true" tabindex="-1" >Batal</button> <button type="button" class="btn destructive" aria-disabled="true" tabindex="-1" >Kunci periode</button></div>
+</div></div>
+<p class="pakai"><b>pakai:</b> pola <code>apps/web/src/features/time-management/pages/period-pages.tsx</code> (Tutup periode, sekitar baris 685 sampai 779): Dialog + Alert + <code>Label</code>/<code>Input</code> + <code>Button variant="destructive"</code> nonaktif sampai teks sama.</p>
+<p class="hindari"><b>hindari:</b> <code>confirm()</code> bawaan browser, tombol kunci tanpa pratinjau, konfirmasi cukup klik.</p>
+</article><article class="rule" id="r5">
+<h2><span class="nr">5.</span>Status selalu lewat satu peta badge</h2>
+<div class="sample"><div class="actions"><span class="badge warning">Menunggu</span> <span class="badge success">Disetujui</span> <span class="badge destructive">Ditolak</span> <span class="badge muted">Dibatalkan</span> <span class="badge brand">Aktif / Dikunci</span></div>
+<p class="small muted" style="margin-top:8px">Kode di belakang layar: <code>PENDING</code>, <code>APPROVED</code>, <code>REJECTED</code>, <code>CANCELLED</code>. Layar hanya menampilkan labelnya.</p>
+<p class="small muted" style="margin-top:8px">success = selesai, warning = menunggu, destructive = ditolak/bermasalah, muted = batal/draft, brand = aktif/terkunci.</p></div>
+<p class="pakai"><b>pakai:</b> <code>apps/web/src/components/ui/badge.tsx</code> (varian lembut) lewat satu peta; label dari <code>@hris/shared</code>.</p>
+<p class="hindari"><b>hindari:</b> peta status buatan per halaman, kelas warna langsung, label ditulis ulang di tiap layar.</p>
+</article><article class="rule" id="r6">
+<h2><span class="nr">6.</span>Tanggal: tampil dengan formatDate, isi dengan satu kalender</h2>
+<div class="sample"><div class="grid cols-2">
+<div><p class="small muted">Tampil (<code>formatDate</code>, Asia/Jakarta)</p><p>01 Nov 2026 &ndash; 30 Nov 2026</p></div>
+<div class="field"><div class="lbl">Rentang tanggal</div><div class="box">01 Nov 2026 &ndash; 30 Nov 2026</div></div>
+</div></div>
+<p class="pakai"><b>pakai:</b> tampil: <code>formatDate</code> di <code>apps/web/src/lib/format.ts</code> (dd MMM yyyy); isi: <code>apps/web/src/components/ui/date-range-picker.tsx</code> / <code>apps/web/src/components/ui/calendar.tsx</code>.</p>
+<p class="hindari"><b>hindari:</b> <code>&lt;input type="date"&gt;</code> bawaan browser, format tanggal tulis tangan, zona waktu perangkat.</p>
+</article><article class="rule" id="r7">
+<h2><span class="nr">7.</span>Uang: formatRupiah, tabular-nums, rata kanan, plus hijau, minus merah</h2>
+<div class="sample"><div class="table-card" style="max-width:420px"><table><thead><tr><th>Komponen</th><th class="num">Jumlah</th></tr></thead><tbody>
+<tr><td>Gaji pokok</td><td><span class="num plus">Rp 5.000.000</span></td></tr>
+<tr><td>Potongan Alpha</td><td><span class="num minus">Rp -200.000</span></td></tr>
+<tr><td>Peran tanpa izin</td><td class="num"><span class="muted">&mdash;</span></td></tr></tbody></table></div>
+<p class="small muted" style="margin-top:8px">&ldquo;&mdash;&rdquo; selalu disertai penjelasan: <i>Nominal hanya untuk peran yang berwenang.</i> API yang menyaring, bukan hanya UI. </p><p class="cap">Angka contoh &mdash; bukan tarif resmi dan bukan hasil perhitungan</p></div>
+<p class="pakai"><b>pakai:</b> <code>formatRupiah</code> di <code>apps/web/src/lib/format.ts</code> (Rp 1.234.567); kelas <code>tabular-nums text-right</code>.</p>
+<p class="hindari"><b>hindari:</b> angka tanpa pemisah ribuan, kolom uang rata kiri, menyembunyikan nominal diam-diam tanpa penjelasan, menyaring hanya di UI.</p>
+</article><article class="rule" id="r8">
+<h2><span class="nr">8.</span>Daftar panjang: DataTable + SearchField + FormSelect</h2>
+<div class="sample"><div class="toolbar"><div class="field"><div class="box ph">Cari nama atau NIK</div></div><div class="field"><div class="box">Semua PT</div></div></div>
+<div class="table-card"><table><thead><tr><th>Nama</th><th>PT</th><th class="num">Sisa</th></tr></thead><tbody>
+<tr><td>Karyawan Contoh A</td><td>PT Contoh Tambang</td><td class="num">8 hari</td></tr>
+<tr><td>Karyawan Contoh B</td><td>PT Contoh Tambang</td><td class="num">3 hari</td></tr></tbody></table></div>
+<p class="small muted" style="margin-top:8px">Urut dan halaman dari server bila endpoint mendukung.</p></div>
+<p class="pakai"><b>pakai:</b> <code>apps/web/src/components/data-table.tsx</code>, <code>apps/web/src/components/search-field.tsx</code>, <code>apps/web/src/components/form-select.tsx</code>, <code>apps/web/src/components/table-pagination.tsx</code>.</p>
+<p class="hindari"><b>hindari:</b> memuat semua baris lalu menyaring di browser, tabel tulis tangan di tiap halaman.</p>
+</article><article class="rule" id="r9">
+<h2><span class="nr">9.</span>Fitur baru di balik saklar dan aturan akses</h2>
+<div class="sample"><div class="grid cols-2">
+<div class="card tight"><h3>Saklar</h3><p class="desc">Fitur payroll tampil hanya bila <code>payroll</code> menyala di daftar saklar.</p></div>
+<div class="card tight"><h3>Akses</h3><p class="desc">Menu dan rute mengikuti aturan peran dan izin, bukan cek peran di komponen.</p></div></div></div>
+<p class="pakai"><b>pakai:</b> <code>apps/web/src/app/feature-flags.ts</code> (saklar <code>FEATURES</code>) dan <code>apps/web/src/lib/access.ts</code> (aturan akses); menu di <code>apps/web/src/app/navigation.ts</code>.</p>
+<p class="hindari"><b>hindari:</b> menyembunyikan lewat <code>if (role === ...)</code> tersebar, fitur setengah jadi terlihat semua orang.</p>
+</article><article class="rule" id="r10">
+<h2><span class="nr">10.</span>HP memakai ulang halaman web di dalam MobileShell</h2>
+<div class="sample"><div class="mcard" style="max-width:340px"><h2>Slip terbaru</h2><p class="small">Satu kolom, kartu <code>rounded-xl border p-4</code>, ruang bawah untuk menu bawah.</p></div>
+<p class="small" style="margin-top:8px">Teks pendek dan tegas: &ldquo;Unduh PDF&rdquo;, &ldquo;Ajukan cuti&rdquo;, bukan kalimat panjang.</p></div>
+<p class="pakai"><b>pakai:</b> <code>MobileShell</code> dan <code>BottomNav</code> di <code>apps/web/src/features/time-management/pages/absen-page.tsx</code>; kartu seperti <code>BalanceCard</code> di <code>leave-page.tsx</code>.</p>
+<p class="hindari"><b>hindari:</b> halaman HP terpisah yang menyalin logika web, tabel lebar di HP, lupa padding bawah sehingga tertutup menu.</p>
+</article>
+<section>
+<h2>Ketidakkonsistenan yang diketahui</h2>
+<p class="lead">Kondisi kode saat ini. Tidak diperbaiki oleh paket rancangan ini.</p>
+<ul class="legend-list"><li>Input tanggal bawaan browser dipakai di 12+ tempat; seharusnya satu komponen kalender (aturan 6).</li><li>Kotak amber buatan tangan menggantikan <code>Alert</code> (mis. di dialog Tutup periode); <code>Alert</code> baru punya varian default dan destructive.</li><li>Peta status dibuat per halaman, belum satu sumber (aturan 5).</li><li>Belum ada komponen uang/masker terpusat; tiap halaman memformat sendiri (aturan 7).</li><li>Halaman TM jarang memakai <code>DataTable</code> (aturan 8); sebagian karena endpoint belum punya paginasi server.</li></ul>
+</section>
+<section>
+<h2>Tindak lanjut yang menunggu Oatse</h2>
+<p class="lead">Komponen bersama di <code>apps/web/src/components</code>. Sampai tersedia, layar baru memakai pola di atas dengan komponen yang ada.</p>
+<div class="table-card scroll-x"><table><thead><tr><th>Komponen</th><th>Fungsi</th><th>Lokasi</th><th>Status</th></tr></thead><tbody><tr><td><code>StatusBadge</code></td><td>peta status tunggal dengan label dari <code>@hris/shared</code></td><td><code>apps/web/src/components/status-badge.tsx</code> (usulan)</td><td><span class="badge warning">Menunggu Oatse</span></td></tr><tr><td><code>Money</code></td><td><code>formatRupiah</code> + rata kanan + plus/minus + masker "—" dengan penjelasan</td><td><code>apps/web/src/components/money.tsx</code> (usulan)</td><td><span class="badge warning">Menunggu Oatse</span></td></tr><tr><td><code>DateField</code></td><td>satu kolom tanggal/rentang berbasis kalender, tanpa input bawaan</td><td><code>apps/web/src/components/date-field.tsx</code> (usulan)</td><td><span class="badge warning">Menunggu Oatse</span></td></tr><tr><td><code>Alert varian warning</code></td><td>menggantikan kotak amber buatan tangan</td><td><code>apps/web/src/components/ui/alert.tsx</code> (usulan)</td><td><span class="badge warning">Menunggu Oatse</span></td></tr></tbody></table></div>
+</section>
+
+</main>
+</body>
+</html>

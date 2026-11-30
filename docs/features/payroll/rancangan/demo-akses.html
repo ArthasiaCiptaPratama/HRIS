@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo Akses - Rancangan Payroll</title>
+<meta name="description" content="Periode dan slip yang sama sebagaimana dilihat SA, HR, karyawan, dan manajer.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="disclaimer" role="note">CONTOH &mdash; bukan aplikasi; tanpa input/CRUD; data fiktif</div>
+<nav class="topnav" aria-label="Halaman rancangan"><ul><li><a href="index.html">Ringkasan</a></li><li><a href="panduan-ui.html">Panduan UI</a></li><li><a href="demo-payroll.html">Demo Payroll</a></li><li><a href="demo-akses.html" aria-current="page">Demo Akses</a></li><li><a href="demo-cuti.html">Demo Cuti</a></li><li><a href="demo-app.html">Demo App HP</a></li></ul></nav>
+<main class="wrap">
+<header class="page-header">
+<div>
+<div class="crumb">Payroll &rsaquo; Demo akses</div>
+<h1>Demo Akses</h1>
+<p>Periode dan slip yang sama sebagaimana dilihat SA, HR, karyawan, dan manajer.</p>
+</div>
+
+</header>
+
+<div class="alert"><span class="ic" aria-hidden="true">i</span><div><div class="t">Periode dan slip yang sama, empat sudut pandang</div><div class="d">Contoh periode 2026-11 di PT Contoh Tambang. Aturan di API; tampilan di bawah hanya mengikutinya. Matriks lengkap ada di Ringkasan.</div></div></div>
+<div class="grid cols-2" style="margin-top:16px"><div class="card"><h2 style="font-size:17px">SA <span class="badge success">Nominal penuh</span></h2>
+<p class="desc">Menu: Payroll &rsaquo; Periode, Tarif, Komponen, Struktur gaji.</p>
+<p><b>Periode 2026-11</b> <span class="badge warning">Dihitung</span></p>
+<div class="table-card" style="margin-top:8px"><table><thead><tr><th>Karyawan</th><th class="num">Gaji bersih</th></tr></thead><tbody>
+<tr><td>Karyawan Contoh A</td><td><span class="num ">Rp 5.800.000</span></td></tr>
+<tr><td>Karyawan Contoh B</td><td><span class="num ">Rp 6.500.000</span></td></tr>
+<tr><td>Karyawan Contoh C</td><td><span class="num ">Rp 4.200.000</span></td></tr></tbody>
+<tfoot><tr><td>Total (contoh)</td><td><span class="num ">Rp 16.500.000</span></td></tr></tfoot></table></div><p class="cap">Angka contoh &mdash; bukan tarif resmi dan bukan hasil perhitungan</p>
+<p class="small muted" style="margin-top:8px">Aksi: hitung, tinjau, kunci, terbit. Bisa membuka slip siapa pun.</p></div><div class="card"><h2 style="font-size:17px">HR dengan <code>payroll.period.prepare</code> <span class="badge warning">Tanpa angka</span></h2>
+<p class="desc">Menu: Payroll &rsaquo; Tahap periode. Hanya status tahap.</p>
+<p><b>Periode 2026-11</b></p>
+<div class="table-card" style="margin-top:8px"><table><thead><tr><th>Tahap</th><th>Status</th></tr></thead><tbody>
+<tr><td>Absensi ditutup</td><td><span class="badge success">Siap</span></td></tr>
+<tr><td>Koreksi dan izin final</td><td><span class="badge success">Siap</span></td></tr>
+<tr><td>Lembur disetujui</td><td><span class="badge warning">Belum siap</span></td></tr>
+<tr><td>Hitung, kunci, terbit</td><td><span class="muted">&mdash;</span></td></tr>
+<tr><td>Gaji bersih per karyawan</td><td><span class="muted">&mdash;</span></td></tr></tbody></table></div>
+<div class="alert" style="margin-top:10px"><span class="ic" aria-hidden="true">i</span><div><div class="t">Mengapa &ldquo;&mdash;&rdquo;?</div><div class="d">Nominal gaji hanya untuk SA. API tidak mengirim angka ke peran ini. Anda tetap dapat menutup absensi dan menandai input siap.</div></div></div>
+<div style="margin-top:10px"><button type="button" class="btn brand sm" aria-disabled="true" tabindex="-1" >Tandai input siap</button> <span class="hint-contoh">contoh</span></div></div><div class="card slip"><h2 style="font-size:17px">EMPLOYEE <span class="badge brand">Slip sendiri</span></h2>
+<p class="desc">Menu: Absen &rsaquo; Slip saya. Hanya periode yang sudah terbit.</p>
+<div class="table-card" style="margin:8px 0"><table><thead><tr><th>Periode</th><th>Status</th></tr></thead><tbody>
+<tr><td>2026-11</td><td><span class="badge success">Terbit</span></td></tr><tr><td>2026-10</td><td><span class="badge success">Terbit</span></td></tr></tbody></table></div>
+<p><b>Karyawan Contoh A &middot; 2026-11</b></p>
+<h4>Pendapatan</h4>
+<div class="row"><span>Gaji pokok</span><span class="num ">Rp 5.000.000</span></div>
+<div class="row"><span>Tunjangan tetap</span><span class="num ">Rp 1.000.000</span></div>
+<div class="row"><span>Lembur (6 jam setara)</span><span class="num ">Rp 200.000</span></div>
+<h4>Potongan</h4>
+<div class="row"><span>Alpha (1 hari)</span><span class="num minus">Rp -200.000</span></div>
+<div class="row"><span>BPJS Kesehatan (karyawan)</span><span class="num minus">Rp -50.000</span></div>
+<div class="row"><span>BPJS Ketenagakerjaan (karyawan)</span><span class="num minus">Rp -100.000</span></div>
+<div class="row"><span>PPh 21 TER</span><span class="num minus">Rp -50.000</span></div>
+<div class="row total"><span>Gaji bersih</span><span class="num ">Rp 5.800.000</span></div>
+<p class="cap">Angka contoh &mdash; bukan tarif resmi dan bukan hasil perhitungan</p>
+<p class="small muted" style="margin-top:8px">Slip karyawan lain tidak tersedia. Periode yang belum terbit tidak tampil.</p></div><div class="card"><h2 style="font-size:17px">MANAGER <span class="badge muted">Tanpa menu payroll</span></h2>
+<p class="desc">Manajer melihat slip sendiri seperti karyawan, tetapi tidak ada menu Payroll.</p>
+<div class="grid cols-2"><div class="card tight"><p class="small muted">Menu</p><ul class="legend-list" style="list-style:none;padding:0"><li>Beranda</li><li>Karyawan tim</li><li>Approval</li><li>Absen &rsaquo; Slip saya</li></ul></div>
+<div class="card tight empty" style="padding:16px"><div class="ico" aria-hidden="true">&#8709;</div><p class="t">Tidak ada akses</p><p class="d">Halaman Payroll hanya untuk peran yang berwenang. Alamat langsung ke halaman itu menampilkan pesan ini.</p></div></div></div></div>
+</main>
+</body>
+</html>
