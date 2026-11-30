@@ -27,12 +27,12 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 ### Jalur impor E1 — Slip Gaji impor (jalur pertama, 2026-11-30)
 - [x] Rencana + keputusan PAY-D1–D8 (grill Q1–Q5, Q9, Q15; 2026-11-30) → [ESS design §4](../ess/design.md#4-slip-gaji-e1)
 - [x] Keputusan terbuka yang memblokir E1 — ✔ PAY-OD2/OD5 → PAY-D9/D10, PAY-OD1/OD4 → PAY-D11/D12 (2026-11-30); PAY-OD3 (retensi) tetap terbuka bersama OD-11, hanya memblokir produksi
-- [ ] Skema `payroll` (`payroll_periods`, `payroll_runs`, `payslips`, `payslip_items` — PAY-D24, kompatibel rancangan Mat) + grant `payroll.payslip.manage` + migrasi
-- [ ] Policy + test matriks dulu (TDD): SA, HR ber-grant PT sendiri/lain, HR tanpa grant, HR_PERSONNEL, MANAGER, EMPLOYEE sendiri/orang lain
-- [ ] Tabel massal (2 sheet) → unggah → validasi semua-atau-tidak → pratinjau → terbitkan → Revisi n (versi lama tersimpan)
-- [ ] Layar slip karyawan (portal) + PDF bersandi DDMMYYYY (pustaka PDF berenkripsi dipilih) + audit lihat/unduh
-- [ ] Kompensasi + info pendukung tanpa rupiah (jam lembur disetujui, hari tidak hadir)
-- [ ] Web admin Payroll › Slip Gaji; notifikasi terbit/revisi tanpa angka
+- [x] Skema `payroll` (`payroll_periods`, `payroll_runs`, `payslips`, `payslip_items` — PAY-D24, kompatibel rancangan Mat) + grant `payroll.payslip.manage` + migrasi — ✔ E1a 2026-11-30: migrasi `20261130084845_payroll_e1_payslip_import` (lokal, `db:check` tanpa selisih; unik parsial satu slip aktif), shared `payroll.ts` + izin
+- [x] Policy + test matriks dulu (TDD): SA, HR ber-grant PT sendiri/lain, HR tanpa grant, HR_PERSONNEL, MANAGER, EMPLOYEE sendiri/orang lain — ✔ E1a: `payroll.policy.ts` 13 test + matriks integrasi
+- [~] Tabel massal (2 sheet) → unggah → validasi semua-atau-tidak → pratinjau → terbitkan → Revisi n (versi lama tersimpan) — API ✔ E1a (`/payslip-periods*`, `/payslips/{id}*`, 13 test integrasi); sisa: layar web admin (E1b)
+- [~] Layar slip karyawan (portal) + PDF bersandi DDMMYYYY (pustaka PDF berenkripsi dipilih) + audit lihat/unduh — API ✔ E1a (`/payslips/me*`, PDF `@cantoo/pdf-lib` AES-256, 422 tanpa tanggal lahir PAY-D11, audit view/download); sisa: tab Slip portal (E1c)
+- [~] Kompensasi + info pendukung tanpa rupiah (jam lembur disetujui, hari tidak hadir) — API ✔ E1a (fungsi bersama attendance `overtimeHoursByEmployee`/`alphaDaysByEmployee`, reviewer Mat); sisa: tampilan web
+- [~] Web admin Payroll › Slip Gaji; notifikasi terbit/revisi tanpa angka — notifikasi ✔ E1a (in-app + push + email, tanpa angka); sisa: web admin (E1b)
 - [ ] Docs: codemap payroll, database, ERD, RELEASE (commit ditahan dari rilis sampai kata pengguna)
 
 ### Jalur hitung P0–P7 (PIC Mat; rancangan di `HRIS/Mat/Mac` `4cbd60f`, digabung Mat saat merge develop)

@@ -62,6 +62,7 @@ export const PERMISSION_CODE: Record<DbPermission, Permission> = {
   EMPLOYEE_DISCIPLINE_READ: "employee.discipline.read",
   EMPLOYEE_DISCIPLINE_WRITE: "employee.discipline.write",
   LABOR_COST_READ: "labor.cost.read",
+  PAYROLL_PAYSLIP_MANAGE: "payroll.payslip.manage",
 };
 const DB_PERMISSION = Object.fromEntries(
   Object.entries(PERMISSION_CODE).map(([db, code]) => [code, db]),

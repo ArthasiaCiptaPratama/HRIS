@@ -11,6 +11,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — E1a backend Slip Gaji impor (Oatse + Codex sol-high)
+- **Dikerjakan:** checklist jalur impor E1: skema + migrasi `20261130084845_payroll_e1_payslip_import` + grant `payroll.payslip.manage`; shared `payroll.ts`; policy + matriks; API periode / tabel massal xlsx 2 sheet / impor pratinjau+commit semua-atau-tidak / terbit / Revisi n (hanya baris berubah, versi lama `superseded_at`) / edit per karyawan / riwayat versi / portal `me` / PDF bersandi AES-256 (`@cantoo/pdf-lib` 2.11.1); fungsi bersama attendance `overtimeHoursByEmployee` + `alphaDaysByEmployee` (reviewer Mat) dan employee `listPayslipEmployees` + `getPayslipHeaders`. Codex `1130-155102-e1a-payroll` terputus karena kernel panic ±16:05; diff parsialnya diterapkan ke tree, lalu diselesaikan dan direview di sesi Claude (import organization di `directory.service.ts` dijadikan statis; test `grants-batch` memakai `PERMISSIONS.length + 1` karena izin bertambah 15 → 16).
+- **Keputusan:** tidak ada keputusan baru. Asumsi: PT di tabel massal = PT karyawan **saat ini** (riwayat PT belum ada; PAY-D12 menyebut PT saat cut-off); kepala slip dibekukan ulang saat terbit; PDF admin memasking NPWP/rekening bila aktor tanpa `employee.personal.read`/`employee.bank.read`.
+- **Verifikasi:** `bun run typecheck` ✔ · `bunx biome ci .` ✔ (1 peringatan lama `roster-edit.service.ts:584`) · `bun run check:boundaries` ✔ 0 pelanggaran · `bun run test` ✔ shared 514 · api 1689 · web 604 · `db:check` tanpa selisih (DB lokal).
+- **Masalah / catatan:** API tidak bersaklar (ESS-D8: saklar hanya web) → commit E1 **tidak** di-merge ke rilis sampai kata pengguna. Retensi PAY-OD3 masih terbuka (blok produksi).
+- **Berikutnya:** E1b web admin Payroll › Slip Gaji (mockup letak menu dulu), E1c tab Slip portal.
+
 ### 2026-11-30 — Dua jalur satu skema, rumus.md, PAY-D21–D24 (Oatse)
 - **Dikerjakan:** baca rancangan payroll Mat (`origin/HRIS/Mat/Mac` `4cbd60f`: design.md + README PAY-D1–D8 Mat);
   usulan kompatibilitas skema disetujui. [rumus.md](rumus.md) baru (semua rumus jalur impor + rancangan jalur hitung,

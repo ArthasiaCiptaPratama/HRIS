@@ -1,0 +1,733 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { PDFDocument } from "@cantoo/pdf-lib";
+import { z } from "@hono/zod-openapi";
+import { strFromU8, unzipSync } from "fflate";
+import { createApp } from "../../../src/app.ts";
+import { getPrisma } from "../../../src/core/db.ts";
+import { createLogger } from "../../../src/core/logger.ts";
+import {
+  adminSlipSchema,
+  importResultSchema,
+  mySlipSchema,
+  mySlipSummarySchema,
+  periodSchema,
+  slipSchema,
+} from "../../../src/modules/payroll/payroll.contract.ts";
+import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
+import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
+import { createTestCompany } from "../../helpers/company.ts";
+import { createFakeEmailSender } from "../../helpers/email.ts";
+
+const RUN = crypto.randomUUID().slice(0, 8);
+const prisma = getPrisma();
+const auth = createAuthFixture(`pay-${RUN}`);
+const email = createFakeEmailSender();
+const logs: unknown[] = [];
+const app = createApp({
+  tokenVerifier: testVerifier,
+  authAdmin: createFakeAuthAdmin().admin,
+  emailSender: email.sender,
+  logger: createLogger("error", (line) => logs.push(line)),
+});
+type Login = Awaited<ReturnType<typeof auth.loginAs>>;
+let sa: Login,
+  hr: Login,
+  hrOther: Login,
+  noGrant: Login,
+  personnel: Login,
+  manager: Login,
+  self: Login,
+  outsider: Login;
+let company = "",
+  otherCompany = "",
+  department = "",
+  position = "",
+  status = "",
+  periodId = "";
+let employee = "",
+  second = "",
+  hrEmployee = "",
+  missingDob = "",
+  outsideEmployee = "";
+let createdStatus = false;
+const employees: string[] = [];
+const date = (s: string) => new Date(`${s}T00:00:00Z`);
+const base = "/payslip-periods";
+const period = () => `${base}/${periodId}`;
+const call = (method: string, path: string, login?: Login, input?: unknown) =>
+  app.request(`/api/v1${path}`, {
+    method,
+    headers: {
+      ...login?.headers,
+      ...(input === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+  });
+async function data<T extends z.ZodType>(
+  response: Response,
+  schema: T,
+  status = 200,
+): Promise<z.infer<T>> {
+  const body: unknown = await response.json();
+  expect({ status: response.status, body }).toMatchObject({ status });
+  return schema.parse((body as { data: unknown }).data);
+}
+const nip = (id: string) => `PAY-${RUN}-${employees.indexOf(id)}`;
+const row = (
+  id: string,
+  values: Record<string, string | number | null> = { BASIC_SALARY: "9876543.21" },
+  rowNumber = 2,
+) => ({ employeeNumber: nip(id), rowNumber, values });
+const input = () => ({
+  slip: [row(employee), row(second, { BASIC_SALARY: "4567890.12" }, 3)],
+  compensation: [row(employee, { OVERTIME: "345678.90", ATTENDANCE_DEDUCTION: "12345.67" })],
+});
+async function makeEmployee(
+  companyId = company,
+  personal = true,
+  extra: { joinDate?: Date; endDate?: Date; isActive?: boolean } = {},
+) {
+  const id = crypto.randomUUID();
+  employees.push(id);
+  await prisma.employee.create({
+    data: {
+      id,
+      companyId,
+      employeeNumber: nip(id),
+      fullName: `PAY ${RUN} ${employees.length}`,
+      employmentStatusId: status,
+      positionId: position,
+      joinDate: date("2020-01-01"),
+      ...extra,
+      ...(personal
+        ? {
+            personal: {
+              create: {
+                birthDate: date("1990-08-17"),
+                npwpNumber: "123456789012345",
+                ptkpStatus: "TK0",
+              },
+            },
+            bankAccount: { create: { bankName: "Bank Uji", accountNumber: "1234567890123" } },
+          }
+        : {}),
+    },
+  });
+  return id;
+}
+beforeAll(async () => {
+  company = await createTestCompany(`P${RUN.slice(0, 7)}`, `Payroll ${RUN}`);
+  otherCompany = await createTestCompany(`Q${RUN.slice(0, 7)}`, `Payroll other ${RUN}`);
+  department = (await prisma.department.create({ data: { name: `PAY ${RUN}` } })).id;
+  position = (
+    await prisma.position.create({ data: { departmentId: department, name: `PAY ${RUN}` } })
+  ).id;
+  const existing = await prisma.employmentStatus.findUnique({ where: { category: "PERMANENT" } });
+  createdStatus = !existing;
+  status =
+    existing?.id ??
+    (await prisma.employmentStatus.create({ data: { name: `PAY ${RUN}`, category: "PERMANENT" } }))
+      .id;
+  employee = await makeEmployee();
+  second = await makeEmployee();
+  hrEmployee = await makeEmployee();
+  missingDob = await makeEmployee(company, false);
+  outsideEmployee = await makeEmployee(otherCompany);
+  sa = await auth.loginAs("SUPER_ADMIN");
+  hr = await auth.loginAs("HR_ADMIN", {
+    companies: [company],
+    employeeId: hrEmployee,
+    grants: [{ permission: "PAYROLL_PAYSLIP_MANAGE" }],
+  });
+  hrOther = await auth.loginAs("HR_ADMIN", {
+    companies: [otherCompany],
+    grants: [{ permission: "PAYROLL_PAYSLIP_MANAGE" }],
+  });
+  noGrant = await auth.loginAs("HR_ADMIN", { companies: [company] });
+  personnel = await auth.loginAs("HR_PERSONNEL", { employeeId: second, companies: [company] });
+  manager = await auth.loginAs("MANAGER", { employeeId: await makeEmployee() });
+  self = await auth.loginAs("EMPLOYEE", { employeeId: employee });
+  outsider = await auth.loginAs("EMPLOYEE", { employeeId: outsideEmployee });
+});
+afterAll(async () => {
+  await prisma.payrollPeriod.deleteMany({ where: { companyId: { in: [company, otherCompany] } } });
+  await prisma.overtimeRequest.deleteMany({ where: { employeeId: { in: employees } } });
+  await prisma.attendanceDay.deleteMany({ where: { employeeId: { in: employees } } });
+  await auth.cleanup();
+  await prisma.employee.deleteMany({ where: { id: { in: employees } } });
+  await prisma.position.deleteMany({ where: { id: position } });
+  await prisma.department.deleteMany({ where: { id: department } });
+  if (createdStatus) await prisma.employmentStatus.deleteMany({ where: { id: status } });
+  await prisma.company.deleteMany({ where: { id: { in: [company, otherCompany] } } });
+});
+
+test("401 on every payroll route", async () => {
+  const id = crypto.randomUUID();
+  for (const [method, path, body] of [
+    ["GET", base],
+    ["POST", base, {}],
+    ["GET", `${base}/${id}`],
+    ["DELETE", `${base}/${id}`],
+    ["GET", `${base}/${id}/template`],
+    ["GET", `${base}/${id}/payslips`],
+    ["POST", `${base}/${id}/import/preview`, {}],
+    ["POST", `${base}/${id}/import/commit`, {}],
+    ["POST", `${base}/${id}/publish`],
+    ["PUT", `/payslips/${id}`, {}],
+    ["GET", `/payslips/${id}/versions`],
+    ["GET", `/payslips/${id}/pdf`],
+    ["GET", "/payslips/me"],
+    ["GET", `/payslips/me/${id}`],
+    ["GET", `/payslips/me/${id}/pdf`],
+  ] as const)
+    expect((await call(method, path, undefined, body)).status).toBe(401);
+});
+
+test("create regular calendar period, duplicate 409, access matrix and company list", async () => {
+  const p = await data(
+    await call("POST", base, hr, {
+      companyId: company,
+      month: "2026-11",
+      cutoffDate: "2026-11-25",
+    }),
+    periodSchema,
+    201,
+  );
+  periodId = p.id;
+  expect(p).toMatchObject({
+    periodStart: "2026-11-01",
+    periodEnd: "2026-11-30",
+    source: "IMPORT",
+    kind: "REGULAR",
+    status: "DRAFT",
+  });
+  expect(
+    (
+      await call("POST", base, sa, {
+        companyId: company,
+        month: "2026-11",
+        cutoffDate: "2026-11-25",
+      })
+    ).status,
+  ).toBe(409);
+  for (const [login, expected] of [
+    [sa, 200],
+    [hr, 200],
+    [hrOther, 404],
+    [noGrant, 403],
+    [personnel, 403],
+    [manager, 403],
+    [self, 403],
+    [outsider, 404],
+  ] as const) {
+    expect((await call("GET", period(), login)).status).toBe(expected);
+    expect((await call("GET", `${period()}/payslips`, login)).status).toBe(expected);
+    expect((await call("GET", `${period()}/template`, login)).status).toBe(expected);
+    expect(
+      (await call("POST", `${period()}/import/preview`, login, { slip: [], compensation: [] }))
+        .status,
+    ).toBe(expected);
+  }
+  for (const login of [noGrant, personnel, manager, self])
+    expect((await call("GET", base, login)).status).toBe(403);
+  const list = await data(await call("GET", base, hrOther), z.array(periodSchema));
+  expect(list.some((p) => p.id === periodId)).toBe(false);
+  expect(
+    (
+      await call("POST", base, hrOther, {
+        companyId: company,
+        month: "2026-10",
+        cutoffDate: "2026-10-25",
+      })
+    ).status,
+  ).toBe(403);
+  expect((await call("GET", `/payslips/me/${periodId}`, self)).status).toBe(404);
+  expect((await call("POST", `${period()}/publish`, sa)).status).toBe(409);
+});
+
+test("calendar employee overlap and template sheets, self excluded for HR", async () => {
+  const left = await makeEmployee(company, true, { endDate: date("2026-11-01"), isActive: false });
+  const joined = await makeEmployee(company, true, { joinDate: date("2026-11-30") });
+  const before = await makeEmployee(company, true, {
+    endDate: date("2026-10-31"),
+    isActive: false,
+  });
+  const after = await makeEmployee(company, true, { joinDate: date("2026-12-01") });
+  const response = await call("GET", `${period()}/template`, hr);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  const xml = Object.values(files)
+    .map((bytes) => strFromU8(bytes))
+    .join("\n");
+  expect(xml).toContain('name="Slip"');
+  expect(xml).toContain('name="Kompensasi"');
+  for (const id of [employee, second, left, joined]) expect(xml).toContain(nip(id));
+  for (const id of [hrEmployee, before, after, outsideEmployee]) expect(xml).not.toContain(nip(id));
+});
+
+test("all-or-nothing validation; diagnostics never echo money or identifiers", async () => {
+  const cases = [
+    { slip: [row(employee, { BASIC_SALARY: "-9876543.21" })], compensation: [] },
+    { slip: [row(employee, { BASIC_SALARY: "9876543.211" })], compensation: [] },
+    { slip: [{ ...row(employee), employeeNumber: "UNKNOWN-9876543.21" }], compensation: [] },
+    { slip: [row(employee), row(employee, {}, 3)], compensation: [] },
+    { slip: [row(employee)], compensation: [row(employee, {}), row(employee, {}, 3)] },
+    { slip: [row(outsideEmployee)], compensation: [] },
+    { slip: [row(employee, { UNKNOWN: "9876543.21" })], compensation: [] },
+    { slip: [row(employee, { PPH21: "9876543.21" })], compensation: [] },
+    {
+      slip: [row(employee), row(second, { BASIC_SALARY: "invalid-9876543.21" })],
+      compensation: [],
+    },
+    {
+      slip: [
+        row(employee, {
+          BASIC_SALARY: "9999999999999.99",
+          FIXED_ALLOWANCE_FUNCTIONAL: "9999999999999.99",
+        }),
+      ],
+      compensation: [],
+    },
+  ];
+  for (const invalid of cases) {
+    const preview = await data(
+      await call("POST", `${period()}/import/preview`, sa, invalid),
+      importResultSchema,
+    );
+    expect(preview.issues.length).toBeGreaterThan(0);
+    const rejected = await call("POST", `${period()}/import/commit`, sa, invalid);
+    expect(rejected.status).toBe(400);
+    const error = await rejected.text();
+    for (const sensitive of ["9876543", "9999999999999", "123456789012345", "1234567890123"])
+      expect(error).not.toContain(sensitive);
+    expect(await prisma.payslip.count({ where: { periodId } })).toBe(0);
+  }
+  const own = { slip: [row(hrEmployee)], compensation: [] };
+  const preview = await data(
+    await call("POST", `${period()}/import/preview`, hr, own),
+    importResultSchema,
+  );
+  expect(preview.issues[0]?.message).toBe("baris Anda sendiri diisi SA");
+  expect((await call("POST", `${period()}/import/commit`, hr, own)).status).toBe(400);
+});
+
+test("supporting attendance facts include approved real hours and Alpha only within inclusive calendar dates", async () => {
+  for (const [workDate, dayStatus, overtimeStatus, proposedMin] of [
+    ["2026-10-31", "ALPHA", "APPROVED", 300],
+    ["2026-11-01", "ALPHA", "APPROVED", 90],
+    ["2026-11-02", "LEAVE", "PENDING", 120],
+    ["2026-11-03", "REJECTED", "REJECTED", 120],
+    ["2026-11-04", "PENDING", "CANCELLED", 120],
+    ["2026-11-30", "ALPHA", "APPROVED", 120],
+    ["2026-12-01", "ALPHA", "APPROVED", 300],
+  ] as const) {
+    const day = await prisma.attendanceDay.create({
+      data: {
+        companyId: company,
+        employeeId: employee,
+        workDate: date(workDate),
+        status: dayStatus,
+        labels: [],
+      },
+    });
+    await prisma.overtimeRequest.create({
+      data: {
+        dayId: day.id,
+        companyId: company,
+        employeeId: employee,
+        workDate: date(workDate),
+        dayType: "WORKDAY",
+        formula: "SIX_DAY",
+        rawMin: proposedMin,
+        debtMin: 0,
+        regularMin: 0,
+        proposedMin,
+        equivalentHours: "99.99",
+        status: overtimeStatus,
+        flags: [],
+      },
+    });
+  }
+  const { overtimeHoursByEmployee, alphaDaysByEmployee } = await import(
+    "../../../src/modules/attendance/index.ts"
+  );
+  expect(
+    (await overtimeHoursByEmployee([employee], "2026-11-01", "2026-11-30")).get(employee),
+  ).toBe(3.5);
+  expect((await alphaDaysByEmployee([employee], "2026-11-01", "2026-11-30")).get(employee)).toBe(2);
+});
+
+describe("publish and version lifecycle", () => {
+  test("import preview and commit, 17 items, draft replacement and masking", async () => {
+    const preview = await data(
+      await call("POST", `${period()}/import/preview`, hr, input()),
+      importResultSchema,
+    );
+    expect(preview).toEqual({ issues: [], summary: { new: 2, changed: 0, unchanged: 0 } });
+    await data(await call("POST", `${period()}/import/commit`, hr, input()), importResultSchema);
+    const secondPreview = await data(
+      await call("POST", `${period()}/import/preview`, hr, input()),
+      importResultSchema,
+    );
+    expect(secondPreview.summary).toEqual({ new: 0, changed: 0, unchanged: 2 });
+    const admin = await data(
+      await call("GET", `${period()}/payslips`, hr),
+      z.array(adminSlipSchema),
+    );
+    expect(admin).toHaveLength(2);
+    const s = admin.find((s) => s.employeeId === employee);
+    expect(s).toBeDefined();
+    expect(s?.items).toHaveLength(17);
+    expect(s?.takeHomePay).toBe("9876543.21");
+    expect(s?.compensationNet).toBe("333333.23");
+    expect(s?.header.npwp).toBe("****2345");
+    expect(s?.header.accountNumber).toBe("****0123");
+    expect(s?.header).not.toHaveProperty("birthDate");
+    expect(s?.missingBirthDate).toBe(false);
+    const saRows = await data(
+      await call("GET", `${period()}/payslips`, sa),
+      z.array(adminSlipSchema),
+    );
+    expect(saRows.find((s) => s.employeeId === employee)?.header.npwp).toBe("123456789012345");
+    const personalGrant = await auth.loginAs("HR_ADMIN", {
+      companies: [company],
+      grants: [{ permission: "PAYROLL_PAYSLIP_MANAGE" }, { permission: "EMPLOYEE_PERSONAL_READ" }],
+    });
+    const personalRows = await data(
+      await call("GET", `${period()}/payslips`, personalGrant),
+      z.array(adminSlipSchema),
+    );
+    expect(personalRows.find((s) => s.employeeId === employee)?.header.npwp).toBe(
+      "123456789012345",
+    );
+    expect(personalRows.find((s) => s.employeeId === employee)?.header.accountNumber).toBe(
+      "****0123",
+    );
+    if (!s) throw new Error("Missing slip");
+    const edited = await data(
+      await call("PUT", `/payslips/${s.id}`, hr, { values: { BASIC_SALARY: "9876544.21" } }),
+      slipSchema,
+    );
+    expect(edited.id).toBe(s.id);
+    expect(edited.version).toBe(1);
+    expect(
+      (await call("PUT", `/payslips/${s.id}`, hr, { values: { UNKNOWN: "9876543.21" } })).status,
+    ).toBe(400);
+    for (const value of ["-9876543.21", "9876543.211"]) {
+      const invalid = await call("PUT", `/payslips/${s.id}`, hr, {
+        values: { BASIC_SALARY: value },
+      });
+      expect(invalid.status).toBe(400);
+      expect(await invalid.text()).not.toContain("9876543");
+    }
+    await data(await call("POST", `${period()}/import/commit`, sa, input()), importResultSchema);
+    await data(
+      await call("POST", `${period()}/import/commit`, sa, {
+        slip: [row(hrEmployee), row(missingDob)],
+        compensation: [],
+      }),
+      importResultSchema,
+    );
+    const refreshed = await data(
+      await call("GET", `${period()}/payslips`, hr),
+      z.array(adminSlipSchema),
+    );
+    expect(refreshed.some((r) => r.employeeId === hrEmployee)).toBe(false);
+    expect(refreshed.find((r) => r.employeeId === missingDob)?.missingBirthDate).toBe(true);
+    const ownHr = await prisma.payslip.findFirstOrThrow({
+      where: { periodId, employeeId: hrEmployee },
+    });
+    expect((await call("PUT", `/payslips/${ownHr.id}`, hr, { values: {} })).status).toBe(403);
+    const populated = unzipSync(
+      new Uint8Array(await (await call("GET", `${period()}/template`, hr)).arrayBuffer()),
+    );
+    expect(
+      Object.values(populated)
+        .map((b) => strFromU8(b))
+        .join("\n"),
+    ).toContain("9876543.21");
+    expect(await prisma.payrollRun.count({ where: { periodId, kind: "IMPORT" } })).toBe(3);
+    expect(
+      await data(await call("GET", "/payslips/me", self), z.array(mySlipSummarySchema)),
+    ).toEqual([]);
+  });
+  test("publish once, portal detail, protected PDF, 422 without birth date and audit", async () => {
+    const p = await data(await call("POST", `${period()}/publish`, hr), periodSchema);
+    expect(p.status).toBe("PUBLISHED");
+    expect((await call("POST", `${period()}/publish`, sa)).status).toBe(409);
+    expect((await call("DELETE", period(), sa)).status).toBe(409);
+    expect(await prisma.payslip.count({ where: { periodId, publishedAt: null } })).toBe(0);
+    const me = await data(await call("GET", "/payslips/me", self), z.array(mySlipSummarySchema));
+    expect(me[0]?.period.id).toBe(periodId);
+    const detail = await data(await call("GET", `/payslips/me/${periodId}`, self), mySlipSchema);
+    expect(detail.takeHomePay).toBe("9876543.21");
+    expect(detail.overtimeHours).toBe(3.5);
+    expect(detail.alphaDays).toBe(2);
+    expect(detail.header).not.toHaveProperty("birthDate");
+    expect((await call("GET", `/payslips/me/${periodId}`, outsider)).status).toBe(404);
+    expect((await call("GET", `/payslips/me/${periodId}/pdf`, outsider)).status).toBe(404);
+    const pdf = await call("GET", `/payslips/me/${periodId}/pdf`, self);
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect(pdf.headers.get("cache-control")).toBe("no-store");
+    expect(pdf.headers.get("content-disposition")).not.toContain("9876543");
+    const bytes = new Uint8Array(await pdf.arrayBuffer());
+    const text = Buffer.from(bytes).toString("latin1");
+    expect(text.startsWith("%PDF")).toBe(true);
+    expect(text).toContain("/Encrypt");
+    expect(text).not.toContain("9876543");
+    const encrypted = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    expect(encrypted.isEncrypted).toBe(true);
+    await expect(PDFDocument.load(bytes, { password: "incorrect" })).rejects.toThrow();
+    const unlocked = await PDFDocument.load(bytes, { password: "17081990" });
+    expect(unlocked.getPageCount()).toBe(1);
+    const noDobSlip = await prisma.payslip.findFirstOrThrow({
+      where: { periodId, employeeId: missingDob },
+    });
+    const noDobSelf = await auth.loginAs("EMPLOYEE", { employeeId: missingDob });
+    for (const [path, login] of [
+      [`/payslips/${noDobSlip.id}/pdf`, sa],
+      [`/payslips/me/${periodId}/pdf`, noDobSelf],
+    ] as const) {
+      const res = await call("GET", path, login);
+      expect(res.status).toBe(422);
+      expect(await res.text()).toContain(
+        "Lengkapi tanggal lahir lewat Ubah data untuk mengunduh PDF",
+      );
+    }
+    for (const [login, expected] of [
+      [sa, 200],
+      [hr, 200],
+      [hrOther, 404],
+      [noGrant, 403],
+      [personnel, 403],
+      [manager, 403],
+      [self, 403],
+      [outsider, 404],
+    ] as const) {
+      expect((await call("GET", `/payslips/${detail.id}/versions`, login)).status).toBe(expected);
+      expect((await call("GET", `/payslips/${detail.id}/pdf`, login)).status).toBe(expected);
+      expect(
+        (
+          await call("PUT", `/payslips/${detail.id}`, login, {
+            values: {},
+            revisionReason: "Cek akses",
+          })
+        ).status,
+      ).toBe(expected);
+    }
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          actorAccountId: self.account.id,
+          action: "payroll.payslip.view",
+          entityId: detail.id,
+        },
+      }),
+    ).toBeGreaterThan(0);
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          actorAccountId: self.account.id,
+          action: "payroll.payslip.download",
+          entityId: detail.id,
+        },
+      }),
+    ).toBe(1);
+  });
+  test("reimport revises only changed employee, preserves frozen header, no-op and edit revision", async () => {
+    for (const revisionReason of [undefined, "", "  "]) {
+      const res = await call("POST", `${period()}/import/commit`, sa, {
+        ...input(),
+        revisionReason,
+      });
+      expect(res.status).toBe(400);
+    }
+    await prisma.employee.update({
+      where: { id: employee },
+      data: { fullName: `PAY ${RUN} corrected name` },
+    });
+    const old = await prisma.payslip.findFirstOrThrow({
+      where: { periodId, employeeId: employee, supersededAt: null },
+    });
+    const changed = {
+      ...input(),
+      slip: [row(employee, { BASIC_SALARY: "9876545.21" }), input().slip[1]],
+      revisionReason: "Koreksi sesuai dokumen",
+    };
+    const preview = await data(
+      await call("POST", `${period()}/import/preview`, sa, changed),
+      importResultSchema,
+    );
+    expect(preview.summary).toEqual({ new: 0, changed: 1, unchanged: 1 });
+    await data(await call("POST", `${period()}/import/commit`, sa, changed), importResultSchema);
+    expect(
+      (await prisma.payslip.findUniqueOrThrow({ where: { id: old.id } })).supersededAt,
+    ).not.toBeNull();
+    expect((await prisma.payslip.findUniqueOrThrow({ where: { id: old.id } })).header).toEqual(
+      old.header,
+    );
+    expect(
+      await prisma.payslip.count({ where: { periodId, employeeId: employee, supersededAt: null } }),
+    ).toBe(1);
+    expect(await prisma.payslip.count({ where: { periodId, employeeId: second } })).toBe(1);
+    await data(await call("POST", `${period()}/import/commit`, sa, changed), importResultSchema);
+    expect(await prisma.payslip.count({ where: { periodId, employeeId: employee } })).toBe(2);
+    let detail = await data(await call("GET", `/payslips/me/${periodId}`, self), mySlipSchema);
+    expect(detail.version).toBe(2);
+    expect(detail.versions).toHaveLength(2);
+    expect(detail.header.fullName).toContain("corrected name");
+    expect(
+      (await call("PUT", `/payslips/${detail.id}`, sa, { values: { BASIC_SALARY: "9876546.21" } }))
+        .status,
+    ).toBe(400);
+    const edited = await data(
+      await call("PUT", `/payslips/${detail.id}`, sa, {
+        values: { BASIC_SALARY: "9876546.21" },
+        revisionReason: "Koreksi satu baris",
+      }),
+      slipSchema,
+    );
+    expect(edited.version).toBe(3);
+    expect(
+      (
+        await call("PUT", `/payslips/${detail.id}`, sa, {
+          values: {},
+          revisionReason: "Versi sudah usang",
+        })
+      ).status,
+    ).toBe(409);
+    const versions = await data(
+      await call("GET", `/payslips/${edited.id}/versions`, hr),
+      z.array(slipSchema),
+    );
+    expect(versions.map((v) => v.version)).toEqual([3, 2, 1]);
+    detail = await data(await call("GET", `/payslips/me/${periodId}`, self), mySlipSchema);
+    expect(detail.versions.map((v) => v.version)).toEqual([3, 2, 1]);
+    // Nonactive employees remain available through the authorized admin PDF endpoint (PAY-D12).
+    await prisma.employee.update({
+      where: { id: employee },
+      data: { isActive: false, endDate: date("2026-11-30"), exitReason: "RESIGNATION" },
+    });
+    expect((await call("GET", `/payslips/${edited.id}/pdf`, hr)).status).toBe(200);
+  });
+});
+
+test("IAM-D3 hides Head Office employees in templates, previews, imports, history and PDF", async () => {
+  const location = await prisma.workLocation.create({
+    data: { name: `PAY HO ${RUN}`, isHeadOffice: true },
+  });
+  try {
+    await prisma.employee.update({ where: { id: second }, data: { workLocationId: location.id } });
+    const restricted = await auth.loginAs("HR_ADMIN", {
+      companies: [company],
+      grants: [{ permission: "PAYROLL_PAYSLIP_MANAGE" }],
+    });
+    await prisma.account.update({
+      where: { id: restricted.account.id },
+      data: { restrictHeadOffice: true },
+    });
+    const rows = await data(
+      await call("GET", `${period()}/payslips`, restricted),
+      z.array(adminSlipSchema),
+    );
+    expect(rows.some((r) => r.employeeId === second)).toBe(false);
+    const files = unzipSync(
+      new Uint8Array(await (await call("GET", `${period()}/template`, restricted)).arrayBuffer()),
+    );
+    expect(
+      Object.values(files)
+        .map((b) => strFromU8(b))
+        .join("\n"),
+    ).not.toContain(nip(second));
+    const issue = await data(
+      await call("POST", `${period()}/import/preview`, restricted, {
+        slip: [row(second)],
+        compensation: [],
+      }),
+      importResultSchema,
+    );
+    expect(issue.issues[0]?.message).toBe("NIP tidak termasuk daftar periode.");
+    expect(
+      (
+        await call("POST", `${period()}/import/commit`, restricted, {
+          slip: [row(second)],
+          compensation: [],
+          revisionReason: "Tidak boleh",
+        })
+      ).status,
+    ).toBe(400);
+    const hidden = await prisma.payslip.findFirstOrThrow({
+      where: { periodId, employeeId: second },
+    });
+    for (const path of [`/payslips/${hidden.id}/versions`, `/payslips/${hidden.id}/pdf`])
+      expect((await call("GET", path, restricted)).status).toBe(404);
+    expect(
+      (
+        await call("PUT", `/payslips/${hidden.id}`, restricted, {
+          values: {},
+          revisionReason: "Tidak boleh",
+        })
+      ).status,
+    ).toBe(404);
+  } finally {
+    await prisma.employee.update({ where: { id: second }, data: { workLocationId: null } });
+    await prisma.workLocation.delete({ where: { id: location.id } });
+  }
+});
+
+test("draft delete and concurrent duplicate creation stay atomic", async () => {
+  const payload = { companyId: company, month: "2026-12", cutoffDate: "2026-12-25" };
+  const responses = await Promise.all([
+    call("POST", base, sa, payload),
+    call("POST", base, sa, payload),
+  ]);
+  expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+  const created = responses.find((r) => r.status === 201);
+  if (!created) throw new Error("No created period");
+  const p = await data(created, periodSchema, 201);
+  expect((await call("DELETE", `${base}/${p.id}`, sa)).status).toBe(204);
+  expect((await call("GET", `${base}/${p.id}`, sa)).status).toBe(404);
+});
+
+test("notification, email, audit and errors have no monetary or personal data", async () => {
+  const accounts = [sa, hr, hrOther, noGrant, personnel, manager, self, outsider].map(
+    (l) => l.account.id,
+  );
+  const notifications = await prisma.notification.findMany({
+    where: { recipientAccountId: { in: accounts }, type: { startsWith: "payroll." } },
+  });
+  expect(notifications.some((n) => n.title.includes("sudah terbit"))).toBe(true);
+  expect(
+    notifications.filter(
+      (n) => n.recipientAccountId === self.account.id && n.title.includes("direvisi"),
+    ),
+  ).toHaveLength(2);
+  const audit = await prisma.auditLog.findMany({
+    where: { actorAccountId: { in: accounts }, action: { startsWith: "payroll." } },
+  });
+  for (const action of [
+    "payroll.period.create",
+    "payroll.period.delete",
+    "payroll.period.publish",
+    "payroll.run.import",
+    "payroll.payslip.revise",
+    "payroll.payslip.view",
+    "payroll.payslip.download",
+  ])
+    expect(audit.some((a) => a.action === action)).toBe(true);
+  const sanitized = JSON.stringify({ notifications, audit, sent: email.sent, logs });
+  for (const sensitive of [
+    "9876543",
+    "9876545",
+    "9876546",
+    "4567890",
+    "345678.90",
+    "12345.67",
+    "123456789012345",
+    "1234567890123",
+  ])
+    expect(sanitized).not.toContain(sensitive);
+  expect(logs).toEqual([]);
+});
