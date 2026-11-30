@@ -10,7 +10,7 @@
 | Pemilik       | Oatse                                                                      |
 | Repo          | https://github.com/ArthasiaCiptaPratama/HRIS.git                           |
 | Branch kerja  | `HRIS/Oatse/Linux-Windows`                                                 |
-| Dasar         | Sesi grill 2026-09-25 (keputusan D-001 s.d. D-022), revisi 2026-09-28 (D-023 s.d. D-034), 2026-09-29 (D-035 s.d. D-037), 2026-09-30 (D-038 s.d. D-042), 2026-10-01 (D-043 s.d. D-049), 2026-10-02 (D-050), 2026-10-05 (D-051 s.d. D-058); keputusan berprefix fitur sesudahnya di §8 (terbaru: ESS-D1–D11 + PAY-D1–D12, 2026-11-30), 2026-10-07 (D-059), 2026-10-08 (D-060, D-061), 2026-10-09 (D-062 s.d. D-064) |
+| Dasar         | Sesi grill 2026-09-25 (keputusan D-001 s.d. D-022), revisi 2026-09-28 (D-023 s.d. D-034), 2026-09-29 (D-035 s.d. D-037), 2026-09-30 (D-038 s.d. D-042), 2026-10-01 (D-043 s.d. D-049), 2026-10-02 (D-050), 2026-10-05 (D-051 s.d. D-058); keputusan berprefix fitur sesudahnya di §8 (terbaru: ESS-D1–D11 + PAY-D1–D12, PAY-D21–D24, 2026-11-30), 2026-10-07 (D-059), 2026-10-08 (D-060, D-061), 2026-10-09 (D-062 s.d. D-064) |
 | File terkait  | [CODEMAP](./CODEMAP.md) · [PROGRESS](./PROGRESS.md) · [PROMPT](./PROMPT.md) |
 
 ---
@@ -366,7 +366,7 @@ Kasus khusus:
 4. Salah angka → unggah ulang / ubah per karyawan → **Revisi n**; versi lama tetap tersimpan + audit + notifikasi. *(Mengubah aturan "lock tidak bisa diubah" di bawah — hanya untuk jalur impor.)*
 5. Karyawan melihat rincian setelah login dan mengunduh **PDF bersandi tanggal lahir DDMMYYYY**; tidak dikirim email/WA; lihat & unduh diaudit.
 
-**Jalur lanjutan — Payroll hitung (Fase 8; D-012 ditunda sadar oleh PAY-D1):**
+**Jalur lanjutan — Payroll hitung (Fase 8, PIC Mat; D-012 ditunda sadar oleh PAY-D1; satu skema dengan jalur impor, [PAY-D24](features/payroll/README.md#pay-d24)). Semua rumus: [payroll/rumus.md](features/payroll/rumus.md):**
 - **Nominal & struktur gaji** per karyawan hanya dilihat dan diisi SUPER_ADMIN.
 - Alur per periode:
   1. HR_ADMIN dengan grant `payroll.period.prepare` (atau SUPER_ADMIN) **menutup periode absensi**: memastikan absensi, koreksi, izin, dan lembur sudah final.
@@ -666,6 +666,10 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [ESS-D11](features/ess/README.md#ess-d11) | Form Administrasi sesuai tafsiran: jenis SA/HR, tanpa atasan, Selesai + dokumen / Ditolak; surat otomatis = lanjut | [ESS](features/ess/README.md) |
 | [PAY-D11](features/payroll/README.md#pay-d11) | Tanggal lahir kosong → unduhan PDF slip ditahan, rincian layar tetap | [PAY](features/payroll/README.md) |
 | [PAY-D12](features/payroll/README.md#pay-d12) | Periode slip: karyawan aktif kapan pun dalam bulan, PT saat cut-off; nonaktif → SA/HR unduhkan PDF | [PAY](features/payroll/README.md) |
+| [PAY-D21](features/payroll/README.md#pay-d21) | Total bersih Kompensasi = Lembur + THR + Bonus − Potongan Absen − Cicilan Kasbon | [PAY](features/payroll/README.md) |
+| [PAY-D22](features/payroll/README.md#pay-d22) | Info pendukung "hari tidak hadir" = Alpha saja | [PAY](features/payroll/README.md) |
+| [PAY-D23](features/payroll/README.md#pay-d23) | Periode E1 & rentang info pendukung = bulan kalender; cut-off hanya tampilan | [PAY](features/payroll/README.md) |
+| [PAY-D24](features/payroll/README.md#pay-d24) | Dua jalur (impor E1 / hitung Fase 8 Mat), satu skema `payroll`; PAY-D13–D20 dicadangkan untuk keputusan Mat | [PAY](features/payroll/README.md) |
 
 ## 9. Keputusan Terbuka
 

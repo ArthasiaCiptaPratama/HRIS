@@ -11,6 +11,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — E1 disesuaikan dengan rancangan payroll Mat (Oatse)
+- **Dikerjakan:** rencana E1 disetujui (supervisor atas nama pengguna) lalu ditahan karena bentrok dengan rancangan
+  payroll Mat; arah pengguna "Dua jalur, satu skema" → design §7.1 diganti ke tabel rancangan Mat; rumus dikumpulkan
+  di [payroll/rumus.md](../payroll/rumus.md). E0 `a47cce6` CI 46383258085 ✔.
+- **Keputusan:** PAY-D21–D24 (lihat [payroll/log](../payroll/log.md)).
+- **Berikutnya:** E1a.
+
 ### 2026-11-30 — E0 Kerangka Portal Karyawan (web) (Oatse)
 - **Dikerjakan:** rencana E0 disetujui (supervisor-17 atas nama pengguna); nav **B** dipilih pengguna (KUTIPAN 16:0x
   "B — lima tab biasa"). Saklar `essPortal`/`payslip`/`reimbursement`/`adminRequests`; rute portal di bawah `/absen`

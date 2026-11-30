@@ -11,6 +11,19 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — Dua jalur satu skema, rumus.md, PAY-D21–D24 (Oatse)
+- **Dikerjakan:** baca rancangan payroll Mat (`origin/HRIS/Mat/Mac` `4cbd60f`: design.md + README PAY-D1–D8 Mat);
+  usulan kompatibilitas skema disetujui. [rumus.md](rumus.md) baru (semua rumus jalur impor + rancangan jalur hitung,
+  tanpa angka gaji orang); README dua bagian (jalur impor E1 / jalur hitung P0–P7 Mat); tabel cadangan nomor
+  keputusan Mat; ESS design §7.1 + codemap payroll/database memakai tabel rancangan Mat (`payroll_periods` mulai–akhir,
+  `payroll_runs`, `payslips` + versi, `payslip_items`). Spike `@cantoo/pdf-lib` 2.11.1 (scratchpad): AES-256 rev 6,
+  tanpa/salah sandi ditolak, sandi benar terbaca, ±230 ms di Bun. File branch Mat tidak diubah.
+- **Keputusan:** PAY-D21 (Q-E1a rumus Kompensasi), PAY-D22 (Q-E1b hanya Alpha), PAY-D23 (Q-E1c bulan kalender) —
+  KUTIPAN PENGGUNA 16:5x; PAY-D24 dua jalur satu skema — KUTIPAN PENGGUNA 17:0x "Dua jalur, satu skema (Recommended)".
+  PAY-D13–D20 / PAY-OD6–OD7 dicadangkan untuk keputusan Mat (nomor ulang saat merge).
+- **Verifikasi:** cek tautan relatif + anchor.
+- **Berikutnya:** E1a (shared, skema + migrasi, policy, API, fungsi attendance bersama — reviewer Mat).
+
 ### 2026-11-30 — PAY-OD1/OD4 dijawab pengguna (Oatse)
 - **Keputusan:** PAY-D11 (tanggal lahir kosong → unduhan PDF ditahan), PAY-D12 (aktif kapan pun dalam bulan, PT saat
   cut-off; nonaktif → SA/HR unduhkan PDF) — KUTIPAN PENGGUNA 15:5x WIB lewat supervisor-17. Sisa PAY-OD3 (retensi).

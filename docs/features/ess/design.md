@@ -93,10 +93,10 @@ Template memuat logo PT (`xl/media/image1.png`): logo diambil per PT dari profil
    └── hapus periode hanya saat DRAFT (tidak ada versi terbit)
 ```
 
-- **Versi** (usulan): `payslip_versions` append-only; slip menunjuk versi terbit terakhir. Karyawan melihat versi
+- **Versi:** baris `payslips` append-only (`version`, `superseded_at`, §7.1); slip aktif = versi terbit terakhir. Karyawan melihat versi
   terbaru + daftar "Revisi n · tanggal · alasan" (alasan wajib saat revisi; tampil ke karyawan). Isi versi lama tetap
   bisa dibuka karyawan (transparansi) **(usulan)**.
-- Periode unik per (PT, bulan). Satu periode per bulan per PT; slip tambahan (mis. THR terpisah) = fase lanjut.
+- Periode = PT + `period_start`–`period_end` (E1: bulan kalender, PAY-D23) + jenis; satu periode `REGULAR` per bulan per PT; slip THR terpisah (`kind` `THR`) = fase lanjut.
 - Status periode hanya `DRAFT` / `PUBLISHED`. Status Fase 8 (`CALCULATED`, `LOCKED`) milik jalur hitung (§13).
 
 ### 4.3 File impor = tabel massal dari sistem (PAY-D7, PAY-D6)
@@ -180,17 +180,23 @@ sesuai Q14 "tanpa grant baru")**. Tidak ditulis ke log/email/notifikasi.
 
 ## 7. Model data (usulan; detail saat migrasi)
 
-### 7.1 Skema `payroll` (E1) — melengkapi rencana Fase 8 di [codemap payroll](../../codemap/payroll.md)
+### 7.1 Skema `payroll` (E1) — satu skema dengan rancangan hitung Mat ([PAY-D24](../payroll/README.md#pay-d24))
+
+Dua jalur, satu skema (keputusan pengguna 2026-11-30 17:0x): tabel E1 = bagian pertama sketsa data rancangan payroll Mat
+(`origin/HRIS/Mat/Mac` `docs/features/payroll/design.md` §4). Jalur hitung Fase 8 nanti mengisi tabel yang sama.
+Rumus: [payroll/rumus.md](../payroll/rumus.md).
 
 | Tabel | Isi penting |
 |---|---|
-| `payslip_periods` | `company_id` (FK organization), `month` (date tgl 1), `cutoff_date`, `status` (`DRAFT`/`PUBLISHED`), `source` (`IMPORT`; `CALCULATED` untuk Fase 8), `published_at/by`, unik (`company_id`,`month`) |
-| `payslips` | `period_id`, `employee_id` (FK employee), `current_version_id`, unik (`period_id`,`employee_id`) |
-| `payslip_versions` | `payslip_id`, `version` (1 = terbit pertama), `header` jsonb (snapshot kepala: NIP, nama, jabatan, unit, grade, PTKP, NPWP termasking?, bank — lihat §14), 12 kolom `Decimal(15,2)` komponen, `total_earnings`, `total_deductions`, `take_home_pay`, 5 kolom kompensasi + `compensation_net`, `reason?` (wajib untuk revisi), `created_by`, `published_at` — **append-only** |
-| `payslip_imports` | jejak unggah: periode, aktor, jumlah baris, hasil (tanpa nilai; file tidak disimpan, pola D-042) |
+| `payroll_periods` | `company_id` (FK organization), **`period_start`**, **`period_end`** (E1 = bulan kalender, PAY-D23; PAY-D8 Mat), `cutoff_date` (tercetak "Payroll CutOff"; bawaan `period_end`), `kind` (`REGULAR`/`THR`), `source` (`IMPORT`/`CALCULATED`), `status` (`DRAFT`/`CALCULATED`/`LOCKED`/`PUBLISHED`; jalur impor hanya `DRAFT`→`PUBLISHED`), `published_at/by`; unik (`company_id`,`period_start`,`period_end`,`kind`) |
+| `payroll_runs` | `kind` `IMPORT` (jejak unggah: aktor, jumlah baris, hasil; **tanpa nilai**, file tidak disimpan, pola D-042) / `CALCULATE` (snapshot input jalur hitung Mat) |
+| `payslips` | periode × karyawan (`employee_id` FK employee), `header` jsonb (snapshot kepala saat terbit: NIP, nama, jabatan, unit/PT, grade, PTKP, NPWP, bank), `total_earnings`, `total_deductions`, `take_home_pay`, `compensation_net` (Decimal 15,2), **`version`** (1 = terbit pertama; jalur hitung selalu 1), `revision_reason?`, **`superseded_at?`**, `published_at`; baris lama tidak pernah diubah selain `superseded_at`; index unik parsial "satu slip aktif per (`period_id`,`employee_id`)" |
+| `payslip_items` | `payslip_id`, `component_code` (teks, tanpa FK), `group` (`EARNING`/`DEDUCTION`/`BENEFIT`/`COMPENSATION`), `amount` Decimal(15,2). E1: 12 kode template + 5 kode kompensasi (katalog tetap di `packages/shared`); Fase 8 menambah kode dari `salary_components` tanpa ubah tabel |
 
-Draf disimpan sebagai versi `0`/baris draf yang ditimpa sampai terbit **(usulan; pilih saat rencana E1)**.
-Grant baru: nilai enum `Permission` `payroll.payslip.manage` (iam, migrasi hanya menambah).
+Draf (sebelum terbit) = slip `version` 1 dengan `published_at` null, boleh ditimpa selama periode `DRAFT`; setelah
+terbit, perubahan = baris baru `version` n+1 (Revisi n) dan baris lama diberi `superseded_at` (PAY-D4). Tabel
+konfigurasi/struktur gaji (`bpjs_rates`, `salary_components`, `employee_salary_*`, …) milik jalur hitung (P1 Mat),
+tidak dibuat di E1. Grant baru: nilai enum `Permission` `payroll.payslip.manage` (iam, migrasi hanya menambah).
 
 ### 7.2 Skema `request` (E2–E3) — modul baru (usulan nama; alternatif: `ess`)
 
@@ -322,7 +328,7 @@ tidak dipindah file-nya — mengurangi bentrok dengan branch Mat.
 
 - **Notifikasi** (in-app + push FCM + email lewat `email_outbox`; teks **tanpa nominal**): slip terbit, slip direvisi,
   reimbursement butuh keputusan (atasan/HR), disetujui/ditolak/dibayar, form administrasi selesai/ditolak.
-- **Audit** (`audit_logs`, tanpa nilai rupiah/PII): `payroll.period.{create,delete,publish}`, `payroll.import.commit`,
+- **Audit** (`audit_logs`, tanpa nilai rupiah/PII): `payroll.period.{create,delete,publish}`, `payroll.run.import`,
   `payroll.payslip.{revise,view,download}`, `iam.grant.*` (yang ada), `request.reimbursement.{submit,cancel,paid}`,
   `request.admin.{take,done,reject}`, master kategori/jenis.
 - **Saklar** (ESS-D8): `essPortal`, `payslip`, `reimbursement`, `adminRequests`; develop `true`, rilis `false`.

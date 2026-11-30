@@ -76,7 +76,9 @@ Ringkasan PAY (isi lengkap di [payroll README](../payroll/README.md#keputusan)):
 (hitung D-012 ditunda) · PAY-D2 akses **SA + grant `payroll.payslip.manage`** (mengubah PROMPT §3 #6 / D-011) ·
 PAY-D3 **12 komponen tetap** template · PAY-D4 **Draf → Terbit → Revisi n** · PAY-D5 lihat setelah login, **PDF
 bersandi DDMMYYYY**, tidak dikirim, diaudit · PAY-D6 **Kompensasi** sheet kedua (THP tidak berubah) · PAY-D7 **tabel
-massal** dari sistem, validasi semua-atau-tidak · PAY-D8 template pengguna = tampilan slip.
+massal** dari sistem, validasi semua-atau-tidak · PAY-D8 template pengguna = tampilan slip · **PAY-D24 dua jalur, satu
+skema** dengan rancangan hitung Mat (Fase 8) · PAY-D21–D23 rumus kompensasi & info pendukung. Semua rumus:
+[payroll/rumus.md](../payroll/rumus.md).
 
 ## Keputusan terbuka
 
