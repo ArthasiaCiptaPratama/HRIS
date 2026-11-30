@@ -144,125 +144,145 @@ afterAll(async () => {
   await disconnectPrisma();
 });
 
+// Runner CI yang lambat pernah menahan dua test pembuat file tepat di batas bawaan 5 dtk (CI #45928411548,
+// lokal 30–80 ms); batas lebih longgar hanya untuk test yang membuat & membaca file, assertion tidak berubah.
+const FILE_TIMEOUT = 20_000;
+
 describe("POST /employees/export (EMP-D7)", () => {
-  test("SA memakai seluruh filter daftar, hanya aktif/disetujui; identitas selalu ikut dan tanggal Excel", async () => {
-    const file = await exported(
-      await call(sa.headers, {
-        filter: {
-          q: `Ekspor ${RUN}`,
-          departmentId: department,
-          workLocationId: location,
-          homebaseId: homebase,
-          statusId: status,
-          positionId: position,
-        },
-        sections: [],
-      }),
-    );
-    expect(file.rows).toBe(2);
-    expect(file.fileName).toMatch(/^data-karyawan-.*\.xlsx$/);
-    expect(file.xml("xl/workbook.xml")).toContain('name="Karyawan"');
-    expect(file.xml("xl/workbook.xml")).not.toContain('name="Keluarga"');
-    const main = file.xml("xl/worksheets/sheet1.xml");
-    expect(main).toContain("NIP");
-    expect(main).toContain("Homebase");
-    expect(main.indexOf(`EX-${RUN}-A`)).toBeLessThan(main.indexOf(`EX-${RUN}-B`));
-    expect(main).toContain("<v>45659</v>");
-    expect(main).not.toContain("Tempat Rahasia");
-    expect(main).not.toContain("Nomor rekening");
-    expect(file.xml("docProps/core.xml")).toContain("Data Karyawan");
-  });
-  test("HR filter & employeeIds dibatasi PT; ID luar cakupan, nonaktif & calon tidak ikut", async () => {
-    expect((await exported(await call(hr.headers, { filter: { q: `Ekspor ${RUN}` } }))).rows).toBe(
-      1,
-    );
-    const file = await exported(
-      await call(hr.headers, { employeeIds: [first, second], sections: ["identity", "contact"] }),
-    );
-    expect(file.rows).toBe(1);
-    expect(file.xml("xl/worksheets/sheet1.xml")).not.toContain(`EX-${RUN}-B`);
-    expect(file.xml("xl/worksheets/sheet1.xml")).toContain("Email kantor");
-    expect((await exported(await call(hr.headers, { filter: { companyId: companyB } }))).rows).toBe(
-      0,
-    );
-  });
-  test("grant personal/bank mencakup semua PT yang ditugaskan; sheet berulang hanya bila dipilih", async () => {
-    const file = await exported(
-      await call(granted.headers, {
-        employeeIds: [first, second],
-        sections: [
-          "personal",
-          "bank",
-          "family",
-          "education",
-          "training",
-          "experience",
-          "employment",
-        ],
-      }),
-    );
-    expect(file.rows).toBe(2);
-    for (const name of [
-      "Karyawan",
-      "Keluarga",
-      "Pendidikan",
-      "Pelatihan",
-      "Pengalaman Kerja",
-      "Riwayat Jabatan",
-    ])
-      expect(file.xml("xl/workbook.xml")).toContain(`name="${name}"`);
-    expect(file.xml("xl/worksheets/sheet1.xml")).toContain("0012345678");
-    expect(file.xml("xl/worksheets/sheet1.xml")).toContain("Tempat Rahasia");
-    expect(file.xml("xl/worksheets/sheet2.xml")).toContain("Keluarga Rahasia");
-    expect(file.xml("xl/worksheets/sheet3.xml")).toContain("Sekolah Uji");
-    expect(file.xml("xl/worksheets/sheet4.xml")).toContain("Pelatihan Uji");
-    expect(file.xml("xl/worksheets/sheet5.xml")).toContain("PT Lama");
-    expect(file.xml("xl/worksheets/sheet6.xml")).toContain(`Jabatan ${RUN}`);
-    const justEducation = await exported(
-      await call(sa.headers, { employeeIds: [first], sections: ["education"] }),
-    );
-    expect(justEducation.xml("xl/workbook.xml").match(/<sheet /g)).toHaveLength(2);
-    expect(justEducation.xml("xl/workbook.xml")).not.toContain('name="Keluarga"');
-  });
-  test("nilai enum di Excel memakai label Indonesia, nilai tanpa peta tetap utuh", async () => {
-    const file = await exported(
-      await call(sa.headers, {
-        employeeIds: [first, second],
-        sections: ["personal", "family", "education", "training", "employment"],
-      }),
-    );
-    const values = (sheet: number) =>
-      [...file.xml(`xl/worksheets/sheet${sheet}.xml`).matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map(
-        (match) => match[1],
+  test(
+    "SA memakai seluruh filter daftar, hanya aktif/disetujui; identitas selalu ikut dan tanggal Excel",
+    async () => {
+      const file = await exported(
+        await call(sa.headers, {
+          filter: {
+            q: `Ekspor ${RUN}`,
+            departmentId: department,
+            workLocationId: location,
+            homebaseId: homebase,
+            statusId: status,
+            positionId: position,
+          },
+          sections: [],
+        }),
       );
-    const main = values(1);
-    for (const label of [
-      "Laki-laki",
-      "L4 · Superintendent",
-      "Menikah",
-      "Kristen Protestan",
-      "TK/0",
-      "A Umum, B1 Umum",
-      "AB+",
-      "WNI",
-    ])
-      expect(main).toContain(label);
-    for (const code of ["MALE", "L4", "MARRIED", "PROTESTANT", "TK0", "A_UMUM, B1_UMUM"])
-      expect(main).not.toContain(code);
-    const family = values(2);
-    for (const label of ["Anak", "Saudara kandung", "Perempuan", "Ya", "Tidak"])
-      expect(family).toContain(label);
-    for (const code of ["CHILD", "SIBLING", "FEMALE", "true", "false"])
-      expect(family).not.toContain(code);
-    expect(values(3)).toContain("SMA/SMK");
-    expect(values(3)).not.toContain("SMA");
-    expect(values(4)).toContain("Eksternal");
-    expect(values(4)).not.toContain("EXTERNAL");
-    expect(values(5)).toContain("Mulai bekerja");
-    expect(values(5)).not.toContain("HIRED");
-    expect(values(5)).toContain("Promosi");
-    expect(values(5)).not.toContain("PROMOTION");
-  });
+      expect(file.rows).toBe(2);
+      expect(file.fileName).toMatch(/^data-karyawan-.*\.xlsx$/);
+      expect(file.xml("xl/workbook.xml")).toContain('name="Karyawan"');
+      expect(file.xml("xl/workbook.xml")).not.toContain('name="Keluarga"');
+      const main = file.xml("xl/worksheets/sheet1.xml");
+      expect(main).toContain("NIP");
+      expect(main).toContain("Homebase");
+      expect(main.indexOf(`EX-${RUN}-A`)).toBeLessThan(main.indexOf(`EX-${RUN}-B`));
+      expect(main).toContain("<v>45659</v>");
+      expect(main).not.toContain("Tempat Rahasia");
+      expect(main).not.toContain("Nomor rekening");
+      expect(file.xml("docProps/core.xml")).toContain("Data Karyawan");
+    },
+    FILE_TIMEOUT,
+  );
+  test(
+    "HR filter & employeeIds dibatasi PT; ID luar cakupan, nonaktif & calon tidak ikut",
+    async () => {
+      expect(
+        (await exported(await call(hr.headers, { filter: { q: `Ekspor ${RUN}` } }))).rows,
+      ).toBe(1);
+      const file = await exported(
+        await call(hr.headers, { employeeIds: [first, second], sections: ["identity", "contact"] }),
+      );
+      expect(file.rows).toBe(1);
+      expect(file.xml("xl/worksheets/sheet1.xml")).not.toContain(`EX-${RUN}-B`);
+      expect(file.xml("xl/worksheets/sheet1.xml")).toContain("Email kantor");
+      expect(
+        (await exported(await call(hr.headers, { filter: { companyId: companyB } }))).rows,
+      ).toBe(0);
+    },
+    FILE_TIMEOUT,
+  );
+  test(
+    "grant personal/bank mencakup semua PT yang ditugaskan; sheet berulang hanya bila dipilih",
+    async () => {
+      const file = await exported(
+        await call(granted.headers, {
+          employeeIds: [first, second],
+          sections: [
+            "personal",
+            "bank",
+            "family",
+            "education",
+            "training",
+            "experience",
+            "employment",
+          ],
+        }),
+      );
+      expect(file.rows).toBe(2);
+      for (const name of [
+        "Karyawan",
+        "Keluarga",
+        "Pendidikan",
+        "Pelatihan",
+        "Pengalaman Kerja",
+        "Riwayat Jabatan",
+      ])
+        expect(file.xml("xl/workbook.xml")).toContain(`name="${name}"`);
+      expect(file.xml("xl/worksheets/sheet1.xml")).toContain("0012345678");
+      expect(file.xml("xl/worksheets/sheet1.xml")).toContain("Tempat Rahasia");
+      expect(file.xml("xl/worksheets/sheet2.xml")).toContain("Keluarga Rahasia");
+      expect(file.xml("xl/worksheets/sheet3.xml")).toContain("Sekolah Uji");
+      expect(file.xml("xl/worksheets/sheet4.xml")).toContain("Pelatihan Uji");
+      expect(file.xml("xl/worksheets/sheet5.xml")).toContain("PT Lama");
+      expect(file.xml("xl/worksheets/sheet6.xml")).toContain(`Jabatan ${RUN}`);
+      const justEducation = await exported(
+        await call(sa.headers, { employeeIds: [first], sections: ["education"] }),
+      );
+      expect(justEducation.xml("xl/workbook.xml").match(/<sheet /g)).toHaveLength(2);
+      expect(justEducation.xml("xl/workbook.xml")).not.toContain('name="Keluarga"');
+    },
+    FILE_TIMEOUT,
+  );
+  test(
+    "nilai enum di Excel memakai label Indonesia, nilai tanpa peta tetap utuh",
+    async () => {
+      const file = await exported(
+        await call(sa.headers, {
+          employeeIds: [first, second],
+          sections: ["personal", "family", "education", "training", "employment"],
+        }),
+      );
+      const values = (sheet: number) =>
+        [...file.xml(`xl/worksheets/sheet${sheet}.xml`).matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map(
+          (match) => match[1],
+        );
+      const main = values(1);
+      for (const label of [
+        "Laki-laki",
+        "L4 · Superintendent",
+        "Menikah",
+        "Kristen Protestan",
+        "TK/0",
+        "A Umum, B1 Umum",
+        "AB+",
+        "WNI",
+      ])
+        expect(main).toContain(label);
+      for (const code of ["MALE", "L4", "MARRIED", "PROTESTANT", "TK0", "A_UMUM, B1_UMUM"])
+        expect(main).not.toContain(code);
+      const family = values(2);
+      for (const label of ["Anak", "Saudara kandung", "Perempuan", "Ya", "Tidak"])
+        expect(family).toContain(label);
+      for (const code of ["CHILD", "SIBLING", "FEMALE", "true", "false"])
+        expect(family).not.toContain(code);
+      expect(values(3)).toContain("SMA/SMK");
+      expect(values(3)).not.toContain("SMA");
+      expect(values(4)).toContain("Eksternal");
+      expect(values(4)).not.toContain("EXTERNAL");
+      expect(values(5)).toContain("Mulai bekerja");
+      expect(values(5)).not.toContain("HIRED");
+      expect(values(5)).toContain("Promosi");
+      expect(values(5)).not.toContain("PROMOTION");
+    },
+    FILE_TIMEOUT,
+  );
   test.each(["personal", "bank", "family"])("HR tanpa grant %s → 403", async (section) => {
     const res = await call(hr.headers, { employeeIds: [first], sections: [section] });
     expect(res.status).toBe(403);
@@ -286,27 +306,31 @@ describe("POST /employees/export (EMP-D7)", () => {
   ])("body salah → 400 (%j)", async (body) => {
     expect((await call(sa.headers, body)).status).toBe(400);
   });
-  test("audit hanya metadata tanpa nilai data atau ID karyawan", async () => {
-    const requestId = crypto.randomUUID();
-    await exported(
-      await call(
-        { ...sa.headers, "X-Request-Id": requestId },
-        { employeeIds: [first], sections: ["personal", "bank"] },
-      ),
-    );
-    const audit = await prisma.auditLog.findFirstOrThrow({
-      where: { requestId, action: "employee.export" },
-    });
-    expect(audit.entityType).toBe("employee");
-    expect(audit.after).toEqual({
-      employeeIdsCount: 1,
-      sections: ["identity", "personal", "bank"],
-      rows: 1,
-    });
-    const text = JSON.stringify(audit.after);
-    for (const value of [first, "Tempat Rahasia", "0012345678", `Ekspor ${RUN} A`])
-      expect(text).not.toContain(value);
-  });
+  test(
+    "audit hanya metadata tanpa nilai data atau ID karyawan",
+    async () => {
+      const requestId = crypto.randomUUID();
+      await exported(
+        await call(
+          { ...sa.headers, "X-Request-Id": requestId },
+          { employeeIds: [first], sections: ["personal", "bank"] },
+        ),
+      );
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { requestId, action: "employee.export" },
+      });
+      expect(audit.entityType).toBe("employee");
+      expect(audit.after).toEqual({
+        employeeIdsCount: 1,
+        sections: ["identity", "personal", "bank"],
+        rows: 1,
+      });
+      const text = JSON.stringify(audit.after);
+      for (const value of [first, "Tempat Rahasia", "0012345678", `Ekspor ${RUN} A`])
+        expect(text).not.toContain(value);
+    },
+    FILE_TIMEOUT,
+  );
   test("hasil filter >5000 → 422 sebelum membaca relasi", async () => {
     await prisma.employee.createMany({
       data: Array.from({ length: 5001 }, (_, n) => ({

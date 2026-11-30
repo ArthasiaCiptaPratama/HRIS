@@ -1,7 +1,7 @@
 # Kontrak
 
 > **Kode prefix:** `KTR` · **Fase:** 7 (ditarik maju 2026-11-25) · **PIC:** Oatse · **Branch:** `HRIS/Oatse/Linux-Windows` · **Saklar `FEATURES`:** –
-> **Status:** Berjalan — K1 & K2 di develop (2026-11-25); **K1–K4 di develop 2026-11-26** (K4 `48e1741`); **K5 → Mat setelah technical meeting Jumat (2026-11-26)**; tulis staging S1…Sn menunggu kata pengguna; KTR-OD1 terbuka
+> **Status:** Berjalan — K1 & K2 di develop (2026-11-25); **K1–K4 di develop 2026-11-26** (K4 `48e1741`); K1–K4 ✔ staging gel. 38–39; **K5 + batch PKWT S1–S15 + KTR-OD1 → PIC Mat di `HRIS/Mat/Mac` (keputusan pengguna 2026-11-30)**; hasil technical meeting 28 Nov belum tercatat; cron `contract-daily` belum terbukti di staging
 
 Status kepegawaian PKWT / PKWTT / THL, tahap kontrak PKWT 1–3 & masa percobaan PKWTT, masa kerja kontrak, perpanjangan, pengangkatan, pengakhiran, pengingat kontrak habis, upah harian & evaluasi pengangkatan THL.
 
@@ -43,6 +43,7 @@ Urutan paket (KTR-D10). Tiap paket: rencana → persetujuan → kerja (Codex `co
   - [x] Screenshot lokal `QA/2026-11-25-ktr-k1/01–07` (SA: PKWT 3, PKWT lama, dialog blokir, Riwayat, Ubah Status; HR tanpa grant: PKWT 1, masa percobaan) — perbaikan kecil setelah tinjau: masa kerja < 1 bulan tampil hari, label "Sisa masa percobaan"
 - [~] **K2** — pengingat & daftar "Kontrak akan habis" (KTR-D5, D6, D11) — kode, test, review & screenshot ✔ lokal 2026-11-25; sisa: commit/push (izin)
   - [x] Cron `contract-daily` (00:15 UTC = 07:15 WIB, `apps/api/vercel.json`): PKWT H-30 & H-7, masa percobaan H-14, lewat = pengingat harian; ke HR_ADMIN PT (tanpa HR → SA) + atasan langsung; notifikasi web, tanpa nonaktif otomatis
+    - [ ] (tambahan 2026-11-30) Bukti jalan di staging: belum bisa — staging belum punya karyawan ber-`contract_end_date`; terbukti setelah batch PKWT S1–S15 terisi
   - [x] API `GET /employees?contractEndsWithin=N` (≤ N hari + yang lewat) & `summary.active.contractsEnding {soon, overdue}`; cakupan = daftar karyawan
   - [x] Web menu "Kontrak Akan Habis" (badge soon+overdue, saklar `FEATURES.contractExpiring`), chip Semua/PKWT/Masa Percobaan, urut akhir terdekat, kolom sisa hari/lewat, peringatan jumlah yang lewat
   - [x] Review kode subagen (cron & akses): tanpa temuan berat; catatan ringan diperbaiki (summary paralel, notifikasi atasan tanpa tautan, test bersih & cakupan atasan/summary)
@@ -55,6 +56,7 @@ Urutan paket (KTR-D10). Tiap paket: rencana → persetujuan → kerja (Codex `co
   - [x] KTR-OD1 "Koreksi status (salah input)" dicatat (diputus setelah S7/S9)
   - [x] Screenshot `QA/2026-11-25-ktr-k1/15` (pratinjau import kolom kontrak) & `16` (dialog Koreksi data kontrak)
   - [ ] Daftar tulis staging S1–S15 (PDF PKWT baru) + S16…Sn dari audit — butuh: rilis K1–K3, audit staging (kata pengguna), jawaban Q-A/S6/S9/data S3·S5·S8/jabatan S4·S14
+    - (tambahan 2026-11-30) PIC Mat (`HRIS/Mat/Mac`), keputusan pengguna 2026-11-30, bersama K5 dan KTR-OD1
 - [x] **K4** — THL: upah harian, rekap hari hadir × upah, evaluasi "Mendekati batas" / "Wajib diangkat PKWTT" (KTR-D8, KTR-D13) — develop 2026-11-26
   - [x] Migrasi `20261126042252_ktr_k4_daily_wages` (`contract.daily_wages`, tanggal berlaku, CHECK > 0); akses upah SA + HR ber-grant `labor.cost.read` (KTR-D13), audit `contract.daily_wage.set` tanpa nominal
   - [x] Hari hadir = absen APPROVED per bulan kalender WIB (pending terpisah); evaluasi 3 bulan penuh terakhir (≥ 21 hari), bulan berjalan tidak dievaluasi

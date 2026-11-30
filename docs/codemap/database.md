@@ -14,7 +14,8 @@ apps/api/
 │   │   ├── leave.prisma             [wip] Fase 6 (2026-10-13): leave_types, leave_years, leave_ledger (buku besar saldo), leave_requests
 │   │   ├── approval.prisma          [wip] Fase 5 (2026-10-13): approval_requests, approval_steps (paralel/tunggal, override)
 │   │   ├── contract.prisma          [done] KTR-K1: contracts per tahap PKWT/percobaan, enum kind/status
-│   │   ├── payroll.prisma           [planned] Fase 8
+│   │   ├── payroll.prisma           [planned] E1 slip gaji impor (PAY-D1–D8: payslip_periods, payslips, payslip_versions, payslip_imports) lalu Fase 8 hitung
+│   │   ├── request.prisma           [planned] E2–E3 ESS (skema `request`, usulan: reimbursements + items/events/categories, admin_requests + types)
 │   │   ├── notification.prisma      [done] notifications (dedupe_key), email_outbox + enum status
 │   │   └── audit.prisma             [done] audit_logs
 │   ├── migrations/                   [wip] Hasil `prisma migrate dev` (di-commit, tidak pernah diedit setelah di-merge)

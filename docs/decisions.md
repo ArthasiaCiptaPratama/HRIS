@@ -19,8 +19,8 @@
 | <a id="d-008"></a>D-008 | Role & grant dicek **dari DB setiap request**, bukan dari claim JWT. | Pencabutan akses langsung berlaku. |
 | <a id="d-009"></a>D-009 | Tim MANAGER = bawahan langsung (`manager_id`), satu tingkat. | Fleksibel untuk struktur datar maupun berjenjang. |
 | <a id="d-010"></a>D-010 | Approval **paralel** MANAGER + HR_ADMIN untuk cuti tahunan, izin, koreksi; lembur cukup MANAGER. | Atasan tahu kondisi operasional; HR memvalidasi administrasi. |
-| <a id="d-011"></a>D-011 | Gaji hanya SUPER_ADMIN; HR_ADMIN ber-grant menutup periode absensi. | Nominal gaji tidak bocor ke HR. |
-| <a id="d-012"></a>D-012 | BPJS + PPh 21 TER dihitung otomatis; tarif di tabel konfigurasi. | Regulasi berubah; tidak boleh hardcode. |
+| <a id="d-011"></a>D-011 | *(sebagian diubah oleh [KTR-D13](features/kontrak/README.md#keputusan) upah THL dan [PAY-D2](features/payroll/README.md#pay-d2) 2026-11-30: HR_ADMIN ber-grant `payroll.payslip.manage` melihat & mengelola slip gaji impor PT yang ditugaskan)* Gaji hanya SUPER_ADMIN; HR_ADMIN ber-grant menutup periode absensi. | Nominal gaji tidak bocor ke HR. |
+| <a id="d-012"></a>D-012 | *(ditunda sadar oleh [PAY-D1](features/payroll/README.md#pay-d1) 2026-11-30: slip gaji lebih dulu dari impor per periode; hitung otomatis tetap Fase 8)* BPJS + PPh 21 TER dihitung otomatis; tarif di tabel konfigurasi. | Regulasi berubah; tidak boleh hardcode. |
 | <a id="d-013"></a>D-013 | Absensi: geofence + selfie (bukti visual, retensi 12 bulan) + waktu server. | Mencegah absen dari luar lokasi dan titip absen. |
 | <a id="d-014"></a>D-014 | **TypeScript** di seluruh kode. | Prisma 7 menghasilkan client TS; Zod = validasi + tipe. |
 | <a id="d-015"></a>D-015 | Frontend **React + Vite + TS** SPA, Tailwind, shadcn/ui, TanStack Query/Table, React Router, RHF + Zod. | Aplikasi berat form & tabel. |

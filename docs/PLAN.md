@@ -10,7 +10,7 @@
 | Pemilik       | Oatse                                                                      |
 | Repo          | https://github.com/ArthasiaCiptaPratama/HRIS.git                           |
 | Branch kerja  | `HRIS/Oatse/Linux-Windows`                                                 |
-| Dasar         | Sesi grill 2026-09-25 (keputusan D-001 s.d. D-022), revisi 2026-09-28 (D-023 s.d. D-034), 2026-09-29 (D-035 s.d. D-037), 2026-09-30 (D-038 s.d. D-042), 2026-10-01 (D-043 s.d. D-049), 2026-10-02 (D-050), 2026-10-05 (D-051 s.d. D-058), 2026-10-07 (D-059), 2026-10-08 (D-060, D-061), 2026-10-09 (D-062 s.d. D-064) |
+| Dasar         | Sesi grill 2026-09-25 (keputusan D-001 s.d. D-022), revisi 2026-09-28 (D-023 s.d. D-034), 2026-09-29 (D-035 s.d. D-037), 2026-09-30 (D-038 s.d. D-042), 2026-10-01 (D-043 s.d. D-049), 2026-10-02 (D-050), 2026-10-05 (D-051 s.d. D-058); keputusan berprefix fitur sesudahnya di §8 (terbaru: ESS-D1–D11 + PAY-D1–D12, 2026-11-30), 2026-10-07 (D-059), 2026-10-08 (D-060, D-061), 2026-10-09 (D-062 s.d. D-064) |
 | File terkait  | [CODEMAP](./CODEMAP.md) · [PROGRESS](./PROGRESS.md) · [PROMPT](./PROMPT.md) |
 
 ---
@@ -25,7 +25,7 @@ Membangun HRIS internal untuk **satu grup perusahaan tambang batu bara** (multi-
    - **Bisa diekstrak:** batas modul cukup disiplin sehingga modul tertentu bisa dipecah menjadi service sendiri nanti tanpa menulis ulang.
 3. **Dibangun dan dirilis bertahap**, modul demi modul.
 4. **Satu repository** (monorepo) supaya setup, development, dan deployment tetap sederhana.
-5. **Siap untuk aplikasi mobile.** Absensi & pengajuan dari HP memakai **PWA** di web yang sama (D-067); aplikasi native (projek terpisah, API yang sama) tetap backlog.
+5. **Siap untuk aplikasi mobile.** Absensi & pengajuan dari HP memakai **PWA** di web yang sama (D-067), yang diperluas menjadi **Portal Karyawan** (absen, pengajuan, slip gaji, profil — [ESS-D1](features/ess/README.md#ess-d1)); app Flutter `Arthasia-Mobile` (API yang sama) mengikuti per fase.
 
 ### 1.2 Modul (Ruang Lingkup v1)
 
@@ -38,7 +38,8 @@ Membangun HRIS internal untuk **satu grup perusahaan tambang batu bara** (multi-
 | `leave`        | Cuti tahunan (jatah Januari + prorata, sisa s.d. 31 Maret, hutang cuti — D-072, hold) dan izin/sakit (melahirkan, menikah, duka, sakit, dll.). |
 | `approval`     | Mesin approval paralel yang dipakai attendance dan leave.                                             |
 | `contract`     | Jenis kontrak, kontrak kerja, perpanjangan, terminasi, pengingat habis kontrak.                       |
-| `payroll`      | Komponen & struktur gaji, periode, BPJS, PPh 21 (TER), lock, slip gaji.                               |
+| `payroll`      | **Slip gaji dari impor per periode** + kompensasi (jalur pertama, [PAY-D1](features/payroll/README.md#pay-d1)); lalu komponen & struktur gaji, periode, BPJS, PPh 21 (TER), lock (Fase 8). |
+| `request` (rencana) | Pengajuan karyawan non-TM di Portal Karyawan: **reimbursement** multi-item + bukti, **form administrasi** ([ESS-D2/D4](features/ess/README.md#keputusan)). |
 | `notification` | Notifikasi in-app dan email.                                                                          |
 | `audit` (core) | Audit log untuk semua aksi sensitif.                                                                  |
 
@@ -50,6 +51,8 @@ Membangun HRIS internal untuk **satu grup perusahaan tambang batu bara** (multi-
 - Approval berjenjang lebih dari satu atasan.
 - Role builder dinamis (role/izin dibuat dari UI). **Ditolak** untuk v1; role dan izin didefinisikan di kode.
 - Penilaian kinerja, training, integrasi bank, pelaporan pajak otomatis ke DJP.
+- **Pengajuan kasbon/pinjaman** karyawan ([ESS-D7](features/ess/README.md#ess-d7); sekarang hanya cicilan kasbon dari impor Kompensasi yang tampil), formulir 1721-A1, OCR/cek ganda struk reimbursement, batas reimbursement per grade.
+- **Hitung payroll otomatis** (BPJS, PPh 21 TER, D-012) tetap Fase 8, ditunda sadar oleh [PAY-D1](features/payroll/README.md#pay-d1) (slip impor dulu).
 - ~~Rekrutmen~~ → dibuka atas permintaan pengguna 2026-11-24 sebagai modul `recruitment` (Talent Acquisition), dikerjakan setelah Paket 1 EMP-D8 di balik saklar ([REC-D5](features/recruitment/README.md#rec-d5)).
 
 ---
@@ -158,7 +161,7 @@ Catatan untuk Vercel:
 
 | Role            | Ringkasan                                                                                             |
 | --------------- | ----------------------------------------------------------------------------------------------------- |
-| **SUPER_ADMIN** | Akses **penuh**: akses sistem, kebijakan HR, dan operasional. Satu-satunya yang melihat & mengisi nominal gaji. |
+| **SUPER_ADMIN** | Akses **penuh**: akses sistem, kebijakan HR, dan operasional. Melihat & mengisi nominal gaji semua PT (HR_ADMIN hanya dengan grant terbatas: KTR-D13 upah THL, [PAY-D2](features/payroll/README.md#pay-d2) slip gaji). |
 | ↳ **Utama**     | Penanda pada **tepat satu** akun SUPER_ADMIN. Punya 4 hak eksklusif (lihat 4.4).                      |
 | **HR_ADMIN**    | Operator administrasi seluruh perusahaan. Data sensitif hanya dengan grant. Bisa dibatasi "Tanpa akses karyawan Head Office" ([IAM-D3](features/iam/README.md#keputusan)). |
 | **HR_PERSONNEL** | "HR Kepegawaian" ([IAM-D1](features/iam/README.md#keputusan), 2026-10-23): hanya **melihat data kerja** karyawan di PT yang ditugaskan; tanpa data pribadi/rekening/dokumen (izin sensitif tidak bisa di-grant), tanpa aksi, modul lain tertutup. |
@@ -184,6 +187,7 @@ SUPER_ADMIN bisa memberi izin tambahan ke akun **HR_ADMIN** atau **MANAGER** dar
 | `employee.documents.write`       | Unggah/hapus dokumen karyawan                                                    | HR_ADMIN, MANAGER     |
 | `contract.manage`                | Buat, perpanjang, terminasi kontrak (daftar akan habis tanpa grant, KTR-D11)       | HR_ADMIN              |
 | `payroll.period.prepare`         | Menutup periode absensi & menandai input payroll siap (**tanpa** melihat nominal) | HR_ADMIN              |
+| `payroll.payslip.manage` (rencana E1) | Kelola **slip gaji impor** di PT yang ditugaskan: buat periode, unduh tabel massal, unggah, pratinjau (lihat nominal), terbitkan, revisi ([PAY-D2](features/payroll/README.md#pay-d2)) | HR_ADMIN              |
 | `employee.onboarding.review`     | Lihat data sensitif & dokumen calon/karyawan yang sedang onboarding, lalu setujui / minta revisi / batalkan (D-047) | HR_ADMIN              |
 | `employee.changes.review`        | Setujui/tolak pengajuan perubahan data karyawan di PT yang ditugaskan; bagian sensitif tetap butuh grant lihat & ubah bagian itu (D-054, Arsip 1c) | HR_ADMIN              |
 | `asset.manage`                   | Kelola aset per unit & pembagian APD di PT yang ditugaskan: tambah/ubah aset, serah-terima, pengembalian, tandai hilang, BAST, harga aset (ARS-D3) | HR_ADMIN              |
@@ -197,7 +201,7 @@ Sifat grant:
 - **Alasan** disimpan (opsional diisi di UI).
 - **Bisa dicabut kapan saja** dan langsung berlaku di request berikutnya.
 - Pemberian, pencabutan, dan **setiap akses data sensitif** tercatat di audit log.
-- **Data gaji tidak pernah bisa di-grant.** Gaji mutlak hanya untuk SUPER_ADMIN. **Pengecualian KTR-D13:** upah harian THL (Harian Lepas) boleh dilihat & diisi HR_ADMIN ber-grant `labor.cost.read` di PT yang ditugaskan.
+- **Data gaji pada dasarnya tidak bisa di-grant**; gaji milik SUPER_ADMIN. **Pengecualian yang diputus pengguna:** (1) KTR-D13: upah harian THL (Harian Lepas) boleh dilihat & diisi HR_ADMIN ber-grant `labor.cost.read` di PT yang ditugaskan; (2) [PAY-D2](features/payroll/README.md#pay-d2) (2026-11-30): nominal **slip gaji impor** boleh dilihat & dikelola HR_ADMIN ber-grant `payroll.payslip.manage` di PT yang ditugaskan. Struktur gaji & hitung payroll Fase 8 tetap hanya SUPER_ADMIN.
 
 ### 4.3 Matriks Akses
 
@@ -275,9 +279,14 @@ Keterangan: ✅ boleh · 👁 lihat saja · 🔑 butuh grant · ❌ tidak · "ti
 | Penyesuaian saldo individual | ✅ | ✅ | ❌ | ❌ |
 | **Payroll** | | | | |
 | Nominal & struktur gaji per karyawan (kecuali upah harian THL, KTR-D13) | ✅ | ❌ | ❌ | ❌ |
-| Hitung, review, lock payroll, terbitkan slip | ✅ | ❌ | ❌ | ❌ |
-| Lihat slip gaji semua karyawan | ✅ | ❌ | ❌ | ❌ |
-| Lihat & unduh slip gaji sendiri | ✅* | ✅ | ✅ | ✅ |
+| Hitung, review, lock payroll (Fase 8) | ✅ | ❌ | ❌ | ❌ |
+| Slip gaji impor: buat periode, unggah tabel massal, pratinjau, terbitkan, revisi ([PAY-D1/D4](features/payroll/README.md#keputusan)) | ✅ | 🔑 `payroll.payslip.manage` (PT ditugaskan) | ❌ | ❌ |
+| Lihat slip gaji karyawan lain | ✅ | 🔑 `payroll.payslip.manage` (PT ditugaskan) | ❌ | ❌ |
+| Lihat & unduh slip gaji + kompensasi sendiri (PDF bersandi, diaudit; PAY-D5) | ✅* | ✅ | ✅ | ✅ |
+| **Pengajuan Portal Karyawan (rencana, [ESS](features/ess/design.md#10-akses-tambahan-plan-43))** | | | | |
+| Ajukan reimbursement & form administrasi sendiri | ✅* | ✅ | ✅ | ✅ |
+| Keputusan reimbursement (Atasan → HR) & tandai Dibayar (ESS-D3) | override + Dibayar | ✅ langkah HR + Dibayar, PT ditugaskan | ✅ langkah Atasan (tim) | ❌ |
+| Proses form administrasi: Selesai / Ditolak (ESS-D4; HR_PERSONNEL PT juga boleh) | ✅ | ✅ PT ditugaskan | ❌ | ❌ |
 
 \* jika akun terhubung ke data karyawan.
 
@@ -350,6 +359,14 @@ Kasus khusus:
 - **Selfie:** hanya **bukti visual** (tidak ada pencocokan wajah). Diambil dari kamera langsung (bukan galeri), dikompres di client (± 200 KB), disimpan di bucket **private**, diakses via signed URL. Yang bisa melihat: pemilik, MANAGER (tim), HR_ADMIN, SUPER_ADMIN. **Retensi 12 bulan**, lalu dihapus otomatis. Data absensinya tetap disimpan.
 
 ### 5.5 Payroll
+**Jalur pertama — Slip Gaji impor ([PAY-D1–D8](features/payroll/README.md#keputusan), 2026-11-30; rancangan [ESS design §4](features/ess/design.md#4-slip-gaji-e1)):**
+1. SA atau HR_ADMIN ber-grant `payroll.payslip.manage` (PT ditugaskan) membuat **periode** = bulan + PT + tanggal cut-off.
+2. Sistem membuat **tabel massal** (semua karyawan aktif PT; sheet "Slip" 12 komponen template + sheet "Kompensasi" 5 komponen). Angka dihitung di luar sistem, diisi, diunggah; validasi **semua-atau-tidak**; total & THP dihitung sistem.
+3. **Draf** (karyawan belum melihat) → pratinjau → **Terbitkan** (notifikasi "slip terbit", tanpa angka).
+4. Salah angka → unggah ulang / ubah per karyawan → **Revisi n**; versi lama tetap tersimpan + audit + notifikasi. *(Mengubah aturan "lock tidak bisa diubah" di bawah — hanya untuk jalur impor.)*
+5. Karyawan melihat rincian setelah login dan mengunduh **PDF bersandi tanggal lahir DDMMYYYY**; tidak dikirim email/WA; lihat & unduh diaudit.
+
+**Jalur lanjutan — Payroll hitung (Fase 8; D-012 ditunda sadar oleh PAY-D1):**
 - **Nominal & struktur gaji** per karyawan hanya dilihat dan diisi SUPER_ADMIN.
 - Alur per periode:
   1. HR_ADMIN dengan grant `payroll.period.prepare` (atau SUPER_ADMIN) **menutup periode absensi**: memastikan absensi, koreksi, izin, dan lembur sudah final.
@@ -358,7 +375,7 @@ Kasus khusus:
 - Perhitungan otomatis: **BPJS** (Kesehatan; Ketenagakerjaan JHT, JP, JKK, JKM, porsi perusahaan & karyawan) dan **PPh 21 metode TER** (PP 58/2023), termasuk perhitungan ulang di masa pajak terakhir.
 - **Tarif, batas upah, tabel TER, PTKP** disimpan di **tabel konfigurasi** yang diatur SUPER_ADMIN, **tidak di-hardcode**.
 - Data yang dipakai perhitungan disimpan sebagai **snapshot**, sehingga slip lama tidak berubah.
-- Payroll yang sudah di-lock **tidak bisa diubah**. Koreksi dilakukan lewat penyesuaian di periode berikutnya.
+- Payroll (jalur hitung) yang sudah di-lock **tidak bisa diubah**. Koreksi dilakukan lewat penyesuaian di periode berikutnya. (Jalur impor memakai revisi berversi, PAY-D4.)
 - Perhitungan harus **deterministik**: data yang sama menghasilkan hasil yang sama sampai rupiah terakhir.
 - Payroll **langsung dipakai tanpa periode paralel** dengan cara lama (**risiko diterima**, lihat §9). Karena itu **golden cases** yang diverifikasi pihak luar **wajib** sebelum payroll dipakai (OD-3).
 
@@ -421,7 +438,8 @@ Setiap fase harus memenuhi **kriteria selesai** sebelum fase berikutnya dimulai.
 | R | Rekrutmen (Talent Acquisition) | R0–R5 [recruitment/design §13](features/recruitment/design.md): lowongan, kandidat, alur tahap modular maju/mundur, form kustom + tautan kandidat bertoken, wawancara + Meet, diterima → Penerimaan, retensi PDP | Per fase: test policy + integration + matriks akses lulus; di balik `FEATURES.recruitment` (REC-D4/D5) |
 | 7 | Contract | Jenis kontrak, kontrak, perpanjangan, terminasi, pengingat habis | Aturan 1 kontrak aktif per karyawan, overlap, perpanjangan teruji |
 | — | **Rilis 2** | Kontrak ke produksi | – |
-| 8 | Payroll | Konfigurasi tarif, komponen, struktur gaji, periode, BPJS, PPh 21 TER, lock, slip | Semua **golden cases** terverifikasi lulus; periode lock tidak bisa diubah |
+| E | Portal Karyawan (ESS) | E0 kerangka portal (susun ulang `/absen`, isi `/ess` → Profil, cuti di portal) · E1 Slip Gaji impor + Kompensasi · E2 Reimbursement · E3 Form Administrasi · E4 app Flutter per fase ([ESS-D6](features/ess/README.md#ess-d6)) | Per fase: test policy + integration + matriks akses lulus; mockup disetujui pengguna sebelum commit E0; di balik `FEATURES` sampai kata pengguna |
+| 8 | Payroll | Konfigurasi tarif, komponen, struktur gaji, periode, BPJS, PPh 21 TER, lock; mengisi slip E1 dengan `source = CALCULATED` | Semua **golden cases** terverifikasi lulus; periode lock tidak bisa diubah |
 | 9 | Hardening | E2E Playwright alur utama, review keamanan, performa, cron & retensi, runbook | Checklist keamanan lulus |
 | — | **Rilis 3** | Payroll ke produksi | Setelah OD-1, OD-2, OD-3 terjawab dan fase 9 selesai |
 
@@ -625,6 +643,29 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [TM-D35](features/time-management/README.md#keputusan) | Shift site: 2 Shift 12 jam (07–19, 19–07) & 3 Shift 8 jam (07–15, 15–23, 23–07) per PT | [TM](features/time-management/README.md) |
 | [TM-D36](features/time-management/README.md#keputusan) | Saran pola 2/3 shift per level & lokasi saat menyusun jadwal; menyimpang = peringatan | [TM](features/time-management/README.md) |
 | [TM-D37](features/time-management/README.md#keputusan) | Jam kerja fleksibel HO: Telat/Pulang cepat tidak dihitung; saklar per PT (bawaan menyala) | [TM](features/time-management/README.md) |
+| [ESS-D1](features/ess/README.md#ess-d1) | Satu Portal Karyawan: PWA `/absen` diperluas (Beranda/Absen/Pengajuan/Slip/Profil), isi `/ess` → Profil; app mengikuti; mockup sebelum commit (mengubah TM-D30, saklar `selfService`) | [ESS](features/ess/README.md) |
+| [ESS-D2](features/ess/README.md#ess-d2) | "Pengajuan gaji" = Reimbursement multi-item, bukti wajib per item, total otomatis, tanpa batas nominal | [ESS](features/ess/README.md) |
+| [ESS-D3](features/ess/README.md#ess-d3) | Reimbursement: Atasan → HR_ADMIN PT/SA via mesin approval, lalu tandai Dibayar; tanpa grant baru | [ESS](features/ess/README.md) |
+| [ESS-D4](features/ess/README.md#ess-d4) | "Pengajuan lainnya" = Form Administrasi berjenis, langsung ke HR PT (HR_ADMIN/HR_PERSONNEL + SA), Selesai + dokumen / Ditolak (mengubah IAM-D1 untuk aksi ini) | [ESS](features/ess/README.md) |
+| [ESS-D5](features/ess/README.md#ess-d5) | Cuti pindah ke portal saja; logika/API cuti tetap (kartu tm-cuti) | [ESS](features/ess/README.md) |
+| [ESS-D6](features/ess/README.md#ess-d6) | Urutan E0–E3 web dulu, E4 app per fase; semua di balik `FEATURES` | [ESS](features/ess/README.md) |
+| [ESS-D7](features/ess/README.md#ess-d7) | Pengajuan kasbon = backlog; hanya cicilan kasbon dari impor yang tampil | [ESS](features/ess/README.md) |
+| [PAY-D1](features/payroll/README.md#pay-d1) | Slip gaji dari impor per periode; hitung otomatis D-012 ditunda sadar ke Fase 8 | [PAY](features/payroll/README.md) |
+| [PAY-D2](features/payroll/README.md#pay-d2) | Akses slip: SA + HR_ADMIN ber-grant `payroll.payslip.manage` per PT (mengubah PROMPT §3 #6 / D-011 / PLAN §4.2) | [PAY](features/payroll/README.md) |
+| [PAY-D3](features/payroll/README.md#pay-d3) | Komponen slip = 12 kolom tetap template pengguna | [PAY](features/payroll/README.md) |
+| [PAY-D4](features/payroll/README.md#pay-d4) | Periode bulan + PT + cut-off; Draf → Terbit → Revisi n berversi (mengubah PLAN §5.5 lock untuk jalur impor) | [PAY](features/payroll/README.md) |
+| [PAY-D5](features/payroll/README.md#pay-d5) | Lihat slip setelah login; PDF bersandi DDMMYYYY; tidak dikirim email/WA; lihat & unduh diaudit | [PAY](features/payroll/README.md) |
+| [PAY-D6](features/payroll/README.md#pay-d6) | Kompensasi (lembur, THR, bonus, potongan absen, cicilan kasbon) = sheet kedua impor, total bersih sendiri, THP tetap | [PAY](features/payroll/README.md) |
+| [PAY-D7](features/payroll/README.md#pay-d7) | File impor = tabel massal dari sistem; validasi semua-atau-tidak; total & THP dihitung sistem | [PAY](features/payroll/README.md) |
+| [PAY-D8](features/payroll/README.md#pay-d8) | Template pengguna = tampilan slip (layar + PDF); kepala dibekukan saat terbit | [PAY](features/payroll/README.md) |
+| [ESS-D8](features/ess/README.md#ess-d8) | Saklar portal: `essPortal`, `payslip`, `reimbursement`, `adminRequests`; `selfService` tetap untuk admin ubah data | [ESS](features/ess/README.md) |
+| [ESS-D9](features/ess/README.md#ess-d9) | Bukti reimbursement & lampiran form di bucket private baru `ess-attachments` | [ESS](features/ess/README.md) |
+| [ESS-D10](features/ess/README.md#ess-d10) | Reimbursement memakai approval `PARALLEL` yang ada + tanda "menunggu atasan" | [ESS](features/ess/README.md) |
+| [PAY-D9](features/payroll/README.md#pay-d9) | PDF slip dibuat saat diunduh dari versi beku, tidak disimpan | [PAY](features/payroll/README.md) |
+| [PAY-D10](features/payroll/README.md#pay-d10) | HR ber-grant slip tidak mengimpor/merevisi baris slip dirinya; SA yang mengisi | [PAY](features/payroll/README.md) |
+| [ESS-D11](features/ess/README.md#ess-d11) | Form Administrasi sesuai tafsiran: jenis SA/HR, tanpa atasan, Selesai + dokumen / Ditolak; surat otomatis = lanjut | [ESS](features/ess/README.md) |
+| [PAY-D11](features/payroll/README.md#pay-d11) | Tanggal lahir kosong → unduhan PDF slip ditahan, rincian layar tetap | [PAY](features/payroll/README.md) |
+| [PAY-D12](features/payroll/README.md#pay-d12) | Periode slip: karyawan aktif kapan pun dalam bulan, PT saat cut-off; nonaktif → SA/HR unduhkan PDF | [PAY](features/payroll/README.md) |
 
 ## 9. Keputusan Terbuka
 
