@@ -29,7 +29,7 @@
   diverifikasi)** dianggap memenuhi bila bisa diakses karyawan saat upah dibayar — praktik umum produk HRIS.
 
 **Implikasi:** slip harus terbit **saat** upah dibayar → tanggal terbit periode dicatat (PAY-D4); karyawan yang tidak
-bisa login (nonaktif, PLAN §4.5 #2) tetap berhak atas bukti upah bulan terakhirnya (PAY-OD4).
+bisa login (nonaktif, PLAN §4.5 #2) tetap berhak atas bukti upah bulan terakhirnya → SA/HR mengunduhkan PDF (PAY-D12).
 
 ## 2. Regulasi angka di slip (relevan untuk Fase 8 hitung; slip impor tidak menghitung)
 
@@ -82,7 +82,7 @@ Semua **(belum diverifikasi)** — dari agy, mengutip JDIH BPK:
 
 **Implikasi rancangan:** reimbursement multi-item dengan bukti per item (ESS-D2) sejalan dengan praktik umum. OCR, cek
 struk ganda, batas per grade, dan sinkron otomatis ke payroll = ide lanjutan (tidak di E2). Form Administrasi E3 tanpa
-template otomatis dulu (ESS-OD1).
+template otomatis dulu (ESS-D11).
 
 ## 6. Teknis (dicek di repo)
 

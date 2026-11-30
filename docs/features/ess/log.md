@@ -11,6 +11,12 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — ESS-OD1, PAY-OD1, PAY-OD4 dijawab pengguna (Oatse)
+- **Keputusan:** KUTIPAN PENGGUNA 15:5x WIB lewat supervisor-17: ESS-OD1 "Ya, sesuai tafsiran (Recommended)" → ESS-D11;
+  PAY-OD1 "Tahan unduhan PDF (Recommended)" → PAY-D11; PAY-OD4 "Ikut periode + HR unduhkan (Recommended)" → PAY-D12.
+  Tersisa ESS-OD4/PAY-OD3 (retensi, OD-11). Rencana E0 menunggu pilihan nav A/B.
+- **Verifikasi:** cek tautan relatif + anchor.
+
 ### 2026-11-30 — OD teknis terjawab (Oatse)
 - **Dikerjakan:** keputusan dicatat di README ESS & payroll, PLAN §8, PROGRESS; rujukan OD di design/codemap/research
   diganti ID keputusan; PROGRESS Fokus & baris iam: gel. 43 ✔ staging (bukan lagi "sedang dirilis").

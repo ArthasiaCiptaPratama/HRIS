@@ -102,7 +102,7 @@ Template memuat logo PT (`xl/media/image1.png`): logo diambil per PT dari profil
 ### 4.3 File impor = tabel massal dari sistem (PAY-D7, PAY-D6)
 
 - **Unduh** dari halaman periode: `.xlsx` dibuat sistem, isi **semua karyawan aktif PT** pada periode itu (cakupan
-  karyawan keluar/masuk di tengah periode: PAY-OD4), kolom NIP + nama terisi dan terkunci.
+  karyawan keluar/masuk di tengah periode: PAY-D12), kolom NIP + nama terisi dan terkunci.
   - Sheet **"Slip"**: NIP · Nama · 12 kolom komponen (urutan = template).
   - Sheet **"Kompensasi"**: NIP · Nama · Lembur · THR · Bonus · Potongan Absen · Cicilan Kasbon.
 - **Unggah** → validasi **semua-atau-tidak** (pola D-042/saldo cuti): NIP dikenal **dan** ada di PT periode itu; angka
@@ -120,7 +120,7 @@ Template memuat logo PT (`xl/media/image1.png`): logo diambil per PT dari profil
 ### 4.4 Kompensasi (PAY-D6)
 
 - Tampil di tab Slip sebagai kartu terpisah "Kompensasi <bulan>": 5 komponen + **total bersih sendiri** (Lembur + THR +
-  Bonus − Potongan Absen − Cicilan Kasbon) **(usulan rumus; tanda tiap komponen dikonfirmasi bersama PAY-OD1–OD5)**.
+  Bonus − Potongan Absen − Cicilan Kasbon) **(usulan rumus; tanda tiap komponen dikonfirmasi bersama PAY-D11–OD5)**.
 - **Info pendukung otomatis tanpa rupiah:** jam lembur disetujui dan hari tidak hadir pada periode itu, diambil dari
   modul `attendance` lewat `index.ts` (bukan query tabelnya).
 - THP slip **tidak** berubah. Kompensasi ikut terbit/revisi bersama slip (satu versi memuat keduanya).
@@ -129,7 +129,7 @@ Template memuat logo PT (`xl/media/image1.png`): logo diambil per PT dari profil
 
 - Karyawan cukup login (tanpa PIN tambahan). Rincian tampil di layar seperti template.
 - **PDF** dibuat dari versi slip, **bersandi tanggal lahir `DDMMYYYY`**; layar menjelaskan sandinya ("Sandi PDF = tanggal
-  lahir Anda, contoh 17081990"). Fallback bila tanggal lahir kosong: PAY-OD1.
+  lahir Anda, contoh 17081990"). Fallback bila tanggal lahir kosong: PAY-D11.
 - Slip **tidak** dikirim lewat email/WA; notifikasi hanya "slip terbit"/"slip direvisi".
 - **Setiap lihat rincian dan unduh PDF diaudit** (`payroll.payslip.view`, `payroll.payslip.download`; aktor, slip,
   versi — tanpa nilai). Lihat oleh SA/HR ber-grant juga diaudit.
@@ -167,7 +167,7 @@ sesuai Q14 "tanpa grant baru")**. Tidak ditulis ke log/email/notifikasi.
 
 ## 6. Form Administrasi (E3)
 
-- **Jenis** (tabel, dikelola SA/HR **(tafsiran, ESS-OD1)**): nama, deskripsi, lampiran wajib/opsional, aktif. Bawaan:
+- **Jenis** (tabel, dikelola SA/HR (ESS-D11)): nama, deskripsi, lampiran wajib/opsional, aktif. Bawaan:
   Surat Keterangan Kerja, Permintaan Dokumen, Lainnya.
 - Karyawan mengisi **jenis + keperluan** (≤ 500) + lampiran opsional → langsung ke **HR PT karyawan** (tanpa atasan,
   tanpa mesin approval — antrean HR biasa).
@@ -296,7 +296,7 @@ Master: kategori reimbursement & jenis form administrasi. Letak grup menu dikunc
 | Putuskan langkah Atasan reimbursement | override | ❌ (kecuali atasan langsung) | ❌ | ✅ tim (atasan langsung role apa pun, ORG-D9) | ✅ bila atasan langsung |
 | Putuskan langkah HR reimbursement, tandai Dibayar | ✅ | ✅ PT ditugaskan (bukan milik sendiri) | ❌ | ❌ | ❌ |
 | Proses form administrasi (Selesai/Ditolak) | ✅ | ✅ PT ditugaskan (bukan milik sendiri) | ✅ PT ditugaskan (bukan milik sendiri) — mengubah IAM-D1 | ❌ | ❌ |
-| Kelola kategori reimbursement & jenis form administrasi | ✅ | ✅ **(usulan; tafsiran ESS-OD1 "SA/HR")** | ❌ | ❌ | ❌ |
+| Kelola kategori reimbursement & jenis form administrasi | ✅ | ✅ (ESS-D11) | ❌ | ❌ | ❌ |
 
 \* akun tertaut karyawan. Cakupan PT mengikuti D-040 dan IAM-D3 (Tanpa akses karyawan HO berlaku juga di sini).
 Matriks ini masuk test integration (TDD) per fase; daftar endpoint HR_PERSONNEL di `hr-personnel.test.ts` diperbarui di E3.
