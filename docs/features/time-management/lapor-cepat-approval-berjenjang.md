@@ -75,8 +75,8 @@ Cakupan: subjek `LEAVE` dan `PERMIT` (termasuk lapor cepat) saja (TM-D46).
 - Tingkat kosong dilewati: tanpa atasan, atasan tanpa akun aktif, atau atasan = pengaju. Tanpa tingkat sama sekali → HR saja (EMP-D9).
 - Pengaju tidak memutus pengajuannya sendiri; satu orang maksimal satu langkah; batasan [IAM-D3](../iam/README.md) berlaku.
 - Keputusan otomatis hari ke-7 mencakup seluruh rantai.
-- Satu tolak = ditolak final (seperti paralel sekarang); override SA/HR PT dengan alasan tetap, menutup semua tingkat atasan yang masih menunggu sekaligus (TM-D53).
-- Atasan berganti saat menunggu: approver berjenjang tetap seperti saat dibuat, tidak dialihkan (TM-D54; EMP-D8 tetap untuk jalur lama).
+- Satu tolak = ditolak final (seperti paralel sekarang); override SA/HR PT dengan alasan tetap, menutup semua tingkat atasan yang masih menunggu sekaligus (TM-D53). HR dalam lingkup yang langkah HR-nya menunggu memutus langkah HR itu saja, sebagai keputusan biasa (TM-D59).
+- Atasan berganti saat menunggu: approver berjenjang tetap seperti saat dibuat, tidak dialihkan (TM-D54; EMP-D8 tetap untuk jalur lama). Bila akun approver nonaktif, langkah menunggu override SA (TM-D60).
 
 **Contoh (tanpa nama sungguhan):**
 
@@ -157,6 +157,7 @@ Audit: laporan, pelengkapan, keputusan, konsekuensi tolak (dan perubahannya), ke
 
 ## 10. Backlog
 
+- Override HR eksplisit (flag ambil alih di body keputusan) agar HR dapat menutup langkah HR + semua tingkat sekaligus — mengubah semantik kontrak mobile (TM-D59).
 - Delegasi atasan sementara (cuti/dinas atasan).
 - Preferensi notifikasi per akun — **setelah Oatse setuju** (modul notifikasi milik fondasi); sampai itu bawaan berlaku.
 - Menerapkan berjenjang ke subjek lain (absen, lembur, roster, reimbursement).

@@ -134,6 +134,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
   - [ ] Web: tombol, banner, daftar "Menunggu alasan" + test (rencana kode disetujui 2026-11-30)
 - [ ] Paket B — Approval berjenjang (rencana kode disetujui 2026-11-30)
   - [ ] Inti approval: mode berjenjang + langkah per tingkat (B1) (rencana kode disetujui 2026-11-30)
+  - [x] Migrasi lokal D1: `20261130090000_tm_d47_tiered_approval` + `20261130090100_tm_d38_leave_quick_reports` (DB lokal; db:check bersih; test:api 1670 lulus)
   - [ ] Rantai atasan dari bagan: berurutan + HR paralel, lewati tingkat kosong (B2) (rencana kode disetujui 2026-11-30)
   - [ ] Pengaturan tingkat per divisi/unit (`org.structure.manage`) — butuh yes eksplisit pengguna (rencana kode disetujui 2026-11-30)
   - [ ] Web: `ApprovalSteps` multi-tingkat + halaman pengaturan + test (rencana kode disetujui 2026-11-30)
@@ -215,6 +216,8 @@ Isi lengkap di [decisions.md](../../decisions.md).
 | TM-D56 | **Kapan approval dibuat.** Approval dibuat hanya saat laporan dilengkapi jenis + alasan; sebelum itu approver tidak bisa memutus. Hari ke-7 tanpa alasan: sistem membuat approval lalu menyetujuinya otomatis (audit `approval.auto_approve`, TM-D41/D42). | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
 | TM-D57 | **Kontrak aplikasi.** Operasi baru (lapor, lengkapi, lonceng, konsekuensi) dan field tambahan langkah approval masuk `APP_OPERATION_IDS` (`apps/api/src/core/openapi.ts`); status/enum yang dibaca aplikasi ikut dimasukkan. Oatse dan tim mobile dikabari sebelum push. | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
 | TM-D58 | **Urutan kerja (melengkapi TM-D49).** Pertama tugas DB (dua migrasi lokal) dan inti API approval (B1); lalu organisasi/rantai (B2) dan backend lapor cepat (A1) paralel; lalu dua tugas web paralel; lalu QA/docs. Alasan: Paket A memakai inti API approval. | Kata pengguna (Mat) 2026-11-30, persetujuan rencana kode Paket A/B |
+| TM-D59 | **Override HR pada rantai (melengkapi TM-D53).** Semantik sekarang dipertahankan: HR dalam lingkup yang langkah HR-nya masih menunggu memutus langkah HR itu sebagai keputusan biasa; karena satu orang maksimal satu langkah, HR itu tidak sekaligus menutup tingkat atasan. Override SA menutup semua tingkat yang masih menunggu sekaligus, dengan alasan wajib. Flag "ambil alih" eksplisit di body keputusan (HR menutup langkah HR + semua tingkat sekaligus) masuk Backlog karena mengubah semantik kontrak mobile. | Kata pengguna (Mat) 2026-11-30, readiness B1 |
+| TM-D60 | **Approver rantai yang akunnya nonaktif setelah pengajuan dibuat (konsekuensi TM-D54).** Langkah tidak dilepas dan tidak dialihkan; menunggu override SA. Untuk lapor cepat, keputusan otomatis hari ke-7 (TM-D41) juga menyelesaikannya. Diterima dan didokumentasikan. | Kata pengguna (Mat) 2026-11-30, readiness B1 |
 
 ## Keputusan terbuka
 
