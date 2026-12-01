@@ -1,7 +1,7 @@
 import { PAYSLIP_BENEFIT_NOTE } from "@hris/shared";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { formatMoney } from "@/features/payroll/format";
+import { formatMoney, formatTemplateMoney } from "@/features/payroll/format";
 import { ImportPreview } from "@/features/payroll/import-preview";
 import type { Payslip } from "@/features/payroll/schemas";
 import { SlipDetails } from "@/features/payroll/slip-details";
@@ -134,18 +134,24 @@ describe("pratinjau tanpa perubahan", () => {
   });
 });
 describe("rincian template slip", () => {
-  it("menampilkan label, kepala dan total API tanpa menghitung ulang", () => {
-    render(<SlipDetails slip={slip} cutoffDate="2026-11-25" />);
+  it("mengikuti template: label sel, kotak Earnings/Deduction, THP, Benefits, Kompensasi", () => {
+    render(
+      <SlipDetails
+        slip={slip}
+        cutoffDate="2026-11-25"
+        support={{ overtimeHours: 12.5, alphaDays: 2 }}
+      />,
+    );
     for (const label of [
       "CONFIDENTIAL",
       "Payroll CutOff",
       "ID/Name",
-      "Job Position",
-      "Organization",
-      "Grade / Level",
-      "PTKP",
-      "NPWP",
-      "Bank / Account Number",
+      "Job Position:",
+      "Organization:",
+      "Grade / Level:",
+      "PTKP:",
+      "NPWP:",
+      "Bank / Account Number:",
       "Earnings",
       "Deduction",
       "TAKE HOME PAY",
@@ -154,10 +160,22 @@ describe("rincian template slip", () => {
       PAYSLIP_BENEFIT_NOTE,
     ])
       expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByText("25 November 2026")).toBeInTheDocument();
     expect(screen.getAllByText("Total in IDR")).toHaveLength(2);
+    // Total & THP memakai "Rp"; baris komponen tanpa "Rp" (Earnings punya kolom "Rp" sendiri); nol = "-".
     expect(screen.getByText("Rp 1.399.999,50")).toBeInTheDocument();
-    expect(screen.getByText("-Rp 1.000,25")).toBeInTheDocument();
-    expect(screen.getAllByText("Rp 1.500.000").length).toBeGreaterThan(0);
+    expect(screen.getByText("(Rp 1.000,25)")).toBeInTheDocument();
+    const earnings = screen.getByRole("region", { name: "Earnings" });
+    expect(earnings).toHaveTextContent("Gaji PokokRp1.500.000");
+    expect(screen.getByRole("region", { name: "Deduction" })).toHaveTextContent("PPh 21-");
+    expect(screen.getByText(/12,5 jam lembur disetujui · 2 hari tidak hadir/)).toBeInTheDocument();
+  });
+  it("format template: nol '-', negatif dalam kurung, sen hanya bila ada", () => {
+    expect(formatTemplateMoney("0.00")).toBe("-");
+    expect(formatTemplateMoney("0.00", true)).toBe("-");
+    expect(formatTemplateMoney("12910000.00", true)).toBe("Rp 12.910.000");
+    expect(formatTemplateMoney("750000.50")).toBe("750.000,50");
+    expect(formatTemplateMoney("-1000.25", true)).toBe("(Rp 1.000,25)");
   });
   it("format id-ID tepat hingga batas nilai Decimal", () => {
     expect(formatMoney("9999999999999.99")).toBe("Rp 9.999.999.999.999,99");

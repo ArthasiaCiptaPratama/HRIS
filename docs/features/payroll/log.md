@@ -11,6 +11,17 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-01 — PDF + layar slip persis template (Oatse)
+- **Pemicu:** KUTIPAN PENGGUNA 11:xx lewat supervisor-e6 "kenapa ga pake template yg kemarinn??" + "Ya, PDF + layar persis
+  template (Recommended)".
+- **Dikerjakan:** `payslip-pdf.ts` ditulis ulang mengikuti grid template (pageSetup 64%, kolom/baris, logo anchor, kotak
+  medium, abu-abu `#D9D9D9`, THP `#FFF200`, angka `#,##0` nol "-", tanggal Indonesia, penanda "Revisi n" kecil);
+  `slip-details.tsx` (admin, dipakai juga portal E1c) mengikuti tata letak yang sama; `formatTemplateMoney` (web) =
+  `formatPayslipMoney` (api). Rujukan template + pemetaan sel: [template/README.md](template/README.md). Tambahan kecil
+  untuk E1c: `pdfAvailable` di `GET /payslips/me/{periodId}` (PAY-D11, tombol PDF portal nonaktif sejak awal).
+- **Catatan Mat:** payroll diserahkan sepenuhnya ke Oatse; cadangan PAY-D13–D20/PAY-OD6–OD7 tidak dipakai (README).
+- **Verifikasi:** lihat laporan commit; perbandingan `QA/2026-12-01-ess-e1b/v4-01-pdf-vs-template.png`.
+
 ### 2026-12-01 — PDF slip admin: sandi menyebut pemilik (Oatse)
 - **Pemicu:** pengguna mengira sandi PDF Hendra Gunawan salah. DB lokal punya dua "Hendra Gunawan" (ACP-2018-0004 lahir
   1982-12-08, ACP-2025-0018 lahir 1996-06-21); PDF milik ACP-2018-0004 terbuka dengan 08121982 — kode benar.

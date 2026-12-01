@@ -638,11 +638,14 @@ export async function getMyPayslip(ctx: RequestContext, periodId: string) {
       revisionReason: v.revisionReason,
     }));
   await audit(ctx, "payroll.payslip.view", s.id, { version: s.version });
+  // PAY-D11: tombol PDF portal nonaktif sejak awal bila tanggal lahir kosong (tanggalnya tidak dikirim).
+  const birthDate = (await getPayslipHeaders([s.employeeId])).get(s.employeeId)?.birthDate;
   return {
     ...slipDto(ctx, s, true),
     period: periodDto(s.period),
     ...(await supporting(s, s.period)),
     versions,
+    pdfAvailable: payslipPdfPassword(birthDate) !== null,
   };
 }
 export async function downloadPdf(ctx: RequestContext, id: string, own: boolean) {

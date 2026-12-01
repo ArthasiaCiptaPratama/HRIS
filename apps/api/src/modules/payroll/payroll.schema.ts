@@ -146,5 +146,6 @@ export const mySlipSchema = slipSchema
     overtimeHours: z.number(),
     alphaDays: z.number().int(),
     versions: z.array(versionSchema),
+    pdfAvailable: z.boolean(),
   })
   .openapi("MyPayslip");

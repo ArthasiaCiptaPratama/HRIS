@@ -29,3 +29,17 @@ export function formatDate(value: string): string {
   const [year, month, day] = value.slice(0, 10).split("-");
   return `${Number(day)} ${MONTHS[Number(month) - 1] ?? ""} ${year}`;
 }
+
+/**
+ * Angka gaya template slip (`#,##0;(#,##0);-`, total `"Rp" #,##0`): titik ribuan, tanpa desimal kecuali ada sen,
+ * nol = "-", negatif dalam kurung. Sama dengan `formatPayslipMoney` di PDF (api).
+ */
+export function formatTemplateMoney(value: string, rp = false): string {
+  const negative = value.startsWith("-");
+  const [whole = "0", fraction = "00"] = (negative ? value.slice(1) : value).split(".");
+  const cents = fraction.padEnd(2, "0");
+  if (/^0*$/.test(whole) && cents === "00") return "-";
+  const body = `${rupiah.format(BigInt(whole || "0"))}${cents === "00" ? "" : `,${cents}`}`;
+  const text = rp ? `Rp ${body}` : body;
+  return negative ? `(${text})` : text;
+}

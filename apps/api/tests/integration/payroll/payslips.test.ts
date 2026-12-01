@@ -475,6 +475,7 @@ describe("publish and version lifecycle", () => {
     expect(detail.overtimeHours).toBe(3.5);
     expect(detail.alphaDays).toBe(2);
     expect(detail.header).not.toHaveProperty("birthDate");
+    expect(detail.pdfAvailable).toBe(true);
     expect((await call("GET", `/payslips/me/${periodId}`, outsider)).status).toBe(404);
     expect((await call("GET", `/payslips/me/${periodId}/pdf`, outsider)).status).toBe(404);
     const pdf = await call("GET", `/payslips/me/${periodId}/pdf`, self);
@@ -496,6 +497,12 @@ describe("publish and version lifecycle", () => {
       where: { periodId, employeeId: missingDob },
     });
     const noDobSelf = await auth.loginAs("EMPLOYEE", { employeeId: missingDob });
+    // PAY-D11: rincian tetap tampil, tetapi PDF ditandai tidak tersedia sejak awal.
+    const noDobDetail = await data(
+      await call("GET", `/payslips/me/${periodId}`, noDobSelf),
+      mySlipSchema,
+    );
+    expect(noDobDetail.pdfAvailable).toBe(false);
     for (const [path, login] of [
       [`/payslips/${noDobSlip.id}/pdf`, sa],
       [`/payslips/me/${periodId}/pdf`, noDobSelf],

@@ -83,13 +83,14 @@ Isi lengkap keputusan lama di [decisions.md](../../decisions.md).
 | <a id="pay-d26"></a>PAY-D26 | **Batasan E1: PT tabel massal = PT karyawan saat ini.** Riwayat penempatan PT belum tersimpan, jadi "PT saat cut-off" (PAY-D12) dibaca sebagai PT saat tabel diunduh/diimpor; karyawan yang pindah PT di tengah bulan muncul di PT barunya. Rentang aktif mengikuti PAY-D23 (bulan kalender: masuk ≤ akhir bulan, keluar ≥ awal bulan; cut-off hanya tampilan). Riwayat PT → Backlog. | KUTIPAN PENGGUNA 2026-11-30 16:4x WIB (dialog supervisor-ad): "Terima, catat sebagai batasan (Recommended)" |
 | <a id="pay-d27"></a>PAY-D27 | **Baris tanpa angka di tabel massal = dilewati, tanpa slip.** Tabel massal tetap memuat semua karyawan aktif PT, tetapi sel angka dikosongkan untuk karyawan yang belum punya slip (yang sudah punya slip terisi nilainya). Saat impor, NIP yang **semua sel angkanya kosong di kedua sheet** dilewati: tidak dibuat slip (slip lama, bila ada, tetap). Sel kosong di baris yang terisi tetap = 0 (PAY-D7); angka 0 yang diketik dihitung terisi. Pratinjau menampilkan jumlah "Dilewati". | KUTIPAN PENGGUNA 2026-12-01 11:1x WIB via supervisor-e6: Q1 "A — Dilewati, tanpa slip (Recommended)". |
 
-### Penomoran keputusan jalur hitung (Mat)
+### Usulan rancangan hitung dari branch Mat (bukan keputusan)
 
-Branch `HRIS/Mat/Mac` (`4cbd60f`, 2026-11-30) memakai PAY-D1–D8 dan PAY-OD1–OD2 untuk rancangan hitung, bertabrakan
-dengan nomor di develop (sudah dipakai di PLAN §8, PROGRESS, dan pesan commit). Sesuai PAY-D24, **saat branch Mat
-digabung ke develop** nomornya digeser (oleh yang menggabungkan; file di branch Mat tidak diubah dari develop):
+**2026-12-01: Mat menyerahkan payroll sepenuhnya ke Oatse** (E1 impor + Fase 8 hitung; info lewat supervisor-e6 dari WA
+Mat 11:29). Nomor cadangan **PAY-D13–D20 dan PAY-OD6–OD7 tidak dipakai** (dibiarkan kosong supaya nomor lain tidak
+bergeser). Isi rancangan di branch `HRIS/Mat/Mac` (`4cbd60f`, 2026-11-30) di bawah hanya **rujukan usulan** untuk
+Fase 8; tiap butir baru menjadi keputusan setelah ditanyakan ke pengguna (dengan nomor baru PAY-D28 dst.).
 
-| Nomor di branch Mat | Nomor di develop | Isi singkat |
+| Nomor di branch Mat | Nomor cadangan (tidak dipakai) | Isi usulan |
 |---|---|---|
 | PAY-D1 | PAY-D13 | THR dihitung sistem (run khusus, prorata < 12 bulan) — menjawab OD-2 untuk jalur hitung |
 | PAY-D2 | PAY-D14 | PIC Mat; kode P1 setelah izin |
@@ -102,8 +103,7 @@ digabung ke develop** nomornya digeser (oleh yang menggabungkan; file di branch 
 | PAY-OD1 | PAY-OD6 | Cut-off periode payroll (bukan bulan kalender)? — sebagian dijawab: cut-off = kolom tampilan (PAY-D23) |
 | PAY-OD2 | PAY-OD7 | Pembagi potongan harian (menunggu HR) |
 
-Nomor **PAY-D13–D20** dan **PAY-OD6–OD7** dicadangkan untuk keputusan Mat (WA supervisor ke Mat 2026-11-30 15:44 WIB:
-"mulai PAY-D13"). Keputusan Q-E1a/b/c = PAY-D21–D23, dua jalur satu skema = PAY-D24, PDF serah utuh = PAY-D25, batasan PT = PAY-D26, baris tanpa angka dilewati = PAY-D27; keputusan baru berikutnya mulai
+Keputusan Q-E1a/b/c = PAY-D21–D23, dua jalur satu skema = PAY-D24, PDF serah utuh = PAY-D25, batasan PT = PAY-D26, baris tanpa angka dilewati = PAY-D27; keputusan baru berikutnya mulai
 PAY-D28 / PAY-OD8.
 
 ## Keputusan terbuka
