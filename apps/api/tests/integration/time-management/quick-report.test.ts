@@ -109,7 +109,7 @@ const detail = async (id: string, who: Who = "sa") =>
 const notifications = (type: string, who: Who) =>
   prisma.notification.findMany({
     where: { type, recipientAccountId: accounts[who] as string },
-    select: { title: true, body: true, targetId: true },
+    select: { title: true, body: true, targetType: true, targetId: true },
   });
 const useDays = async (requestId: string) =>
   (
@@ -354,6 +354,10 @@ describe("alur lapor → lengkapi → berjenjang → tolak + konsekuensi", () =>
     for (const who of ["boss1", "boss2", "hr"] as const) {
       const notes = await notifications("leave.report_new", who);
       expect(notes.some((n) => n.title.includes(`Lapor ${RUN} b`))).toBe(true);
+      // TM-D57: target app mobile = detail laporan (aditif), link web tetap.
+      expect(notes.filter((n) => n.targetId === reportId).map((n) => n.targetType)).toEqual([
+        "LEAVE_REPORT",
+      ]);
     }
     expect(await notifications("leave.report_new", "c")).toEqual([]);
     expect(await notifications("leave.report_new", "hrOther")).toEqual([]);
@@ -572,14 +576,16 @@ describe("hari ke-5 & ke-7 (leave-daily)", () => {
     await backdate(5);
     const run = await runQuickReportDaily(new Date(), [emp.c, emp.d, emp.e]);
     expect(run).toEqual({ reminded: 3, autoDecided: 0, failed: 0 });
-    expect((await notifications("leave.report_reminder", "c")).length).toBe(1);
+    const toC = await notifications("leave.report_reminder", "c");
+    expect(toC.map((n) => [n.targetType, n.targetId])).toEqual([["LEAVE_REPORT", reports.c]]);
     expect((await notifications("leave.report_reminder", "d")).length).toBe(1);
     expect((await notifications("leave.report_reminder", "e")).length).toBe(0);
-    expect(
-      (await notifications("leave.report_reminder", "boss1")).some((n) =>
-        n.title.includes(`Lapor ${RUN} e`),
-      ),
-    ).toBe(true);
+    // Sudah dilengkapi → pengingat ke approver tentang pengajuan, target tetap LEAVE_REQUEST.
+    const toBoss = (await notifications("leave.report_reminder", "boss1")).filter((n) =>
+      n.title.includes(`Lapor ${RUN} e`),
+    );
+    expect(toBoss.length).toBeGreaterThan(0);
+    expect(toBoss.every((n) => n.targetType === "LEAVE_REQUEST")).toBe(true);
     expect(await runQuickReportDaily(new Date(), [emp.c, emp.d, emp.e])).toEqual({
       reminded: 0,
       autoDecided: 0,

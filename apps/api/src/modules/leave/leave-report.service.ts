@@ -325,6 +325,7 @@ async function submitReport(
     body: `${dateLabel(input.startDate)} – ${dateLabel(input.endDate)} (${dates.length} hari kerja). Menunggu alasan.`,
     link: "/time/persetujuan-cuti",
     dedupeKey: `tm-leave-report:${report.id}`,
+    target: { type: "LEAVE_REPORT" as const, id: report.id },
   };
   try {
     const chain = await resolveApprovalChain(employeeId);
@@ -868,6 +869,7 @@ async function sendReminder(report: OpenReport, reportedOn: string, now: Date) {
         body: `Laporan ${range} diputus otomatis ${due} sebagai ${type.name} bila belum dilengkapi.`,
         link: "/absen/cuti",
         dedupeKey: `tm-leave-report-reminder:${report.id}`,
+        target: { type: "LEAVE_REPORT", id: report.id },
       },
       now,
     );

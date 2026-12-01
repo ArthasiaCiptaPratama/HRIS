@@ -438,6 +438,9 @@ export const TM_NOTIFICATION_TARGETS = [
   "ROSTER",
   // TM-D24 (app): pengajuan perubahan jadwal oleh HR menunggu keputusan → detail (id = id pengajuan).
   "ROSTER_EDIT",
+  // TM-D57 (aditif): lapor cepat — laporan baru & pengingat hari ke-5 "Menunggu alasan" → detail laporan
+  // (id = id laporan). Notifikasi tentang pengajuan hasil laporan tetap LEAVE_REQUEST.
+  "LEAVE_REPORT",
 ] as const;
 export type TmNotificationTarget = (typeof TM_NOTIFICATION_TARGETS)[number];
 
