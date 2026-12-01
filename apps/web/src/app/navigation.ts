@@ -241,8 +241,8 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: "personal",
+    // Nama menu tetap "Personal Management" di semua lebar layar (permintaan pengguna 2026-12-01) — jangan disingkat/diterjemahkan.
     label: "Personal Management",
-    shortLabel: "Personalia",
     icon: Users,
     to: `${ACTIVE_BASE}/semua`,
     match: (p) => p.startsWith("/personal"),
@@ -374,8 +374,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     // D-067–D-071: Time Management (absen PWA, approval hari absen, roster tambang).
     id: "time",
+    // Nama menu tetap "Time Management" di semua lebar layar (permintaan pengguna 2026-12-01) — jangan disingkat/diterjemahkan.
     label: "Time Management",
-    shortLabel: "Waktu",
     icon: CalendarClock,
     to: "/time/roster",
     match: (p) => p.startsWith("/time") || p.startsWith("/absen"),
