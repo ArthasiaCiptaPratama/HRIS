@@ -11,6 +11,15 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-01 — E1c tab Slip di portal karyawan (Oatse)
+- **Dikerjakan:** `features/ess/pages/portal-payslip.tsx` (tab Slip: slip terbaru + THP + [Lihat rincian] [PDF], periode
+  lama sebagai daftar, kosong = satu kalimat), `portal-payslip-detail.tsx` (rute `/absen/slip/:periodId`, layar penuh di
+  bingkai HP, `SlipDetails` template + info pendukung, alasan revisi versi berlaku, kaki tetap sandi PDF / Ubah data bila
+  tanggal lahir kosong), kartu "Slip terakhir" di Beranda (bulan saja); `useMyPayslips`/`useMyPayslip`, skema portal
+  (`basePeriodSchema`, `mySlipSchema`); saklar `payslip` → true di develop.
+- **Keputusan:** PAY-D28 (THP tampil langsung), PAY-D29 (versi berlaku + alasan).
+- **Verifikasi:** lihat laporan commit; screenshot HP 390 px `QA/2026-12-01-ess-e1b/v4-10…15`.
+
 ### 2026-12-01 — PDF + layar slip persis template (Oatse)
 - **Pemicu:** KUTIPAN PENGGUNA 11:xx lewat supervisor-e6 "kenapa ga pake template yg kemarinn??" + "Ya, PDF + layar persis
   template (Recommended)".

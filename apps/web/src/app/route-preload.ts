@@ -71,6 +71,10 @@ export const pages = {
     import("@/features/ess/pages/portal-payslip").then((m) => ({
       Component: m.PortalPayslipPage,
     })),
+  portalPayslipDetail: () =>
+    import("@/features/ess/pages/portal-payslip-detail").then((m) => ({
+      Component: m.PortalPayslipDetailPage,
+    })),
   portalProfile: () =>
     import("@/features/ess/pages/portal-profile").then((m) => ({
       Component: m.PortalProfilePage,

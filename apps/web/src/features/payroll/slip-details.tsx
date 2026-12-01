@@ -68,9 +68,9 @@ export function SlipDetails({
       <div className="grid gap-4 md:grid-cols-2 md:gap-8">
         <section aria-label="Earnings" className={cn(BOX, "flex flex-col")}>
           <h3 className={cn(GRAY, "py-1 text-center font-bold")}>Earnings</h3>
-          <dl className="min-h-36 flex-1 space-y-1 p-1.5">
+          <dl className="flex-1 space-y-1 p-1.5 md:min-h-36">
             {earnings.map((c) => (
-              <div key={c.code} className="grid grid-cols-[1fr_2rem_auto] gap-2">
+              <div key={c.code} className="grid grid-cols-[1fr_1.75rem_6.5rem] gap-2">
                 <dt>{c.label}</dt>
                 <dd>Rp</dd>
                 <dd className="text-right tabular-nums">{amount(c.code)}</dd>
@@ -84,7 +84,7 @@ export function SlipDetails({
         </section>
         <section aria-label="Deduction" className={cn(BOX, "flex flex-col")}>
           <h3 className={cn(GRAY, "py-1 text-center font-bold")}>Deduction</h3>
-          <dl className="min-h-36 flex-1 space-y-1 p-1.5">
+          <dl className="flex-1 space-y-1 p-1.5 md:min-h-36">
             {deductions.map((c) => (
               <div key={c.code} className="grid grid-cols-[1fr_7rem] gap-2">
                 <dt>{c.label}</dt>

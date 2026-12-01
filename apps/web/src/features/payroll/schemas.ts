@@ -2,7 +2,8 @@ import { COMPENSATION_CODES, PAYSLIP_COMPONENT_CODES } from "@hris/shared";
 import { z } from "zod";
 
 const money = z.string().regex(/^-?\d+\.\d{2}$/);
-export const periodSchema = z.object({
+/** Periode seperti di portal karyawan (tanpa info admin). */
+export const basePeriodSchema = z.object({
   id: z.uuid(),
   companyId: z.uuid(),
   periodStart: z.string(),
@@ -12,6 +13,9 @@ export const periodSchema = z.object({
   source: z.enum(["IMPORT", "CALCULATED"]),
   status: z.enum(["DRAFT", "CALCULATED", "LOCKED", "PUBLISHED"]),
   publishedAt: z.string().nullable(),
+});
+/** Periode layar admin: + jumlah slip/karyawan & penerbit (`adminPeriodSchema` api). */
+export const periodSchema = basePeriodSchema.extend({
   slipCount: z.number().int(),
   employeeCount: z.number().int().nullable(),
   publishedByName: z.string().nullable(),
@@ -79,3 +83,27 @@ export const importResultSchema = z.object({
   changes: z.array(importChangeSchema),
 });
 export type ImportResult = z.infer<typeof importResultSchema>;
+
+// ── Portal karyawan (E1c): `GET /payslips/me`, `GET /payslips/me/{periodId}` ──
+export const mySlipSummarySchema = z.object({
+  id: z.uuid(),
+  period: basePeriodSchema,
+  version: z.number().int(),
+  publishedAt: z.string().nullable(),
+  takeHomePay: money,
+});
+export type MySlipSummary = z.infer<typeof mySlipSummarySchema>;
+export const mySlipSchema = slipSchema.extend({
+  period: basePeriodSchema,
+  overtimeHours: z.number(),
+  alphaDays: z.number().int(),
+  versions: z.array(
+    z.object({
+      version: z.number().int(),
+      publishedAt: z.string().nullable(),
+      revisionReason: z.string().nullable(),
+    }),
+  ),
+  pdfAvailable: z.boolean(),
+});
+export type MySlip = z.infer<typeof mySlipSchema>;

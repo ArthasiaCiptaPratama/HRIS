@@ -14,7 +14,14 @@ import { ApiError } from "@/lib/api-client";
 import { env } from "@/lib/env";
 import { supabase } from "@/lib/supabase";
 import { downloadBytes } from "@/lib/xlsx-write";
-import { adminSlipSchema, importResultSchema, periodSchema, slipSchema } from "./schemas";
+import {
+  adminSlipSchema,
+  importResultSchema,
+  mySlipSchema,
+  mySlipSummarySchema,
+  periodSchema,
+  slipSchema,
+} from "./schemas";
 
 const all = ["payroll"] as const;
 const one = <T extends z.ZodType>(schema: T) => z.object({ data: schema });
@@ -56,6 +63,24 @@ export function usePayslipVersions(id: string) {
       api(`/payslips/${id}/versions`, { schema: one(slipSchema.array()), signal }).then(
         (r) => r.data,
       ),
+  });
+}
+// Portal (E1c): slip milik sendiri; nominal tidak disimpan setelah halaman ditutup.
+export function useMyPayslips(enabled = true) {
+  return useQuery({
+    queryKey: [...all, "me"],
+    enabled,
+    ...sensitive,
+    queryFn: ({ signal }) =>
+      api("/payslips/me", { schema: one(mySlipSummarySchema.array()), signal }).then((r) => r.data),
+  });
+}
+export function useMyPayslip(periodId: string) {
+  return useQuery({
+    queryKey: [...all, "me", periodId],
+    ...sensitive,
+    queryFn: ({ signal }) =>
+      api(`/payslips/me/${periodId}`, { schema: one(mySlipSchema), signal }).then((r) => r.data),
   });
 }
 export function usePayrollMutations() {

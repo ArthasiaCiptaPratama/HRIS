@@ -30,7 +30,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 - [x] Skema `payroll` (`payroll_periods`, `payroll_runs`, `payslips`, `payslip_items` — PAY-D24, kompatibel rancangan Mat) + grant `payroll.payslip.manage` + migrasi — ✔ E1a 2026-11-30: migrasi `20261130084845_payroll_e1_payslip_import` (lokal, `db:check` tanpa selisih; unik parsial satu slip aktif), shared `payroll.ts` + izin
 - [x] Policy + test matriks dulu (TDD): SA, HR ber-grant PT sendiri/lain, HR tanpa grant, HR_PERSONNEL, MANAGER, EMPLOYEE sendiri/orang lain — ✔ E1a: `payroll.policy.ts` 13 test + matriks integrasi
 - [x] Tabel massal (2 sheet) → unggah → validasi semua-atau-tidak → pratinjau → terbitkan → Revisi n (versi lama tersimpan) — API ✔ E1a (`/payslip-periods*`, `/payslips/{id}*`, 13 test integrasi); web admin ✔ E1b 2026-12-01 (lokal, screenshot `QA/2026-12-01-ess-e1b/`)
-- [~] Layar slip karyawan (portal) + PDF bersandi DDMMYYYY (pustaka PDF berenkripsi dipilih) + audit lihat/unduh — API ✔ E1a (`/payslips/me*`, PDF `@cantoo/pdf-lib` AES-256, 422 tanpa tanggal lahir PAY-D11, audit view/download); sisa: tab Slip portal (E1c)
+- [x] Layar slip karyawan (portal) + PDF bersandi DDMMYYYY (pustaka PDF berenkripsi dipilih) + audit lihat/unduh — API ✔ E1a (`/payslips/me*`, PDF `@cantoo/pdf-lib` AES-256, 422 tanpa tanggal lahir PAY-D11, audit view/download); sisa: tab Slip portal (E1c) · tab Slip portal ✔ E1c 2026-12-01 (`/absen/slip`, rincian `/absen/slip/:periodId` layar penuh, kartu Beranda, PAY-D28/D29; saklar `payslip` true di develop)
 - [~] Kompensasi + info pendukung tanpa rupiah (jam lembur disetujui, hari tidak hadir) — API ✔ E1a (fungsi bersama attendance `overtimeHoursByEmployee`/`alphaDaysByEmployee`, reviewer Mat); sisa: tampilan web
 - [x] Web admin Payroll › Slip Gaji; notifikasi terbit/revisi tanpa angka — notifikasi ✔ E1a (in-app + push + email, tanpa angka); web admin ✔ E1b 2026-12-01: grup top nav **Payroll** › Slip Gaji › Periode Slip Gaji `/payroll/slip` (SA + HR_ADMIN ber-grant, saklar `payslip`), daftar/buat periode, detail (tabel massal, unggah → pratinjau, alasan revisi, Terbitkan dengan jumlah + total THP, Hapus draf, ⚠ tanpa tanggal lahir), ⋯ Rincian/Ubah/Riwayat versi/PDF
 - [ ] Docs: codemap payroll, database, ERD, RELEASE (commit ditahan dari rilis sampai kata pengguna)
@@ -82,6 +82,8 @@ Isi lengkap keputusan lama di [decisions.md](../../decisions.md).
 | <a id="pay-d25"></a>PAY-D25 | **PDF serah memuat NPWP & nomor rekening utuh.** PDF slip yang diunduh SA/HR ber-grant `payroll.payslip.manage` (mis. untuk karyawan nonaktif, PAY-D12) — sama seperti PDF karyawan sendiri — tidak disamarkan; tetap bersandi tanggal lahir karyawan (PAY-D5) dan setiap unduhan diaudit. **Layar admin** (pratinjau periode, riwayat versi) tetap menyamarkan NPWP/rekening bila aktor tanpa `employee.personal.read` / `employee.bank.read`. | KUTIPAN PENGGUNA 2026-11-30 16:4x WIB (dialog supervisor-ad): "Utuh khusus PDF serah (Recommended)" |
 | <a id="pay-d26"></a>PAY-D26 | **Batasan E1: PT tabel massal = PT karyawan saat ini.** Riwayat penempatan PT belum tersimpan, jadi "PT saat cut-off" (PAY-D12) dibaca sebagai PT saat tabel diunduh/diimpor; karyawan yang pindah PT di tengah bulan muncul di PT barunya. Rentang aktif mengikuti PAY-D23 (bulan kalender: masuk ≤ akhir bulan, keluar ≥ awal bulan; cut-off hanya tampilan). Riwayat PT → Backlog. | KUTIPAN PENGGUNA 2026-11-30 16:4x WIB (dialog supervisor-ad): "Terima, catat sebagai batasan (Recommended)" |
 | <a id="pay-d27"></a>PAY-D27 | **Baris tanpa angka di tabel massal = dilewati, tanpa slip.** Tabel massal tetap memuat semua karyawan aktif PT, tetapi sel angka dikosongkan untuk karyawan yang belum punya slip (yang sudah punya slip terisi nilainya). Saat impor, NIP yang **semua sel angkanya kosong di kedua sheet** dilewati: tidak dibuat slip (slip lama, bila ada, tetap). Sel kosong di baris yang terisi tetap = 0 (PAY-D7); angka 0 yang diketik dihitung terisi. Pratinjau menampilkan jumlah "Dilewati". | KUTIPAN PENGGUNA 2026-12-01 11:1x WIB via supervisor-e6: Q1 "A — Dilewati, tanpa slip (Recommended)". |
+| <a id="pay-d28"></a>PAY-D28 | **THP di tab Slip portal tampil langsung** (tanpa sembunyi •••• / tombol mata): cukup login (PAY-D5), layar milik karyawan sendiri. Beranda hanya menyebut bulan slip terakhir (tanpa rupiah). | KUTIPAN PENGGUNA 2026-12-01 11:xx WIB via supervisor-e6: Q-E1c-1 "A — tampil langsung (Recommended)". |
+| <a id="pay-d29"></a>PAY-D29 | **Karyawan hanya melihat versi slip yang berlaku + alasan revisinya**; versi lama tidak ditampilkan di portal (tetap tersimpan & diaudit, terlihat admin di Riwayat versi). | KUTIPAN PENGGUNA 2026-12-01 11:xx WIB via supervisor-e6: Q-E1c-2 "A — versi berlaku + alasan (Recommended)". |
 
 ### Usulan rancangan hitung dari branch Mat (bukan keputusan)
 
@@ -103,8 +105,8 @@ Fase 8; tiap butir baru menjadi keputusan setelah ditanyakan ke pengguna (dengan
 | PAY-OD1 | PAY-OD6 | Cut-off periode payroll (bukan bulan kalender)? — sebagian dijawab: cut-off = kolom tampilan (PAY-D23) |
 | PAY-OD2 | PAY-OD7 | Pembagi potongan harian (menunggu HR) |
 
-Keputusan Q-E1a/b/c = PAY-D21–D23, dua jalur satu skema = PAY-D24, PDF serah utuh = PAY-D25, batasan PT = PAY-D26, baris tanpa angka dilewati = PAY-D27; keputusan baru berikutnya mulai
-PAY-D28 / PAY-OD8.
+Keputusan Q-E1a/b/c = PAY-D21–D23, dua jalur satu skema = PAY-D24, PDF serah utuh = PAY-D25, batasan PT = PAY-D26, baris tanpa angka dilewati = PAY-D27, THP portal = PAY-D28, versi di portal = PAY-D29; keputusan baru berikutnya mulai
+PAY-D30 / PAY-OD8.
 
 ## Keputusan terbuka
 

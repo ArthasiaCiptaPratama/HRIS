@@ -53,6 +53,11 @@ export const routes: RouteObject[] = [
                         { path: "kehadiran", lazy: pages.absen },
                         { path: "pengajuan", lazy: pages.portalRequests },
                         { path: "slip", lazy: pages.portalPayslip },
+                        {
+                          // E1c: rincian slip sendiri (juga tujuan notifikasi "slip terbit/direvisi").
+                          path: "slip/:periodId",
+                          lazy: FEATURES.payslip ? pages.portalPayslipDetail : pages.maintenance,
+                        },
                       ]
                     : [{ index: true, lazy: pages.absen }]),
                   { path: "riwayat", lazy: pages.mobileHistory },
