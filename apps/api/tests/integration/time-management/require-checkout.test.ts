@@ -439,7 +439,8 @@ describe("pengajuan lembur karyawan (TM-D27)", () => {
     expect((await queueOf(h.mgr)).overtimeClaims).toBe(0);
     expect((await queueOf(h.ot)).overtimeClaims).toBe(0);
 
-    await runApprovalDigest();
+    // Dibatasi ke akun HR uji: biaya tidak bergantung jumlah pemutus di DB & akun lain tidak dinotifikasi.
+    await runApprovalDigest(undefined, { accountIds: [acc.hr] });
     const [digest] = await prisma.notification.findMany({
       where: { recipientAccountId: acc.hr, type: "attendance.approval_digest" },
     });

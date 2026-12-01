@@ -294,9 +294,14 @@ describe("notifikasi Time Management", () => {
     expect(queue.total).toBeGreaterThanOrEqual(1);
     expect((await data<{ total: number }>(await call("GET", "/time/queue", h.a))).total).toBe(0);
 
-    // Ringkasan harian ke atasan: sekali per tanggal.
-    await runApprovalDigest();
-    await runApprovalDigest();
+    // Filter akun: atasan yang punya antrean tapi tidak termasuk filter → tidak diberi ringkasan.
+    await runApprovalDigest(undefined, { accountIds: [accounts.a] });
+    expect(await notesOf(accounts.mgr, "attendance.approval_digest")).toHaveLength(0);
+
+    // Ringkasan harian ke atasan: sekali per tanggal. Dibatasi ke akun uji agar biaya tidak bergantung
+    // jumlah pemutus di DB lokal & akun lain (mis. data seed QA) tidak dinotifikasi.
+    await runApprovalDigest(undefined, { accountIds: [accounts.mgr] });
+    await runApprovalDigest(undefined, { accountIds: [accounts.mgr] });
     const digest = await notesOf(accounts.mgr, "attendance.approval_digest");
     expect(digest).toHaveLength(1);
     expect(digest[0]?.title).toContain("menunggu keputusan");
