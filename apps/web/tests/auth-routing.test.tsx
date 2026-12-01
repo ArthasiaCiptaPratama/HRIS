@@ -94,11 +94,38 @@ describe("route guard & menu per role", () => {
       ],
     });
     renderAt("/");
-    await waitFor(() => expect(supabaseMock.auth.signOut).toHaveBeenCalled());
+    await waitFor(() => expect(supabaseMock.auth.signOut).toHaveBeenCalledWith({ scope: "local" }));
   });
 });
 
 describe("halaman login", () => {
+  it("?next tidak berhak untuk akun yang baru masuk → Beranda, bukan Akses ditolak", async () => {
+    // Mis. tab terakhir di /absen (akun Karyawan), lalu masuk sebagai SA tanpa data karyawan.
+    authState.session = { access_token: "t", user: { id: "u" } };
+    mockApi({
+      "/me": [200, { data: me("SUPER_ADMIN", true) }],
+      "/health": [200, health],
+      "/notifications": [200, emptyNotifications],
+    });
+    const { router } = renderAt("/login?next=%2Fabsen");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"), { timeout: 15_000 });
+    expect(screen.queryByRole("heading", { name: "Akses ditolak" })).not.toBeInTheDocument();
+  });
+
+  it("rute tidak berhak yang dibuka langsung (bukan dari login) tetap menampilkan Akses ditolak", async () => {
+    authState.session = { access_token: "t", user: { id: "u" } };
+    mockApi({
+      "/me": [200, { data: me("SUPER_ADMIN", true) }],
+      "/health": [200, health],
+      "/notifications": [200, emptyNotifications],
+    });
+    const { router } = renderAt("/absen");
+    expect(
+      await screen.findByRole("heading", { name: "Akses ditolak" }, { timeout: 15_000 }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/absen");
+  });
+
   it("validasi di client, lalu pesan generik bila kredensial salah", async () => {
     mockApi({});
     renderAt("/login");

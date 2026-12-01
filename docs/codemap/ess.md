@@ -38,6 +38,14 @@ Yang ada sekarang (dasar E0): `apps/web/src/features/ess/pages/ess-page.tsx` (La
 
 Approval: nilai enum `ApprovalSubjectType.REIMBURSEMENT` (skema `approval`). Storage: bucket private usulan `ess-attachments` (ESS-D9).
 
+## Peta nyata E1c (2026-12-01)
+
+- Tab Slip `/absen/slip` = `features/ess/pages/portal-payslip.tsx` (`PortalPayslipPage`, `downloadMyPdf`); rincian
+  `/absen/slip/:periodId` = `portal-payslip-detail.tsx` (`PortalPayslipDetailPage`, juga tujuan notifikasi slip); kartu
+  Beranda `LatestSlipTile` di `portal-home.tsx`. Data: `features/payroll/api.ts` `useMyPayslips`/`useMyPayslip`
+  (`GET /payslips/me`, `/payslips/me/{periodId}`, PDF `/payslips/me/{periodId}/pdf`), tampilan `SlipDetails` (template).
+  Test `tests/ess-payslip.test.tsx`, mock `tests/ess-portal-backend.ts` (`payslips`, `pdfAvailable`).
+
 ## Peta nyata E0 (2026-11-30)
 
 | File | Isi |

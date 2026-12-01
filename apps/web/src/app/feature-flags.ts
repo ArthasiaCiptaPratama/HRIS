@@ -19,7 +19,7 @@ export const FEATURES = {
   // pindah ke Profil. `false` = PWA absen lama (beranda absen TM-D30, /ess halaman web) utuh.
   essPortal: true,
   // Fitur portal per fase (ESS-D8): `false` = tampil "Segera" di portal sampai fasenya selesai (E1–E3).
-  payslip: false, // Slip Gaji + Kompensasi (E1, PAY-D1–D12)
+  payslip: true, // Slip Gaji + Kompensasi (E1, PAY-D1–D12)
   reimbursement: false, // Reimbursement (E2, ESS-D2/D3)
   adminRequests: false, // Form Administrasi (E3, ESS-D4/D11)
   // Personal Management › Arsip › Data Assets, Master Data › Aset & APD, tab Aset, Aset saya (ARS-D1–D6)

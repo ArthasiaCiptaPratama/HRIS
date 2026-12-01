@@ -12,10 +12,12 @@ export {
   getEmployeeDocumentRef,
   getEmployeeExitStatuses,
   getEmployeePhotoUrls,
+  getPayslipHeaders,
   listActiveEmployeeJoinDates,
   listAnalyticsEmployees,
   listEmployeeBriefs,
   listExitedEmployees,
+  listPayslipEmployees,
 } from "./directory.service.ts";
 export { remindExpiringDocuments } from "./document.service.ts";
 export { type EmployeeRouteDeps, registerEmployeeRoutes } from "./employee.routes.ts";

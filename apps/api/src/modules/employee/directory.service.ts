@@ -1,5 +1,6 @@
 import type { Actor } from "../../core/access/index.ts";
 import type { StorageAdmin } from "../../core/storage.ts";
+import { getMasterLookup } from "../organization/index.ts";
 import * as repository from "./directory.repository.ts";
 import { canViewEmployee } from "./employee.policy.ts";
 import { signPhotoUrls } from "./employee.service.ts";
@@ -191,4 +192,45 @@ export async function getEmployeePhotoUrls(
     if (url) result.set(row.id, url);
   }
   return result;
+}
+
+/** PAY-D12: employees active at any point in the calendar period, using their current PT. */
+export const listPayslipEmployees = (companyId: string, from: Date, to: Date) =>
+  repository.findPayslipEmployees(companyId, from, to);
+
+/** Sensitive read interface: payroll must apply its own access policy before returning these fields. */
+export async function getPayslipHeaders(employeeIds: string[]) {
+  const [rows, lookup] = await Promise.all([
+    repository.findPayslipHeaders([...new Set(employeeIds)]),
+    getMasterLookup(),
+  ]);
+  return new Map(
+    rows.map((row) => {
+      const position = lookup.positions.get(row.positionId);
+      return [
+        row.id,
+        {
+          employeeNumber: row.employeeNumber,
+          fullName: row.fullName,
+          jobPosition: position?.name ?? "-",
+          organization: position
+            ? (lookup.departments.get(position.departmentId)?.name ?? "-")
+            : "-",
+          companyName: lookup.companies.get(row.companyId)?.name ?? "-",
+          gradeLevel:
+            [
+              row.gradeId ? lookup.grades.get(row.gradeId)?.name : null,
+              row.hrLevelCode ?? position?.level,
+            ]
+              .filter(Boolean)
+              .join(" / ") || "-",
+          ptkp: row.personal?.ptkpStatus?.replace(/^(TK|K)([0-3])$/, "$1/$2") ?? null,
+          npwp: row.personal?.npwpNumber ?? null,
+          bankName: row.bankAccount?.bankName ?? null,
+          accountNumber: row.bankAccount?.accountNumber ?? null,
+          birthDate: row.personal?.birthDate?.toISOString().slice(0, 10) ?? null,
+        },
+      ];
+    }),
+  );
 }

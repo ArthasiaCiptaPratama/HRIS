@@ -11,6 +11,19 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-01 — Keluar hanya di perangkat ini + tujuan login tidak berhak (Oatse)
+- **Dikerjakan:** `auth-provider.tsx` `signOut({ scope: "local" })` (semua tombol Keluar / "Masuk dengan akun lain"),
+  `providers.tsx` 401 → `signOut({ scope: "local" })`; `login-page.tsx` membawa `state.afterLogin`, `guards.tsx`
+  `Denied`: tujuan `?next` tidak berhak tepat setelah login → Beranda + toast (EMPLOYEE tetap ke /absen #102, rute dibuka
+  langsung tetap "Akses ditolak").
+- **Pemicu:** pengguna login sebagai SA lalu langsung melihat "Akses ditolak" (`?next=/absen` sisa sesi HR; SA tanpa data
+  karyawan). Sesi HR-nya sendiri tercabut karena agen menekan "Masuk dengan akun lain" di salinan sesi headless (signOut
+  `global`).
+- **Keputusan:** IAM-D4.
+- **Verifikasi:** `tests/auth-routing.test.tsx` (+2 test, 401 → `scope: "local"`); typecheck; test web penuh.
+- **Cek app Flutter (tidak diubah):** `profile_screen.dart:17`, `core/providers.dart:84,93` memanggil `auth.signOut()`
+  tanpa scope; bawaan `gotrue` Dart 2.27.3 = `SignOutScope.local`, jadi sudah sesuai IAM-D4.
+
 ### 2026-11-30 — Email notifikasi di latar (backlog IAM-D2) (Oatse)
 - **Permintaan:** serah-terima supervisor-77 (KUTIPAN PENGGUNA 13:2x WIB "lanjut kerjakan 5-7", dialog 7: "Test EMP-D7 flaky, SMTP latar (grant)"); rencana + keputusan kecil disetujui supervisor atas nama pengguna.
 - **Dikerjakan:** `notify({ email: true })` mencatat email di `email_outbox` (PENDING, attempts 0, `next_attempt_at` +15 menit sebagai kunci agar cron tidak mengirim dobel) lalu mengirim SMTP di latar (`core/background.ts` `runInBackground`: `waitUntil` @vercel/functions bila ada, tidak pernah melempar; `settleBackground()` untuk test). Sukses → baris dihapus; gagal → percobaan 1 + backoff lama. Cron `email-retry` `0 2 * * *` → `*/15 * * * *` (paket Pro terverifikasi: cron `*/5` attendance-reminders sudah ter-deploy; FND-D1). `NotifyResult.emailed` dihapus (tidak dipakai pemanggil). Tanpa migrasi. Codex tidak dipakai (kuota habis), dikerjakan sendiri.

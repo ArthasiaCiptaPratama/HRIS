@@ -1,0 +1,187 @@
+import { z } from "zod";
+import type { PayrollPeriodStatus } from "./enums.ts";
+
+// Slip gaji jalur impor (E1, PAY-D1–D12, PAY-D21–D24). Rumus lengkap: docs/features/payroll/rumus.md.
+// Satu skema dengan jalur hitung Fase 8 (PAY-D24): komponen disimpan sebagai `payslip_items` (kode + kelompok).
+
+export const PAYSLIP_ITEM_GROUPS = ["EARNING", "DEDUCTION", "BENEFIT", "COMPENSATION"] as const;
+export type PayslipItemGroup = (typeof PAYSLIP_ITEM_GROUPS)[number];
+
+/** 12 komponen slip = kolom tetap template pengguna, urutan sama dengan template (PAY-D3). */
+export const PAYSLIP_COMPONENTS = [
+  { code: "BASIC_SALARY", group: "EARNING", label: "Gaji Pokok" },
+  { code: "FIXED_ALLOWANCE_FUNCTIONAL", group: "EARNING", label: "Tunjangan Tetap Fungsional" },
+  {
+    code: "FIXED_ALLOWANCE_MEAL_TRANSPORT",
+    group: "EARNING",
+    label: "Tunjangan Tetap Makan & Transport",
+  },
+  { code: "BPJS_HEALTH_EMPLOYEE", group: "DEDUCTION", label: "BPJS Kesehatan (Employee)" },
+  {
+    code: "BPJS_PENSION_EMPLOYEE",
+    group: "DEDUCTION",
+    label: "BPJS Ketenagakerjaan Pension (Employee)",
+  },
+  { code: "BPJS_JHT_EMPLOYEE", group: "DEDUCTION", label: "BPJS Ketenagakerjaan JHT (Employee)" },
+  { code: "PPH21", group: "DEDUCTION", label: "PPh 21" },
+  { code: "BPJS_JHT_COMPANY", group: "BENEFIT", label: "BPJS Ketenagakerjaan JHT (Company)" },
+  { code: "BPJS_JKK_COMPANY", group: "BENEFIT", label: "BPJS Ketenagakerjaan JKK (Company)" },
+  { code: "BPJS_JKM_COMPANY", group: "BENEFIT", label: "BPJS Ketenagakerjaan JKM (Company)" },
+  {
+    code: "BPJS_PENSION_COMPANY",
+    group: "BENEFIT",
+    label: "BPJS Ketenagakerjaan Pension (Company)",
+  },
+  { code: "BPJS_HEALTH_COMPANY", group: "BENEFIT", label: "BPJS Kesehatan (Company)" },
+] as const satisfies readonly { code: string; group: PayslipItemGroup; label: string }[];
+
+/** Kompensasi (sheet kedua, PAY-D6). `sign` = tanda di total bersih (PAY-D21, rumus A5). */
+export const COMPENSATION_COMPONENTS = [
+  { code: "OVERTIME", label: "Lembur", sign: 1 },
+  { code: "THR", label: "THR", sign: 1 },
+  { code: "BONUS", label: "Bonus", sign: 1 },
+  { code: "ATTENDANCE_DEDUCTION", label: "Potongan Absen", sign: -1 },
+  { code: "CASH_ADVANCE_INSTALLMENT", label: "Cicilan Kasbon", sign: -1 },
+] as const satisfies readonly { code: string; label: string; sign: 1 | -1 }[];
+
+export type PayslipComponentCode = (typeof PAYSLIP_COMPONENTS)[number]["code"];
+export type CompensationCode = (typeof COMPENSATION_COMPONENTS)[number]["code"];
+export const PAYSLIP_COMPONENT_CODES = PAYSLIP_COMPONENTS.map(
+  (c) => c.code,
+) as PayslipComponentCode[];
+export const COMPENSATION_CODES = COMPENSATION_COMPONENTS.map((c) => c.code) as CompensationCode[];
+
+/** Catatan kaki template (Benefits* di luar THP). */
+export const PAYSLIP_BENEFIT_NOTE =
+  "* the benefits that entitled for employee were not included in employee's take home pay";
+
+/** Nama sheet & kolom tetap tabel massal (PAY-D7). */
+export const PAYSLIP_IMPORT_SHEETS = { slip: "Slip", compensation: "Kompensasi" } as const;
+export const PAYSLIP_IMPORT_KEY_COLUMNS = ["NIP", "Nama"] as const;
+
+// ── Uang: string desimal ≤ 2 angka di belakang koma, dihitung sebagai sen (bigint) — tanpa float (PROMPT §4) ──
+
+/** Maks 13 digit sebelum koma = Decimal(15,2). */
+export const MONEY_PATTERN = /^\d{1,13}(\.\d{1,2})?$/;
+
+/** Sen (bigint) dari string uang yang sudah lolos `MONEY_PATTERN`. */
+export function toCents(value: string): bigint {
+  const [whole, frac = ""] = value.split(".");
+  return BigInt(whole ?? "0") * 100n + BigInt(frac.padEnd(2, "0"));
+}
+
+/** String uang 2 desimal (boleh negatif) dari sen. */
+export function fromCents(cents: bigint): string {
+  const negative = cents < 0n;
+  const abs = negative ? -cents : cents;
+  const text = `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
+  return negative ? `-${text}` : text;
+}
+
+/**
+ * Sel impor → string uang. Kosong/null = "0" (PAY-D7). Angka Excel boleh number. Koma desimal Indonesia tidak
+ * diterima (ambigu dengan pemisah ribuan) → pengguna mengisi angka polos.
+ */
+export const importMoneySchema = z
+  .union([z.string(), z.number(), z.null(), z.undefined()])
+  .transform((value, ctx) => {
+    if (value === null || value === undefined) return "0";
+    const text = typeof value === "number" ? numberToText(value) : value.trim();
+    if (text === "") return "0";
+    if (!MONEY_PATTERN.test(text)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Harus angka ≥ 0, maksimal 2 angka di belakang titik desimal",
+      });
+      return z.NEVER;
+    }
+    return text;
+  });
+
+function numberToText(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return "invalid";
+  // Angka Excel (float) dibulatkan ke 2 desimal hanya untuk mengubah ke teks; nilai > 2 desimal ditolak.
+  const fixed = value.toFixed(2);
+  return Math.abs(Number(fixed) - value) > 1e-9 ? "invalid" : fixed.replace(/\.00$/, "");
+}
+
+export interface PayslipTotals {
+  totalEarnings: string;
+  totalDeductions: string;
+  takeHomePay: string;
+  totalBenefits: string;
+  compensationNet: string;
+}
+
+/** Rumus A1–A5 (docs/features/payroll/rumus.md). `values` = kode komponen → string uang. */
+export function computePayslipTotals(values: Partial<Record<string, string>>): PayslipTotals {
+  const sum = (group: PayslipItemGroup) =>
+    PAYSLIP_COMPONENTS.filter((c) => c.group === group).reduce(
+      (acc, c) => acc + toCents(values[c.code] ?? "0"),
+      0n,
+    );
+  const earnings = sum("EARNING");
+  const deductions = sum("DEDUCTION");
+  const compensation = COMPENSATION_COMPONENTS.reduce(
+    (acc, c) => acc + BigInt(c.sign) * toCents(values[c.code] ?? "0"),
+    0n,
+  );
+  return {
+    totalEarnings: fromCents(earnings),
+    totalDeductions: fromCents(deductions),
+    takeHomePay: fromCents(earnings - deductions),
+    totalBenefits: fromCents(sum("BENEFIT")),
+    compensationNet: fromCents(compensation),
+  };
+}
+
+/** Sandi PDF slip = tanggal lahir DDMMYYYY (PAY-D5). `birthDate` = "YYYY-MM-DD"; kosong → null (PAY-D11). */
+export function payslipPdfPassword(birthDate: string | null | undefined): string | null {
+  const match = birthDate ? /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate) : null;
+  return match ? `${match[3]}${match[2]}${match[1]}` : null;
+}
+
+// ── Input API ──
+
+export const PAYROLL_PERIOD_KINDS = ["REGULAR", "THR"] as const;
+export const PAYROLL_PERIOD_SOURCES = ["IMPORT", "CALCULATED"] as const;
+/** Status periode: `payrollPeriodStatusSchema` (enums.ts); jalur impor hanya DRAFT → PUBLISHED. */
+export const PAYROLL_PERIOD_STATUS_LABELS: Record<PayrollPeriodStatus, string> = {
+  DRAFT: "Draf",
+  CALCULATED: "Dihitung",
+  LOCKED: "Dikunci",
+  PUBLISHED: "Terbit",
+};
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal YYYY-MM-DD");
+
+/** Periode slip impor = PT + bulan kalender (PAY-D23) + tanggal cut-off tampilan. */
+export const payslipPeriodInputSchema = z.object({
+  companyId: z.uuid(),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Format bulan YYYY-MM"),
+  cutoffDate: isoDate,
+});
+export type PayslipPeriodInput = z.infer<typeof payslipPeriodInputSchema>;
+
+/** Satu baris tabel massal yang sudah dibaca web (nomor baris Excel untuk pesan galat). */
+export const payslipImportRowSchema = z.object({
+  rowNumber: z.number().int().min(1),
+  employeeNumber: z.string().trim().min(1).max(50),
+  values: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+});
+export type PayslipImportRow = z.infer<typeof payslipImportRowSchema>;
+
+export const payslipImportInputSchema = z.object({
+  slip: z.array(payslipImportRowSchema).max(5000),
+  compensation: z.array(payslipImportRowSchema).max(5000),
+  /** Wajib saat periode sudah terbit (Revisi n, PAY-D4). */
+  revisionReason: z.string().trim().min(5).max(300).optional(),
+});
+export type PayslipImportInput = z.infer<typeof payslipImportInputSchema>;
+
+/** Ubah satu karyawan (draf atau Revisi n). Kode tak dikenal ditolak di API. */
+export const payslipEditInputSchema = z.object({
+  values: z.record(z.string(), importMoneySchema),
+  revisionReason: z.string().trim().min(5).max(300).optional(),
+});
+export type PayslipEditInput = z.infer<typeof payslipEditInputSchema>;

@@ -32,6 +32,7 @@
     "templates:embed": "bun scripts/embed-templates.ts"
   },
   "dependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
     "@hono/swagger-ui": "0.6.1",
     "@hono/zod-openapi": "1.6.3",
     "@hris/shared": "workspace:*",

@@ -53,6 +53,11 @@ export const routes: RouteObject[] = [
                         { path: "kehadiran", lazy: pages.absen },
                         { path: "pengajuan", lazy: pages.portalRequests },
                         { path: "slip", lazy: pages.portalPayslip },
+                        {
+                          // E1c: rincian slip sendiri (juga tujuan notifikasi "slip terbit/direvisi").
+                          path: "slip/:periodId",
+                          lazy: FEATURES.payslip ? pages.portalPayslipDetail : pages.maintenance,
+                        },
                       ]
                     : [{ index: true, lazy: pages.absen }]),
                   { path: "riwayat", lazy: pages.mobileHistory },
@@ -412,6 +417,14 @@ export const routes: RouteObject[] = [
                 ? pages.essEntry
                 : pages.ess
               : pages.maintenance,
+          },
+          {
+            path: "payroll/slip",
+            element: <RequireAccessRoute check={access.managePayslips} />,
+            children: [
+              { index: true, lazy: FEATURES.payslip ? pages.payslipPeriods : pages.maintenance },
+              { path: ":id", lazy: FEATURES.payslip ? pages.payslipPeriod : pages.maintenance },
+            ],
           },
           { path: "notifikasi", Component: NotificationsPage },
           { path: "profil", Component: ProfilePage },

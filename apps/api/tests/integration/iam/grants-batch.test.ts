@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ErrorBody } from "@hris/shared";
+import { type ErrorBody, PERMISSIONS } from "@hris/shared";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
@@ -136,7 +136,7 @@ describe("POST /grants/batch", () => {
     expect(await grantsOf(hrC.account.id)).toBe(0);
   });
 
-  test("batas 50 akun × semua izin (15)", async () => {
+  test("batas 50 akun × semua izin (PERMISSIONS.length)", async () => {
     const tooMany = Array.from({ length: 51 }, () => crypto.randomUUID());
     expect(
       await code(
@@ -150,7 +150,7 @@ describe("POST /grants/batch", () => {
       await code(
         await call("POST", "/grants/batch", sa.headers, {
           accountIds: [hrC.account.id],
-          permissions: Array.from({ length: 16 }, () => "employee.bank.read"),
+          permissions: Array.from({ length: PERMISSIONS.length + 1 }, () => "employee.bank.read"),
         }),
       ),
     ).toBe("VALIDATION_ERROR");

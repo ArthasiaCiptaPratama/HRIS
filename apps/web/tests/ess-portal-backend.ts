@@ -97,17 +97,77 @@ const summary = (year: number, balance: number) => ({
   balance,
 });
 
+const payslipPeriod = (id: string, month: string) => ({
+  id,
+  companyId: "10000000-0000-4000-8000-000000000001",
+  periodStart: `${month}-01`,
+  periodEnd: `${month}-28`,
+  cutoffDate: `${month}-25`,
+  kind: "REGULAR",
+  source: "IMPORT",
+  status: "PUBLISHED",
+  publishedAt: "2026-12-01T02:00:00.000Z",
+});
+function mySlip(
+  p: { periodId: string; month: string; version: number; thp: string; reason?: string },
+  pdfAvailable: boolean,
+) {
+  return {
+    id: `10000000-0000-4000-8000-0000000000${String(p.version).padStart(2, "0")}`,
+    periodId: p.periodId,
+    employeeId: "10000000-0000-4000-8000-000000000009",
+    version: p.version,
+    header: {
+      employeeNumber: "ACP-2021-0009",
+      fullName: "Rina",
+      jobPosition: "Staff",
+      organization: "Operasional",
+      companyName: "PT Uji",
+      gradeLevel: "L1",
+      ptkp: "TK/0",
+      npwp: "09.000.000.0-000.000",
+      bankName: "BCA",
+      accountNumber: "1234567890",
+    },
+    items: [{ componentCode: "BASIC_SALARY", group: "EARNING", amount: p.thp }],
+    totalEarnings: p.thp,
+    totalDeductions: "0.00",
+    takeHomePay: p.thp,
+    totalBenefits: "0.00",
+    compensationNet: "0.00",
+    revisionReason: p.reason ?? null,
+    publishedAt: "2026-12-01T02:00:00.000Z",
+    supersededAt: null,
+    period: payslipPeriod(p.periodId, p.month),
+    overtimeHours: 12.5,
+    alphaDays: 0,
+    versions: [
+      {
+        version: p.version,
+        publishedAt: "2026-12-01T02:00:00.000Z",
+        revisionReason: p.reason ?? null,
+      },
+    ],
+    pdfAvailable,
+  };
+}
+
 export function mockPortalBackend({
   role = "EMPLOYEE",
   employeeId = "emp-1",
   queueTotal = 0,
   withRequests = false,
+  payslips = [],
+  pdfAvailable = true,
 }: {
   role?: Role;
   employeeId?: string | null;
   queueTotal?: number;
   /** Isi "Pengajuan saya": satu cuti, koreksi, lembur, dan ubah data dengan tanggal dibuat berbeda. */
   withRequests?: boolean;
+  /** Slip terbit milik sendiri (E1c), terbaru dulu. */
+  payslips?: { periodId: string; month: string; version: number; thp: string; reason?: string }[];
+  pdfAvailable?: boolean;
 } = {}) {
   const paths: string[] = [];
   vi.stubGlobal(
@@ -154,6 +214,18 @@ export function mockPortalBackend({
       if (path === "/overtime-claims") return json(200, { data: withRequests ? [claim] : [] });
       if (path === "/self/data-changes")
         return json(200, { data: withRequests ? [dataChange] : [] });
+      if (path === "/payslips/me")
+        return json(200, {
+          data: payslips.map((p) => ({
+            id: p.periodId.replace(/.$/, "f"),
+            period: payslipPeriod(p.periodId, p.month),
+            version: p.version,
+            publishedAt: "2026-12-01T02:00:00.000Z",
+            takeHomePay: p.thp,
+          })),
+        });
+      const mine = payslips.find((p) => path === `/payslips/me/${p.periodId}`);
+      if (mine) return json(200, { data: mySlip(mine, pdfAvailable) });
       if (path === "/notifications")
         return json(200, { data: [], meta: { page: 1, pageSize: 5, total: 0, unreadCount: 0 } });
       return json(404, { error: { code: "NOT_FOUND", message: "x", requestId: "r" } });
