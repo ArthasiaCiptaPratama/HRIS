@@ -88,7 +88,26 @@ async function requestPermit(): Promise<LeaveDto> {
   return data<LeaveDto>(res);
 }
 
-/** Ganti approval bawaan (PARALLEL) dengan approval berjenjang lewat createApprovalRequest. */
+/**
+ * Paket A (TM-D46): API cuti/izin kini membuat approval TIERED. Untuk regresi jalur lama, approval
+ * pengajuan diganti approval PARALLEL (atasan snapshot L1 + HR) lewat createApprovalRequest.
+ */
+async function parallelPermit(): Promise<LeaveDto> {
+  const leave = await requestPermit();
+  const approval = await prisma.$transaction(async (tx) => {
+    await tx.approvalRequest.deleteMany({ where: { subjectType: "PERMIT", subjectId: leave.id } });
+    return createApprovalRequest(tx, {
+      subjectType: "PERMIT",
+      subjectId: leave.id,
+      requesterEmployeeId: emp.req,
+      companyId,
+      managerEmployeeId: emp.l1,
+    });
+  });
+  return { ...leave, approval: { id: approval.id } };
+}
+
+/** Ganti approval bawaan (TIERED dari bagan) dengan rantai berjenjang tertentu lewat createApprovalRequest. */
 async function tiered(leaveId: string, chain: ChainEntry[]) {
   return prisma.$transaction(async (tx) => {
     await tx.approvalRequest.deleteMany({ where: { subjectType: "PERMIT", subjectId: leaveId } });
@@ -328,9 +347,9 @@ describe("pembuatan TIERED", () => {
         }),
       ),
     ).rejects.toThrow("Rantai atasan");
-    // Transaksi gagal → approval PARALLEL bawaan tetap ada.
+    // Transaksi gagal → approval bawaan tetap ada (Paket A: API membuat TIERED dari bagan).
     expect(
-      await prisma.approvalRequest.count({ where: { subjectId: leave.id, mode: "PARALLEL" } }),
+      await prisma.approvalRequest.count({ where: { subjectId: leave.id, mode: "TIERED" } }),
     ).toBe(1);
   });
 });
@@ -456,7 +475,7 @@ describe("visibilitas & snapshot", () => {
   test("isChainApprover / chainApproverSubjects", async () => {
     const leave = await requestPermit();
     await tiered(leave.id, twoLevels());
-    const plain = await requestPermit();
+    const plain = await parallelPermit();
     expect(await isChainApprover("PERMIT", leave.id, emp.l2)).toBe(true);
     expect(await isChainApprover("PERMIT", leave.id, emp.other)).toBe(false);
     // PARALLEL lama bukan rantai.
@@ -468,7 +487,7 @@ describe("visibilitas & snapshot", () => {
   });
 
   test("atasan berganti/nonaktif: langkah TIERED tetap; PARALLEL tetap dipindah (EMP-D8)", async () => {
-    const parallel = await requestPermit();
+    const parallel = await parallelPermit();
     const leave = await requestPermit();
     const approval = await tiered(leave.id, twoLevels());
     const stepsBefore = await prisma.approvalStep.findMany({ where: { requestId: approval.id } });
@@ -492,7 +511,7 @@ describe("visibilitas & snapshot", () => {
   });
 
   test("regresi PARALLEL: level 0, approverName null, mode PARALLEL", async () => {
-    const leave = await requestPermit();
+    const leave = await parallelPermit();
     const asL1 = await view(leave.approval?.id as string, h.l1);
     expect(asL1.mode).toBe("PARALLEL");
     expect(asL1.steps.map((s) => [s.kind, s.level, s.approverName])).toEqual([

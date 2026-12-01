@@ -9,7 +9,18 @@ const db = (tx?: LeaveTx) => tx ?? getPrisma();
 // ── Jenis & Master Cuti ────────────────────────────────────────────────────────
 export const listTypes = () =>
   getPrisma().leaveType.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
-export const findType = (id: string) => getPrisma().leaveType.findUnique({ where: { id } });
+export const findType = (id: string, tx?: LeaveTx) =>
+  db(tx).leaveType.findUnique({ where: { id } });
+/** TM-D42: jenis cuti tahunan bawaan (kode CUTI_TAHUNAN; bila tidak ada, jenis ANNUAL aktif pertama). */
+export async function defaultAnnualType(tx?: LeaveTx) {
+  return (
+    (await db(tx).leaveType.findUnique({ where: { code: "CUTI_TAHUNAN" } })) ??
+    db(tx).leaveType.findFirst({
+      where: { category: "ANNUAL", isActive: true },
+      orderBy: { sortOrder: "asc" },
+    })
+  );
+}
 export const createTypes = (data: Prisma.LeaveTypeCreateManyInput[]) =>
   getPrisma().leaveType.createMany({ data, skipDuplicates: true });
 export const createType = (data: Prisma.LeaveTypeCreateInput) =>
@@ -107,7 +118,11 @@ export async function chargedDaysByRequest(requestIds: string[]): Promise<Map<st
 }
 
 // ── Pengajuan ──────────────────────────────────────────────────────────────────
-const withType = { type: true } satisfies Prisma.LeaveRequestInclude;
+const withType = {
+  type: true,
+  // TM-D38: laporan cepat asal pengajuan (null = pengajuan biasa).
+  report: { select: { id: true, reportedAt: true } },
+} satisfies Prisma.LeaveRequestInclude;
 export type RequestRow = Prisma.LeaveRequestGetPayload<{ include: typeof withType }>;
 
 export const findRequest = (id: string, tx?: LeaveTx) =>
@@ -134,8 +149,8 @@ export const updateRequest = (tx: LeaveTx, id: string, data: Prisma.LeaveRequest
   tx.leaveRequest.update({ where: { id }, data, include: withType });
 
 /** Pengajuan aktif (menunggu/disetujui) yang beririsan dengan rentang. */
-export const overlapping = (employeeId: string, from: Date, to: Date) =>
-  getPrisma().leaveRequest.findMany({
+export const overlapping = (employeeId: string, from: Date, to: Date, tx?: LeaveTx) =>
+  db(tx).leaveRequest.findMany({
     where: {
       employeeId,
       status: { in: ["PENDING", "APPROVED"] },
@@ -210,6 +225,108 @@ export const lockEmployeeYear = (tx: LeaveTx, employeeId: string, year: number) 
 export const lockRequest = (tx: LeaveTx, id: string) =>
   tx.$executeRaw`SELECT id FROM leave.leave_requests WHERE id = ${id}::uuid FOR UPDATE`;
 
+// ── Lapor cepat "Saya tidak masuk" (TM-D38–D45) ───────────────────────────────
+const withReportType = { type: true } satisfies Prisma.LeaveReportInclude;
+export type ReportRow = Prisma.LeaveReportGetPayload<{ include: typeof withReportType }>;
+
+/** Laporan yang masih "terbuka": menunggu alasan, atau sudah dilengkapi dan pengajuannya menunggu. */
+export const openReportWhere = {
+  OR: [{ status: "AWAITING_REASON" }, { status: "COMPLETED", request: { status: "PENDING" } }],
+} satisfies Prisma.LeaveReportWhereInput;
+
+export const findReport = (id: string, tx?: LeaveTx) =>
+  db(tx).leaveReport.findUnique({ where: { id }, include: withReportType });
+export const findReportByIdempotencyKey = (key: string) =>
+  getPrisma().leaveReport.findUnique({ where: { idempotencyKey: key }, include: withReportType });
+export const listReports = (where: Prisma.LeaveReportWhereInput, take = 300, tx?: LeaveTx) =>
+  db(tx).leaveReport.findMany({
+    where,
+    include: withReportType,
+    orderBy: [{ reportedAt: "desc" }],
+    take,
+  });
+export const createReport = (tx: LeaveTx, data: Prisma.LeaveReportUncheckedCreateInput) =>
+  tx.leaveReport.create({ data, include: withReportType });
+export const updateReport = (
+  tx: LeaveTx,
+  id: string,
+  data: Prisma.LeaveReportUncheckedUpdateInput,
+) => tx.leaveReport.update({ where: { id }, data, include: withReportType });
+/** Klaim atomik: hanya berubah bila status masih `from` (dua proses bersamaan → satu yang menang). */
+export const claimReport = (
+  tx: LeaveTx,
+  id: string,
+  from: "AWAITING_REASON" | "COMPLETED",
+  data: Prisma.LeaveReportUncheckedUpdateManyInput,
+) => tx.leaveReport.updateMany({ where: { id, status: from }, data });
+/** Pengingat hari ke-5 hanya sekali (idempoten). */
+export const claimReminder = (id: string, now: Date) =>
+  getPrisma().leaveReport.updateMany({
+    where: { id, reminderSentAt: null },
+    data: { reminderSentAt: now },
+  });
+
+/** TM-D40: laporan karyawan (status apa pun, termasuk dibatalkan) dengan tanggal mulai di rentang. */
+export const countReportsStarting = (employeeId: string, from: Date, to: Date, tx?: LeaveTx) =>
+  db(tx).leaveReport.count({ where: { employeeId, startDate: { gte: from, lte: to } } });
+
+/** Laporan terbuka yang beririsan dengan rentang (selain `excludeId`). */
+export const overlappingReports = (
+  employeeId: string,
+  from: Date,
+  to: Date,
+  excludeId?: string,
+  tx?: LeaveTx,
+) =>
+  db(tx).leaveReport.findMany({
+    where: {
+      employeeId,
+      startDate: { lte: to },
+      endDate: { gte: from },
+      ...openReportWhere,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+    },
+    select: { id: true },
+  });
+
+/** Laporan terbuka (opsional per karyawan/PT) yang beririsan dengan rentang + hari pengajuannya. */
+export const openReports = (filter: {
+  employeeIds?: string[];
+  companyId?: string;
+  from?: Date;
+  to?: Date;
+}) =>
+  getPrisma().leaveReport.findMany({
+    where: {
+      ...openReportWhere,
+      ...(filter.employeeIds ? { employeeId: { in: filter.employeeIds } } : {}),
+      ...(filter.companyId ? { companyId: filter.companyId } : {}),
+      ...(filter.to ? { startDate: { lte: filter.to } } : {}),
+      ...(filter.from ? { endDate: { gte: filter.from } } : {}),
+    },
+    include: {
+      type: true,
+      request: { select: { id: true, workDates: true, status: true, type: true } },
+    },
+    orderBy: { reportedAt: "asc" },
+  });
+
+/** Serialisasi pembuatan laporan per karyawan (kuota & tumpang tindih dibaca ulang di transaksi). */
+export const lockEmployeeReports = (tx: LeaveTx, employeeId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`leave-report:${employeeId}`}))`;
+
+// ── Lonceng (TM-D44) ───────────────────────────────────────────────────────────
+export const nudgesSince = (tx: LeaveTx, requestId: string, since: Date) =>
+  tx.leaveRequestNudge.findMany({
+    where: { requestId, createdAt: { gte: since } },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+export const createNudge = (
+  tx: LeaveTx,
+  data: { requestId: string; accountId: string; createdAt: Date },
+) => tx.leaveRequestNudge.create({ data });
+
 // ── Fakta dashboard (DSB-D1, baca-saja) ───────────────────────────────────────
 export const ledgerRowsOf = (employeeIds: string[], year: number) =>
   getPrisma().leaveLedger.findMany({
@@ -256,6 +373,8 @@ export const updateExitSettlement = (
   data: Prisma.LeaveExitSettlementUncheckedUpdateInput,
 ) => getPrisma().leaveExitSettlement.update({ where: { id }, data });
 
+// Timeout eksplisit: pengajuan kini menyusun rantai approval (TM-D46) & keputusan otomatis lapor cepat
+// (TM-D41) di transaksi yang sama; bawaan Prisma 5 dtk terlalu ketat.
 export async function withTransaction<T>(run: (tx: LeaveTx) => Promise<T>): Promise<T> {
-  return getPrisma().$transaction(run);
+  return getPrisma().$transaction(run, { timeout: 30_000 });
 }

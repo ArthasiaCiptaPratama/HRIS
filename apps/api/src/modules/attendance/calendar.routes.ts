@@ -60,6 +60,10 @@ const settingsSchema = z
       description:
         "TM-D26: absen pulang di luar kantor per bulan yang langsung disetujui (0 = selalu approval)",
     }),
+    quickReportsPerMonth: z.number().int().min(0).max(31).default(2).openapi({
+      description:
+        'TM-D40: kuota lapor cepat "Saya tidak masuk" per bulan (yang dibatalkan dihitung; 0 = mati)',
+    }),
   })
   .openapi("TimeSettings");
 const idParam = z.object({ id: z.uuid() });

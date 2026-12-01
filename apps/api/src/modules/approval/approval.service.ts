@@ -679,3 +679,19 @@ export async function chainApproverSubjects(
 ): Promise<Set<string>> {
   return new Set(await repository.chainRequestSubjects(subjectType, subjectIds, employeeId));
 }
+
+/** TM-D48: semua subjek yang approver rantainya (tingkat mana pun, keputusan apa pun) mencakup karyawan ini. */
+export async function chainSubjectsOf(
+  subjectType: ApprovalSubject,
+  employeeId: string,
+): Promise<Set<string>> {
+  return new Set(await repository.chainSubjectsOf(subjectType, employeeId));
+}
+
+/** TM-D43: akun yang menolak subjek beserta waktunya; null bila subjek tidak (atau belum) ditolak oleh akun. */
+export function rejecterOf(
+  subjectType: ApprovalSubject,
+  subjectId: string,
+): Promise<{ accountId: string; decidedAt: Date } | null> {
+  return repository.rejecterOf(subjectType, subjectId);
+}

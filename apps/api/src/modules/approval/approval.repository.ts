@@ -206,3 +206,33 @@ export async function chainRequestSubjects(
   });
   return rows.map((row) => row.subjectId);
 }
+
+/** TM-D48: semua subjek (satu jenis) yang approver rantainya mencakup karyawan ini. */
+export async function chainSubjectsOf(subjectType: ApprovalSubjectType, employeeId: string) {
+  const rows = await getPrisma().approvalRequest.findMany({
+    where: { subjectType, ...chainStepOf(employeeId) },
+    select: { subjectId: true },
+  });
+  return rows.map((row) => row.subjectId);
+}
+
+/** TM-D43: akun yang memutus langkah REJECTED (null = belum ditolak / ditolak tanpa akun). */
+export async function rejecterOf(subjectType: ApprovalSubjectType, subjectId: string) {
+  const row = await getPrisma().approvalRequest.findUnique({
+    where: { subjectType_subjectId: { subjectType, subjectId } },
+    select: {
+      status: true,
+      steps: {
+        where: { decision: "REJECTED" },
+        select: { decidedByAccountId: true, decidedAt: true },
+        orderBy: { decidedAt: "asc" },
+        take: 1,
+      },
+    },
+  });
+  if (row?.status !== "REJECTED") return null;
+  const step = row.steps[0];
+  return step?.decidedByAccountId && step.decidedAt
+    ? { accountId: step.decidedByAccountId, decidedAt: step.decidedAt }
+    : null;
+}

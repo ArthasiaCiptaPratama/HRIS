@@ -122,6 +122,11 @@ export const timeSettingsSchema = z.object({
    * + peringatan). Lewat jatah → approval Atasan + HR seperti biasa. 0 = selalu perlu persetujuan.
    */
   freeOutsideCheckOutsPerMonth: z.number().int().min(0).max(31).default(2),
+  /**
+   * TM-D40: kuota lapor cepat "Saya tidak masuk" per bulan (bulan tanggal absen pertama). Laporan yang
+   * dibatalkan tetap dihitung. 0 = fitur lapor cepat mati.
+   */
+  quickReportsPerMonth: z.number().int().min(0).max(31).default(2),
 });
 export type TimeSettings = z.infer<typeof timeSettingsSchema>;
 export const DEFAULT_TIME_SETTINGS: TimeSettings = {
@@ -134,6 +139,7 @@ export const DEFAULT_TIME_SETTINGS: TimeSettings = {
   minRestHours: 8,
   requireCheckOut: true,
   freeOutsideCheckOutsPerMonth: 2,
+  quickReportsPerMonth: 2,
 };
 
 // ── Roster tambang (D-069) ───────────────────────────────────────────────────────
@@ -359,6 +365,11 @@ export const ATTENDANCE_LABELS = [
   // tercatat tetap tampil. Tidak ada lagi yang menulis label ini.
   "SELF_REPORT",
   "GALLERY_PHOTO",
+  // TM-D55: lapor cepat ditolak → hari dicatat cuti berlabel konsekuensi (TM-D43), bukan Alpha.
+  "LEAVE_ANNUAL_CUT",
+  "LEAVE_UNPAID",
+  // TM-D38: hari dilaporkan "Saya tidak masuk", belum ada alasan (label tampilan; bukan Alpha).
+  "AWAITING_REASON",
 ] as const;
 export type AttendanceLabel = (typeof ATTENDANCE_LABELS)[number];
 export const ATTENDANCE_LABEL_TEXT: Record<AttendanceLabel, string> = {
@@ -382,6 +393,9 @@ export const ATTENDANCE_LABEL_TEXT: Record<AttendanceLabel, string> = {
   NO_CHECKOUT_ALPHA: "Alpha: tidak absen pulang",
   SELF_REPORT: "Absen mandiri", // TM-D29
   GALLERY_PHOTO: "Foto galeri", // TM-D29
+  LEAVE_ANNUAL_CUT: "Potong cuti",
+  LEAVE_UNPAID: "Tanpa upah",
+  AWAITING_REASON: "Menunggu alasan",
 };
 
 /**
@@ -626,6 +640,66 @@ export const leaveRequestInputSchema = z
     path: ["endDate"],
   });
 export type LeaveRequestInput = z.infer<typeof leaveRequestInputSchema>;
+
+// ── Lapor cepat "Saya tidak masuk" (TM-D38–D45, TM-D55–D56) ─────────────────────
+/** TM-D39: lapor paling lambat sekian hari setelah hari absen pertama. */
+export const QUICK_REPORT_WINDOW_DAYS = 7;
+/** TM-D39: satu laporan mencakup paling banyak sekian hari kalender (dan hari kerja). */
+export const QUICK_REPORT_MAX_DAYS = 7;
+/** TM-D41: pengingat hari ke-5 sejak laporan dibuat. */
+export const QUICK_REPORT_REMINDER_DAYS = 5;
+/** TM-D41: keputusan otomatis hari ke-7 sejak laporan dibuat. */
+export const QUICK_REPORT_AUTO_DAYS = 7;
+/** TM-D44: lonceng per pengajuan per hari, dan jarak minimal (menit). */
+export const LEAVE_NUDGES_PER_DAY = 2;
+export const LEAVE_NUDGE_GAP_MINUTES = 60;
+/** TM-D43: penolak boleh mengubah konsekuensi sekian jam setelah menolak (HR PT / SA kapan saja). */
+export const REJECT_CONSEQUENCE_REJECTER_HOURS = 24;
+
+export const LEAVE_REPORT_STATUSES = [
+  "AWAITING_REASON",
+  "COMPLETED",
+  "AUTO_DECIDED",
+  "CANCELLED",
+] as const;
+export type LeaveReportStatus = (typeof LEAVE_REPORT_STATUSES)[number];
+export const LEAVE_REPORT_STATUS_LABELS: Record<LeaveReportStatus, string> = {
+  AWAITING_REASON: "Menunggu alasan",
+  COMPLETED: "Dilengkapi",
+  AUTO_DECIDED: "Diputus otomatis",
+  CANCELLED: "Dibatalkan",
+};
+
+export const LEAVE_REJECT_CONSEQUENCES = ["ANNUAL", "UNPAID"] as const;
+export type LeaveRejectConsequence = (typeof LEAVE_REJECT_CONSEQUENCES)[number];
+export const LEAVE_REJECT_CONSEQUENCE_LABELS: Record<LeaveRejectConsequence, string> = {
+  ANNUAL: "Potong cuti",
+  UNPAID: "Tanpa upah",
+};
+
+/** TM-D38: lapor tanpa jenis (jenis draf opsional, TM-D42). */
+export const leaveReportInputSchema = z
+  .object({ startDate: isoDate, endDate: isoDate, leaveTypeId: z.uuid().optional() })
+  .refine((v) => v.endDate >= v.startDate, {
+    message: "Tanggal selesai tidak boleh sebelum tanggal mulai.",
+    path: ["endDate"],
+  });
+export type LeaveReportInput = z.infer<typeof leaveReportInputSchema>;
+
+/** TM-D38/D56: melengkapi laporan → pengajuan cuti/izin/sakit biasa. */
+export const leaveReportCompleteSchema = z.object({
+  leaveTypeId: z.uuid(),
+  reason: z.string().trim().min(3).max(500),
+  attachmentPath: z.string().min(10).max(300).optional(),
+});
+export type LeaveReportCompleteInput = z.infer<typeof leaveReportCompleteSchema>;
+
+/** TM-D43: pilih/ubah konsekuensi penolakan lapor cepat (alasan wajib). */
+export const leaveRejectConsequenceInputSchema = z.object({
+  consequence: z.enum(LEAVE_REJECT_CONSEQUENCES),
+  note: z.string().trim().min(3).max(500),
+});
+export type LeaveRejectConsequenceInput = z.infer<typeof leaveRejectConsequenceInputSchema>;
 
 /** Pratinjau hari terhitung sebelum mengajukan. */
 export const leavePreviewInputSchema = z

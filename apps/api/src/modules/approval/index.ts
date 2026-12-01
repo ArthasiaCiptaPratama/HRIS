@@ -15,6 +15,7 @@ export {
   type CreateApprovalInput,
   cancelApprovalRequest,
   chainApproverSubjects,
+  chainSubjectsOf,
   configureApproval,
   countPendingRequestsForEmployees,
   createApprovalRequest,
@@ -29,6 +30,7 @@ export {
   reassignPendingManagerSteps,
   registerApprovalGuard,
   registerApprovalHandler,
+  rejecterOf,
   releasePendingManagerSteps,
   setApprovalSubmitter,
 } from "./approval.service.ts";

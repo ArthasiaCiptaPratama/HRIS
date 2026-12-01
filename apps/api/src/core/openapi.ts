@@ -53,6 +53,15 @@ export const APP_OPERATION_IDS: Record<string, string> = {
   "POST /api/v1/leave-requests": "createLeaveRequest",
   "GET /api/v1/leave-requests/{id}": "getLeaveRequest",
   "POST /api/v1/leave-requests/{id}/cancel": "cancelLeaveRequest",
+  // TM-D38–D45/D57: lapor cepat "Saya tidak masuk", lonceng, konsekuensi penolakan.
+  "POST /api/v1/leave-reports": "createLeaveReport",
+  "GET /api/v1/leave-reports/me": "getMyLeaveReports",
+  "GET /api/v1/leave-reports": "listLeaveReports",
+  "GET /api/v1/leave-reports/{id}": "getLeaveReport",
+  "POST /api/v1/leave-reports/{id}/complete": "completeLeaveReport",
+  "POST /api/v1/leave-reports/{id}/cancel": "cancelLeaveReport",
+  "POST /api/v1/leave-requests/{id}/nudge": "nudgeLeaveRequest",
+  "PUT /api/v1/leave-requests/{id}/reject-consequence": "setLeaveRejectConsequence",
   "GET /api/v1/overtime": "listOvertime",
   // TM-D17: perintah lembur (SPL) — karyawan melihat miliknya; atasan membuat/membatalkan dari app.
   "GET /api/v1/overtime-orders": "listOvertimeOrders",

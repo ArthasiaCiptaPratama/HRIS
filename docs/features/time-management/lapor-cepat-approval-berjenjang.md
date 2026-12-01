@@ -58,6 +58,8 @@ Pengingat hari ke-5. Jenis yang berlaku saat otomatis: pilihan karyawan (mis. sa
 | 8 | Notifikasi saat laporan: atasan dalam rantai + HR PT, in-app + FCM, hanya tanggal (tanpa alasan/dokumen pribadi); preferensi per akun menyusul setelah Oatse setuju (Backlog) | D45 |
 | 9 | Laporan ditolak: hari itu BUKAN Alpha; dicatat sebagai cuti berlabel "Potong cuti" atau "Tanpa upah" sesuai konsekuensi (TM-D43) | D55 |
 | 10 | Approval dibuat hanya saat laporan dilengkapi jenis + alasan (approver belum bisa memutus sebelumnya); hari ke-7 tanpa alasan: approval dibuat lalu disetujui otomatis (`approval.auto_approve`) | D56 |
+| 11 | Penarikan Alpha harian saat lapor: hanya Alpha `NO_ATTENDANCE` tanpa punch; tanggal dengan punch/status lain/surat/koreksi aktif/approval ATTENDANCE_DAY menunggu ditolak; snapshot di audit | D61 |
+| 12 | Aturan rinci: kuota tetap terhitung walau dibatalkan (bulan tanggal mulai); batal hanya saat "Menunggu alasan"; pengingat hari ke-5 sekali; konsekuensi tolak bawaan potong cuti, ubah oleh penolak ≤ 24 jam / HR PT / SA selama periode terbuka; rentang ≤ 7 hari kalender, mundur ≤ 7 hari; dokumen tak terpenuhi saat otomatis → cuti tahunan; lonceng 2/hari jarak 1 jam | D62 |
 
 Hubungan dengan aturan lama: hari "Menunggu alasan" adalah pengecualian sebagian atas [TM-D3](README.md) / [D-071](../../decisions.md#d-071) (hari kerja tanpa absen langsung Alpha); TM-D2 (notifikasi in-app saja) diperluas dengan FCM untuk kejadian ini; TM-D9 (ajukan ulang ≤ 6 bulan, hari lewat yang disetujui menggantikan Alpha) tetap.
 
@@ -84,8 +86,10 @@ Cakupan: subjek `LEAVE` dan `PERMIT` (termasuk lapor cepat) saja (TM-D46).
 |---|---|---|
 | 1 tingkat | Atasan langsung X + HR | Atasan dan HR memutus paralel (sama dengan sekarang) |
 | 2 tingkat | Atasan X → atasan dari atasan X; HR paralel | Tingkat 2 baru bisa memutus setelah tingkat 1 setuju; HR bisa memutus kapan saja |
-| 3 tingkat, tingkat 2 kosong | Tingkat 1 → (lewati) → tingkat 3; HR paralel | Tingkat 2 dilewati karena pos kosong; tingkat 3 menunggu tingkat 1 |
+| 3 tingkat, atasan tingkat 2 tanpa akun aktif | Tingkat 1 → (lewati, celah tetap) → tingkat 3; HR paralel | Tingkat 2 dilewati karena atasannya tidak punya akun aktif; tingkat 3 menunggu tingkat 1 |
 | 2 tingkat, X sendiri atasan tingkat 1 | Tingkat 1 dilewati (pengaju) → tingkat 2; HR paralel | X tidak memutus pengajuannya sendiri |
+
+Pos kosong tidak menciptakan celah: `managerId` sudah melewati pos kosong, sehingga pos terisi berikutnya menjadi tingkat 2 (TM-D51).
 
 Mengubah model akses (grant `org.structure.manage` memengaruhi siapa memutus) **tetap butuh yes eksplisit pengguna saat implementasi** (TM-D47).
 
@@ -131,6 +135,10 @@ Deny-by-default; policy di modul pemilik, tidak di route.
 | Lihat daftar "Menunggu alasan" | Atasan dalam rantai, HR PT, SA |
 | Memutus langkah tingkat atasan | Atasan pada tingkat giliran; satu orang satu langkah; bukan pengaju |
 | Memutus langkah HR / mengubah konsekuensi tolak | HR PT, SA (override beralasan) |
+| Batalkan laporan | Pemilik, hanya selama "Menunggu alasan" |
+| Ubah konsekuensi tolak | Penolak ≤ 24 jam; HR PT/SA kapan saja; periode terbuka (alasan wajib, diaudit) |
+| Lonceng | Pemilik pengajuan cuti/izin yang menunggu, setelah alasan diisi |
+| Daftar "semua" pengajuan | Sesuai TM-D63: MANAGER = tim + pengajuan rantainya; peran lain dengan data karyawan = hanya pengajuan rantainya |
 | Mengatur kuota laporan | SA |
 | Mengatur tingkat per unit | SA + HR ber-`org.structure.manage` |
 
