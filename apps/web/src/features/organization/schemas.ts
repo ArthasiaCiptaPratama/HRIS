@@ -32,6 +32,10 @@ export const departmentAdminSchema = z.object({
   // ORG-D5: zona tersimpan (null = ikut induk) + boleh diubah aktor ini.
   zone: orgUnitZoneSchema.nullable().optional(),
   canEditZone: z.boolean().optional(),
+  // TM-D47: tingkat atasan approval (null = ikut induk) + nilai efektif + boleh diubah aktor ini.
+  approvalLevels: z.number().int().nullable().optional(),
+  effectiveApprovalLevels: z.number().int().optional(),
+  canEditApprovalLevels: z.boolean().optional(),
   positionCount: z.number(),
 });
 export const positionAdminSchema = z.object({
@@ -86,6 +90,10 @@ export const masterDataItemSchema = z.object({
   parentName: z.string().nullable().optional(),
   zone: orgUnitZoneSchema.nullable().optional(),
   canEditZone: z.boolean().optional(),
+  // TM-D47: tingkat atasan approval (null = ikut induk) + nilai efektif + boleh diubah aktor ini.
+  approvalLevels: z.number().int().nullable().optional(),
+  effectiveApprovalLevels: z.number().int().optional(),
+  canEditApprovalLevels: z.boolean().optional(),
   positionCount: z.number().optional(),
   departmentId: z.string().optional(),
   departmentName: z.string().optional(),

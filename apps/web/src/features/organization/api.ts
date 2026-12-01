@@ -76,6 +76,20 @@ export function useSetUnitZone() {
   });
 }
 
+/** TM-D47: jumlah tingkat atasan approval satu unit (null = ikut induk); SA atau HR ber-izin untuk PT-nya. */
+export function useSetUnitApprovalLevels() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, approvalLevels }: { id: string; approvalLevels: number | null }) =>
+      api(`/departments/${id}/approval-levels`, {
+        method: "PUT",
+        body: { approvalLevels },
+        schema: mutation,
+      }),
+    onSuccess: invalidate,
+  });
+}
+
 export function useMergeMasterData(kind: MasterDataKind) {
   const invalidate = useInvalidate();
   return useMutation({
