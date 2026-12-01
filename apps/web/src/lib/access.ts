@@ -114,6 +114,10 @@ export const access = {
           g.permission === "employee.discipline.read" ||
           g.permission === "employee.discipline.write",
       )),
+  /** PAY-D2: hanya SA atau HR_ADMIN ber-grant kelola slip; cakupan PT dijaga API. */
+  managePayslips: (me: Me) =>
+    isSuperAdmin(me) ||
+    (isHrAdmin(me) && me.grants.some((g) => g.permission === "payroll.payslip.manage")),
   // TM-D6 (apps/api/src/modules/attendance/overtime.policy.ts): rupiah per orang & tabel upah grade.
   /** Lihat biaya tenaga kerja: SA atau HR ber-grant `labor.cost.read`. */
   viewLaborCost: (me: Me) =>

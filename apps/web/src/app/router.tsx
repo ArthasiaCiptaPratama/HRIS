@@ -413,6 +413,14 @@ export const routes: RouteObject[] = [
                 : pages.ess
               : pages.maintenance,
           },
+          {
+            path: "payroll/slip",
+            element: <RequireAccessRoute check={access.managePayslips} />,
+            children: [
+              { index: true, lazy: FEATURES.payslip ? pages.payslipPeriods : pages.maintenance },
+              { path: ":id", lazy: FEATURES.payslip ? pages.payslipPeriod : pages.maintenance },
+            ],
+          },
           { path: "notifikasi", Component: NotificationsPage },
           { path: "profil", Component: ProfilePage },
           { path: "*", Component: NotFoundPage },

@@ -27,8 +27,8 @@ import {
 } from "../../core/errors.ts";
 import { Prisma } from "../../generated/prisma/client.ts";
 import { alphaDaysByEmployee, overtimeHoursByEmployee } from "../attendance/index.ts";
-import { getPayslipHeaders, listPayslipEmployees } from "../employee/index.ts";
-import { getEmployeeAccountStates } from "../iam/index.ts";
+import { getEmployeeBriefs, getPayslipHeaders, listPayslipEmployees } from "../employee/index.ts";
+import { getAccountSummaries, getEmployeeAccountStates } from "../iam/index.ts";
 import { notify } from "../notification/index.ts";
 import { companyExists } from "../organization/index.ts";
 import * as policy from "./payroll.policy.ts";
@@ -66,6 +66,14 @@ const audit = (
     },
     tx,
   );
+interface PeriodExtra {
+  /** Slip aktif yang boleh dilihat aktor (M5: tanpa memuat nominal). */
+  slipCount: number;
+  /** Karyawan dalam periode yang boleh dikelola aktor (M2); null di daftar periode. */
+  employeeCount: number | null;
+  /** Nama karyawan penerbit, atau email akun bila tak tertaut karyawan (M1). */
+  publishedByName: string | null;
+}
 export const periodDto = (p: repo.PeriodRow) => ({
   id: p.id,
   companyId: p.companyId,
@@ -77,6 +85,49 @@ export const periodDto = (p: repo.PeriodRow) => ({
   status: p.status,
   publishedAt: p.publishedAt?.toISOString() ?? null,
 });
+/** Periode untuk layar admin: + jumlah slip/karyawan & penerbit (tidak dikirim ke portal karyawan). */
+const adminPeriodDto = (p: repo.PeriodRow, extra: PeriodExtra) => ({ ...periodDto(p), ...extra });
+const visibleRow = (ctx: RequestContext, companyId: string, employeeId: string) =>
+  !isHiddenEmployee(ctx.actor, employeeId) &&
+  policy.canEditPayslipRow(ctx.actor, { employeeId, companyId });
+async function publisherNames(accountIds: string[]) {
+  const accounts = await getAccountSummaries(accountIds);
+  const people = await getEmployeeBriefs(
+    [...accounts.values()].flatMap((a) => (a.employeeId ? [a.employeeId] : [])),
+  );
+  return new Map(
+    [...accounts.values()].map((a) => [
+      a.accountId,
+      (a.employeeId && people.get(a.employeeId)?.fullName) || a.email,
+    ]),
+  );
+}
+async function periodViews(ctx: RequestContext, periods: repo.PeriodRow[], detail = false) {
+  const owners = await repo.activeSlipOwners(periods.map((p) => p.id));
+  const names = await publisherNames(
+    periods.flatMap((p) => (p.publishedBy ? [p.publishedBy] : [])),
+  );
+  return Promise.all(
+    periods.map(async (p) => ({
+      p,
+      extra: {
+        slipCount: owners.filter(
+          (o) => o.periodId === p.id && visibleRow(ctx, p.companyId, o.employeeId),
+        ).length,
+        employeeCount: detail
+          ? (await listPayslipEmployees(p.companyId, p.periodStart, p.periodEnd)).filter((e) =>
+              visibleRow(ctx, p.companyId, e.id),
+            ).length
+          : null,
+        publishedByName: p.publishedBy ? (names.get(p.publishedBy) ?? null) : null,
+      },
+    })),
+  );
+}
+const periodView = async (ctx: RequestContext, p: repo.PeriodRow, detail = false) => {
+  const [view] = await periodViews(ctx, [p], detail);
+  return adminPeriodDto(p, (view as { extra: PeriodExtra }).extra);
+};
 function requireManager(ctx: RequestContext) {
   if (!policy.canManagePayslips(ctx.actor)) throw new ForbiddenError();
 }
@@ -97,14 +148,13 @@ export async function listPeriods(ctx: RequestContext, companyId?: string) {
   requireManager(ctx);
   if (companyId && !policy.canManagePayslipsInCompany(ctx.actor, companyId))
     throw new ForbiddenError();
-  return (
-    await repo.listPeriods(
-      companyId ? [companyId] : ctx.actor.companyIds === null ? null : [...ctx.actor.companyIds],
-    )
-  ).map(periodDto);
+  const periods = await repo.listPeriods(
+    companyId ? [companyId] : ctx.actor.companyIds === null ? null : [...ctx.actor.companyIds],
+  );
+  return (await periodViews(ctx, periods)).map(({ p, extra }) => adminPeriodDto(p, extra));
 }
 export async function getPeriod(ctx: RequestContext, id: string) {
-  return periodDto(await loadPeriod(ctx, id));
+  return periodView(ctx, await loadPeriod(ctx, id), true);
 }
 export async function createPeriod(ctx: RequestContext, input: PayslipPeriodInput) {
   if (!policy.canManagePayslipsInCompany(ctx.actor, input.companyId)) throw new ForbiddenError();
@@ -130,7 +180,7 @@ export async function createPeriod(ctx: RequestContext, input: PayslipPeriodInpu
       await audit(ctx, "payroll.period.create", p.id, undefined, tx);
       return p;
     });
-    return periodDto(row);
+    return adminPeriodDto(row, { slipCount: 0, employeeCount: null, publishedByName: null });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
       throw new ConflictError("Periode sudah ada.");
@@ -217,7 +267,8 @@ export async function template(ctx: RequestContext, id: string) {
         ...employees.map((e) => [
           e.employeeNumber,
           e.fullName,
-          ...PAYSLIP_COMPONENTS.map((c) => slips.get(e.id)?.[c.code] ?? "0.00"),
+          // PAY-D27: karyawan tanpa slip → sel kosong; baris yang tetap kosong dilewati saat impor.
+          ...PAYSLIP_COMPONENTS.map((c) => slips.get(e.id)?.[c.code] ?? null),
         ]),
       ],
     },
@@ -228,7 +279,7 @@ export async function template(ctx: RequestContext, id: string) {
         ...employees.map((e) => [
           e.employeeNumber,
           e.fullName,
-          ...COMPENSATION_COMPONENTS.map((c) => slips.get(e.id)?.[c.code] ?? "0.00"),
+          ...COMPENSATION_COMPONENTS.map((c) => slips.get(e.id)?.[c.code] ?? null),
         ]),
       ],
     },
@@ -253,12 +304,27 @@ async function prepareImport(
   const current = new Map((await repo.activeSlips(p.id, tx)).map((s) => [s.employeeId, s]));
   const issues: ImportIssue[] = [];
   const planned = new Map<string, Record<string, string>>();
+  // PAY-D27: NIP yang semua sel angkanya kosong di semua sheet = tidak diisi → dilewati (tanpa slip / slip lama
+  // tetap). Sel kosong pada baris yang terisi tetap = 0 (PAY-D7). Angka 0 yang diketik tetap dihitung terisi.
+  const blank = (v: unknown) =>
+    v === null || v === undefined || (typeof v === "string" && !v.trim());
+  const filled = new Set(
+    [...input.slip, ...input.compensation]
+      .filter((r) => Object.values(r.values).some((v) => !blank(v)))
+      .map((r) => r.employeeNumber),
+  );
+  const skipped = new Set(
+    [...input.slip, ...input.compensation]
+      .map((r) => r.employeeNumber)
+      .filter((n) => !filled.has(n)),
+  );
   for (const [key, sheet, codes] of [
     ["slip", "Slip", PAYSLIP_COMPONENTS],
     ["compensation", "Kompensasi", COMPENSATION_COMPONENTS],
   ] as const) {
     const seen = new Set<string>();
     for (const row of input[key]) {
+      if (skipped.has(row.employeeNumber)) continue;
       const issue = (column: string, message: string) =>
         issues.push({ sheet, row: row.rowNumber, column, message });
       const employee = byNumber.get(row.employeeNumber);
@@ -315,13 +381,35 @@ async function prepareImport(
     new: changes.filter((c) => !c.old).length,
     changed: changes.filter((c) => c.old && c.changed).length,
     unchanged: changes.filter((c) => !c.changed).length,
+    skipped: skipped.size,
   };
-  return { issues, summary, changes };
+  return { issues, summary, changes, employees };
+}
+/** H3: siapa yang baru/berubah beserta THP sebelum → sesudah (data admin, bukan pesan galat). */
+function changeList(prepared: Awaited<ReturnType<typeof prepareImport>>): {
+  employeeNumber: string | null;
+  fullName: string;
+  kind: "NEW" | "CHANGED";
+  takeHomePayBefore: string | null;
+  takeHomePayAfter: string;
+}[] {
+  if (prepared.issues.length) return [];
+  const people = new Map(prepared.employees.map((e) => [e.id, e]));
+  return prepared.changes
+    .filter((c) => c.changed)
+    .map((c) => ({
+      employeeNumber: people.get(c.employeeId)?.employeeNumber ?? null,
+      fullName: people.get(c.employeeId)?.fullName ?? "—",
+      kind: c.old ? ("CHANGED" as const) : ("NEW" as const),
+      takeHomePayBefore: c.old ? c.old.takeHomePay.toFixed(2) : null,
+      takeHomePayAfter: computePayslipTotals(c.values).takeHomePay,
+    }))
+    .sort((a, b) => (a.employeeNumber ?? "").localeCompare(b.employeeNumber ?? ""));
 }
 export async function previewImport(ctx: RequestContext, id: string, input: PayslipImportInput) {
   const p = await loadPeriod(ctx, id);
-  const { issues, summary } = await prepareImport(ctx, p, input);
-  return { issues, summary };
+  const prepared = await prepareImport(ctx, p, input);
+  return { issues: prepared.issues, summary: prepared.summary, changes: changeList(prepared) };
 }
 async function writeChanges(
   ctx: RequestContext,
@@ -415,11 +503,11 @@ export async function commitImport(
       summary: prepared.summary,
     });
     await audit(ctx, "payroll.run.import", id, prepared.summary, tx);
-    return { p, ids, summary: prepared.summary };
+    return { p, ids, summary: prepared.summary, changes: changeList(prepared) };
   });
   if (result.p.status === "PUBLISHED" && result.ids.length)
     await notifySlips(result.p, result.ids, true, now).catch(() => {});
-  return { issues: [], summary: result.summary };
+  return { issues: [] as ImportIssue[], summary: result.summary, changes: result.changes };
 }
 export async function publish(ctx: RequestContext, id: string, now = new Date()) {
   await loadPeriod(ctx, id);
@@ -443,7 +531,7 @@ export async function publish(ctx: RequestContext, id: string, now = new Date())
     return { p: saved, ids: slips.map((s) => s.employeeId) };
   });
   await notifySlips(result.p, result.ids, false, now).catch(() => {});
-  return periodDto(result.p);
+  return periodView(ctx, result.p, true);
 }
 async function loadAdminSlip(ctx: RequestContext, id: string) {
   const s = await repo.findSlip(id);

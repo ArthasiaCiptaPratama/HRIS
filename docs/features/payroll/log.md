@@ -11,6 +11,43 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-01 — E1b web admin Slip Gaji (Oatse + Codex sol-medium)
+- **Dikerjakan:** `apps/web/src/features/payroll/` baru — `pages/periods-page.tsx` (daftar periode per PT + Periode baru),
+  `pages/period-page.tsx` (detail: Unduh tabel massal, Unggah → pratinjau Baru/Berubah/Sama/Masalah, alasan revisi bila
+  Terbit, Terbitkan dengan jumlah slip + total THP, Hapus draf, ⚠ tanpa tanggal lahir PAY-D11, tabel urut NIP + ⋯
+  Rincian/Ubah/Riwayat versi/Unduh PDF), `import.ts` (validasi struktur lokal), `import-preview.tsx`,
+  `edit-slip-dialog.tsx`, `slip-details.tsx` (tampilan template), `api.ts`, `schemas.ts`, `format.ts` (`formatMoney`,
+  `sumMoney` bigint). Nav grup **Payroll** (opsi A pengguna), rute `/payroll/slip[/:id]` di balik saklar `payslip`
+  (tetap `false` sampai E1c), `access.managePayslips`. Masking NPWP/rekening tetap di API (PAY-D25).
+- **Codex:** `1130-164314-e1b-web-admin` berhenti karena kuota Codex habis; `cw verify` ulang ✔, review Claude, diterapkan
+  lalu dilengkapi Claude (total THP, urut NIP, memuat riwayat, placeholder bulan untuk Firefox, key biome, test sumMoney).
+- **Verifikasi:** typecheck ✔ · `bunx biome ci .` ✔ (1 peringatan lama) · boundaries ✔ · test shared 514 / api 1690 / web 628 ✔ ·
+  uji manual Zen headless DB lokal (SA): 11 screenshot `QA/2026-12-01-ess-e1b/`; HR tanpa grant → Akses ditolak.
+- **Temuan:** `.env` lokal berisi SMTP + FCM sungguhan → menerbitkan/merevisi slip di dev mengirim email/push nyata;
+  uji memakai API dengan salinan env tanpa SMTP/FCM.
+- **Audit UI/UX (KUTIPAN PENGGUNA 10:xx lewat supervisor-e6, "Check the UI/UX don't make ai slop…"):** dialog Periode
+  baru memakai pilihan Bulan/Tahun + `DatePicker` baru (`components/ui/date-picker.tsx`, sepasang `DateRangePicker`,
+  format Indonesia); lencana Draf `secondary` / Terbit `success`; uang `Rp …` rata kanan `tabular-nums`, nol diredupkan;
+  `BackLink` + lencana di samping judul (pola review Penerimaan); aksi di baris toolbar (judul tidak terdesak di 1024 px);
+  Hapus draf pindah ke menu ⋯ (destruktif); ringkasan Jumlah slip/Total THP/Total Kompensasi/Diterbitkan; rincian &
+  riwayat versi di dialog tengah (kepala + kaki Unduh PDF/Ubah tetap; panel samping ditolak pengguna 10:3x); dialog Ubah berkelompok
+  (Earnings/Deduction/Benefits/Kompensasi) dengan kaki THP tetap; EmptyState/Skeleton; kode keputusan dihapus dari teks
+  UI. Screenshot `*-v2.png` (1366 px, 1024 px).
+- **Review UX alur kerja (KUTIPAN PENGGUNA 10:4x–11:1x lewat supervisor-e6; mockup disetujui "Setuju, implementasi"):**
+  satu aksi utama per status (Draf kosong = empty state "Unduh tabel massal"; Draf berisi = Terbitkan; Terbit = tanpa
+  tombol utama, "Unggah revisi"); baris fakta di bawah judul (n dari N karyawan aktif · total THP · ⚠ tanpa tanggal lahir ·
+  terbit oleh siapa); pratinjau berisi daftar perubahan THP lama → baru, "Dilewati", "Baris Excel", alasan tombol
+  nonaktif; konfirmasi Terbitkan menyebut akibat + karyawan aktif tanpa slip; toast + langkah berikutnya; nama berkas
+  `Slip-Gaji_<PT>_<bulan>.xlsx` / `Slip-Gaji_<NIP>_<bulan>[_revisi-n].pdf`; tabel slip = `ListPanel` + `DataTable`
+  (pola Semua Karyawan Aktif) dengan urut NIP/nama/THP/Kompensasi/Versi di klien + cari nama/NIP; rincian = dialog
+  tengah (bukan panel samping). Tanpa penanda langkah (permintaan pengguna).
+- **API (tanpa migrasi):** PAY-D27 di `prepareImport` (+ `summary.skipped`) dan template (sel kosong untuk karyawan tanpa
+  slip); `changes` di respons preview/commit; `adminPeriodSchema` (`slipCount`, `employeeCount` di detail,
+  `publishedByName`) untuk daftar/detail/buat/terbit — portal karyawan tetap `periodSchema`. Repo `activeSlipOwners`.
+  Test integrasi +1 (template kosong, dilewati, angka 0 dihitung, daftar perubahan, info periode, portal tanpa info admin).
+- **Keputusan:** PAY-D27.
+- **Berikutnya:** E1c tab Slip portal.
+
 ### 2026-11-30 — PAY-D25 PDF serah utuh, PAY-D26 batasan PT (Oatse)
 - **Dikerjakan:** `downloadPdf` jalur admin tidak lagi menyamarkan NPWP/rekening (layar admin tetap tersamar); test integrasi memata-matai `buildPayslipPdf` untuk PDF HR tanpa grant baca (uji mutasi: merah tanpa fix). PAY-D26 + Backlog "riwayat PT" di PROGRESS.
 - **Keputusan:** PAY-D25, PAY-D26 — KUTIPAN PENGGUNA 16:4x WIB lewat supervisor-ad. Catatan: PAY-D12 "masuk ≤ cut-off" dibaca menurut PAY-D23 (bulan kalender, cut-off hanya tampilan) — perilaku E1a tetap.

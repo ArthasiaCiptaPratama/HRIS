@@ -4,6 +4,14 @@ import { FEATURES, tmOn } from "./feature-flags";
 // bundle awal kecil tetapi perpindahan halaman tetap terasa instan.
 
 export const pages = {
+  payslipPeriods: () =>
+    import("@/features/payroll/pages/periods-page").then((m) => ({
+      Component: m.PayslipPeriodsPage,
+    })),
+  payslipPeriod: () =>
+    import("@/features/payroll/pages/period-page").then((m) => ({
+      Component: m.PayslipPeriodPage,
+    })),
   dashboard: () =>
     import("@/features/system/pages/dashboard-page").then((m) => ({ Component: m.DashboardPage })),
   maintenance: () =>
@@ -211,6 +219,8 @@ export const pages = {
 };
 
 const PRELOAD: [prefix: string, load: () => Promise<unknown>][] = [
+  ["/payroll/slip/", FEATURES.payslip ? pages.payslipPeriod : pages.maintenance],
+  ["/payroll/slip", FEATURES.payslip ? pages.payslipPeriods : pages.maintenance],
   ["/personal/pegawai-aktif", pages.activeEmployees],
   ["/personal/ubah-status", FEATURES.changeStatus ? pages.changeStatus : pages.maintenance],
   ["/personal/import", pages.importEmployees],

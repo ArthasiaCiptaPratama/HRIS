@@ -6,6 +6,7 @@ import { createApp } from "../../../src/app.ts";
 import { getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import {
+  adminPeriodSchema,
   adminSlipSchema,
   importResultSchema,
   mySlipSchema,
@@ -365,13 +366,21 @@ describe("publish and version lifecycle", () => {
       await call("POST", `${period()}/import/preview`, hr, input()),
       importResultSchema,
     );
-    expect(preview).toEqual({ issues: [], summary: { new: 2, changed: 0, unchanged: 0 } });
+    expect(preview).toEqual({
+      issues: [],
+      summary: { new: 2, changed: 0, unchanged: 0, skipped: 0 },
+      changes: [
+        expect.objectContaining({ kind: "NEW", takeHomePayBefore: null }),
+        expect.objectContaining({ kind: "NEW", takeHomePayBefore: null }),
+      ],
+    });
     await data(await call("POST", `${period()}/import/commit`, hr, input()), importResultSchema);
     const secondPreview = await data(
       await call("POST", `${period()}/import/preview`, hr, input()),
       importResultSchema,
     );
-    expect(secondPreview.summary).toEqual({ new: 0, changed: 0, unchanged: 2 });
+    expect(secondPreview.summary).toEqual({ new: 0, changed: 0, unchanged: 2, skipped: 0 });
+    expect(secondPreview.changes).toEqual([]);
     const admin = await data(
       await call("GET", `${period()}/payslips`, hr),
       z.array(adminSlipSchema),
@@ -561,7 +570,16 @@ describe("publish and version lifecycle", () => {
       await call("POST", `${period()}/import/preview`, sa, changed),
       importResultSchema,
     );
-    expect(preview.summary).toEqual({ new: 0, changed: 1, unchanged: 1 });
+    expect(preview.summary).toEqual({ new: 0, changed: 1, unchanged: 1, skipped: 0 });
+    expect(preview.changes).toEqual([
+      {
+        employeeNumber: nip(employee),
+        fullName: expect.any(String),
+        kind: "CHANGED",
+        takeHomePayBefore: expect.any(String),
+        takeHomePayAfter: expect.any(String),
+      },
+    ]);
     await data(await call("POST", `${period()}/import/commit`, sa, changed), importResultSchema);
     expect(
       (await prisma.payslip.findUniqueOrThrow({ where: { id: old.id } })).supersededAt,
@@ -763,4 +781,106 @@ test("notification, email, audit and errors have no monetary or personal data", 
   ])
     expect(sanitized).not.toContain(sensitive);
   expect(logs).toEqual([]);
+});
+
+describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode admin", () => {
+  test("template kosong untuk karyawan tanpa slip; baris tanpa angka dilewati, angka 0 tetap dihitung", async () => {
+    const created = await data(
+      await call("POST", base, sa, {
+        companyId: company,
+        month: "2027-03",
+        cutoffDate: "2027-03-25",
+      }),
+      adminPeriodSchema,
+      201,
+    );
+    expect(created).toMatchObject({ slipCount: 0, employeeCount: null, publishedByName: null });
+    // Karyawan baru sendiri: test sebelumnya menonaktifkan sebagian karyawan bersama.
+    const filledOne = await makeEmployee();
+    const blankOne = await makeEmployee();
+    const p = `${base}/${created.id}`;
+    const files = unzipSync(
+      new Uint8Array(await (await call("GET", `${p}/template`, sa)).arrayBuffer()),
+    );
+    const sheets = Object.entries(files)
+      .filter(([name]) => name.includes("worksheets/"))
+      .map(([, bytes]) => strFromU8(bytes))
+      .join("\n");
+    expect(
+      Object.values(files)
+        .map((bytes) => strFromU8(bytes))
+        .join("\n"),
+    ).toContain(nip(filledOne));
+    expect(sheets).not.toContain("0.00");
+    expect(sheets).not.toContain("<v>0</v>");
+
+    const blankRows = {
+      slip: [row(filledOne), row(blankOne, { BASIC_SALARY: null, PPH21: "" }, 3)],
+      compensation: [row(blankOne, {}, 2)],
+    };
+    const preview = await data(
+      await call("POST", `${p}/import/preview`, sa, blankRows),
+      importResultSchema,
+    );
+    expect(preview).toEqual({
+      issues: [],
+      summary: { new: 1, changed: 0, unchanged: 0, skipped: 1 },
+      changes: [
+        {
+          employeeNumber: nip(filledOne),
+          fullName: expect.any(String),
+          kind: "NEW",
+          takeHomePayBefore: null,
+          takeHomePayAfter: "9876543.21",
+        },
+      ],
+    });
+    const committed = await data(
+      await call("POST", `${p}/import/commit`, sa, blankRows),
+      importResultSchema,
+    );
+    expect(committed.summary.skipped).toBe(1);
+    expect(committed.changes).toHaveLength(1);
+    const slips = await data(await call("GET", `${p}/payslips`, sa), z.array(adminSlipSchema));
+    expect(slips.map((x) => x.employeeId)).toEqual([filledOne]);
+
+    const zero = { slip: [row(blankOne, { BASIC_SALARY: "0" }, 3)], compensation: [] };
+    const zeroPreview = await data(
+      await call("POST", `${p}/import/preview`, sa, zero),
+      importResultSchema,
+    );
+    expect(zeroPreview.summary).toEqual({ new: 1, changed: 0, unchanged: 0, skipped: 0 });
+
+    const detail = await data(await call("GET", p, sa), adminPeriodSchema);
+    expect(detail.slipCount).toBe(1);
+    expect(detail.employeeCount).toBeGreaterThanOrEqual(2);
+    const list = await data(
+      await call("GET", `${base}?companyId=${company}`, sa),
+      z.array(adminPeriodSchema),
+    );
+    expect(list.find((x) => x.id === created.id)).toMatchObject({
+      slipCount: 1,
+      employeeCount: null,
+      publishedByName: null,
+    });
+
+    const published = await data(await call("POST", `${p}/publish`, sa), adminPeriodSchema);
+    expect(published.status).toBe("PUBLISHED");
+    expect(published.publishedByName).toEqual(expect.any(String));
+    expect(published.slipCount).toBe(1);
+
+    // Portal karyawan tidak menerima info periode khusus admin.
+    const owner = await auth.loginAs("EMPLOYEE", { employeeId: filledOne });
+    const response = await call("GET", "/payslips/me", owner);
+    const body = (await response.json()) as { data: { period: Record<string, unknown> }[] };
+    expect({ status: response.status, length: body.data?.length }).toEqual({
+      status: 200,
+      length: 1,
+    });
+    for (const item of body.data) {
+      expect(item.period).not.toHaveProperty("slipCount");
+      expect(item.period).not.toHaveProperty("employeeCount");
+      expect(item.period).not.toHaveProperty("publishedByName");
+    }
+  });
 });

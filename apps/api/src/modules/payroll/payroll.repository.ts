@@ -33,6 +33,12 @@ export const activeSlips = (periodId: string, tx?: Tx) =>
     include: { items: true },
     orderBy: { employeeId: "asc" },
   });
+/** Pemilik slip aktif per periode, tanpa nominal (jumlah slip di daftar periode). */
+export const activeSlipOwners = (periodIds: string[]) =>
+  getPrisma().payslip.findMany({
+    where: { periodId: { in: periodIds }, supersededAt: null },
+    select: { periodId: true, employeeId: true },
+  });
 export const findSlip = (id: string) =>
   getPrisma().payslip.findUnique({ where: { id }, include: { items: true, period: true } });
 export const versions = (periodId: string, employeeId: string, tx?: Tx) =>

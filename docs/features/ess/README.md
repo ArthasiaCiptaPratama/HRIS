@@ -1,7 +1,7 @@
 # ESS — Portal Karyawan (Employee Self Service)
 
 > **Kode prefix:** `ESS` (portal & pengajuan) · slip gaji & kompensasi memakai `PAY` ([payroll](../payroll/README.md)) · **Fase:** E0–E4 (lihat [ESS-D6](#ess-d6)) · **PIC:** Oatse · **Branch:** `HRIS/Oatse/Linux-Windows` (develop) · **Saklar `FEATURES`:** `essPortal`, `payslip`, `reimbursement`, `adminRequests` ([ESS-D8](#ess-d8))
-> **Status:** Berjalan — rencana docs 2026-11-30 (grill Q1–Q15, ESS-D1–D11); **E0 kerangka Portal Karyawan ✔ develop 2026-11-30** (saklar `essPortal`, rilis `false`); **E1a backend Slip Gaji ✔ lokal 2026-11-30**; berikutnya E1b web admin → E1c tab Slip portal
+> **Status:** Berjalan — rencana docs 2026-11-30 (grill Q1–Q15, ESS-D1–D11); **E0 kerangka Portal Karyawan ✔ develop 2026-11-30** (saklar `essPortal`, rilis `false`); **E1a backend Slip Gaji ✔ develop 2026-11-30**; **E1b web admin ✔ 2026-12-01**; berikutnya E1c tab Slip portal
 
 Satu **Portal Karyawan** mobile-first untuk semua yang dikerjakan karyawan sendiri: absen, cuti, koreksi, lembur,
 **reimbursement**, **form administrasi**, **slip gaji + kompensasi**, dan profil (data diri, dokumen, aset, SP).
@@ -41,7 +41,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
   - [~] Kabari Mat — draf dikirim ke supervisor 2026-11-30; WA dikirim supervisor setelah pengguna konfirmasi
   - [x] Test web: `ess-portal.test.tsx` (nav, tab aktif, Beranda, Pengajuan, Slip, Profil, `/ess`), `ess-portal-off.test.tsx` (saklar mati), `employee-absen-home.test.tsx` disesuaikan; tanpa ubahan API/migrasi
   - (tambahan 2026-11-30: kuota Codex habis) poin 5–6 dikerjakan Claude sendiri, bukan Codex
-- [~] **E1 Slip Gaji + Kompensasi** ([payroll README](../payroll/README.md), PAY-D1–D8) — E1a backend ✔ lokal 2026-11-30 (skema, API, PDF bersandi, test); sisa E1b web admin, E1c tab Slip portal
+- [~] **E1 Slip Gaji + Kompensasi** ([payroll README](../payroll/README.md), PAY-D1–D8) — E1a backend ✔ 2026-11-30 (skema, API, PDF bersandi, test); E1b web admin ✔ 2026-12-01 (`/payroll/slip`); sisa E1c tab Slip portal
   - [ ] Skema `payroll` (periode impor, slip berversi, kompensasi) + migrasi; grant `payroll.payslip.manage`
   - [ ] Unduh tabel massal (2 sheet) → unggah → validasi semua-atau-tidak → pratinjau → terbitkan → revisi n
   - [ ] Layar slip karyawan (rincian = tampilan template) + PDF bersandi DDMMYYYY + audit lihat/unduh

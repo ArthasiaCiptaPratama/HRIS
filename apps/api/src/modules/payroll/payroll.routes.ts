@@ -38,7 +38,7 @@ export function registerPayrollRoutes(app: OpenAPIHono, deps: PayrollRouteDeps) 
       path: `${P}/payslip-periods`,
       summary: "Daftar periode slip",
       request: { query: s.periodQuery },
-      responses: { 200: json(z.array(s.periodSchema)), ...errors },
+      responses: { 200: json(z.array(s.adminPeriodSchema)), ...errors },
     }),
     async (c) =>
       c.json(ok(await service.listPeriods(ctxOf(c), c.req.valid("query").companyId)), 200),
@@ -49,7 +49,7 @@ export function registerPayrollRoutes(app: OpenAPIHono, deps: PayrollRouteDeps) 
       path: `${P}/payslip-periods`,
       summary: "Buat periode slip",
       request: { ...body(s.periodInput) },
-      responses: { 201: json(s.periodSchema), ...errors },
+      responses: { 201: json(s.adminPeriodSchema), ...errors },
     }),
     async (c) => c.json(ok(await service.createPeriod(ctxOf(c), c.req.valid("json"))), 201),
   );
@@ -59,7 +59,7 @@ export function registerPayrollRoutes(app: OpenAPIHono, deps: PayrollRouteDeps) 
       path: `${P}/payslip-periods/{id}`,
       summary: "Rincian periode slip",
       request: { params: s.idParams },
-      responses: { 200: json(s.periodSchema), ...errors },
+      responses: { 200: json(s.adminPeriodSchema), ...errors },
     }),
     async (c) => c.json(ok(await service.getPeriod(ctxOf(c), c.req.valid("param").id)), 200),
   );
@@ -107,7 +107,7 @@ export function registerPayrollRoutes(app: OpenAPIHono, deps: PayrollRouteDeps) 
       path: `${P}/payslip-periods/{id}/publish`,
       summary: "Terbitkan slip periode",
       request: { params: s.idParams },
-      responses: { 200: json(s.periodSchema), ...errors },
+      responses: { 200: json(s.adminPeriodSchema), ...errors },
     }),
     async (c) => c.json(ok(await service.publish(ctxOf(c), c.req.valid("param").id)), 200),
   );

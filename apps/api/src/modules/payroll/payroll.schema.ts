@@ -43,6 +43,13 @@ export const periodSchema = z
     publishedAt: z.string().nullable(),
   })
   .openapi("PayslipPeriod");
+export const adminPeriodSchema = periodSchema
+  .extend({
+    slipCount: z.number().int(),
+    employeeCount: z.number().int().nullable(),
+    publishedByName: z.string().nullable(),
+  })
+  .openapi("PayslipAdminPeriod");
 export const payslipHeaderSchema = z
   .object({
     employeeNumber: z.string().nullable(),
@@ -93,11 +100,29 @@ export const importIssueSchema = z
     message: z.string(),
   })
   .openapi("PayslipImportIssue");
+export const importChangeSchema = z
+  .object({
+    employeeNumber: z.string().nullable(),
+    fullName: z.string(),
+    kind: z.enum(["NEW", "CHANGED"]),
+    takeHomePayBefore: money.nullable(),
+    takeHomePayAfter: money,
+  })
+  .openapi("PayslipImportChange");
 export const importSummarySchema = z
-  .object({ new: z.number().int(), changed: z.number().int(), unchanged: z.number().int() })
+  .object({
+    new: z.number().int(),
+    changed: z.number().int(),
+    unchanged: z.number().int(),
+    skipped: z.number().int(),
+  })
   .openapi("PayslipImportSummary");
 export const importResultSchema = z
-  .object({ issues: z.array(importIssueSchema), summary: importSummarySchema })
+  .object({
+    issues: z.array(importIssueSchema),
+    summary: importSummarySchema,
+    changes: z.array(importChangeSchema),
+  })
   .openapi("PayslipImportResult");
 export const versionSchema = z
   .object({
