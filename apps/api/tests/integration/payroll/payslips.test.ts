@@ -869,6 +869,27 @@ describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode a
     expect(published.publishedByName).toEqual(expect.any(String));
     expect(published.slipCount).toBe(1);
 
+    // PDF admin (dipakai HR untuk diserahkan): sandi = tanggal lahir di DB dalam DDMMYYYY (PAY-D5).
+    // Tanggal di pertengahan tahun + bulan/hari < 10 menjaga urutan DD-MM dan tanpa geser zona waktu.
+    await prisma.employeePersonal.update({
+      where: { employeeId: filledOne },
+      data: { birthDate: new Date("1996-06-21T00:00:00Z") },
+    });
+    const stored = await prisma.employeePersonal.findUniqueOrThrow({
+      where: { employeeId: filledOne },
+    });
+    const [yyyy, mm, dd] = (stored.birthDate as Date).toISOString().slice(0, 10).split("-");
+    const password = `${dd}${mm}${yyyy}`;
+    expect(password).toBe("21061996");
+    const [mine] = await data(await call("GET", `${p}/payslips`, sa), z.array(adminSlipSchema));
+    const adminPdf = await call("GET", `/payslips/${(mine as { id: string }).id}/pdf`, sa);
+    expect(adminPdf.status).toBe(200);
+    const pdfBytes = new Uint8Array(await adminPdf.arrayBuffer());
+    expect((await PDFDocument.load(pdfBytes, { ignoreEncryption: true })).isEncrypted).toBe(true);
+    for (const wrong of ["19960621", "20061996", "08121982"])
+      await expect(PDFDocument.load(pdfBytes, { password: wrong })).rejects.toThrow();
+    expect((await PDFDocument.load(pdfBytes, { password })).getPageCount()).toBe(1);
+
     // Portal karyawan tidak menerima info periode khusus admin.
     const owner = await auth.loginAs("EMPLOYEE", { employeeId: filledOne });
     const response = await call("GET", "/payslips/me", owner);

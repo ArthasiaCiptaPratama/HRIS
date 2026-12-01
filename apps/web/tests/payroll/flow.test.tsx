@@ -242,6 +242,10 @@ describe("alur admin slip melalui HTTP", () => {
     await user.click(screen.getByRole("button", { name: "Aksi slip Ani" }));
     await user.click(await screen.findByRole("menuitem", { name: "Riwayat versi" }));
     await screen.findByText("Koreksi gaji");
+    // Kaki dialog menyebut pemilik sandi (nama bisa kembar), tanpa tanggal lahir.
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Sandi PDF: tanggal lahir 001 · Ani (DDMMYYYY)",
+    );
     expect(screen.getByText("Revisi 1 (versi 2)")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Tutup" }));
     await user.click(screen.getByRole("button", { name: "Aksi slip Ani" }));

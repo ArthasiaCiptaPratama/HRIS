@@ -11,6 +11,14 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-01 — PDF slip admin: sandi menyebut pemilik (Oatse)
+- **Pemicu:** pengguna mengira sandi PDF Hendra Gunawan salah. DB lokal punya dua "Hendra Gunawan" (ACP-2018-0004 lahir
+  1982-12-08, ACP-2025-0018 lahir 1996-06-21); PDF milik ACP-2018-0004 terbuka dengan 08121982 — kode benar.
+- **Dikerjakan:** kaki dialog rincian admin "Sandi PDF: tanggal lahir <NIP> · <Nama> (DDMMYYYY)" (pilihan A pengguna,
+  tanpa menampilkan tanggal lahir); test integrasi PDF jalur admin dengan sandi dihitung dari tanggal lahir di DB
+  (1996-06-21 → 21061996; 19960621/20061996/08121982 ditolak).
+- **Verifikasi:** typecheck ✔ · test payroll api 13 ✔ · web payroll 27 ✔.
+
 ### 2026-12-01 — E1b web admin Slip Gaji (Oatse + Codex sol-medium)
 - **Dikerjakan:** `apps/web/src/features/payroll/` baru — `pages/periods-page.tsx` (daftar periode per PT + Periode baru),
   `pages/period-page.tsx` (detail: Unduh tabel massal, Unggah → pratinjau Baru/Berubah/Sama/Masalah, alasan revisi bila

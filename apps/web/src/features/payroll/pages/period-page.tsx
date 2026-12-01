@@ -707,9 +707,13 @@ function SlipDialog({
           </Tabs>
         ) : null}
         <DialogFooter className="items-center border-t px-6 py-4 sm:justify-between">
-          <p className="text-muted-foreground text-xs">
-            Sandi PDF: tanggal lahir karyawan (DDMMYYYY).
-          </p>
+          {/* Nama bisa kembar (mis. dua "Hendra Gunawan"): sebut NIP pemilik; tanggal lahirnya tidak ditampilkan. */}
+          {slip ? (
+            <p className="text-muted-foreground text-xs">
+              Sandi PDF: tanggal lahir {slip.header.employeeNumber ?? "—"} · {slip.header.fullName}{" "}
+              (DDMMYYYY)
+            </p>
+          ) : null}
           <div className="flex gap-2">{footer}</div>
         </DialogFooter>
       </DialogContent>
