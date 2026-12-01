@@ -1,7 +1,11 @@
 import {
   LEAVE_EXIT_STATUS_LABELS,
+  LEAVE_REJECT_CONSEQUENCE_LABELS,
+  LEAVE_REPORT_STATUS_LABELS,
   LEAVE_REQUEST_STATUS_LABELS,
   type LeaveExitStatus,
+  type LeaveRejectConsequence,
+  type LeaveReportStatus,
   type LeaveRequestStatus,
 } from "@hris/shared";
 import { Badge } from "@/components/ui/badge";
@@ -16,11 +20,35 @@ export const LEAVE_STATUS_VARIANT: Record<LeaveRequestStatus, BadgeVariant> = {
   CANCELLED: "muted",
 };
 
+/** TM-D38: status laporan "Saya tidak masuk" — peta yang sama dengan status pengajuan. */
+export const LEAVE_REPORT_STATUS_VARIANT: Record<LeaveReportStatus, BadgeVariant> = {
+  AWAITING_REASON: "warning",
+  COMPLETED: "success",
+  AUTO_DECIDED: "muted",
+  CANCELLED: "muted",
+};
+
+/** TM-D43: konsekuensi penolakan lapor cepat. */
+export const LEAVE_CONSEQUENCE_VARIANT: Record<LeaveRejectConsequence, BadgeVariant> = {
+  ANNUAL: "warning",
+  UNPAID: "destructive",
+};
+
 export function LeaveStatusBadge({ status }: { status: string }) {
-  const key = status as LeaveRequestStatus;
+  const request = status as LeaveRequestStatus;
+  const report = status as LeaveReportStatus;
+  // CANCELLED ada di kedua peta (label pengajuan: "Dibatalkan"), jadi peta pengajuan didahulukan.
+  const variant = LEAVE_STATUS_VARIANT[request] ?? LEAVE_REPORT_STATUS_VARIANT[report] ?? "muted";
+  const label =
+    LEAVE_REQUEST_STATUS_LABELS[request] ?? LEAVE_REPORT_STATUS_LABELS[report] ?? status;
+  return <Badge variant={variant}>{label}</Badge>;
+}
+
+export function LeaveConsequenceBadge({ consequence }: { consequence: string }) {
+  const key = consequence as LeaveRejectConsequence;
   return (
-    <Badge variant={LEAVE_STATUS_VARIANT[key] ?? "muted"}>
-      {LEAVE_REQUEST_STATUS_LABELS[key] ?? status}
+    <Badge variant={LEAVE_CONSEQUENCE_VARIANT[key] ?? "muted"}>
+      {LEAVE_REJECT_CONSEQUENCE_LABELS[key] ?? consequence}
     </Badge>
   );
 }

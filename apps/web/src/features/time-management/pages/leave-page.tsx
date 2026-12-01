@@ -5,8 +5,19 @@ import {
   type LeaveCategory,
   type LeaveLedgerKind,
   leaveBalanceLastDay,
+  QUICK_REPORT_MAX_DAYS,
+  QUICK_REPORT_WINDOW_DAYS,
 } from "@hris/shared";
-import { AlertTriangle, CalendarPlus, FileText, Inbox, Paperclip, RotateCcw } from "lucide-react";
+import {
+  AlertTriangle,
+  Bell,
+  CalendarPlus,
+  FileText,
+  Inbox,
+  Paperclip,
+  RotateCcw,
+  UserX,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
@@ -39,7 +50,7 @@ import { errorMessage } from "@/lib/errors";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ApprovalSteps, addDays, todayIn, workDateLabel } from "../components/display";
-import { LeaveStatusBadge } from "../components/leave-status";
+import { LeaveConsequenceBadge, LeaveStatusBadge } from "../components/leave-status";
 import {
   type BalanceSummary,
   type LeaveRequest,
@@ -48,6 +59,13 @@ import {
   useLeaveTypes,
   useMyLeave,
 } from "../leave-api";
+import {
+  type LeaveReport,
+  type NudgeResult,
+  useLeaveReportActions,
+  useMyLeaveReports,
+  useNudgeLeave,
+} from "../leave-report-api";
 
 // D-072: cuti tahunan (memotong saldo; hutang boleh), izin & sakit (tidak memotong). Approval paralel
 // Atasan + HR. TM-D9: mulai saldo 2026 sisa cuti hangus 31 Desember tahun itu (tidak dibawa ke tahun
@@ -107,8 +125,14 @@ function BalanceCard({
 export function LeavePage() {
   const mine = useMyLeave();
   const { cancel } = useLeaveActions();
+  // TM-D38: laporan "Saya tidak masuk"; gagal memuat tidak boleh merusak halaman cuti.
+  const reportsQuery = useMyLeaveReports();
+  const reportActions = useLeaveReportActions();
+  const [reportDialog, setReportDialog] = useState(false);
+  const [completing, setCompleting] = useState<LeaveReport | null>(null);
   // null = tertutup; { resubmit } = form pengajuan ulang dari pengajuan yang ditolak.
   const [dialog, setDialog] = useState<{ resubmit?: LeaveRequest } | null>(null);
+  const awaiting = (reportsQuery.data?.reports ?? []).filter((r) => r.status === "AWAITING_REASON");
   const data = mine.data;
   const carry = data?.balances.find((b) => b.year === data.year - 1);
   const current = data?.balances.find((b) => b.year === data.year);
@@ -122,9 +146,18 @@ export function LeavePage() {
         title="Cuti, Izin & Sakit"
         description="Hanya hari kerja jadwal yang dihitung. Cuti tahunan memotong saldo; izin dan sakit tidak. Persetujuan oleh Atasan dan HR."
         actions={
-          <Button variant="brand" onClick={() => setDialog({})} disabled={!data}>
-            <CalendarPlus /> Ajukan
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setReportDialog(true)}
+              disabled={!data || !reportsQuery.data}
+            >
+              <UserX /> Saya tidak masuk
+            </Button>
+            <Button variant="brand" onClick={() => setDialog({})} disabled={!data}>
+              <CalendarPlus /> Ajukan
+            </Button>
+          </div>
         }
       />
       {mine.isPending ? (
@@ -163,10 +196,27 @@ export function LeavePage() {
 
           <section>
             <h2 className="mb-2 text-sm font-semibold">Pengajuan saya</h2>
-            {data.requests.length === 0 ? (
+            {data.requests.length === 0 && awaiting.length === 0 ? (
               <EmptyState icon={FileText} title="Belum ada pengajuan" />
             ) : (
               <ul className="space-y-3">
+                {awaiting.map((r) => (
+                  <ReportCard
+                    key={r.id}
+                    report={r}
+                    cancelling={reportActions.cancel.isPending}
+                    onComplete={() => setCompleting(r)}
+                    onCancel={
+                      r.canCancel
+                        ? () =>
+                            reportActions.cancel.mutate(r.id, {
+                              onSuccess: () => toast.success("Laporan dibatalkan."),
+                              onError: (e) => toast.error(errorMessage(e)),
+                            })
+                        : undefined
+                    }
+                  />
+                ))}
                 {data.requests.map((r) => (
                   <RequestCard
                     key={r.id}
@@ -181,7 +231,9 @@ export function LeavePage() {
                         : undefined
                     }
                     onResubmit={r.canResubmit ? () => setDialog({ resubmit: r }) : undefined}
-                  />
+                  >
+                    {r.canNudge ? <NudgeButton requestId={r.id} /> : null}
+                  </RequestCard>
                 ))}
               </ul>
             )}
@@ -216,6 +268,12 @@ export function LeavePage() {
         </div>
       )}
       {dialog ? <RequestDialog resubmit={dialog.resubmit} onClose={() => setDialog(null)} /> : null}
+      {reportDialog && reportsQuery.data ? (
+        <ReportDialog quota={reportsQuery.data.quota} onClose={() => setReportDialog(false)} />
+      ) : null}
+      {completing ? (
+        <CompleteDialog report={completing} onClose={() => setCompleting(null)} />
+      ) : null}
     </div>
   );
 }
@@ -258,6 +316,27 @@ export function RequestCard({
           Alasan penolakan: {request.rejectionNote}
         </p>
       ) : null}
+      {request.rejectConsequence ? (
+        <p className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">Konsekuensi penolakan:</span>
+          <LeaveConsequenceBadge consequence={request.rejectConsequence} />
+          {request.rejectConsequenceChangedAt ? (
+            <span className="text-muted-foreground">
+              diubah {formatDateTime(request.rejectConsequenceChangedAt)}
+            </span>
+          ) : null}
+        </p>
+      ) : null}
+      {request.rejectConsequenceNote ? (
+        <p className="text-muted-foreground text-xs">
+          Catatan konsekuensi: {request.rejectConsequenceNote}
+        </p>
+      ) : null}
+      {request.report ? (
+        <p className="text-muted-foreground text-xs">
+          Berasal dari laporan “Saya tidak masuk” {formatDateTime(request.report.reportedAt)}.
+        </p>
+      ) : null}
       <ApprovalSteps approval={request.approval} />
       {children}
       {onCancel ? (
@@ -278,6 +357,317 @@ export function RequestCard({
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** TM-D44: lonceng ke approver yang menunggu; sisa jatah & jeda tampil setelah dibunyikan. */
+function NudgeButton({ requestId }: { requestId: string }) {
+  const nudge = useNudgeLeave();
+  const [last, setLast] = useState<NudgeResult | null>(null);
+  const exhausted = last !== null && last.remainingToday <= 0;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={nudge.isPending || exhausted}
+        onClick={() =>
+          nudge.mutate(requestId, {
+            onSuccess: (r) => {
+              setLast(r);
+              toast.success(`Pengingat terkirim ke approver. Sisa hari ini: ${r.remainingToday}.`);
+            },
+            onError: (e) => toast.error(errorMessage(e)),
+          })
+        }
+      >
+        <Bell /> Ingatkan approver
+      </Button>
+      {last ? (
+        <span className="text-muted-foreground text-xs">
+          {exhausted
+            ? "Jatah lonceng hari ini habis."
+            : `Sisa ${last.remainingToday} kali hari ini${
+                last.nextAllowedAt ? `; berikutnya ${formatDateTime(last.nextAllowedAt)}` : ""
+              }.`}
+        </span>
+      ) : (
+        <span className="text-muted-foreground text-xs">
+          Maksimal 2 kali per hari, jarak 1 jam.
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** TM-D38/D41: laporan "Saya tidak masuk" yang belum dilengkapi alasannya. */
+function ReportCard({
+  report,
+  cancelling,
+  onComplete,
+  onCancel,
+}: {
+  report: LeaveReport;
+  cancelling: boolean;
+  onComplete: () => void;
+  onCancel?: (() => void) | undefined;
+}) {
+  return (
+    <li className="bg-card space-y-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium">
+            Laporan tidak masuk · {report.days} hari kerja
+            {report.leaveType ? ` · draf ${report.leaveType.name}` : ""}
+          </p>
+          <p className="text-sm">{dateRange(report.startDate, report.endDate)}</p>
+          <p className="text-muted-foreground text-xs">
+            Dilaporkan {formatDateTime(report.reportedAt)}
+          </p>
+        </div>
+        <LeaveStatusBadge status={report.status} />
+      </div>
+      <p className="text-muted-foreground text-xs">
+        Lengkapi alasan sebelum {formatDate(report.dueOn)}; lewat dari itu laporan diputuskan
+        otomatis.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {report.canComplete ? (
+          <Button size="sm" variant="brand" onClick={onComplete}>
+            Lengkapi
+          </Button>
+        ) : null}
+        {onCancel ? (
+          <Button size="sm" variant="ghost" disabled={cancelling} onClick={onCancel}>
+            Batalkan
+          </Button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+/** TM-D38/D39/D40: lapor cepat tanpa jenis — rentang ≤ 7 hari, mulai paling jauh 7 hari ke belakang. */
+function ReportDialog({
+  quota,
+  onClose,
+}: {
+  quota: { month: string; limit: number; used: number };
+  onClose: () => void;
+}) {
+  const types = useLeaveTypes();
+  const { create } = useLeaveReportActions();
+  const today = todayIn();
+  const earliest = addDays(today, -QUICK_REPORT_WINDOW_DAYS);
+  const [startDate, setStartDate] = useState(today);
+  const [endDate, setEndDate] = useState(today);
+  const [typeId, setTypeId] = useState("");
+  const left = Math.max(0, quota.limit - quota.used);
+  const active = (types.data ?? []).filter((t) => t.isActive);
+  const tooEarly = startDate < earliest;
+  const tooLong = endDate > addDays(startDate, QUICK_REPORT_MAX_DAYS - 1);
+  const valid = left > 0 && !tooEarly && !tooLong && endDate >= startDate;
+  const submit = async () => {
+    try {
+      await create.mutateAsync({ startDate, endDate, ...(typeId ? { leaveTypeId: typeId } : {}) });
+      toast.success("Laporan terkirim. Lengkapi alasan agar diproses Atasan & HR.");
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(value) => !value && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Saya tidak masuk</DialogTitle>
+          <DialogDescription>
+            Lapor dulu, lengkapi alasan dan jenisnya setelah itu. Belum diputuskan sampai alasan
+            dilengkapi.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+            <AlertTriangle />
+            <AlertDescription className="text-current">
+              Sisa kuota lapor cepat bulan ini: <b>{left}</b> dari {quota.limit}. Laporan yang
+              dibatalkan tetap dihitung. Boleh mulai {QUICK_REPORT_WINDOW_DAYS} hari ke belakang
+              sampai hari mendatang, maksimal {QUICK_REPORT_MAX_DAYS} hari kalender.
+            </AlertDescription>
+          </Alert>
+          {left === 0 ? (
+            <Alert variant="destructive">
+              <AlertDescription className="text-destructive/90">
+                Kuota lapor cepat bulan ini habis. Gunakan “Ajukan” untuk cuti, izin, atau sakit.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <DateRangePicker
+            idPrefix="lr"
+            fromLabel="Mulai"
+            toLabel="Selesai"
+            maxDays={QUICK_REPORT_MAX_DAYS}
+            invalid={tooEarly || tooLong}
+            value={{ from: startDate, to: endDate }}
+            onChange={(r) => {
+              setStartDate(r.from);
+              setEndDate(r.to < r.from ? r.from : r.to);
+            }}
+          />
+          {tooEarly ? (
+            <p className="text-destructive text-xs">
+              Paling awal {formatDate(earliest)} ({QUICK_REPORT_WINDOW_DAYS} hari ke belakang).
+            </p>
+          ) : null}
+          {tooLong ? (
+            <p className="text-destructive text-xs">
+              Satu laporan maksimal {QUICK_REPORT_MAX_DAYS} hari kalender.
+            </p>
+          ) : null}
+          <div className="space-y-1.5">
+            <Label>Jenis (opsional)</Label>
+            <FormSelect
+              value={typeId}
+              onChange={setTypeId}
+              placeholder="Pilih nanti"
+              noneLabel="Pilih nanti"
+              options={active.map((t) => ({
+                value: t.id,
+                label: `${t.name} (${LEAVE_CATEGORY_LABELS[t.category as LeaveCategory]})`,
+              }))}
+            />
+            <p className="text-muted-foreground text-xs">
+              Hanya draf; jenis final dipilih saat melengkapi.
+            </p>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Batal
+          </Button>
+          <Button
+            variant="brand"
+            disabled={!valid || create.isPending}
+            onClick={() => void submit()}
+          >
+            {create.isPending ? "Mengirim…" : "Kirim laporan"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** TM-D38/D56: melengkapi laporan (jenis + alasan + lampiran) → pengajuan berjenjang. */
+function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () => void }) {
+  const types = useLeaveTypes();
+  const preview = useLeavePreview();
+  const { complete } = useLeaveReportActions();
+  const [typeId, setTypeId] = useState(report.leaveType?.id ?? "");
+  const [reason, setReason] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const active = (types.data ?? []).filter((t) => t.isActive);
+  const type = active.find((t) => t.id === typeId);
+  const p = preview.data;
+
+  useEffect(() => {
+    if (!typeId) return;
+    preview.mutate({ leaveTypeId: typeId, startDate: report.startDate, endDate: report.endDate });
+  }, [typeId, report.startDate, report.endDate, preview.mutate]);
+
+  const submit = async () => {
+    try {
+      await complete.mutateAsync({ id: report.id, leaveTypeId: typeId, reason, file });
+      toast.success("Alasan dilengkapi. Pengajuan dikirim ke Atasan & HR.");
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const valid =
+    Boolean(type) &&
+    reason.trim().length >= 3 &&
+    (!p?.documentRequired || file !== null) &&
+    (p?.expiredYear ?? null) === null;
+  return (
+    <Dialog open onOpenChange={(value) => !value && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Lengkapi laporan</DialogTitle>
+          <DialogDescription>
+            {dateRange(report.startDate, report.endDate)} · {report.days} hari kerja. Setelah
+            dilengkapi, pengajuan diputuskan Atasan & HR.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label>Jenis</Label>
+            <FormSelect
+              value={typeId}
+              onChange={setTypeId}
+              placeholder="Pilih jenis"
+              options={active.map((t) => ({
+                value: t.id,
+                label: `${t.name} (${LEAVE_CATEGORY_LABELS[t.category as LeaveCategory]})`,
+              }))}
+            />
+            {type?.documentLabel ? (
+              <p className="text-muted-foreground text-xs">
+                Berkas: <span className="text-foreground">{type.documentLabel}</span> —{" "}
+                {documentRule(type.documentRequiredAfterDays)}
+              </p>
+            ) : null}
+          </div>
+          {preview.isPending ? <Skeleton className="h-10" /> : null}
+          {preview.isError ? (
+            <p className="text-destructive text-sm">{errorMessage(preview.error)}</p>
+          ) : null}
+          {p && type ? (
+            <p className="bg-muted/50 rounded-lg p-3 text-sm">
+              <b>{p.days}</b> hari kerja terhitung
+              {type.category === "ANNUAL" ? ", dipotong dari saldo cuti." : "."}
+            </p>
+          ) : null}
+          <div className="space-y-1.5">
+            <Label htmlFor="lc-reason">Alasan</Label>
+            <Textarea
+              id="lc-reason"
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lc-file">
+              Lampiran{type?.documentLabel ? ` — ${type.documentLabel}` : ""}{" "}
+              {p?.documentRequired ? (
+                <span className="text-destructive">* wajib</span>
+              ) : (
+                <span className="text-muted-foreground font-normal">(opsional)</span>
+              )}
+            </Label>
+            <Input
+              id="lc-file"
+              type="file"
+              accept={LEAVE_ATTACHMENT_TYPES.join(",")}
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Batal
+          </Button>
+          <Button
+            variant="brand"
+            disabled={!valid || complete.isPending}
+            onClick={() => void submit()}
+          >
+            {complete.isPending ? "Mengirim…" : "Kirim"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

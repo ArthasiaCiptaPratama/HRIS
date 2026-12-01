@@ -91,6 +91,18 @@ export const leaveRequestSchema = z.object({
   /** TM-D9 — batas ajukan ulang (YYYY-MM-DD) & boleh diajukan ulang sekarang. */
   resubmitUntil: z.string().nullable().default(null),
   canResubmit: z.boolean().default(false),
+  /** TM-D38 — laporan "Saya tidak masuk" asal pengajuan (API lama → null). */
+  report: z
+    .object({ id: z.string(), reportedAt: z.string(), dueOn: z.string() })
+    .nullable()
+    .default(null),
+  /** TM-D43 — konsekuensi penolakan lapor cepat (ANNUAL | UNPAID) & riwayat perubahannya. */
+  rejectConsequence: z.string().nullable().default(null),
+  rejectConsequenceNote: z.string().nullable().default(null),
+  rejectConsequenceChangedAt: z.string().nullable().default(null),
+  /** TM-D44 — pemilik boleh membunyikan lonceng; TM-D43 — boleh mengubah konsekuensi. */
+  canNudge: z.boolean().default(false),
+  canSetConsequence: z.boolean().default(false),
 });
 export type LeaveRequest = z.infer<typeof leaveRequestSchema>;
 
@@ -218,7 +230,7 @@ export function useLeavePreview() {
 
 export class AttachmentUploadError extends Error {}
 
-async function uploadAttachment(file: File) {
+export async function uploadAttachment(file: File) {
   const { data: upload } = await api("/leave/attachment-upload", {
     method: "POST",
     body: { contentType: file.type },

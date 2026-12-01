@@ -493,6 +493,11 @@ const FIELDS: { key: NumberSetting; label: string; hint: string }[] = [
     label: "Absen pulang di luar kantor tanpa persetujuan (kali/bulan)",
     hint: "TM-D26: dalam jatah ini absen pulang di luar lokasi kantor langsung disetujui (tetap wajib alasan + peringatan); lewat jatah wajib disetujui Atasan & HR. 0 = selalu perlu persetujuan.",
   },
+  {
+    key: "quickReportsPerMonth",
+    label: "Kuota lapor cepat per bulan",
+    hint: 'TM-D40: berapa kali karyawan boleh melapor "Saya tidak masuk" per bulan; laporan yang dibatalkan tetap dihitung.',
+  },
 ];
 
 export function TimeSettingsPage() {
