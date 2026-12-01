@@ -127,18 +127,20 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 **Tahap G — Lapor cepat & approval berjenjang (rancangan 2026-11-30, dokumen disetujui Mat 2026-11-30 sebagai dasar)** — desain: [lapor-cepat-approval-berjenjang.md](lapor-cepat-approval-berjenjang.md); keputusan TM-D38–TM-D50 (TM-D50 menunggu ratifikasi pemilik projek)
 - [x] P0 dokumen keputusan & rancangan (TM-D38–D50, TM-OD1–OD3, dokumen rancangan)
 - [ ] Paket A — Lapor cepat (rencana kode disetujui 2026-11-30)
-  - [~] Status "Menunggu alasan" + lapor tanpa jenis + kuota & jendela 7 hari (rencana kode disetujui 2026-11-30) — backend selesai (A1, 2026-12-01); web menunggu W-A
-  - [~] Keputusan otomatis hari ke-7 + pengingat hari ke-5 + Tutup Periode lebih awal (rencana kode disetujui 2026-11-30) — backend selesai (A1, 2026-12-01); web menunggu W-A
-  - [~] Konsekuensi tolak (cuti tahunan / tanpa upah) + audit (rencana kode disetujui 2026-11-30) — backend selesai (A1, 2026-12-01); web menunggu W-A
-  - [~] Notifikasi laporan + lonceng (in-app + FCM) (rencana kode disetujui 2026-11-30) — backend selesai (A1, 2026-12-01); web menunggu W-A
-  - [ ] Web: tombol, banner, daftar "Menunggu alasan" + test (rencana kode disetujui 2026-11-30)
+  - [~] Status "Menunggu alasan" + lapor tanpa jenis + kuota & jendela 7 hari (rencana kode disetujui 2026-11-30) — backend selesai (A1, 2026-12-01); web selesai 2026-12-01 (W-A, 16 test); cek browser & pengecekan gabungan menunggu
+  - [~] Keputusan otomatis hari ke-7 + pengingat hari ke-5 + Tutup Periode lebih awal (rencana kode disetujui 2026-11-30) — backend selesai (A1, 2026-12-01); web selesai 2026-12-01 (W-A, 16 test); cek browser & pengecekan gabungan menunggu
+  - [~] Konsekuensi tolak (cuti tahunan / tanpa upah) + audit (rencana kode disetujui 2026-11-30) — backend selesai (A1, 2026-12-01); web selesai 2026-12-01 (W-A, 16 test); cek browser & pengecekan gabungan menunggu
+  - [~] Notifikasi laporan + lonceng (in-app + FCM) (rencana kode disetujui 2026-11-30) — backend selesai (A1, 2026-12-01); web selesai 2026-12-01 (W-A, 16 test); cek browser & pengecekan gabungan menunggu
+  - [~] Web: tombol, banner, daftar "Menunggu alasan" + test (rencana kode disetujui 2026-11-30) — web selesai 2026-12-01 (W-A, 16 test); cek browser & pengecekan gabungan menunggu
+  - [x] Target notifikasi LEAVE_REPORT (aditif, tanpa migrasi)
 - [ ] Paket B — Approval berjenjang (rencana kode disetujui 2026-11-30)
   - [x] Inti approval: mode berjenjang + langkah per tingkat (B1) ✔ 2026-11-30: mode `TIERED` (tingkat atasan berurutan + HR paralel, gerbang tingkat terendah, tanpa reassign TM-D54, override SA menutup semua langkah menunggu), view tambahan `mode`/`steps[].level`/`steps[].approverName` (IAM-D3: nama HO tersembunyi = null), `autoApproveRequest` mendukung `afterCommit`, ekspor `pendingApprovers`/`isChainApprover`/`chainApproverSubjects`; test:api 1702 lulus
   - [x] Migrasi lokal D1: `20261130090000_tm_d47_tiered_approval` + `20261130090100_tm_d38_leave_quick_reports` (DB lokal; db:check bersih; test:api 1670 lulus)
   - [x] Rantai atasan dari bagan: berurutan + HR paralel, lewati tingkat kosong (B2) (rencana kode disetujui 2026-11-30) ✔ 2026-12-01: `resolveApprovalChain` (employee), `PUT /departments/{id}/approval-levels` (SA + HR ber-grant, audit), `effectiveApprovalLevels` warisan induk; test:shared 500 lulus
-  - [~] Pengaturan tingkat per divisi/unit (`org.structure.manage`) — butuh yes eksplisit pengguna (rencana kode disetujui 2026-11-30) — backend selesai (B2); UI menunggu W-B
-  - [ ] Web: `ApprovalSteps` multi-tingkat + halaman pengaturan + test (rencana kode disetujui 2026-11-30)
-  - [ ] Kabari Oatse (mesin approval & kontrak aplikasi dipakai bersama) (rencana kode disetujui 2026-11-30)
+  - [~] Pengaturan tingkat per divisi/unit (`org.structure.manage`) — butuh yes eksplisit pengguna (rencana kode disetujui 2026-11-30) — backend selesai (B2); web selesai 2026-12-01 (W-B); cek browser & pengecekan gabungan menunggu
+  - [~] Web: `ApprovalSteps` multi-tingkat + halaman pengaturan + test (rencana kode disetujui 2026-11-30) — web selesai 2026-12-01 (W-B); cek browser & pengecekan gabungan menunggu
+  - [x] Seed QA lokal `db:seed:qa-tahap-g` + rencana uji per role diperbarui ke langkah UI
+  - [ ] Kabari Oatse (mesin approval & kontrak aplikasi dipakai bersama) (rencana kode disetujui 2026-11-30); termasuk tim mobile (TM-D57)
 
 ## Keputusan
 

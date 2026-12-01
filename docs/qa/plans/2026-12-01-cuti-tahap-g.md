@@ -4,7 +4,7 @@
 - **Aturan yang diuji:** TM-D38–D49, TM-D51–D63 (lihat README TM bagian Keputusan); D-072 (hutang cuti tetap boleh); IAM-D3 (HR terbatas tidak melihat karyawan HO).
 - **Di luar lingkup:** TM-D50 (blokir cuti saat saldo habis — menunggu ratifikasi); preferensi notifikasi per akun; app HP; staging (migrasi belum dirilis).
 - **Lingkungan:** lokal — PostgreSQL Docker `hris` (localhost:5432) + Supabase Auth lokal (127.0.0.1:54321); API `localhost:3000`, web `localhost:5173`. Cek `bun run db:which` dulu: harus "local" dan "Supabase LOKAL".
-- **Status kode:** backend Paket A (A1) dan B (B1, B2) ada di working tree `HRIS/Mat/Mac` (B1 sudah di-commit `7b3983e`; B2/A1 belum di-commit). **Layar web lapor cepat (W-A) dan pengaturan tingkat (W-B) belum dibuat** → kasus bertanda "API" diuji lewat API (Swagger di `/api/v1/doc` atau `curl` dengan token sesi), kasus "Web" lewat browser.
+- **Status kode:** backend Paket A dan B sudah di-commit (`7b3983e`, `8fdbb42`, `774b9ec`); web W-A/W-B, target notifikasi `LEAVE_REPORT`, dan seed lokal `db:seed:qa-tahap-g` selesai tetapi belum di-commit dan belum dicek di browser. Status uji: **BELUM DIUJI**. Langkah UI per role ada di `plans/2026-12-01-cuti-role-*.md`; API (Swagger `/api/v1/doc`) hanya sebagai cadangan.
 - **Data uji:** `bun run --cwd apps/api db:seed:time -- --demo --accounts` (sudah) + `db:seed:qa` lalu `db:seed:acceptance` (skenario Rina/Budi/Joko). Semua nama fiktif.
 - **Akun (switcher akun di panel DB dev, atau login biasa; password lokal sama untuk semua `@arthasia.test`):**
 
