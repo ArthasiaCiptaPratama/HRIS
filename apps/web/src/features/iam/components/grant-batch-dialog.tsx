@@ -142,7 +142,7 @@ export function GrantBatchDialog({
           <DialogDescription>
             {result
               ? `${result.created} dibuat · ${result.skipped} dilewati. Penerima mendapat satu notifikasi berisi semua izin barunya.`
-              : "HR Admin: berlaku atas karyawan di perusahaan yang ditugaskan. Manager: hanya timnya. Data gaji tidak pernah bisa di-grant (kecuali upah harian THL, KTR-D13)."}
+              : "HR Admin: berlaku atas karyawan di perusahaan yang ditugaskan. Manager: hanya timnya. Data gaji hanya lewat izin Kelola slip gaji (HR Admin) dan upah harian THL."}
           </DialogDescription>
         </DialogHeader>
 

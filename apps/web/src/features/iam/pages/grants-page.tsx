@@ -163,7 +163,7 @@ export function GrantsPage() {
     <div>
       <PageHeader
         title="Grant izin"
-        description="Izin tambahan untuk HR Admin & Manager. Data gaji tidak pernah bisa di-grant."
+        description="Izin tambahan untuk HR Admin & Manager, berbatas waktu dan diaudit. Data gaji hanya lewat izin Kelola slip gaji (HR Admin, per PT) dan upah harian THL."
         actions={
           <Button variant="brand" onClick={() => setOpen(true)}>
             <KeyRound /> Beri grant
