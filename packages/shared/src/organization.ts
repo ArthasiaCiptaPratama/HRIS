@@ -200,6 +200,17 @@ export const ORG_UNIT_ZONE_LABELS: Record<OrgUnitZone, string> = {
 export const unitZoneInputSchema = z.object({ zone: orgUnitZoneSchema.nullable() });
 export type UnitZoneInput = z.infer<typeof unitZoneInputSchema>;
 
+// TM-D47/D52: jumlah tingkat atasan approval cuti/izin per unit; null = ikut induk (akar null = 1).
+export const unitApprovalLevelsInputSchema = z.object({
+  approvalLevels: z
+    .number("Jumlah tingkat harus berupa angka.")
+    .int("Jumlah tingkat bilangan bulat.")
+    .min(1, "Jumlah tingkat 1–3.")
+    .max(3, "Jumlah tingkat 1–3.")
+    .nullable(),
+});
+export type UnitApprovalLevelsInput = z.infer<typeof unitApprovalLevelsInputSchema>;
+
 export const departmentInputSchema = z.object({
   name: name(100),
   /** D-050: jenis unit; tanpa nilai saat tambah = Departemen. */
