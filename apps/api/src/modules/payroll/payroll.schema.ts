@@ -6,6 +6,7 @@ import {
   payslipEditInputSchema,
   payslipImportInputSchema,
   payslipPeriodInputSchema,
+  roleSchema,
 } from "@hris/shared";
 
 const money = z.string().regex(/^-?\d+\.\d{2}$/);
@@ -48,6 +49,15 @@ export const adminPeriodSchema = periodSchema
     slipCount: z.number().int(),
     employeeCount: z.number().int().nullable(),
     publishedByName: z.string().nullable(),
+    /** PAY-D37: penerbit terstruktur — web menampilkan nama karyawan atau peran, email hanya tooltip. */
+    publisher: z
+      .object({
+        employeeId: z.uuid().nullable(),
+        employeeName: z.string().nullable(),
+        role: roleSchema,
+        email: z.string(),
+      })
+      .nullable(),
   })
   .openapi("PayslipAdminPeriod");
 export const payslipHeaderSchema = z

@@ -11,6 +11,23 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-02 — Tampilan admin periode slip lebih jelas (Oatse)
+- **Dikerjakan:** checklist "Web admin Payroll › Slip Gaji" sub-item PAY-D37. Dua varian nyata dibandingkan (V1 kartu
+  terpisah + Zona berbahaya, V2 satu panel + menu Lainnya); pengguna memilih V1, V2 dan saklar sementara `?v=`/`?ps=`
+  dihapus. Tabel slip: Karyawan dua baris, Revisi n, "—" untuk 0, paginasi 10/25/50 (localStorage
+  `hris.pageSize.*`, `TablePagination` + prop `sizes`), HP tanpa kolom Kompensasi/⋯. Daftar periode dalam kartu,
+  cut-off di bawah bulan di HP, paginasi bila > 10. Lencana status Draf/Terbit berwarna + ikon (`PeriodStatusBadge`
+  `size="lg"` di judul). Baris meta kalimat abu → fakta label–nilai (Perusahaan, Cut-off, Diterbitkan tanggal + jam WIB
+  + penerbit bernama/peran, email di tooltip; API `publisher` aditif). `PageHeader` + prop `leading`/`breadcrumb` (aditif), `divideMoney` (rata-rata dibulatkan).
+- **Keputusan:** PAY-D37 (KUTIPAN PENGGUNA 16:0x–16:5x via supervisor-23). Label pemilih tetap "Baris" seperti tabel
+  lain (keputusan supervisor, konsistensi app).
+- **Verifikasi:** typecheck ✔ · biome ci ✔ (1 warning lama di API) · check:boundaries ✔ · test payroll 49/49 (baru:
+  paginasi 27 slip, cari kembali ke hal 1, ukuran tersimpan; penerbit bertaut / peran tanpa email) · integrasi API payroll 14/14 (`publisher`) · suite web penuh (lihat RELEASE #127). Screenshot
+  desktop 1366 + HP 390 di `QA/2026-12-02-payroll-ux/` dengan data sintetis (periode Okt/Nov/Des 2026; tabel 34 baris
+  dari respons yang dilipatgandakan di peramban, tanpa tulis DB).
+- **Masalah / catatan:** garis antarbaris yang kadang hilang di screenshot = artefak subpiksel headless.
+- **Berikutnya:** —
+
 ### 2026-12-02 — Rapikan template slip (Oatse)
 - **Pemicu:** KUTIPAN PENGGUNA 11:0x WIB lewat supervisor-23 (Deduction pakai "Rp" seperti Earnings, baris kosong di
   bawah logo, "Payroll CutOff" → "Periode" bulan + tahun).
