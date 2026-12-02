@@ -4,6 +4,18 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
 
+### 2026-12-02 — ESS-Rapi R-B bagian berkas ESS (Oatse)
+- **Dikerjakan:** rencana R-B disetujui supervisor-23 atas nama pengguna (catatan: info pengingat tidak hilang;
+  FormScreen desktop = dialog tengah). `components/form-screen.tsx`, `components/file-picker.tsx`; `DatePicker` + `years`
+  (kepala kalender pilihan bulan/tahun) & `ariaLabel`; form Ubah data (`change-dialog.tsx`) memakai ketiganya. Beranda
+  portal ditulis ulang di `portal-home.tsx` (ESS-D16) dari hook TM yang sudah ada, tanpa menyentuh berkas TM.
+- **Keputusan:** tidak ada baru. Antrean keputusan atasan = satu baris "n keputusan menunggu Anda" (tampil bila > 0).
+- **Verifikasi:** typecheck, `biome ci`, boundaries ✔; test `ess-home-status` (baru), `ess-portal`, `employee-absen-home`,
+  `data-changes`, `date-picker`, `date-range-picker` ✔; screenshot `QA/2026-12-01-ess-rapi/rb-*` (data uji lokal).
+- **Masalah / catatan:** `data-changes` test pertama memuat `/ess` dingin > 5 dtk saat beberapa berkas jalan bersamaan
+  (kalender ikut termuat) → batas tunggu 15 dtk seperti test portal lain.
+- **Berikutnya:** bagian TM R-B setelah Mat konfirmasi.
+
 ### 2026-12-02 — ESS-Rapi R-A (Oatse)
 - **Dikerjakan:** checklist ESS-Rapi › R-A (lanjutan sesi `hris-b1` yang mati karena reboot; isi tree diperiksa lalu
   diselesaikan). Tambahan sesi ini: `maskAccountNumber` jadi "••••" + 4 terakhir (sebelumnya titik sepanjang nilai asli);

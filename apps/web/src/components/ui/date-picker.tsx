@@ -18,6 +18,8 @@ export function DatePicker({
   invalid,
   placeholder = "Pilih tanggal",
   defaultMonth,
+  ariaLabel,
+  years,
 }: {
   id?: string;
   value: string;
@@ -27,6 +29,9 @@ export function DatePicker({
   placeholder?: string;
   /** Bulan yang dibuka saat belum ada nilai (`YYYY-MM-DD`). */
   defaultMonth?: string;
+  ariaLabel?: string;
+  /** Rentang tahun untuk pilihan bulan & tahun di kepala kalender (mis. tanggal lahir). */
+  years?: [from: number, to: number];
 }) {
   const [open, setOpen] = useState(false);
   const date = fromIso(value);
@@ -39,6 +44,7 @@ export function DatePicker({
           variant="outline"
           disabled={disabled}
           aria-invalid={invalid ? true : undefined}
+          aria-label={ariaLabel}
           className={cn("w-full justify-start px-3 font-normal", !date && "text-muted-foreground")}
         >
           <CalendarDays aria-hidden />
@@ -50,6 +56,13 @@ export function DatePicker({
           mode="single"
           selected={date}
           defaultMonth={date ?? fromIso(defaultMonth)}
+          {...(years
+            ? {
+                captionLayout: "dropdown" as const,
+                startMonth: new Date(years[0], 0),
+                endMonth: new Date(years[1], 11),
+              }
+            : {})}
           onDayClick={(day) => {
             onChange(toIso(day));
             setOpen(false);
