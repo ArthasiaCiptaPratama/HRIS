@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
+import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
 
 vi.mock("@/lib/supabase", async () => ({
@@ -160,7 +161,7 @@ function mockFetch(
             personal: { domicileAddress: "Jl. Lama 1", religion: "ISLAM", ktpNumber: null },
             emergency: { name: "Siti", relationship: "Istri", phone: "081200000001" },
             family: [],
-            bank: { bankName: "BRI", accountNumber: "••••••2233", accountHolder: "Agus" },
+            bank: { bankName: "BRI", accountNumber: "••••2233", accountHolder: "Agus" },
             pendingSections: [],
           },
         });
@@ -328,17 +329,24 @@ describe.skipIf(!FEATURES.discipline || !FEATURES.selfService)(
           },
         ],
       });
-      renderAt("/ess");
-      const dataTab = await screen.findByRole("tab", { name: /Data saya/ });
-      expect(dataTab).toHaveAttribute("aria-selected", "true");
-      await userEvent.click(screen.getByRole("button", { name: /Notifikasi/ }));
-      await userEvent.click(await screen.findByText("Ada surat untuk Anda"));
-      await waitFor(() =>
-        expect(screen.getByRole("tab", { name: /Surat peringatan/ })).toHaveAttribute(
-          "aria-selected",
-          "true",
-        ),
-      );
+      const { router } = renderAt("/ess");
+      if (portalOn()) {
+        // ESS-D1 + S-9: akun karyawan mendarat di Profil › Data saya; tautan notifikasi /ess?tab=sp membuka layar SP.
+        await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/data"));
+        await act(() => router.navigate("/ess?tab=sp"));
+        await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/sp"));
+      } else {
+        const dataTab = await screen.findByRole("tab", { name: /Data saya/ });
+        expect(dataTab).toHaveAttribute("aria-selected", "true");
+        await userEvent.click(screen.getByRole("button", { name: /Notifikasi/ }));
+        await userEvent.click(await screen.findByText("Ada surat untuk Anda"));
+        await waitFor(() =>
+          expect(screen.getByRole("tab", { name: /Surat peringatan/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+          ),
+        );
+      }
       expect(await screen.findByText("Mangkir")).toBeInTheDocument();
     });
   },

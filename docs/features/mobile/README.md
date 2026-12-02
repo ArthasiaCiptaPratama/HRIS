@@ -105,6 +105,13 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
   - [ ] Backlog: notifikasi `attendance.alpha_verified` (SICK/PERMIT/DUTY) menyebut "paling lambat <tgl>" walau batas koreksi sudah lewat (tambahan 2026-11-04, temuan app, rendah)
   - [ ] Backlog: roster uji November untuk karyawan uji Rizky di staging (SPL hari kerja di staging kini jatuh ke aturan hari libur) (tambahan 2026-11-03)
   - [ ] Backlog: `bun test` lokal memakai DB dev yang sama (`--env-file=../../.env` → `hris_mobile`; `db-guard-preload` hanya menolak DB non-lokal) → test membuat data & notifikasi untuk akun asli; usul DB test terpisah seperti CI (tambahan 2026-10-28)
+  - [x] Catatan perubahan perilaku endpoint yang dipakai app, staging gel. 34–43 (tambahan 2026-11-30: permintaan supervisor-77; tanpa perubahan kontrak OpenAPI, sisi app dicatat di `Arthasia-Mobile`)
+    - ORG-D9 (develop 2026-11-17, staging paling lambat gel. 36): atasan langsung ditentukan dari data karyawan/bagan, apa pun role akunnya; akun EMPLOYEE yang punya bawahan langsung boleh memutus langkah atasan. `GET /me` → `isSupervisor` (bukan hanya role MANAGER) untuk menampilkan menu atasan.
+    - EMP-D8 (gel. 36): request dari akun yang karyawannya nonaktif/resign ditolak **401** (`scopeRequestActor`), akun itu tidak bisa diaktifkan lagi (422), dan perangkat push dilepas saat akun dinonaktifkan → app sebaiknya memperlakukan 401 ini sebagai sesi berakhir.
+    - EMP-D9 (gel. 36): absen tanpa label otomatis disetujui (tidak masuk antrean persetujuan); karyawan tanpa atasan / atasan tanpa akun aktif → satu langkah HR. Inbox persetujuan absen di app jadi lebih sedikit.
+    - TM-D29 Absen Mandiri dicabut (gel. 37): fitur ini hanya di web `/absen`, bukan operasi app; tidak berdampak ke app.
+    - IAM-D3 (gel. 41): akun HR berpenanda "Tanpa akses karyawan Head Office" tidak melihat karyawan berlokasi HO di daftar karyawan, detail, absensi, cuti, inbox persetujuan, laporan, dan notifikasi (`Actor.hiddenEmployeeIds`). Karyawan & atasan biasa tidak terdampak. Celah terbuka (backlog PROGRESS 2026-11-27): HR dibatasi yang juga atasan langsung karyawan HO tetap menerima notifikasi atasan tapi tidak bisa memutus.
+    - Gel. 43 (sedang dirilis): email notifikasi dikirim di latar; push FCM tetap seperti sebelumnya, respons aksi yang memicu notifikasi lebih cepat.
 - [ ] Penyesuaian induk saat digabung ke develop: D-067, PLAN §1/§10, indeks PLAN §8
 
 ## Keputusan (indeks — isi lengkap di repo app)

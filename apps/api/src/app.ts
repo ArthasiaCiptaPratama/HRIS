@@ -75,6 +75,7 @@ import { configureIam, loadActor as loadIamActor, registerIamRoutes } from "./mo
 import { registerLeaveRoutes, runLeaveDaily } from "./modules/leave/index.ts";
 import { configureNotification, registerNotificationRoutes } from "./modules/notification/index.ts";
 import { configureOrganization, registerOrganizationRoutes } from "./modules/organization/index.ts";
+import { registerPayrollRoutes } from "./modules/payroll/index.ts";
 import { registerReportRoutes } from "./modules/report/index.ts";
 
 export interface AppDeps {
@@ -304,6 +305,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     },
   });
   registerNotificationRoutes(app, { protect });
+  registerPayrollRoutes(app, { protect });
   registerOrganizationRoutes(app, { protect });
   // ARS-D1–D6 (Arsip 2a): aset per unit & pembagian APD.
   registerAssetRoutes(app, { protect });

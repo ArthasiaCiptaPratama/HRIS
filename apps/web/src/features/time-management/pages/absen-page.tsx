@@ -28,6 +28,7 @@ import {
   ScanFace,
   Timer,
   UserRound,
+  Wallet,
   WifiOff,
 } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -43,6 +44,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/features/auth/api";
 import type { Me } from "@/features/auth/schemas";
+import { portalOn } from "@/features/ess/portal";
 import { errorMessage } from "@/lib/errors";
 import { isAbsenPath, webLinkClick } from "@/lib/standalone";
 import { cn } from "@/lib/utils";
@@ -163,7 +165,14 @@ const MOBILE_TITLES: [prefix: string, title: string][] = [
   ["/absen/approval", "Approval"],
   ["/absen/notifikasi", "Notifikasi"],
   ["/absen/profil", "Profil"],
+  // Portal Karyawan (ESS-D1): tab utama.
+  ["/absen/kehadiran", "Absen"],
+  ["/absen/pengajuan", "Pengajuan"],
+  ["/absen/slip", "Slip Gaji"],
 ];
+
+/** ESS-D1: halaman akar tab portal (tanpa tombol Kembali). */
+const PORTAL_TAB_ROOTS = ["/absen/kehadiran", "/absen/pengajuan", "/absen/slip", "/absen/profil"];
 
 /**
  * Shell aplikasi HP (D-067): semua menu absen dibuka di dalam bingkai HP yang sama (kepala, bilah bawah,
@@ -200,6 +209,8 @@ export function MobileShell() {
   };
   const isHome = pathname === "/absen" || pathname === "/absen/";
   const title = MOBILE_TITLES.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? "Absensi";
+  const portal = portalOn();
+  const isTabRoot = portal && PORTAL_TAB_ROOTS.some((root) => pathname.replace(/\/$/, "") === root);
 
   return (
     <MobileContext.Provider
@@ -215,6 +226,15 @@ export function MobileShell() {
                   <p className="text-sm font-semibold">HRIS</p>
                   <p className="text-muted-foreground text-[11px]">Attendance Online System</p>
                 </div>
+                <Button size="icon-sm" variant="ghost" asChild aria-label="Notifikasi">
+                  <Link to="/absen/notifikasi">
+                    <Bell />
+                  </Link>
+                </Button>
+              </>
+            ) : isTabRoot ? (
+              <>
+                <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h1>
                 <Button size="icon-sm" variant="ghost" asChild aria-label="Notifikasi">
                   <Link to="/absen/notifikasi">
                     <Bell />
@@ -253,11 +273,15 @@ export function MobileShell() {
             <Outlet />
           </main>
 
-          <BottomNav
-            canPunch={Boolean(data) && online && data?.next !== "DONE"}
-            next={data?.next ?? "IN"}
-            onPunch={() => data && data.next !== "DONE" && startPunch(data.next)}
-          />
+          {portal ? (
+            <PortalBottomNav />
+          ) : (
+            <BottomNav
+              canPunch={Boolean(data) && online && data?.next !== "DONE"}
+              next={data?.next ?? "IN"}
+              onPunch={() => data && data.next !== "DONE" && startPunch(data.next)}
+            />
+          )}
         </div>
         {noOpenWarning ? (
           <div
@@ -326,9 +350,11 @@ export function AbsenHome() {
       </Alert>
     );
   }
+  // ESS-D1: di portal, halaman ini = tab Absen; banner data & tugas pribadi pindah ke Beranda portal.
+  const portal = portalOn();
   return (
     <>
-      <CompleteDataBanner me={me} />
+      {portal ? null : <CompleteDataBanner me={me} />}
       <PunchReminder data={data} clock={clock} />
       <AlphaBanner />
       <TodayCard
@@ -338,11 +364,46 @@ export function AbsenHome() {
         onPunch={startPunch}
         onOffDayOvertime={startOffDayOvertime}
       />
-      <PersonalTasksCard me={me} />
+      {portal ? null : <PersonalTasksCard me={me} />}
       <HomeSummary data={data} />
-      <MenuGrid me={me} />
+      <MenuGrid me={me} portal={portal} />
       <RosterStrip data={data} today={todayIn(tz)} />
       <History data={data} tz={tz} />
+    </>
+  );
+}
+
+/**
+ * ESS-D1: kartu "Absen hari ini" (pengingat, Alpha, Clock In/Out) untuk Beranda portal. Memakai data shell
+ * yang sama dengan tab Absen, jadi alur kamera/GPS tidak berubah.
+ */
+export function TodayPanel() {
+  const { data, todayQuery, clock, online, startPunch, startOffDayOvertime } = useMobileApp();
+  if (todayQuery.isPending) return <Skeleton className="h-40 rounded-2xl" />;
+  if (todayQuery.isError || !data) {
+    return (
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertDescription>
+          {errorMessage(todayQuery.error)}{" "}
+          <button type="button" className="underline" onClick={() => void todayQuery.refetch()}>
+            Muat ulang
+          </button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <>
+      <PunchReminder data={data} clock={clock} />
+      <AlphaBanner />
+      <TodayCard
+        data={data}
+        clock={clock}
+        online={online}
+        onPunch={startPunch}
+        onOffDayOvertime={startOffDayOvertime}
+      />
     </>
   );
 }
@@ -628,7 +689,7 @@ function MenuTile({
   );
 }
 
-function MenuGrid({ me }: { me: Me }) {
+function MenuGrid({ me, portal = false }: { me: Me; portal?: boolean }) {
   const approver = tmAccess.approvalInbox(me);
   const queue = useTimeQueue(approver).data;
   return (
@@ -641,30 +702,36 @@ function MenuGrid({ me }: { me: Me }) {
           label="Jadwal"
           tone="bg-violet-100 text-violet-700"
         />
-        <MenuTile
-          to="/absen/koreksi"
-          icon={FilePenLine}
-          label="Koreksi Absen"
-          tone="bg-amber-100 text-amber-700"
-        />
+        {portal ? null : (
+          <MenuTile
+            to="/absen/koreksi"
+            icon={FilePenLine}
+            label="Koreksi Absen"
+            tone="bg-amber-100 text-amber-700"
+          />
+        )}
         <MenuTile
           to="/absen/riwayat"
           icon={HistoryIcon}
           label="Riwayat"
           tone="bg-emerald-100 text-emerald-700"
         />
-        <MenuTile
-          to="/absen/lembur"
-          icon={Timer}
-          label="Ajukan Lembur"
-          tone="bg-indigo-100 text-indigo-700"
-        />
-        <MenuTile
-          to="/absen/cuti"
-          icon={Plane}
-          label="Cuti & Izin"
-          tone="bg-sky-100 text-sky-700"
-        />
+        {portal ? null : (
+          <MenuTile
+            to="/absen/lembur"
+            icon={Timer}
+            label="Ajukan Lembur"
+            tone="bg-indigo-100 text-indigo-700"
+          />
+        )}
+        {portal ? null : (
+          <MenuTile
+            to="/absen/cuti"
+            icon={Plane}
+            label="Cuti & Izin"
+            tone="bg-sky-100 text-sky-700"
+          />
+        )}
         <MenuTile
           to="/absen/tukar-shift"
           icon={Repeat}
@@ -677,7 +744,7 @@ function MenuGrid({ me }: { me: Me }) {
           label="Kalender"
           tone="bg-orange-100 text-orange-700"
         />
-        {approver ? (
+        {approver && !portal ? (
           <MenuTile
             to="/absen/approval"
             icon={ClipboardCheck}
@@ -694,7 +761,7 @@ function MenuGrid({ me }: { me: Me }) {
             tone="bg-indigo-100 text-indigo-700"
           />
         ) : null}
-        {FEATURES.selfService ? (
+        {FEATURES.selfService && !portal ? (
           <MenuTile
             to="/ess"
             icon={ClipboardList}
@@ -702,12 +769,14 @@ function MenuGrid({ me }: { me: Me }) {
             tone="bg-lime-100 text-lime-700"
           />
         ) : null}
-        <MenuTile
-          to="/absen/profil"
-          icon={UserRound}
-          label="Profil"
-          tone="bg-slate-100 text-slate-700"
-        />
+        {portal ? null : (
+          <MenuTile
+            to="/absen/profil"
+            icon={UserRound}
+            label="Profil"
+            tone="bg-slate-100 text-slate-700"
+          />
+        )}
       </div>
     </section>
   );
@@ -880,6 +949,74 @@ function BottomNav({
         </div>
         {item(Plane, "Cuti", "/absen/cuti")}
         {item(UserRound, "Profil", "/absen/profil")}
+      </div>
+    </nav>
+  );
+}
+
+/** Portal Karyawan (ESS-D1, pilihan B pengguna 2026-11-30): lima tab biasa; Clock In/Out di kartu hari ini. */
+const PORTAL_TABS: { icon: LucideIcon; label: string; to: string; also?: string[] }[] = [
+  { icon: House, label: "Beranda", to: "/absen" },
+  {
+    icon: ScanFace,
+    label: "Absen",
+    to: "/absen/kehadiran",
+    also: [
+      "/absen/riwayat",
+      "/absen/roster",
+      "/absen/tukar-shift",
+      "/absen/kalender",
+      "/absen/lembur-spl",
+    ],
+  },
+  {
+    icon: ClipboardList,
+    label: "Pengajuan",
+    to: "/absen/pengajuan",
+    // /absen/lembur-spl milik tab Absen (cocok awalan memakai batas "/", jadi tidak bentrok).
+    also: ["/absen/cuti", "/absen/koreksi", "/absen/lembur", "/absen/approval"],
+  },
+  { icon: Wallet, label: "Slip", to: "/absen/slip" },
+  { icon: UserRound, label: "Profil", to: "/absen/profil" },
+];
+
+/** Tab aktif = tab pertama yang cocok (Beranda hanya persis /absen). */
+export function portalTabFor(pathname: string): string | null {
+  const path = pathname.replace(/\/$/, "") || "/";
+  if (path === "/absen") return "/absen";
+  const match = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+  for (const tab of PORTAL_TABS.slice(1)) {
+    if (match(tab.to) || (tab.also ?? []).some(match)) return tab.to;
+  }
+  return null;
+}
+
+function PortalBottomNav() {
+  const { pathname } = useLocation();
+  const activeTab = portalTabFor(pathname);
+  return (
+    <nav
+      aria-label="Menu portal"
+      className="bg-card fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)]"
+    >
+      <div className="mx-auto flex max-w-md items-end px-2">
+        {PORTAL_TABS.map(({ icon: Icon, label, to }) => {
+          const active = activeTab === to;
+          return (
+            <Link
+              key={to}
+              to={to}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px]",
+                active ? "text-brand font-medium" : "text-muted-foreground",
+              )}
+            >
+              <Icon className="size-5" />
+              {label}
+            </Link>
+          );
+        })}
       </div>
     </nav>
   );

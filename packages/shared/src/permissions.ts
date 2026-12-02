@@ -2,7 +2,8 @@ import { z } from "zod";
 import { ROLE, type Role } from "./roles.ts";
 
 // PLAN §4.2: daftar tetap izin yang bisa di-grant SUPER_ADMIN.
-// Data gaji sengaja TIDAK ada di sini: gaji tidak pernah bisa di-grant.
+// Data gaji pada dasarnya tidak bisa di-grant; pengecualian yang diputus pengguna: `labor.cost.read` (upah THL,
+// KTR-D13) dan `payroll.payslip.manage` (slip gaji impor, PAY-D2). Struktur gaji & hitung payroll tetap SA.
 export const PERMISSIONS = [
   "employee.personal.read",
   "employee.personal.write",
@@ -25,6 +26,9 @@ export const PERMISSIONS = [
   "labor.cost.read",
   // ORG-D2: ubah bagan organisasi (mode edit: pos, atasan, slot, penempatan) di PT yang ditugaskan.
   "org.structure.manage",
+  // PAY-D2 (E1): kelola slip gaji impor (periode, tabel massal, unggah, pratinjau nominal, terbit, revisi) di PT
+  // yang ditugaskan.
+  "payroll.payslip.manage",
 ] as const;
 
 export const permissionSchema = z.enum(PERMISSIONS);
@@ -49,6 +53,7 @@ export const PERMISSION_GRANTABLE_TO: Record<Permission, readonly Role[]> = {
   "employee.discipline.write": HR_ONLY,
   "labor.cost.read": HR_ONLY,
   "org.structure.manage": HR_ONLY,
+  "payroll.payslip.manage": HR_ONLY,
 };
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
@@ -73,6 +78,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
     "Lihat biaya tenaga kerja (tabel upah grade, rupiah lembur per orang, estimasi pesangon & labor cost) serta lihat & isi upah harian THL",
   "org.structure.manage":
     "Ubah bagan organisasi (tambah/pindah/arsip pos, slot, buat jabatan baru, tempatkan karyawan ke pos)",
+  "payroll.payslip.manage":
+    "Kelola slip gaji (buat periode, unggah tabel slip, lihat nominal, terbitkan & revisi) di PT yang ditugaskan",
 };
 
 export function isPermissionGrantableTo(permission: Permission, role: Role): boolean {

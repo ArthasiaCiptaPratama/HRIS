@@ -4,6 +4,14 @@ import { FEATURES, tmOn } from "./feature-flags";
 // bundle awal kecil tetapi perpindahan halaman tetap terasa instan.
 
 export const pages = {
+  payslipPeriods: () =>
+    import("@/features/payroll/pages/periods-page").then((m) => ({
+      Component: m.PayslipPeriodsPage,
+    })),
+  payslipPeriod: () =>
+    import("@/features/payroll/pages/period-page").then((m) => ({
+      Component: m.PayslipPeriodPage,
+    })),
   dashboard: () =>
     import("@/features/system/pages/dashboard-page").then((m) => ({ Component: m.DashboardPage })),
   maintenance: () =>
@@ -51,6 +59,34 @@ export const pages = {
       Component: m.OnboardingReviewPage,
     })),
   ess: () => import("@/features/ess/pages/ess-page").then((m) => ({ Component: m.EssPage })),
+  // Portal Karyawan (ESS-D1): /ess dialihkan ke /absen/profil untuk akun portal.
+  essEntry: () => import("@/features/ess/pages/ess-entry").then((m) => ({ Component: m.EssEntry })),
+  portalHome: () =>
+    import("@/features/ess/pages/portal-home").then((m) => ({ Component: m.PortalHomePage })),
+  portalRequests: () =>
+    import("@/features/ess/pages/portal-requests").then((m) => ({
+      Component: m.PortalRequestsPage,
+    })),
+  portalPayslip: () =>
+    import("@/features/ess/pages/portal-payslip").then((m) => ({
+      Component: m.PortalPayslipPage,
+    })),
+  portalPayslipDetail: () =>
+    import("@/features/ess/pages/portal-payslip-detail").then((m) => ({
+      Component: m.PortalPayslipDetailPage,
+    })),
+  portalProfile: () =>
+    import("@/features/ess/pages/portal-profile").then((m) => ({
+      Component: m.PortalProfilePage,
+    })),
+  portalDataChanges: () =>
+    import("@/features/ess/pages/portal-profile").then((m) => ({
+      Component: m.PortalDataChangesPage,
+    })),
+  portalProfileSection: () =>
+    import("@/features/ess/pages/portal-profile").then((m) => ({
+      Component: m.PortalProfileSectionPage,
+    })),
   onboardingWizard: () =>
     import("@/features/onboarding/pages/onboarding-wizard-page").then((m) => ({
       Component: m.OnboardingWizardPage,
@@ -195,6 +231,8 @@ export const pages = {
 };
 
 const PRELOAD: [prefix: string, load: () => Promise<unknown>][] = [
+  ["/payroll/slip/", FEATURES.payslip ? pages.payslipPeriod : pages.maintenance],
+  ["/payroll/slip", FEATURES.payslip ? pages.payslipPeriods : pages.maintenance],
   ["/personal/pegawai-aktif", pages.activeEmployees],
   ["/personal/ubah-status", FEATURES.changeStatus ? pages.changeStatus : pages.maintenance],
   ["/personal/import", pages.importEmployees],

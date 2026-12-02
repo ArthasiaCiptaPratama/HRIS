@@ -9,6 +9,7 @@ import { AuthCallbackPage } from "@/features/auth/pages/auth-callback-page";
 import { ForgotPasswordPage } from "@/features/auth/pages/forgot-password-page";
 import { LoginPage } from "@/features/auth/pages/login-page";
 import { SetPasswordPage } from "@/features/auth/pages/set-password-page";
+import { portalOn } from "@/features/ess/portal";
 import { AccountsPage } from "@/features/iam/pages/accounts-page";
 import { AuditLogsPage } from "@/features/iam/pages/audit-logs-page";
 import { GrantsPage } from "@/features/iam/pages/grants-page";
@@ -45,7 +46,21 @@ export const routes: RouteObject[] = [
               {
                 lazy: pages.mobileShell,
                 children: [
-                  { index: true, lazy: pages.absen },
+                  // ESS-D1: portal → index = Beranda portal, layar absen di /absen/kehadiran.
+                  ...(portalOn()
+                    ? [
+                        { index: true, lazy: pages.portalHome },
+                        { path: "kehadiran", lazy: pages.absen },
+                        { path: "pengajuan", lazy: pages.portalRequests },
+                        { path: "pengajuan/ubah-data", lazy: pages.portalDataChanges },
+                        { path: "slip", lazy: pages.portalPayslip },
+                        {
+                          // E1c: rincian slip sendiri (juga tujuan notifikasi "slip terbit/direvisi").
+                          path: "slip/:periodId",
+                          lazy: FEATURES.payslip ? pages.portalPayslipDetail : pages.maintenance,
+                        },
+                      ]
+                    : [{ index: true, lazy: pages.absen }]),
                   { path: "riwayat", lazy: pages.mobileHistory },
                   { path: "roster", lazy: pages.mobileRoster },
                   { path: "cuti", lazy: pages.leave },
@@ -72,7 +87,11 @@ export const routes: RouteObject[] = [
                     children: [{ index: true, lazy: pages.mobileApprovals }],
                   },
                   { path: "notifikasi", lazy: pages.mobileNotifications },
-                  { path: "profil", lazy: pages.mobileProfile },
+                  { path: "profil", lazy: portalOn() ? pages.portalProfile : pages.mobileProfile },
+                  // S-9: bagian Profil sebagai layar sendiri (Data · Dokumen · Aset · Surat peringatan).
+                  ...(portalOn()
+                    ? [{ path: "profil/:section", lazy: pages.portalProfileSection }]
+                    : []),
                   { path: "*", element: <Navigate to="/absen" replace /> },
                 ],
               },
@@ -396,7 +415,22 @@ export const routes: RouteObject[] = [
             ],
           },
           // D-045 c: Layanan Mandiri (placeholder sampai Time Management).
-          { path: "ess", lazy: FEATURES.selfService ? pages.ess : pages.maintenance },
+          {
+            path: "ess",
+            lazy: FEATURES.selfService
+              ? FEATURES.essPortal
+                ? pages.essEntry
+                : pages.ess
+              : pages.maintenance,
+          },
+          {
+            path: "payroll/slip",
+            element: <RequireAccessRoute check={access.managePayslips} />,
+            children: [
+              { index: true, lazy: FEATURES.payslip ? pages.payslipPeriods : pages.maintenance },
+              { path: ":id", lazy: FEATURES.payslip ? pages.payslipPeriod : pages.maintenance },
+            ],
+          },
           { path: "notifikasi", Component: NotificationsPage },
           { path: "profil", Component: ProfilePage },
           { path: "*", Component: NotFoundPage },

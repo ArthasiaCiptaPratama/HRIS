@@ -44,7 +44,8 @@ Dokumen disusun **induk → anak**: induk memberi gambaran besar dan tautan, ana
 | [dashboard](features/dashboard/README.md) | DSB | Mat |
 | [time-management](features/time-management/README.md) | TM | Mat |
 | [kontrak](features/kontrak/README.md) | KTR | – |
-| [payroll](features/payroll/README.md) | PAY | – |
+| [payroll](features/payroll/README.md) | PAY | Oatse (E1 slip impor) |
+| [ess](features/ess/README.md) — Portal Karyawan, reimbursement, form administrasi | ESS | Oatse |
 | [hardening](features/hardening/README.md) | HRD | – |
 | [recruitment](features/recruitment/README.md) | REC | Oatse |
 | [mobile](features/mobile/README.md) (sisi BE; app & keputusan: repo `Arthasia-Mobile`) | MOB | Oatse |

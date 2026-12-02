@@ -52,6 +52,9 @@ Cara: (a) `git push origin HRIS/Oatse/Linux-Windows` (cadangan + CI, tidak men-d
 | `tmWorkRoster` (TM-D28 Pola Kerja) | [time-management](features/time-management/README.md) | true | true (gel. 32, 2026-11-18) |
 | `contractExpiring` (KTR K2 Kontrak Akan Habis) | [kontrak](features/kontrak/README.md) | true | true (gel. 38, 2026-11-26) |
 | `thlEvaluation` (KTR K4 evaluasi THL, kartu & kolom n/3, laporan Rekap Kehadiran & Upah THL) | [kontrak](features/kontrak/README.md) | true | true (gel. 39, 2026-11-26) |
+| `essPortal` | [ess](features/ess/README.md) E0 Portal Karyawan (ESS-D1/D8) | true | **false** (gel. 44, 2026-12-02: pilihan pengguna, portal tetap tampilan lama) |
+| `payslip` | [payroll](features/payroll/README.md) E1 Slip Gaji (PAY-D1–D36) | true | **true** (gel. 44, 2026-12-02: menu admin Payroll › Slip Gaji; tab Slip portal ikut `essPortal` jadi belum tampil) |
+| `reimbursement`, `adminRequests` | [ess](features/ess/README.md) E2–E3 (ESS-D8) | false (sampai fasenya selesai) | false |
 
 ## 4. Riwayat rilis staging
 

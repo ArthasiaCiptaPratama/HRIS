@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { isPermissionGrantableTo, PERMISSIONS, permissionSchema } from "../src/index.ts";
 
 describe("permissions (PLAN §4.2)", () => {
-  test("daftar izin persis 14 kode dari PLAN §4.2 (+ D-047 review onboarding, D-054 review pengajuan, ARS-D3 aset, ARS-D10 SP, TM-D6 biaya, ORG-D2 bagan)", () => {
-    expect(PERMISSIONS).toHaveLength(15);
+  test("daftar izin persis 14 kode dari PLAN §4.2 (+ D-047 review onboarding, D-054 review pengajuan, ARS-D3 aset, ARS-D10 SP, TM-D6 biaya, ORG-D2 bagan, PAY-D2 slip gaji)", () => {
+    expect(PERMISSIONS).toHaveLength(16);
   });
 
-  test("tidak ada izin gaji yang bisa di-grant", () => {
-    for (const permission of PERMISSIONS) {
+  // Pengecualian yang diputus pengguna: slip gaji impor PAY-D2 (`payroll.payslip.manage`). Struktur gaji tetap SA.
+  test("tidak ada izin gaji yang bisa di-grant selain slip gaji impor (PAY-D2)", () => {
+    for (const permission of PERMISSIONS.filter((p) => p !== "payroll.payslip.manage")) {
       expect(permission).not.toMatch(/salary|payslip/);
     }
     expect(permissionSchema.safeParse("payroll.salary.read").success).toBe(false);

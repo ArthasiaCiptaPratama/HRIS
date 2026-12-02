@@ -1,5 +1,6 @@
 import { AlarmClock, CalendarX2, ChevronRight, ClipboardList, ListTodo, Plane } from "lucide-react";
 import { Link } from "react-router";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { Me } from "@/features/auth/schemas";
 import { webLinkClick } from "@/lib/standalone";
 import { cn } from "@/lib/utils";
@@ -128,25 +129,44 @@ export function AlphaBanner() {
 }
 
 /** Kartu ringkas: saldo cuti tahun ini & status absen kemarin. */
-export function HomeSummary({ data }: { data: Today }) {
-  const leave = useMyLeave().data;
+/**
+ * Saldo cuti tahun berjalan — satu komponen untuk beranda absen & Beranda portal (ESS-D1), supaya angka dan
+ * tampilannya sama. Saat data belum termuat tampil kerangka (bukan "—", yang terbaca "tidak ada saldo").
+ */
+export function LeaveBalanceTile({ className }: { className?: string }) {
+  const query = useMyLeave();
+  const leave = query.data;
   const balance = leave?.balances.find((b) => b.year === leave.year);
-  const yesterday = addDays(todayIn(data.timezone), -1);
-  const day = data.recent.find((d) => d.workDate === yesterday);
   return (
-    <section className="grid grid-cols-2 gap-3">
-      <Link to="/absen/cuti" className="bg-card rounded-2xl border p-3 shadow-xs">
-        <p className="text-muted-foreground flex items-center gap-1 text-[11px]">
-          <Plane className="size-3.5" /> Saldo cuti {leave?.year ?? ""}
-        </p>
+    <Link
+      to="/absen/cuti"
+      aria-label="Saldo cuti"
+      className={cn("bg-card rounded-2xl border p-3 shadow-xs", className)}
+    >
+      <p className="text-muted-foreground flex items-center gap-1 text-[11px]">
+        <Plane className="size-3.5" /> Saldo cuti {leave?.year ?? ""}
+      </p>
+      {query.isPending ? (
+        <Skeleton className="mt-2 h-7 w-16" />
+      ) : (
         <p className="mt-1 text-2xl font-semibold tabular-nums">
           {balance ? balance.balance : "—"}
           <span className="text-muted-foreground ml-1 text-xs font-normal">hari</span>
         </p>
-        {balance && balance.held > 0 ? (
-          <p className="text-muted-foreground text-[11px]">{balance.held} hari ditahan</p>
-        ) : null}
-      </Link>
+      )}
+      {balance && balance.held > 0 ? (
+        <p className="text-muted-foreground text-[11px]">{balance.held} hari ditahan</p>
+      ) : null}
+    </Link>
+  );
+}
+
+export function HomeSummary({ data }: { data: Today }) {
+  const yesterday = addDays(todayIn(data.timezone), -1);
+  const day = data.recent.find((d) => d.workDate === yesterday);
+  return (
+    <section className="grid grid-cols-2 gap-3">
+      <LeaveBalanceTile />
       <Link to="/absen/riwayat" className="bg-card rounded-2xl border p-3 shadow-xs">
         <p className="text-muted-foreground text-[11px]">Kemarin · {workDateLabel(yesterday)}</p>
         <div className="mt-1.5">

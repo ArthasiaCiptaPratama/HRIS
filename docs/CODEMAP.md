@@ -271,7 +271,8 @@ Request ─▶ core: request-id → logger → auth (verifikasi JWT) → muat ko
 | `attendance`   | `attendance`   | ✔ `/holidays`, `/time-settings`, `/shifts`, `/roster-patterns`, `/crews`, `/roster`, `/roster-changes`, `/attendance/*` (absen PWA, hari absen, koreksi, absen manual, periode, surat pernyataan) | employee, organization | approval, leave; data karyawan/PT/lokasi sementara lewat adapter baca `directory.ts` (⚠ aturan emas #3, Backlog) | 5 | `[wip]` 2026-10-13 |
 | `leave`        | `leave`        | ✔ `/leave-types`, `/leave-years`, `/leave`, `/leave-requests`, `/leave-balances`, `/leave-jobs` | employee                | approval, attendance                 | 6    | `[wip]` 2026-10-13 |
 | `contract`     | `contract`     | `/contract-types`, `/contracts`                                                  | employee                | employee, notification               | 7    | `[planned]` |
-| `payroll`      | `payroll`      | `/payroll/*`, `/payslips`                                                        | employee                | employee, attendance, leave, contract | 8   | `[planned]` |
+| `payroll`      | `payroll`      | E1 (rencana PAY-D1–D8): `/payslip-periods` (+ `template`, `import/{preview,commit}`, `publish`, `payslips`), `/payslips/{id}` (+ `versions`), `/payslips/me` (+ `{periodId}`, `pdf`); Fase 8: `/payroll/*` | organization, employee | employee, attendance (info pendukung kompensasi), iam (grant), notification, leave, contract | E1 → 8 | `[planned]` rancangan [features/ess/design.md](features/ess/design.md) §4, §7.1, §9 |
+| `request` (usulan nama) | `request` | E2–E3 (rencana ESS-D2–D4): `/reimbursements` (+ `me`, `{id}/{submit,cancel,paid}`, `receipt-upload`), `/reimbursement-categories`, `/admin-requests` (+ `me`, `{id}/{take,done,reject,cancel}`), `/admin-request-types` | organization, employee | employee, approval (subjek `REIMBURSEMENT`), notification | E2–E3 | `[planned]` rancangan [features/ess/design.md](features/ess/design.md) §5–§7.2, §9 |
 | `recruitment` | `recruitment` | `/recruitment/*` (lowongan, kandidat, lamaran + move, template alur & form, wawancara, penilaian); publik `/public/recruitment/forms/{token}` | organization, employee | employee (Penerimaan D-045), notification | R (REC-D5) | `[planned]` rancangan [features/recruitment/design.md](features/recruitment/design.md) §9–§12 |
 | `notification` | `notification` | `/notifications`, `/notifications/:id/read`, `/notifications/read-all`          | –                       | –                                    | 2    | `[done]`    |
 
@@ -290,6 +291,7 @@ Rincian per modul (pohon file api & web, tabel, catatan) ada di **`docs/codemap/
 | `iam` | [codemap/iam.md](codemap/iam.md) | [iam](features/iam/README.md), [onboarding](features/onboarding/README.md), [dashboard](features/dashboard/README.md) |
 | `audit` | [codemap/audit.md](codemap/audit.md) | [iam](features/iam/README.md) |
 | `notification` | [codemap/notification.md](codemap/notification.md) | [iam](features/iam/README.md) |
+| Portal Karyawan web + modul `request` (rencana) | [codemap/ess.md](codemap/ess.md) | [ess](features/ess/README.md) |
 | `organization` | [codemap/organization.md](codemap/organization.md) | [organisasi](features/organisasi/README.md) |
 | `employee` | [codemap/employee.md](codemap/employee.md) | [karyawan](features/karyawan/README.md), [import-karyawan](features/import-karyawan/README.md), [onboarding](features/onboarding/README.md), [arsip](features/arsip/README.md), [dashboard](features/dashboard/README.md) |
 | `approval` | [codemap/approval.md](codemap/approval.md) | [time-management](features/time-management/README.md) |
@@ -297,7 +299,7 @@ Rincian per modul (pohon file api & web, tabel, catatan) ada di **`docs/codemap/
 | `analytics` | [codemap/analytics.md](codemap/analytics.md) | [dashboard](features/dashboard/README.md) |
 | `leave` | [codemap/leave.md](codemap/leave.md) | [time-management](features/time-management/README.md) |
 | `contract` | [codemap/contract.md](codemap/contract.md) | [kontrak](features/kontrak/README.md) |
-| `payroll` | [codemap/payroll.md](codemap/payroll.md) | [payroll](features/payroll/README.md) |
+| `payroll` | [codemap/payroll.md](codemap/payroll.md) | [payroll](features/payroll/README.md), [ess](features/ess/README.md) (slip E1) |
 | `asset` | [codemap/asset.md](codemap/asset.md) | [arsip](features/arsip/README.md) |
 | `discipline` | [codemap/discipline.md](codemap/discipline.md) | [arsip](features/arsip/README.md) |
 | `report` | [codemap/report.md](codemap/report.md) | [arsip](features/arsip/README.md) |

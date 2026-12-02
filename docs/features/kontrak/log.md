@@ -11,6 +11,10 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-11-30 — PIC K5, batch PKWT, KTR-OD1 → Mat (Oatse)
+- **Keputusan pengguna (via supervisor-77):** K5 pola kerja site (TM-D35–D37), batch tulis staging PKWT S1–S15 dan KTR-OD1 dikerjakan Mat di `HRIS/Mat/Mac`. Hasil technical meeting 28 Nov belum tercatat di dokumen ini.
+- **Catatan:** cron `contract-daily` belum terbukti di staging karena belum ada karyawan dengan `contract_end_date`; terbukti setelah batch PKWT terisi. K1–K4 sudah di staging (gel. 38–39).
+
 ### 2026-11-26 — Ubah Status terpadu KTR-D14 (Oatse/Claude)
 - **Dikerjakan:** `components/employment-contract-dialog.tsx` dipecah `ContractActionForm` + `EmploymentContractDialog` (+ `contractActionTitle`); `status-links.ts` baru (`StatusPageAction`, `CONTRACT_ACTION_OF`, `changeStatusLink`, `statusPageActionOf`); `pages/change-status-page.tsx` — panel: status sekarang + riwayat kontrak singkat, kartu aksi sah per status, form per aksi + "Aturan yang berlaku", `kembali` (hanya jalur `/…`), daftar karyawan disembunyikan di HP setelah dipilih; `employment-contract-section.tsx` — tombol aksi/menu jadi tautan (fallback dialog bila `FEATURES.changeStatus` mati), Koreksi tetap dialog; `employee-detail-sheet.tsx` — "Ubah status"/"Nonaktifkan" membawa `kembali`. Test helper `renderAt` mengembalikan `router`.
 - **Keputusan:** KTR-D14 (README; indeks PLAN §8). Nomor SK/dokumen → Backlog (belum ada di model).
