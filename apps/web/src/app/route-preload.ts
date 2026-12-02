@@ -79,6 +79,14 @@ export const pages = {
     import("@/features/ess/pages/portal-profile").then((m) => ({
       Component: m.PortalProfilePage,
     })),
+  portalDataChanges: () =>
+    import("@/features/ess/pages/portal-profile").then((m) => ({
+      Component: m.PortalDataChangesPage,
+    })),
+  portalProfileSection: () =>
+    import("@/features/ess/pages/portal-profile").then((m) => ({
+      Component: m.PortalProfileSectionPage,
+    })),
   onboardingWizard: () =>
     import("@/features/onboarding/pages/onboarding-wizard-page").then((m) => ({
       Component: m.OnboardingWizardPage,

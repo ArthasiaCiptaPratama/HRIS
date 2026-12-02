@@ -161,7 +161,7 @@ function mockFetch(
             personal: { domicileAddress: "Jl. Lama 1", religion: "ISLAM", ktpNumber: null },
             emergency: { name: "Siti", relationship: "Istri", phone: "081200000001" },
             family: [],
-            bank: { bankName: "BRI", accountNumber: "••••••2233", accountHolder: "Agus" },
+            bank: { bankName: "BRI", accountNumber: "••••2233", accountHolder: "Agus" },
             pendingSections: [],
           },
         });
@@ -330,23 +330,23 @@ describe.skipIf(!FEATURES.discipline || !FEATURES.selfService)(
         ],
       });
       const { router } = renderAt("/ess");
-      const dataTab = await screen.findByRole("tab", { name: /Data saya/ });
-      expect(dataTab).toHaveAttribute("aria-selected", "true");
       if (portalOn()) {
-        // ESS-D1: akun karyawan berada di Profil portal; tautan notifikasi /ess?tab=sp tetap berpindah tab.
-        expect(router.state.location.pathname).toBe("/absen/profil");
+        // ESS-D1 + S-9: akun karyawan mendarat di Profil › Data saya; tautan notifikasi /ess?tab=sp membuka layar SP.
+        await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/data"));
         await act(() => router.navigate("/ess?tab=sp"));
-        expect(router.state.location.pathname).toBe("/absen/profil");
+        await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/sp"));
       } else {
+        const dataTab = await screen.findByRole("tab", { name: /Data saya/ });
+        expect(dataTab).toHaveAttribute("aria-selected", "true");
         await userEvent.click(screen.getByRole("button", { name: /Notifikasi/ }));
         await userEvent.click(await screen.findByText("Ada surat untuk Anda"));
+        await waitFor(() =>
+          expect(screen.getByRole("tab", { name: /Surat peringatan/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+          ),
+        );
       }
-      await waitFor(() =>
-        expect(screen.getByRole("tab", { name: /Surat peringatan/ })).toHaveAttribute(
-          "aria-selected",
-          "true",
-        ),
-      );
       expect(await screen.findByText("Mangkir")).toBeInTheDocument();
     });
   },

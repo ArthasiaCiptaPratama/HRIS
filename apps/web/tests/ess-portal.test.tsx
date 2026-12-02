@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
 import { portalOn } from "@/features/ess/portal";
@@ -87,7 +88,7 @@ describe.skipIf(!portalOn())("Portal Karyawan (essPortal)", () => {
     expect(await within(card).findByText("3", {}, T)).toBeInTheDocument();
   });
 
-  it("Pengajuan: ubin cuti/koreksi/lembur; Reimbursement & Form Administrasi 'Segera' bukan tautan", async () => {
+  it("Pengajuan: ubin cuti/koreksi/lembur; fitur yang belum aktif tidak tampil (ESS-D21)", async () => {
     mockPortalBackend();
     renderAt("/absen/pengajuan");
     expect(await screen.findByRole("link", { name: /Cuti & Izin/ }, T)).toHaveAttribute(
@@ -101,15 +102,13 @@ describe.skipIf(!portalOn())("Portal Karyawan (essPortal)", () => {
     for (const label of ["Reimbursement", "Form Administrasi"] as const) {
       const flag = label === "Reimbursement" ? FEATURES.reimbursement : FEATURES.adminRequests;
       if (flag) continue;
-      expect(screen.queryByRole("link", { name: new RegExp(label) })).not.toBeInTheDocument();
-      const tile = screen.getByText(label).closest("[aria-disabled]");
-      expect(tile).not.toBeNull();
-      expect(within(tile as HTMLElement).getByText("Segera")).toBeInTheDocument();
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+      expect(screen.queryByText("Segera")).not.toBeInTheDocument();
     }
     if (FEATURES.selfService) {
       expect(screen.getByRole("link", { name: /Ubah Data/ })).toHaveAttribute(
         "href",
-        "/absen/profil?tab=data",
+        "/absen/profil/data",
       );
     }
   });
@@ -122,7 +121,7 @@ describe.skipIf(!portalOn())("Portal Karyawan (essPortal)", () => {
     const rows = within(list).getAllByRole("link");
     // createdAt: ubah data 21 Okt > cuti 20 Okt > lembur 19 Okt > koreksi 15 Okt.
     expect(rows.map((row) => row.getAttribute("href"))).toEqual([
-      "/absen/profil?tab=requests",
+      "/absen/pengajuan/ubah-data",
       "/absen/cuti",
       "/absen/lembur",
       "/absen/koreksi",
@@ -147,24 +146,39 @@ describe.skipIf(!portalOn())("Portal Karyawan (essPortal)", () => {
     expect(screen.queryByText(/Rp/)).not.toBeInTheDocument();
   });
 
-  it("Profil: identitas & akun + isi Layanan Mandiri tanpa judul halaman web", async () => {
+  it("Profil: identitas + daftar bagian (layar sendiri) + tautan web + Keluar di paling bawah (S-9)", async () => {
     mockPortalBackend();
-    renderAt("/absen/profil");
+    const user = userEvent.setup();
+    const { router } = renderAt("/absen/profil");
     expect(await screen.findByRole("link", { name: /Akun Saya \(versi web\)/ }, T)).toHaveAttribute(
       "href",
       "/profil",
     );
+    expect(screen.getByRole("link", { name: /Data saya/ })).toHaveAttribute(
+      "href",
+      "/absen/profil/data",
+    );
+    expect(screen.getByRole("link", { name: /Dokumen saya/ })).toHaveAttribute(
+      "href",
+      "/absen/profil/documents",
+    );
+    // Riwayat pengajuan tidak lagi di Profil (ESS-D17); tanpa tab.
+    expect(screen.queryByText("Riwayat pengajuan")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.at(-1)).toHaveTextContent("Keluar");
+    await user.click(screen.getByRole("link", { name: /Data saya/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/data"));
     expect(screen.queryByText(/Absensi, cuti, dan slip gaji menyusul/)).not.toBeInTheDocument();
   });
 
   it.skipIf(!FEATURES.selfService)(
-    "/ess?tab=sp (akun tertaut) dialihkan ke /absen/profil?tab=sp",
+    "/ess?tab=sp (akun tertaut) dialihkan ke bagian Surat peringatan /absen/profil/sp",
     async () => {
       mockPortalBackend();
       const { router } = renderAt("/ess?tab=sp");
       await portalNav();
-      expect(router.state.location.pathname).toBe("/absen/profil");
-      expect(router.state.location.search).toBe("?tab=sp");
+      await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/sp"), T);
     },
   );
 

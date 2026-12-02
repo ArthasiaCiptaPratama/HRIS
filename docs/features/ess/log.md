@@ -3,6 +3,20 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+
+### 2026-12-02 — ESS-Rapi R-A (Oatse)
+- **Dikerjakan:** checklist ESS-Rapi › R-A (lanjutan sesi `hris-b1` yang mati karena reboot; isi tree diperiksa lalu
+  diselesaikan). Tambahan sesi ini: `maskAccountNumber` jadi "••••" + 4 terakhir (sebelumnya titik sepanjang nilai asli);
+  `/ess` untuk akun portal langsung ke layar bagian (`PORTAL_OLD_TABS`, tanpa tab → Data saya); label "Akun Saya (versi
+  web)" dipertahankan; test `assets`/`data-changes`/`discipline`/`ess-portal` disesuaikan dengan Profil berbentuk daftar.
+- **Keputusan:** tidak ada baru (ESS-D16–D23 dari pengguna 2026-12-01).
+- **Verifikasi:** typecheck ✔ · `bunx biome ci .` ✔ (1 peringatan lama) · boundaries ✔ · shared 514 ✔ · web 644 ✔
+  (1 skip) · api 1692/1693 — 1 gagal `time-management/require-checkout.test.ts` TM-D26 (bergantung tanggal: hari ini
+  2 Des bentrok dengan hari `${bulan}-02` buatan test; berkas tidak diubah tugas ini). Screenshot Zen headless (bingkai
+  390 px / 1366 px, DB lokal): `QA/2026-12-01-ess-rapi/ra-*` (9 png).
+- **Masalah / catatan:** lokasi "Kantor Pusat Jakarta" di DB lokal berzona Asia/Makassar → Profil menulis "WITA" (S-9,
+  data, bukan kode).
+- **Berikutnya:** pengguna melihat screenshot → commit `feat:` + push develop → R-B.
 ### YYYY-MM-DD — <judul singkat> (<PIC>)
 - **Dikerjakan:** … (rujuk item checklist README)
 - **Keputusan:** ESS-Dn / PAY-Dn baru, ESS-ODn / PAY-ODn terjawab

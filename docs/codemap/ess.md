@@ -51,11 +51,12 @@ Approval: nilai enum `ApprovalSubjectType.REIMBURSEMENT` (skema `approval`). Sto
 | File | Isi |
 |---|---|
 | `apps/web/src/features/ess/portal.ts` | `portalOn()` = `FEATURES.essPortal && tmOn("tmAbsen")` |
-| `apps/web/src/features/ess/pages/ess-entry.tsx` | `EssEntry` (`/ess`): akun `tmAccess.punch` + portal → `/absen/profil{?tab}`; lainnya `EssPage` |
+| `apps/web/src/features/ess/pages/ess-entry.tsx` | `EssEntry` (`/ess`): akun `tmAccess.punch` + portal → layar bagian Profil (`PORTAL_OLD_TABS[?tab]`, bawaan `/absen/profil/data`); lainnya `EssPage` |
 | `apps/web/src/features/ess/pages/portal-home.tsx` | `PortalHomePage` (Beranda): `CompleteDataBanner`, `TodayPanel`, `LeaveBalanceTile`, slip terakhir (`payslip`), `PersonalTasksCard`, `DecisionsCard` |
 | `apps/web/src/features/ess/pages/portal-requests.tsx` | `PortalRequestsPage` (Pengajuan): `DecisionsCard`, ubin Cuti/Koreksi/Lembur/Reimbursement/Form Administrasi/Ubah Data, `MyRequestsCard` |
 | `apps/web/src/features/ess/pages/portal-payslip.tsx` | `PortalPayslipPage` (Slip; E0 = "segera hadir") |
-| `apps/web/src/features/ess/pages/portal-profile.tsx` | `PortalProfilePage` = `MobileProfilePage` + `EssPage embedded` |
+| `apps/web/src/features/ess/pages/portal-profile.tsx` | `PortalProfilePage` (kartu identitas + daftar bagian + tautan web + Keluar, S-9), `PortalProfileSectionPage` (`/absen/profil/:section` → `EssPage embedded only`), `PortalDataChangesPage` (`/absen/pengajuan/ubah-data`, ESS-D17) |
+| `apps/web/src/features/ess/portal.ts` | `portalOn`, `prefersPortal` (ESS-D18: < 768 px / standalone), `PORTAL_OLD_TABS` (tautan `?tab=` lama) |
 | `apps/web/src/features/ess/components/my-requests.tsx` | `MyRequestsCard` "Pengajuan saya": `useMyLeave().requests`, `useCorrections("mine")`, `useOvertimeClaims({scope:"me"})` 30 hari, `useMyDataChanges` → urut `createdAt` turun, 10 teratas |
 | `apps/web/src/features/time-management/components/home-insights.tsx` | + `LeaveBalanceTile` (saldo cuti bersama beranda absen & Beranda portal) |
 | `apps/web/src/features/ess/components/portal-ui.tsx` | `PortalCard`, `PortalTile` (tanpa `to` = "Segera"), `DecisionsCard` (`useTimeQueue`) |

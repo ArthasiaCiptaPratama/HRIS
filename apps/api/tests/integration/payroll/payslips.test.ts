@@ -391,8 +391,8 @@ describe("publish and version lifecycle", () => {
     expect(s?.items).toHaveLength(17);
     expect(s?.takeHomePay).toBe("9876543.21");
     expect(s?.compensationNet).toBe("333333.23");
-    expect(s?.header.npwp).toBe("****2345");
-    expect(s?.header.accountNumber).toBe("****0123");
+    expect(s?.header.npwp).toBe("••••2345");
+    expect(s?.header.accountNumber).toBe("••••0123");
     expect(s?.header).not.toHaveProperty("birthDate");
     expect(s?.missingBirthDate).toBe(false);
     const saRows = await data(
@@ -412,7 +412,7 @@ describe("publish and version lifecycle", () => {
       "123456789012345",
     );
     expect(personalRows.find((s) => s.employeeId === employee)?.header.accountNumber).toBe(
-      "****0123",
+      "••••0123",
     );
     if (!s) throw new Error("Missing slip");
     const edited = await data(
@@ -642,8 +642,8 @@ describe("publish and version lifecycle", () => {
     try {
       expect((await call("GET", `/payslips/${edited.id}/pdf`, hr)).status).toBe(200);
       const header = spy.mock.calls.at(-1)?.[0].header;
-      expect(header?.npwp).not.toContain("****");
-      expect(header?.accountNumber).not.toContain("****");
+      expect(header?.npwp).not.toContain("•");
+      expect(header?.accountNumber).not.toContain("•");
       expect(header?.npwp?.endsWith("2345")).toBe(true);
       expect(header?.accountNumber?.endsWith("0123")).toBe(true);
     } finally {

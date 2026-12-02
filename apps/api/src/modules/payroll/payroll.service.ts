@@ -4,6 +4,7 @@ import {
   computePayslipTotals,
   fromCents,
   importMoneySchema,
+  maskAccountNumber,
   PAYSLIP_COMPONENTS,
   type PayslipEditInput,
   type PayslipImportInput,
@@ -213,7 +214,9 @@ export async function deletePeriod(ctx: RequestContext, id: string) {
 const valuesOf = (s: repo.SlipRow) =>
   Object.fromEntries(s.items.map((i) => [i.componentCode, i.amount.toFixed(2)]));
 const headerOf = (s: repo.SlipRow) => payslipHeaderSchema.parse(s.header);
-const mask = (s: string | null) => (s ? `****${s.slice(-4)}` : null);
+// Samaran seragam dengan Ubah Data (`maskAccountNumber`: "••••" + 4 terakhir, S-7); NPWP berformat
+// dinormalkan ke digit dulu supaya tidak tampil "****.000".
+const mask = (s: string | null) => maskAccountNumber(s ? s.replace(/\D/g, "") || s : s);
 function slipDto(ctx: RequestContext, s: repo.SlipRow, own = false) {
   const header = headerOf(s);
   if (!own && !hasPermission(ctx.actor, "employee.personal.read")) header.npwp = mask(header.npwp);

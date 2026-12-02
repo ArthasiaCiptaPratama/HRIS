@@ -699,6 +699,12 @@ function SlipDialog({
               <TabsTrigger value="history">Riwayat versi</TabsTrigger>
             </TabsList>
             <TabsContent value="detail" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+              {/* S-6: layar admin tersamar tanpa izin baca; PDF serah tetap utuh (PAY-D25) — katakan terang. */}
+              {`${slip.header.npwp ?? ""}${slip.header.accountNumber ?? ""}`.includes("•") ? (
+                <p className="text-muted-foreground mb-3 text-xs">
+                  NPWP & rekening disamarkan di layar ini. PDF untuk karyawan memuat data lengkap.
+                </p>
+              ) : null}
               <SlipDetails slip={slip} cutoffDate={period.cutoffDate} />
             </TabsContent>
             <TabsContent value="history" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
