@@ -12,6 +12,7 @@ import {
   type PayslipPeriodInput,
   payslipPdfPassword,
   REPORT_TOTAL_LABELS,
+  type Role,
   reportMoneySchema,
   type SalaryScheme,
   toCents,
@@ -78,6 +79,14 @@ interface PeriodExtra {
   employeeCount: number | null;
   /** Nama karyawan penerbit, atau email akun bila tak tertaut karyawan (M1). */
   publishedByName: string | null;
+  /** PAY-D37: penerbit terstruktur (nama karyawan bila tertaut, peran, email). */
+  publisher: Publisher | null;
+}
+interface Publisher {
+  employeeId: string | null;
+  employeeName: string | null;
+  role: Role;
+  email: string;
 }
 export const periodDto = (p: repo.PeriodRow) => ({
   id: p.id,
@@ -95,23 +104,31 @@ const adminPeriodDto = (p: repo.PeriodRow, extra: PeriodExtra) => ({ ...periodDt
 const visibleRow = (ctx: RequestContext, companyId: string, employeeId: string) =>
   !isHiddenEmployee(ctx.actor, employeeId) &&
   policy.canEditPayslipRow(ctx.actor, { employeeId, companyId });
-async function publisherNames(accountIds: string[]) {
+async function publishers(accountIds: string[]) {
   const accounts = await getAccountSummaries(accountIds);
   const people = await getEmployeeBriefs(
     [...accounts.values()].flatMap((a) => (a.employeeId ? [a.employeeId] : [])),
   );
-  return new Map(
+  return new Map<string, Publisher>(
     [...accounts.values()].map((a) => [
       a.accountId,
-      (a.employeeId && people.get(a.employeeId)?.fullName) || a.email,
+      {
+        employeeId: a.employeeId,
+        employeeName: (a.employeeId && people.get(a.employeeId)?.fullName) || null,
+        role: a.role,
+        email: a.email,
+      },
     ]),
   );
 }
+/** Nama karyawan penerbit, atau email akun bila tak tertaut karyawan (M1) + bentuk terstruktur (PAY-D37). */
+const publisherFields = (publisher: Publisher | undefined) => ({
+  publishedByName: publisher ? (publisher.employeeName ?? publisher.email) : null,
+  publisher: publisher ?? null,
+});
 async function periodViews(ctx: RequestContext, periods: repo.PeriodRow[], detail = false) {
   const owners = await repo.activeSlipOwners(periods.map((p) => p.id));
-  const names = await publisherNames(
-    periods.flatMap((p) => (p.publishedBy ? [p.publishedBy] : [])),
-  );
+  const names = await publishers(periods.flatMap((p) => (p.publishedBy ? [p.publishedBy] : [])));
   return Promise.all(
     periods.map(async (p) => ({
       p,
@@ -124,7 +141,7 @@ async function periodViews(ctx: RequestContext, periods: repo.PeriodRow[], detai
               visibleRow(ctx, p.companyId, e.id),
             ).length
           : null,
-        publishedByName: p.publishedBy ? (names.get(p.publishedBy) ?? null) : null,
+        ...publisherFields(p.publishedBy ? names.get(p.publishedBy) : undefined),
       },
     })),
   );
@@ -185,7 +202,12 @@ export async function createPeriod(ctx: RequestContext, input: PayslipPeriodInpu
       await audit(ctx, "payroll.period.create", p.id, undefined, tx);
       return p;
     });
-    return adminPeriodDto(row, { slipCount: 0, employeeCount: null, publishedByName: null });
+    return adminPeriodDto(row, {
+      slipCount: 0,
+      employeeCount: null,
+      publishedByName: null,
+      publisher: null,
+    });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
       throw new ConflictError("Periode sudah ada.");

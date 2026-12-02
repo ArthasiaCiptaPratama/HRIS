@@ -164,7 +164,8 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
   it("rekening tersamar; bagian menunggu tanpa tombol; ajukan kontak darurat", async () => {
     const calls = mockFetch(me("EMPLOYEE", false, "e1"));
     renderAt("/ess");
-    expect(await screen.findByText("••••2233")).toBeInTheDocument();
+    // Muat dingin halaman /ess (lazy + kalender) bisa > 5 detik saat beberapa berkas test berjalan bersamaan.
+    expect(await screen.findByText("••••2233", {}, { timeout: 15000 })).toBeInTheDocument();
     const personal = screen
       .getByRole("heading", { name: /Data pribadi/ })
       .closest("section") as HTMLElement;

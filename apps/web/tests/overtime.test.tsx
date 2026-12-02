@@ -2,7 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES, tmOn } from "@/app/feature-flags";
+import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
+
+// Kartu jam lengkap (istirahat, pulang darurat, lembur hari libur) ada di tab Absen; Beranda portal ringkas (ESS-D16).
+const ABSEN_TAB = portalOn() ? "/absen/kehadiran" : "/absen";
 
 vi.mock("@/lib/supabase", async () => ({
   supabase: (await import("./supabase-mock")).supabaseMock,
@@ -351,7 +355,7 @@ describe.skipIf(!FEATURES.timeManagement)("Absen HP — istirahat (TM-D7)", () =
 
   it("lokasi wajib istirahat: Mulai → sedang istirahat → selesai menampilkan jam istirahat", async () => {
     mockToday(today("NONE", [punch("IN", "2026-10-20T23:00:00.000Z")]));
-    const first = renderAt("/absen");
+    const first = renderAt(ABSEN_TAB);
     // Muat pertama rute lazy /absen bisa > 1 dtk saat suite paralel (pola repo: 15 dtk).
     expect(
       await screen.findByRole("button", { name: /Mulai istirahat/ }, { timeout: 15_000 }),
@@ -364,7 +368,7 @@ describe.skipIf(!FEATURES.timeManagement)("Absen HP — istirahat (TM-D7)", () =
         punch("BREAK_START", "2026-10-21T03:00:00.000Z"),
       ]),
     );
-    const second = renderAt("/absen");
+    const second = renderAt(ABSEN_TAB);
     expect(
       await screen.findByRole("button", { name: /Selesai istirahat \(mulai 11\.00\)/ }),
     ).toBeInTheDocument();
@@ -377,13 +381,13 @@ describe.skipIf(!FEATURES.timeManagement)("Absen HP — istirahat (TM-D7)", () =
         punch("BREAK_END", "2026-10-21T04:00:00.000Z"),
       ]),
     );
-    renderAt("/absen");
+    renderAt(ABSEN_TAB);
     expect(await screen.findByText(/Istirahat 11\.00–12\.00/)).toBeInTheDocument();
   });
 
   it("lokasi tanpa kewajiban: tidak ada tombol istirahat", async () => {
     mockToday(today("NOT_REQUIRED", [punch("IN", "2026-10-20T23:00:00.000Z")]));
-    renderAt("/absen");
+    renderAt(ABSEN_TAB);
     await screen.findByText("Rina");
     expect(screen.queryByRole("button", { name: /istirahat/i })).not.toBeInTheDocument();
   });

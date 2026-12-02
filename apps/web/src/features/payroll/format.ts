@@ -19,6 +19,17 @@ export function sumMoney(values: readonly string[]): string {
   return `${negative ? "-" : ""}${abs.slice(0, -2)}.${abs.slice(-2)}`;
 }
 
+/** Nominal dibagi n (mis. rata-rata), dibulatkan ke rupiah utuh terdekat, tanpa float. */
+export function divideMoney(value: string, n: number): string {
+  const cents = BigInt(sumMoney([value]).replace(".", ""));
+  const d = BigInt(n);
+  const negative = cents < 0n;
+  const abs = negative ? -cents : cents;
+  const q = ((abs * 2n + d * 100n) / (d * 200n)) * 100n;
+  const text = q.toString().padStart(3, "0");
+  return `${negative && q > 0n ? "-" : ""}${text.slice(0, -2)}.${text.slice(-2)}`;
+}
+
 /** "2026-09-01" → "September 2026" (nama bulan tetap Indonesia, tanpa zona waktu). */
 export function formatMonth(value: string): string {
   const [year, month] = value.split("-");
@@ -42,4 +53,21 @@ export function formatTemplateMoney(value: string, rp = false): string {
   const body = `${rupiah.format(BigInt(whole || "0"))}${cents === "00" ? "" : `,${cents}`}`;
   const text = rp ? `Rp ${body}` : body;
   return negative ? `(${text})` : text;
+}
+
+const JAKARTA_TIME = new Intl.DateTimeFormat("id-ID", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Jakarta",
+});
+/** "01 Des 2026 · 10.35 WIB" (PROMPT §7: zona Asia/Jakarta). */
+export function formatDateTimeWib(iso: string): string {
+  const d = new Date(iso);
+  const day = new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(d);
+  return `${day} · ${JAKARTA_TIME.format(d)} WIB`;
 }

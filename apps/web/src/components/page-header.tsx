@@ -11,11 +11,17 @@ export function PageHeader({
   description,
   actions,
   eyebrow,
+  leading,
+  breadcrumb = true,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   eyebrow?: ReactNode;
+  /** Di kiri judul, mis. tombol kembali halaman detail. */
+  leading?: ReactNode;
+  /** false = tanpa breadcrumb (halaman detail yang punya tombol kembali sendiri — satu cara kembali saja). */
+  breadcrumb?: boolean;
 }) {
   const me = useMe().data as Me;
   const { pathname } = useLocation();
@@ -24,7 +30,7 @@ export function PageHeader({
   return (
     <header className="animate-fade-up mb-6 flex flex-col gap-4 md:mb-8 md:flex-row md:items-end md:justify-between">
       <div className="min-w-0 space-y-1.5">
-        {trail ? (
+        {breadcrumb && trail ? (
           <nav
             aria-label="Breadcrumb"
             className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs"
@@ -50,9 +56,18 @@ export function PageHeader({
           </nav>
         ) : null}
         {eyebrow}
-        <h1 className="text-2xl font-semibold tracking-tight text-balance md:text-[1.75rem]">
-          {title}
-        </h1>
+        {leading ? (
+          <div className="flex items-center gap-3">
+            {leading}
+            <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-balance md:text-[1.75rem]">
+              {title}
+            </h1>
+          </div>
+        ) : (
+          <h1 className="text-2xl font-semibold tracking-tight text-balance md:text-[1.75rem]">
+            {title}
+          </h1>
+        )}
         {description ? (
           <p className="text-muted-foreground max-w-[65ch] text-sm leading-relaxed">
             {description}

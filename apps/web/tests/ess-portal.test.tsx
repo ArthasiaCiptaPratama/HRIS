@@ -68,24 +68,36 @@ describe.skipIf(!portalOn())("Portal Karyawan (essPortal)", () => {
     }
   });
 
-  it("Beranda: kartu absen hari ini + saldo cuti; tanpa kartu keputusan untuk karyawan biasa", async () => {
+  it("Beranda (ESS-D16): sapaan, status hari ini, saldo cuti; tanpa banner & tanpa Perlu tindakan bila kosong", async () => {
     mockPortalBackend();
     renderAt("/absen");
-    expect(await screen.findByText("Rina", {}, T)).toBeInTheDocument();
+    expect(await screen.findByText(/^Selamat \w+, Rina$/, {}, T)).toBeInTheDocument();
+    // Hari OFF: tidak ada tombol absen di Beranda; lembur hari libur lewat tab Absen.
+    expect(screen.getByText("Hari ini jadwal Anda libur.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Buka Absen" })).toHaveAttribute(
+      "href",
+      "/absen/kehadiran",
+    );
+    expect(screen.queryByRole("button", { name: /Absen datang/ })).not.toBeInTheDocument();
     const leave = await screen.findByRole("link", { name: "Saldo cuti" }, T);
     expect(leave).toHaveAttribute("href", "/absen/cuti");
     await waitFor(() => expect(leave).toHaveTextContent("Saldo cuti 20269hari"));
-    expect(screen.queryByText("Perlu keputusan Anda")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: /^Perlu tindakan/ })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/Belum Clock In/)).not.toBeInTheDocument();
     // E1 belum aktif: kartu slip terakhir tidak tampil.
     if (!FEATURES.payslip) expect(screen.queryByText("Slip terakhir")).not.toBeInTheDocument();
   });
 
-  it("Beranda: atasan/HR melihat 'Perlu keputusan Anda' dengan jumlah antrean", async () => {
+  it("Beranda: atasan/HR melihat antrean keputusan sebagai baris berjumlah di 'Perlu tindakan'", async () => {
     mockPortalBackend({ role: "MANAGER", queueTotal: 3 });
     renderAt("/absen");
-    const card = await screen.findByRole("link", { name: /Perlu keputusan Anda/ }, T);
-    expect(card).toHaveAttribute("href", "/absen/approval");
-    expect(await within(card).findByText("3", {}, T)).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "Perlu tindakan (1)" }, T);
+    expect(within(card).getByRole("link", { name: /3 keputusan menunggu Anda/ })).toHaveAttribute(
+      "href",
+      "/absen/approval",
+    );
   });
 
   it("Pengajuan: ubin cuti/koreksi/lembur; fitur yang belum aktif tidak tampil (ESS-D21)", async () => {
