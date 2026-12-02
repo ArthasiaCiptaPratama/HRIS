@@ -117,6 +117,8 @@ function PeriodContent({ id }: { id: string }) {
       const result = mapped.issues.length
         ? {
             issues: mapped.issues,
+            warnings: [],
+            revisionReasonRequired: false,
             summary: { new: 0, changed: 0, unchanged: 0, skipped: 0 },
             changes: [],
           }
@@ -130,11 +132,14 @@ function PeriodContent({ id }: { id: string }) {
   };
   const save = async () => {
     const published = p?.status === "PUBLISHED";
-    if (!upload || upload.result.issues.length || (published && reason.trim().length < 5)) return;
+    if (!upload || upload.result.issues.length) return;
+    const reasonRequired = published && upload.result.revisionReasonRequired;
+    const trimmedReason = reason.trim();
+    if (reasonRequired && (trimmedReason.length < 5 || trimmedReason.length > 300)) return;
     try {
       const result = await commit.mutateAsync({
         id,
-        body: { ...upload.input, ...(published ? { revisionReason: reason.trim() } : {}) },
+        body: { ...upload.input, ...(trimmedReason ? { revisionReason: trimmedReason } : {}) },
       });
       if (result.issues.length) {
         setUpload({ ...upload, result });
@@ -318,6 +323,9 @@ function PeriodContent({ id }: { id: string }) {
           <Button variant="outline" disabled={downloading || busy} onClick={downloadTemplate}>
             <Download /> Tabel massal
           </Button>
+          <p className="text-muted-foreground text-xs">
+            Tabel massal atau laporan payroll finance (.xlsx)
+          </p>
         </div>
       ) : null}
       <div className="space-y-4">
@@ -337,7 +345,7 @@ function PeriodContent({ id }: { id: string }) {
             <EmptyState
               icon={FileSpreadsheet}
               title="Belum ada slip"
-              description="Isi tabel massal di Excel, lalu unggah kembali."
+              description="Tabel massal atau laporan payroll finance (.xlsx)"
               action={
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button disabled={downloading || busy} onClick={downloadTemplate}>

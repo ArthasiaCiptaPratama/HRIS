@@ -2,7 +2,7 @@ import { PAYSLIP_BENEFIT_NOTE } from "@hris/shared";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { formatMoney, formatTemplateMoney } from "@/features/payroll/format";
-import { ImportPreview } from "@/features/payroll/import-preview";
+import { groupWarnings, ImportPreview } from "@/features/payroll/import-preview";
 import type { Payslip } from "@/features/payroll/schemas";
 import { SlipDetails } from "@/features/payroll/slip-details";
 
@@ -11,6 +11,7 @@ const slip: Payslip = {
   periodId: "00000000-0000-4000-8000-000000000002",
   employeeId: "00000000-0000-4000-8000-000000000003",
   version: 1,
+  salaryScheme: "GROSS",
   header: {
     employeeNumber: "001",
     fullName: "Ani Uji",
@@ -23,7 +24,12 @@ const slip: Payslip = {
     bankName: "Bank Uji",
     accountNumber: "••••0002",
   },
-  items: [{ componentCode: "BASIC_SALARY", group: "EARNING", amount: "1500000.00" }],
+  // Benefits & Kompensasi berisi supaya kedua bagian tampil (bagian kosong disembunyikan, PAY-D32).
+  items: [
+    { componentCode: "BASIC_SALARY", group: "EARNING", amount: "1500000.00" },
+    { componentCode: "BPJS_JKM_COMPANY", group: "BENEFIT", amount: "100000.00" },
+    { componentCode: "ATTENDANCE_DEDUCTION", group: "COMPENSATION", amount: "1000.25" },
+  ],
   totalEarnings: "1500000.00",
   totalDeductions: "100000.50",
   takeHomePay: "1399999.50",
@@ -49,6 +55,8 @@ describe("pratinjau impor", () => {
     render(
       <ImportPreview
         result={{
+          warnings: [],
+          revisionReasonRequired: false,
           summary,
           changes: [],
           issues: [{ sheet: "Slip", row: 2, column: "Gaji Pokok", message: "Angka tidak valid" }],
@@ -72,7 +80,7 @@ describe("pratinjau impor", () => {
   });
   it("mewajibkan alasan revisi untuk periode Terbit", () => {
     const props = {
-      result: { summary, issues: [], changes },
+      result: { summary, warnings: [], revisionReasonRequired: true, issues: [], changes },
       published: true,
       reason: "",
       onReasonChange: vi.fn(),
@@ -93,11 +101,56 @@ describe("pratinjau impor", () => {
     expect(table).toHaveTextContent("Rp 1.000.000");
     expect(table).toHaveTextContent("Rp 1.250.000");
   });
+  it.each([false, true])(
+    "peringatan tidak memblok simpan; alasan opsional saat terbit=%s",
+    (published) => {
+      const save = vi.fn();
+      render(
+        <ImportPreview
+          result={{
+            summary,
+            issues: [],
+            changes,
+            revisionReasonRequired: false,
+            warnings: [{ sheet: "Laporan", row: 5, column: "THP", message: "Selisih pembulatan" }],
+          }}
+          published={published}
+          reason=""
+          onReasonChange={vi.fn()}
+          pending={false}
+          onSave={save}
+          onCancel={vi.fn()}
+        />,
+      );
+      const table = screen.getByRole("list", { name: "Peringatan impor" });
+      expect(table).toHaveTextContent("Laporan payroll");
+      expect(table).toHaveTextContent("5");
+      expect(table).toHaveTextContent("THP");
+      expect(table).toHaveTextContent("Selisih pembulatan");
+      expect(screen.queryByRole("table", { name: "Masalah impor" })).not.toBeInTheDocument();
+      if (published) {
+        expect(screen.getByLabelText("Alasan revisi")).not.toBeRequired();
+        expect(
+          screen.getByText(
+            "Keterangan Perubahan di file dipakai sebagai alasan revisi per karyawan.",
+          ),
+        ).toBeInTheDocument();
+      }
+      fireEvent.click(screen.getByRole("button", { name: published ? "Simpan revisi" : "Simpan" }));
+      expect(save).toHaveBeenCalledOnce();
+    },
+  );
   it("draf tanpa masalah dapat disimpan tanpa alasan", () => {
     const save = vi.fn();
     render(
       <ImportPreview
-        result={{ summary: { ...summary, skipped: 131 }, issues: [], changes }}
+        result={{
+          summary: { ...summary, skipped: 131 },
+          warnings: [],
+          revisionReasonRequired: false,
+          issues: [],
+          changes,
+        }}
         published={false}
         reason=""
         onReasonChange={vi.fn()}
@@ -112,11 +165,62 @@ describe("pratinjau impor", () => {
     expect(screen.queryByLabelText("Alasan revisi")).not.toBeInTheDocument();
   });
 });
+describe("peringatan digabung per jenis", () => {
+  it("satu baris per jenis + jumlah baris; rincian bermasking dalam kurung tidak memecah grup", () => {
+    const acct = (row: number, msg: string) => ({
+      sheet: "Laporan" as const,
+      row,
+      column: "Nomor Rekening",
+      message: msg,
+    });
+    const warnings = [
+      acct(5, "Rekening belum ada di sistem; slip tanpa nomor rekening."),
+      acct(6, "Rekening belum ada di sistem; slip tanpa nomor rekening."),
+      acct(
+        7,
+        "Berbeda dengan rekening di sistem (sistem ••••0001, file ••••0002); slip memakai rekening sistem.",
+      ),
+      acct(
+        8,
+        "Berbeda dengan rekening di sistem (sistem ••••0003, file ••••0004); slip memakai rekening sistem.",
+      ),
+      ...["Upah Gross", "Upah Nett", "THP"].map((column) => ({
+        sheet: "Laporan" as const,
+        row: 9,
+        column,
+        message: "Selisih pembulatan ke sen (≤ Rp1); slip memakai hasil hitung ulang.",
+      })),
+    ];
+    expect(groupWarnings(warnings).map((g) => [g.title, g.rows, g.items.length])).toEqual([
+      ["Rekening belum ada di sistem; slip tanpa nomor rekening.", 2, 2],
+      ["Berbeda dengan rekening di sistem; slip memakai rekening sistem.", 2, 2],
+      ["Selisih pembulatan ke sen; slip memakai hasil hitung ulang.", 1, 3],
+    ]);
+    render(
+      <ImportPreview
+        result={{ summary, issues: [], changes, revisionReasonRequired: false, warnings }}
+        published={false}
+        reason=""
+        onReasonChange={vi.fn()}
+        pending={false}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const list = screen.getByRole("list", { name: "Peringatan impor" });
+    expect(list.querySelectorAll(":scope > li")).toHaveLength(3);
+    expect(screen.getAllByText("Lihat daftar")).toHaveLength(3);
+    expect(screen.getAllByText("2 baris")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Simpan" })).toBeEnabled();
+  });
+});
 describe("pratinjau tanpa perubahan", () => {
   it("Simpan nonaktif dengan alasan", () => {
     render(
       <ImportPreview
         result={{
+          warnings: [],
+          revisionReasonRequired: false,
           summary: { new: 0, changed: 0, unchanged: 3, skipped: 0 },
           issues: [],
           changes: [],

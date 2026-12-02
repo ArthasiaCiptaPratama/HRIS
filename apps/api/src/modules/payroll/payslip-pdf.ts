@@ -1,6 +1,12 @@
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "@cantoo/pdf-lib";
 import type { z } from "@hono/zod-openapi";
-import { COMPENSATION_COMPONENTS, PAYSLIP_BENEFIT_NOTE, PAYSLIP_COMPONENTS } from "@hris/shared";
+import {
+  COMPENSATION_COMPONENTS,
+  PAYSLIP_BENEFIT_NOTE,
+  PAYSLIP_COMPONENTS,
+  payslipVisibleSections,
+  SALARY_SCHEME_NETT_NOTE,
+} from "@hris/shared";
 import { BRAND_LOGO_PNG_BASE64 } from "../../core/brand-logo.ts";
 import type { mySlipSchema } from "./payroll.schema.ts";
 
@@ -254,6 +260,10 @@ export async function buildPayslipPdf(slip: PdfInput, userPassword: string): Pro
     align: "right",
   });
 
+  // Baris 22 (PAY-D33): catatan kecil skema Nett di bawah kotak Deduction; Gross tanpa catatan.
+  if (slip.salaryScheme === "NETT")
+    cell({ from: "F", to: "H", row: 22, text: SALARY_SCHEME_NETT_NOTE, italic: true, size: pt(9) });
+
   // Baris 23: TAKE HOME PAY di bawah kolom Deduction; nilai H23 berlatar kuning.
   fill("H", "H", 23, 23, YELLOW);
   cell({
@@ -279,23 +289,40 @@ export async function buildPayslipPdf(slip: PdfInput, userPassword: string): Pro
     cell({ from: "B", to: "D", row, text: title, bold: true });
     hline("B", "D", rowTop(row + 1));
   };
-  section("Benefits *", 26);
-  PAYSLIP_COMPONENTS.filter((c) => c.group === "BENEFIT").forEach((c, i) => {
-    cell({ from: "B", to: "C", row: 27 + i, text: c.label, size: pt(11) });
-    cell({ from: "D", row: 27 + i, text: amount(c.code), size: pt(11), align: "center" });
-  });
-  cell({ from: "B", to: "H", row: 34, text: PAYSLIP_BENEFIT_NOTE, italic: true, size: pt(9) });
+  // PAY-D32: bagian Benefits / Kompensasi tidak dicetak bila semua komponennya nol (mis. laporan payroll finance
+  // tidak memuatnya); bila Benefits disembunyikan, Kompensasi naik ke baris 26.
+  const visible = payslipVisibleSections(slip.items);
+  const benefits = PAYSLIP_COMPONENTS.filter((c) => c.group === "BENEFIT");
+  const showBenefits = visible.benefits;
+  if (showBenefits) {
+    section("Benefits *", 26);
+    benefits.forEach((c, i) => {
+      cell({ from: "B", to: "C", row: 27 + i, text: c.label, size: pt(11) });
+      cell({ from: "D", row: 27 + i, text: amount(c.code), size: pt(11), align: "center" });
+    });
+    cell({ from: "B", to: "H", row: 34, text: PAYSLIP_BENEFIT_NOTE, italic: true, size: pt(9) });
+  }
+  if (!visible.compensation) return encrypt(doc, userPassword);
 
   // Tambahan di luar template (PAY-D6): Kompensasi dengan gaya bagian Benefits + info pendukung tanpa rupiah.
-  section("Kompensasi", 36);
+  const k = showBenefits ? 36 : 26;
+  section("Kompensasi", k);
   COMPENSATION_COMPONENTS.forEach((c, i) => {
-    cell({ from: "B", to: "C", row: 37 + i, text: c.label, size: pt(11) });
-    cell({ from: "D", row: 37 + i, text: amount(c.code), size: pt(11), align: "center" });
+    cell({ from: "B", to: "C", row: k + 1 + i, text: c.label, size: pt(11) });
+    cell({ from: "D", row: k + 1 + i, text: amount(c.code), size: pt(11), align: "center" });
   });
-  cell({ from: "B", to: "C", row: 42, text: "Total bersih Kompensasi", bold: true, size: pt(11) });
+  const total = k + 1 + COMPENSATION_COMPONENTS.length;
+  cell({
+    from: "B",
+    to: "C",
+    row: total,
+    text: "Total bersih Kompensasi",
+    bold: true,
+    size: pt(11),
+  });
   cell({
     from: "D",
-    row: 42,
+    row: total,
     text: formatPayslipMoney(slip.compensationNet, true),
     bold: true,
     size: pt(11),
@@ -304,12 +331,16 @@ export async function buildPayslipPdf(slip: PdfInput, userPassword: string): Pro
   cell({
     from: "B",
     to: "H",
-    row: 43,
+    row: total + 1,
     text: `${slip.overtimeHours.toLocaleString("id-ID")} jam lembur disetujui · ${slip.alphaDays} hari tidak hadir (Alpha) pada periode ini. Kompensasi tidak termasuk take home pay.`,
     italic: true,
     size: pt(9),
   });
 
+  return encrypt(doc, userPassword);
+}
+
+async function encrypt(doc: PDFDocument, userPassword: string) {
   await doc.encrypt({
     userPassword,
     ownerPassword: crypto.randomUUID(),

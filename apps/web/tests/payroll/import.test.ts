@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import type { ParsedWorkbook } from "@/features/employee/import/parse-file";
 import { mapPayslipWorkbook } from "@/features/payroll/import";
 
+import { reportWorkbook } from "./report-fixture";
+
 const workbook = (): ParsedWorkbook => ({
   fileName: "slip.xlsx",
   sha256: "",
@@ -33,6 +35,8 @@ describe("pemetaan tabel massal slip", () => {
   it("mempertahankan NIP, baris Excel, kode komponen, dan sel kosong", () => {
     const mapped = mapPayslipWorkbook(workbook());
     expect(mapped.issues).toEqual([]);
+    expect(mapped.input.format).toBe("TEMPLATE");
+    expect(Object.keys(mapped.input.slip[0]?.values ?? {})).toHaveLength(14);
     expect(mapped.input.slip.map((r) => [r.employeeNumber, r.rowNumber])).toEqual([
       ["001", 2],
       ["002", 4],
@@ -67,5 +71,159 @@ describe("pemetaan tabel massal slip", () => {
     const result = mapPayslipWorkbook(book);
     expect(result.issues).toContainEqual(expect.objectContaining({ row: 5, column: "NIP" }));
     expect(result.issues).toContainEqual(expect.objectContaining({ row: 5, column: "Gaji Pokok" }));
+  });
+});
+
+describe("pemetaan laporan payroll finance", () => {
+  it("membaca header gabungan, angka mentah, rekening, Nett dan berhenti di GRAND TOTAL", () => {
+    const { input, issues } = mapPayslipWorkbook(reportWorkbook());
+    expect(issues).toEqual([]);
+    expect(input.format).toBe("PAYROLL_REPORT");
+    expect(input.compensation).toEqual([]);
+    expect(input.slip).toHaveLength(2);
+    expect(input.slip[0]).toEqual({
+      rowNumber: 5,
+      employeeNumber: "9901.TST.001",
+      values: {
+        BASIC_SALARY: 1234.56789,
+        FIXED_ALLOWANCE_MEAL_TRANSPORT: 20,
+        FIXED_ALLOWANCE_FUNCTIONAL: 30,
+        ARREARS: 40,
+        BPJS_HEALTH_EMPLOYEE: 1,
+        BPJS_JHT_EMPLOYEE: 2,
+        BPJS_PENSION_EMPLOYEE: 3,
+        PPH21: 4,
+        EMPLOYEE_LOAN: 5,
+      },
+      report: {
+        gross: 1324.56789,
+        nett: 1314.56789,
+        thp: 1309.56789,
+        scheme: "GROSS",
+        accountNumber: "1234567890123456",
+        changeNote: "Koreksi komponen",
+      },
+    });
+    expect(input.slip[1]).toMatchObject({
+      rowNumber: 6,
+      values: {
+        BPJS_HEALTH_EMPLOYEE: null,
+        BPJS_JHT_EMPLOYEE: null,
+        BPJS_PENSION_EMPLOYEE: null,
+        PPH21: null,
+      },
+      report: { scheme: "NETT", accountNumber: "0012345678901234", changeNote: null },
+    });
+  });
+  it("tidak bergantung pada urutan kolom", () => {
+    const book = reportWorkbook();
+    const sheet = book.sheets[0];
+    if (!sheet) throw new Error("fixture");
+    sheet.grid = sheet.grid.map((row, index) =>
+      index >= 7 ? row : Array.from({ length: 24 }, (_, i) => row[23 - i] ?? null),
+    );
+    expect(mapPayslipWorkbook(book)).toEqual(mapPayslipWorkbook(reportWorkbook()));
+  });
+  it.each([
+    [2, "NIP"],
+    [4, "GP"],
+    [8, "Upah Gross"],
+    [13, "Upah Nett"],
+    [15, "THP"],
+    [19, "Keterangan Gaji"],
+  ] as const)("melaporkan kolom wajib %s hilang", (index, column) => {
+    const book = reportWorkbook();
+    const grid = book.sheets[0]?.grid;
+    const top = grid?.[2];
+    const sub = grid?.[3];
+    if (!top || !sub) throw new Error("fixture");
+    // NIP tetap ada di header untuk mendeteksi laporan, tetapi subjudul menggantikannya.
+    if (index === 2) sub[index] = "Tidak dikenal";
+    else {
+      top[index] = null;
+      if (index === 4) sub[index] = null;
+    }
+    expect(mapPayslipWorkbook(book).issues).toContainEqual({
+      sheet: "Laporan",
+      row: 3,
+      column,
+      message: "Kolom wajib tidak ditemukan.",
+    });
+  });
+  it("memakai alias kolom, nilai null untuk komponen absen, dan rekening di luar safe integer", () => {
+    const book = reportWorkbook();
+    const top = book.sheets[0]?.grid[2];
+    const sub = book.sheets[0]?.grid[3];
+    const row = book.sheets[0]?.grid[4];
+    if (!top || !sub || !row) throw new Error("fixture");
+    sub[4] = "Gaji Pokok";
+    sub[5] = "Makan & Transport";
+    top[10] = "BPJS Ketenagakerjaan JHT 2%";
+    top[11] = "BPJSTK Pensiun 1%";
+    top[12] = "PPh21";
+    top[13] = "Upah Net";
+    top[15] = "Take Home Pay";
+    top[17] = "No. Rekening";
+    top[7] = null;
+    row[17] = 10000000000000000;
+    row[19] = "  Net  ";
+    row[21] = "   ";
+    const { input, issues } = mapPayslipWorkbook(book);
+    expect(issues).toEqual([]);
+    expect(input.slip[0]).toMatchObject({
+      values: {
+        BASIC_SALARY: 1234.56789,
+        ARREARS: null,
+        PPH21: 4,
+        BPJS_JHT_EMPLOYEE: 2,
+        BPJS_PENSION_EMPLOYEE: 3,
+      },
+      report: { scheme: "NETT", accountNumber: String(row[17]), changeNote: null },
+    });
+    row[17] = " 0012345678901234 ";
+    row[19] = "Tidak dikenal";
+    expect(mapPayslipWorkbook(book).input.slip[0]?.report).toMatchObject({
+      accountNumber: " 0012345678901234 ",
+      scheme: null,
+    });
+  });
+  it("mencari header hingga baris 15 dan mempertahankan perilaku file tidak dikenal", () => {
+    const book = reportWorkbook();
+    const sheet = book.sheets[0];
+    if (!sheet) throw new Error("fixture");
+    sheet.grid.unshift(...Array.from({ length: 12 }, () => []));
+    expect(mapPayslipWorkbook(book).input.slip[0]?.rowNumber).toBe(17);
+    sheet.grid.unshift([]);
+    expect(mapPayslipWorkbook(book).issues).toContainEqual({
+      sheet: "Slip",
+      row: 1,
+      column: "Sheet",
+      message: "Sheet wajib tidak ditemukan.",
+    });
+  });
+  it("menandai tipe angka tidak valid dan NIP panjang; teks angka diteruskan ke API", () => {
+    const book = reportWorkbook();
+    const row = book.sheets[0]?.grid[4];
+    if (!row) throw new Error("fixture");
+    row[4] = true;
+    row[8] = new Date("2026-01-01");
+    row[12] = "#REF!";
+    const mapped = mapPayslipWorkbook(book);
+    expect(mapped.issues).toEqual(
+      expect.arrayContaining([
+        { sheet: "Laporan", row: 5, column: "GP", message: "Sel harus berisi angka atau kosong." },
+        {
+          sheet: "Laporan",
+          row: 5,
+          column: "Upah Gross",
+          message: "Sel harus berisi angka atau kosong.",
+        },
+      ]),
+    );
+    expect(mapped.input.slip[0]?.values.PPH21).toBe("#REF!");
+    row[2] = "x".repeat(51);
+    expect(mapPayslipWorkbook(book).issues).toContainEqual(
+      expect.objectContaining({ row: 5, column: "NIP" }),
+    );
   });
 });

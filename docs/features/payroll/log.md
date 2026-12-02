@@ -11,6 +11,24 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-02 — E1d impor laporan payroll finance (Oatse)
+- **Pemicu:** tugas supervisor-23; rencana + Q1–Q3 disetujui pengguna (KUTIPAN PENGGUNA 2026-12-02 10:0x WIB).
+- **Dikerjakan:** shared (Rapel `ARREARS`, Pinjaman Karyawan `EMPLOYEE_LOAN`, kasbon keluar dari Kompensasi,
+  `SALARY_SCHEMES`, `reportMoneySchema`, `checkReportTotals`, `payslipVisibleSections`, format impor
+  `PAYROLL_REPORT`); migrasi `20261202030253_payroll_e1d_salary_scheme` (`payslips.salary_scheme`); API pratinjau/commit
+  laporan (masalah tanpa angka, `warnings`, `revisionReasonRequired`, Keterangan Perubahan = alasan revisi per slip,
+  rekening dibandingkan ber-masking); PDF + `slip-details` sembunyikan bagian kosong + catatan Nett; web unggah deteksi
+  format (Codex sol-medium, fixture sintetis).
+- **Keputusan:** PAY-D30–D35.
+- **Verifikasi:** lihat laporan commit. File asli finance hanya dibaca lokal untuk struktur (tidak disalin ke repo/test/log).
+- **Tambahan:** peringatan pratinjau digabung per jenis (`groupWarnings`, keputusan pengguna 10:3x). File asli dicoba di
+  localhost (pratinjau 58 baru, 0 masalah) dengan 58 karyawan uji lokal (hanya NIP/nama/jabatan; skrip di scratchpad,
+  penanda departemen "[UJI E1d] Impor Payroll"). Screenshot data sintetis: `QA/2026-12-02-payroll-e1d/` (periode uji
+  lokal Juni 2026). Catatan: 3 slip sintetis sempat tersimpan di periode lokal Januari 2027 yang dipakai pengguna;
+  dihapus dari DB lokal atas KUTIPAN PENGGUNA 10:4x WIB "Hapus 3 slip palsu" (3 slip + itemnya, SQL tepat sasaran,
+  db:which = localhost; slip periode 61 → 58, slip pengguna tidak disentuh).
+- **Berikutnya:** screenshot data uji sintetis → OK pengguna → commit develop (tidak ke rilis).
+
 ### 2026-12-01 — E1c tab Slip di portal karyawan (Oatse)
 - **Dikerjakan:** `features/ess/pages/portal-payslip.tsx` (tab Slip: slip terbaru + THP + [Lihat rincian] [PDF], periode
   lama sebagai daftar, kosong = satu kalimat), `portal-payslip-detail.tsx` (rute `/absen/slip/:periodId`, layar penuh di

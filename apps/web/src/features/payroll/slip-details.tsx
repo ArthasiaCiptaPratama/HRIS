@@ -1,4 +1,10 @@
-import { COMPENSATION_COMPONENTS, PAYSLIP_BENEFIT_NOTE, PAYSLIP_COMPONENTS } from "@hris/shared";
+import {
+  COMPENSATION_COMPONENTS,
+  PAYSLIP_BENEFIT_NOTE,
+  PAYSLIP_COMPONENTS,
+  payslipVisibleSections,
+  SALARY_SCHEME_NETT_NOTE,
+} from "@hris/shared";
 import type { ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
 import { cn } from "@/lib/utils";
@@ -8,7 +14,8 @@ import type { Payslip } from "./schemas";
 // Tampilan = template `Template_Kosong_Slip_Gaji.xlsx` (PAY-D3/D8), sama dengan PDF (`payslip-pdf.ts`):
 // logo + CONFIDENTIAL, kepala dua kolom bergaris bawah, kotak Earnings | Deduction bergaris tebal dengan kepala &
 // total abu-abu, TAKE HOME PAY kuning di bawah Deduction, Benefits *, catatan; Kompensasi = bagian tambahan bergaya
-// Benefits. Di layar sempit satu kolom dengan urutan yang sama.
+// Benefits. Di layar sempit satu kolom dengan urutan yang sama. Benefits/Kompensasi disembunyikan bila semuanya nol
+// (PAY-D32); slip Nett diberi catatan kecil di bawah Deduction (PAY-D33).
 const GRAY = "bg-[#d9d9d9] text-black";
 const BOX = "border-2 border-foreground";
 
@@ -37,6 +44,7 @@ export function SlipDetails({
   const earnings = PAYSLIP_COMPONENTS.filter((c) => c.group === "EARNING");
   const deductions = PAYSLIP_COMPONENTS.filter((c) => c.group === "DEDUCTION");
   const benefits = PAYSLIP_COMPONENTS.filter((c) => c.group === "BENEFIT");
+  const visible = payslipVisibleSections(slip.items);
   return (
     <article className="space-y-5 text-[13px]">
       <div className="flex items-start justify-between gap-4">
@@ -97,6 +105,11 @@ export function SlipDetails({
             <span className="tabular-nums">{formatTemplateMoney(slip.totalDeductions, true)}</span>
           </p>
         </section>
+        {slip.salaryScheme === "NETT" ? (
+          <p className="text-muted-foreground -mt-2 text-xs italic md:col-start-2">
+            {SALARY_SCHEME_NETT_NOTE}
+          </p>
+        ) : null}
         <p className="flex items-center justify-end gap-3 font-bold md:col-start-2">
           <span>TAKE HOME PAY</span>
           <span className="min-w-36 bg-[#fff200] px-1.5 py-0.5 text-right text-black tabular-nums">
@@ -104,44 +117,52 @@ export function SlipDetails({
           </span>
         </p>
       </div>
-      {/* B:D = setengah kiri: Benefits *, catatan, lalu Kompensasi (tambahan PAY-D6). */}
-      <div className="space-y-4 md:w-1/2 md:pr-4">
-        <section aria-label="Benefits" className="space-y-1">
-          <h3 className="border-foreground border-b-2 pb-0.5 font-bold">Benefits *</h3>
-          <dl className="space-y-1">
-            {benefits.map((c) => (
-              <div key={c.code} className="grid grid-cols-[1fr_6rem] gap-2">
-                <dt>{c.label}</dt>
-                <dd className="text-center tabular-nums">{amount(c.code)}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-        <p className="text-muted-foreground text-xs italic">{PAYSLIP_BENEFIT_NOTE}</p>
-        <section aria-label="Kompensasi" className="space-y-1">
-          <h3 className="border-foreground border-b-2 pb-0.5 font-bold">Kompensasi</h3>
-          <dl className="space-y-1">
-            {COMPENSATION_COMPONENTS.map((c) => (
-              <div key={c.code} className="grid grid-cols-[1fr_6rem] gap-2">
-                <dt>{c.label}</dt>
-                <dd className="text-center tabular-nums">{amount(c.code)}</dd>
-              </div>
-            ))}
-            <div className="grid grid-cols-[1fr_6rem] gap-2 font-bold">
-              <dt>Total bersih Kompensasi</dt>
-              <dd className="text-center tabular-nums">
-                {formatTemplateMoney(slip.compensationNet, true)}
-              </dd>
-            </div>
-          </dl>
-          <p className="text-muted-foreground text-xs italic">
-            {support
-              ? `${support.overtimeHours.toLocaleString("id-ID")} jam lembur disetujui · ${support.alphaDays} hari tidak hadir (Alpha). `
-              : ""}
-            Kompensasi tidak termasuk take home pay.
-          </p>
-        </section>
-      </div>
+      {/* B:D = setengah kiri: Benefits *, catatan, lalu Kompensasi (tambahan PAY-D6); bagian kosong tidak tampil. */}
+      {visible.benefits || visible.compensation ? (
+        <div className="space-y-4 md:w-1/2 md:pr-4">
+          {visible.benefits ? (
+            <>
+              <section aria-label="Benefits" className="space-y-1">
+                <h3 className="border-foreground border-b-2 pb-0.5 font-bold">Benefits *</h3>
+                <dl className="space-y-1">
+                  {benefits.map((c) => (
+                    <div key={c.code} className="grid grid-cols-[1fr_6rem] gap-2">
+                      <dt>{c.label}</dt>
+                      <dd className="text-center tabular-nums">{amount(c.code)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+              <p className="text-muted-foreground text-xs italic">{PAYSLIP_BENEFIT_NOTE}</p>
+            </>
+          ) : null}
+          {visible.compensation ? (
+            <section aria-label="Kompensasi" className="space-y-1">
+              <h3 className="border-foreground border-b-2 pb-0.5 font-bold">Kompensasi</h3>
+              <dl className="space-y-1">
+                {COMPENSATION_COMPONENTS.map((c) => (
+                  <div key={c.code} className="grid grid-cols-[1fr_6rem] gap-2">
+                    <dt>{c.label}</dt>
+                    <dd className="text-center tabular-nums">{amount(c.code)}</dd>
+                  </div>
+                ))}
+                <div className="grid grid-cols-[1fr_6rem] gap-2 font-bold">
+                  <dt>Total bersih Kompensasi</dt>
+                  <dd className="text-center tabular-nums">
+                    {formatTemplateMoney(slip.compensationNet, true)}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-muted-foreground text-xs italic">
+                {support
+                  ? `${support.overtimeHours.toLocaleString("id-ID")} jam lembur disetujui · ${support.alphaDays} hari tidak hadir (Alpha). `
+                  : ""}
+                Kompensasi tidak termasuk take home pay.
+              </p>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
     </article>
   );
 }

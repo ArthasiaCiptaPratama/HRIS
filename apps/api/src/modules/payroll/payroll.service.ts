@@ -1,6 +1,7 @@
 import {
   buildWorkbook,
   COMPENSATION_COMPONENTS,
+  checkReportTotals,
   computePayslipTotals,
   fromCents,
   importMoneySchema,
@@ -10,6 +11,9 @@ import {
   type PayslipImportInput,
   type PayslipPeriodInput,
   payslipPdfPassword,
+  REPORT_TOTAL_LABELS,
+  reportMoneySchema,
+  type SalaryScheme,
   toCents,
 } from "@hris/shared";
 import {
@@ -238,6 +242,7 @@ function slipDto(ctx: RequestContext, s: repo.SlipRow, own = false) {
     takeHomePay: s.takeHomePay.toFixed(2),
     totalBenefits: s.totalBenefits.toFixed(2),
     compensationNet: s.compensationNet.toFixed(2),
+    salaryScheme: s.salaryScheme,
     revisionReason: s.revisionReason,
     publishedAt: s.publishedAt?.toISOString() ?? null,
     supersededAt: s.supersededAt?.toISOString() ?? null,
@@ -289,7 +294,8 @@ export async function template(ctx: RequestContext, id: string) {
   ]);
 }
 export interface ImportIssue {
-  sheet: "Slip" | "Kompensasi";
+  /** "Laporan" = file laporan payroll finance (PAY-D30). */
+  sheet: "Slip" | "Kompensasi" | "Laporan";
   row: number;
   column: string;
   message: string;
@@ -306,7 +312,28 @@ async function prepareImport(
   );
   const current = new Map((await repo.activeSlips(p.id, tx)).map((s) => [s.employeeId, s]));
   const issues: ImportIssue[] = [];
+  /** Tidak menolak impor (PAY-D34/PAY-D35): selisih pembulatan, rekening file ≠ sistem. */
+  const warnings: ImportIssue[] = [];
   const planned = new Map<string, Record<string, string>>();
+  const report = input.format === "PAYROLL_REPORT";
+  /** Laporan payroll: skema gaji & keterangan perubahan per karyawan. */
+  const schemes = new Map<string, SalaryScheme>();
+  const notes = new Map<string, string>();
+  if (report && input.compensation.length)
+    issues.push({
+      sheet: "Kompensasi",
+      row: 1,
+      column: "Sheet",
+      message: "Laporan payroll tidak memuat Kompensasi.",
+    });
+  const banks = report
+    ? await getPayslipHeaders(
+        input.slip.flatMap((r) => {
+          const e = byNumber.get(r.employeeNumber);
+          return e ? [e.id] : [];
+        }),
+      )
+    : new Map();
   // PAY-D27: NIP yang semua sel angkanya kosong di semua sheet = tidak diisi → dilewati (tanpa slip / slip lama
   // tetap). Sel kosong pada baris yang terisi tetap = 0 (PAY-D7). Angka 0 yang diketik tetap dihitung terisi.
   const blank = (v: unknown) =>
@@ -322,7 +349,7 @@ async function prepareImport(
       .filter((n) => !filled.has(n)),
   );
   for (const [key, sheet, codes] of [
-    ["slip", "Slip", PAYSLIP_COMPONENTS],
+    ["slip", report ? "Laporan" : "Slip", PAYSLIP_COMPONENTS],
     ["compensation", "Kompensasi", COMPENSATION_COMPONENTS],
   ] as const) {
     const seen = new Set<string>();
@@ -330,6 +357,8 @@ async function prepareImport(
       if (skipped.has(row.employeeNumber)) continue;
       const issue = (column: string, message: string) =>
         issues.push({ sheet, row: row.rowNumber, column, message });
+      const warn = (column: string, message: string) =>
+        warnings.push({ sheet, row: row.rowNumber, column, message });
       const employee = byNumber.get(row.employeeNumber);
       if (seen.has(row.employeeNumber)) issue("NIP", "NIP ganda dalam sheet.");
       seen.add(row.employeeNumber);
@@ -356,13 +385,21 @@ async function prepareImport(
         );
       for (const code of Object.keys(row.values))
         if (!codes.some((c) => c.code === code)) issue("Kolom", "Kode kolom tidak dikenal.");
+      // PAY-D35: laporan payroll boleh berpecahan > 2 desimal → dibulatkan ke sen; tabel massal tetap ketat (PAY-D7).
+      const money = report && key === "slip" ? reportMoneySchema : importMoneySchema;
       for (const c of codes) {
-        const result = importMoneySchema.safeParse(row.values[c.code]);
+        const result = money.safeParse(row.values[c.code]);
         if (!result.success)
-          issue(c.label, "Harus angka ≥ 0, maksimal 2 angka di belakang titik desimal.");
+          issue(
+            c.label,
+            report
+              ? "Harus angka ≥ 0."
+              : "Harus angka ≥ 0, maksimal 2 angka di belakang titik desimal.",
+          );
         else values[c.code] = fromCents(toCents(result.data));
       }
       planned.set(employee.id, values);
+      if (report && key === "slip") checkReportRow(row, employee.id, values, issue, warn);
       if (computePayslipTotals(values).takeHomePay.startsWith("-"))
         issue("THP", "Take home pay tidak boleh negatif.");
       if (
@@ -371,13 +408,60 @@ async function prepareImport(
         issue("Total", "Total melampaui batas penyimpanan.");
     }
   }
+  /** PAY-D30/D33/D34: total file dicek ulang, skema disimpan, rekening hanya dibandingkan (tidak disimpan). */
+  function checkReportRow(
+    row: PayslipImportInput["slip"][number],
+    employeeId: string,
+    values: Record<string, string>,
+    issue: (column: string, message: string) => void,
+    warn: (column: string, message: string) => void,
+  ) {
+    const r = row.report;
+    if (!r) return issue("Baris", "Data laporan payroll tidak lengkap.");
+    const reported = {} as Record<keyof typeof REPORT_TOTAL_LABELS, string>;
+    for (const k of Object.keys(REPORT_TOTAL_LABELS) as (keyof typeof REPORT_TOTAL_LABELS)[]) {
+      const parsed = reportMoneySchema.safeParse(r[k]);
+      if (!parsed.success) return issue(REPORT_TOTAL_LABELS[k], "Harus angka ≥ 0.");
+      reported[k] = parsed.data;
+    }
+    for (const d of checkReportTotals(values, reported)) {
+      // Tanpa angka di pesan (PROMPT §3 #7).
+      if (d.kind === "mismatch")
+        issue(REPORT_TOTAL_LABELS[d.key], "Tidak cocok dengan hasil hitung ulang dari komponen.");
+      else
+        warn(
+          REPORT_TOTAL_LABELS[d.key],
+          "Selisih pembulatan ke sen (≤ Rp1); slip memakai hasil hitung ulang.",
+        );
+    }
+    if (!r.scheme) issue("Keterangan Gaji", "Isi Gross atau Nett.");
+    else schemes.set(employeeId, r.scheme);
+    if (r.changeNote && r.changeNote.length >= 5) notes.set(employeeId, r.changeNote);
+    const digits = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "");
+    const fileAccount = digits(r.accountNumber);
+    const systemAccount = digits(banks.get(employeeId)?.accountNumber);
+    if (fileAccount && !systemAccount)
+      warn("Nomor Rekening", "Rekening belum ada di sistem; slip tanpa nomor rekening.");
+    else if (fileAccount && fileAccount !== systemAccount)
+      warn(
+        "Nomor Rekening",
+        `Berbeda dengan rekening di sistem (sistem ${maskAccountNumber(systemAccount)}, file ${maskAccountNumber(fileAccount)}); slip memakai rekening sistem.`,
+      );
+  }
   const changes = [...planned].map(([employeeId, values]) => {
     const old = current.get(employeeId);
+    // Tabel massal tidak memuat skema → skema slip lama tetap (PAY-D33).
+    const scheme = report ? (schemes.get(employeeId) ?? null) : (old?.salaryScheme ?? null);
     return {
       employeeId,
       values,
       old,
-      changed: !old || components.some((c) => (valuesOf(old)[c.code] ?? "0.00") !== values[c.code]),
+      scheme,
+      reason: notes.get(employeeId),
+      changed:
+        !old ||
+        (old.salaryScheme ?? null) !== scheme ||
+        components.some((c) => (valuesOf(old)[c.code] ?? "0.00") !== values[c.code]),
     };
   });
   const summary = {
@@ -386,7 +470,7 @@ async function prepareImport(
     unchanged: changes.filter((c) => !c.changed).length,
     skipped: skipped.size,
   };
-  return { issues, summary, changes, employees };
+  return { issues, warnings, summary, changes, employees };
 }
 /** H3: siapa yang baru/berubah beserta THP sebelum → sesudah (data admin, bukan pesan galat). */
 function changeList(prepared: Awaited<ReturnType<typeof prepareImport>>): {
@@ -412,7 +496,17 @@ function changeList(prepared: Awaited<ReturnType<typeof prepareImport>>): {
 export async function previewImport(ctx: RequestContext, id: string, input: PayslipImportInput) {
   const p = await loadPeriod(ctx, id);
   const prepared = await prepareImport(ctx, p, input);
-  return { issues: prepared.issues, summary: prepared.summary, changes: changeList(prepared) };
+  return {
+    issues: prepared.issues,
+    warnings: prepared.warnings,
+    summary: prepared.summary,
+    changes: changeList(prepared),
+    // PAY-D34: alasan umum hanya wajib bila ada baris berubah tanpa "Keterangan Perubahan".
+    revisionReasonRequired:
+      p.status === "PUBLISHED" &&
+      (!prepared.changes.some((c) => c.changed) ||
+        prepared.changes.some((c) => c.changed && !c.reason)),
+  };
 }
 async function writeChanges(
   ctx: RequestContext,
@@ -423,9 +517,11 @@ async function writeChanges(
   now: Date,
 ) {
   if (p.status !== "DRAFT" && p.status !== "PUBLISHED") throw new ConflictError();
-  if (p.status === "PUBLISHED" && !reason)
-    throw new ValidationError(undefined, "Alasan revisi wajib diisi.");
   const changed = changes.filter((c) => c.changed);
+  // PAY-D34: "Keterangan Perubahan" per baris laporan = alasan revisi bawaan slip itu; alasan umum tetap wajib bila
+  // ada baris berubah tanpa keterangan, atau tidak ada perubahan sama sekali (perilaku lama).
+  if (p.status === "PUBLISHED" && !reason && (!changed.length || changed.some((c) => !c.reason)))
+    throw new ValidationError(undefined, "Alasan revisi wajib diisi.");
   const heads = await getPayslipHeaders(changed.map((c) => c.employeeId));
   for (const c of changed) {
     const head = heads.get(c.employeeId);
@@ -439,6 +535,7 @@ async function writeChanges(
       takeHomePay: new Prisma.Decimal(totals.takeHomePay),
       totalBenefits: new Prisma.Decimal(totals.totalBenefits),
       compensationNet: new Prisma.Decimal(totals.compensationNet),
+      salaryScheme: c.scheme,
       items: {
         create: components.map((item) => ({
           componentCode: item.code,
@@ -455,7 +552,7 @@ async function writeChanges(
         periodId: p.id,
         employeeId: c.employeeId,
         version: (c.old?.version ?? 0) + 1,
-        revisionReason: p.status === "PUBLISHED" ? (reason ?? null) : null,
+        revisionReason: p.status === "PUBLISHED" ? (c.reason ?? reason ?? null) : null,
         publishedAt: p.status === "PUBLISHED" ? now : null,
         createdBy: ctx.actor.accountId,
       });
@@ -506,11 +603,23 @@ export async function commitImport(
       summary: prepared.summary,
     });
     await audit(ctx, "payroll.run.import", id, prepared.summary, tx);
-    return { p, ids, summary: prepared.summary, changes: changeList(prepared) };
+    return {
+      p,
+      ids,
+      summary: prepared.summary,
+      changes: changeList(prepared),
+      warnings: prepared.warnings,
+    };
   });
   if (result.p.status === "PUBLISHED" && result.ids.length)
     await notifySlips(result.p, result.ids, true, now).catch(() => {});
-  return { issues: [] as ImportIssue[], summary: result.summary, changes: result.changes };
+  return {
+    issues: [] as ImportIssue[],
+    warnings: result.warnings,
+    summary: result.summary,
+    changes: result.changes,
+    revisionReasonRequired: false,
+  };
 }
 export async function publish(ctx: RequestContext, id: string, now = new Date()) {
   await loadPeriod(ctx, id);
@@ -569,7 +678,16 @@ export async function editPayslip(
     const ids = await writeChanges(
       ctx,
       p,
-      [{ employeeId: s.employeeId, values, old, changed }],
+      [
+        {
+          employeeId: s.employeeId,
+          values,
+          old,
+          changed,
+          scheme: old.salaryScheme,
+          reason: undefined,
+        },
+      ],
       input.revisionReason,
       tx,
       now,
