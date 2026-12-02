@@ -39,8 +39,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       session,
       loading,
+      // IAM-D? (KUTIPAN PENGGUNA 2026-12-01): Keluar / "Masuk dengan akun lain" hanya mengakhiri sesi di
+      // perangkat/browser ini. Bawaan Supabase `global` mencabut sesi akun di semua perangkat.
       signOut: async () => {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" });
         queryClient.clear();
       },
     }),

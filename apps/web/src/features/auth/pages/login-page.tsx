@@ -58,7 +58,10 @@ export function LoginPage() {
     defaultValues: { identifier: "", password: "" },
   });
 
-  if (session) return <Navigate to={safeNext(params.get("next"))} replace />;
+  // `afterLogin`: tujuan ?next bisa milik akun sebelumnya (sesi dipakai bersama semua tab); bila akun yang
+  // baru masuk tidak berhak, guard mengalihkan ke Beranda alih-alih "Akses ditolak".
+  if (session)
+    return <Navigate to={safeNext(params.get("next"))} replace state={{ afterLogin: true }} />;
 
   const nik = Boolean(env.VITE_LOGIN_EMAIL_DOMAIN);
   const onSubmit = form.handleSubmit(async ({ identifier, password }) => {

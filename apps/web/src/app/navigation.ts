@@ -571,6 +571,30 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: "payroll",
+    label: "Payroll",
+    icon: Wallet,
+    to: "/payroll/slip",
+    match: (p) => p === "/payroll" || p.startsWith("/payroll/"),
+    visible: (me) => FEATURES.payslip && access.managePayslips(me),
+    inTopNav: true,
+    sections: [
+      {
+        id: "payslips",
+        label: "Slip Gaji",
+        items: [
+          {
+            id: "payslip-periods",
+            label: "Periode Slip Gaji",
+            to: "/payroll/slip",
+            icon: FileText,
+            visible: access.managePayslips,
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "admin",
     label: "Administrasi",
     icon: KeyRound,

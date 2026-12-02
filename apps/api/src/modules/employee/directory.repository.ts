@@ -146,3 +146,34 @@ export async function findPhotoTargets(ids: string[]) {
     select: { id: true, companyId: true, managerId: true, photoPath: true },
   });
 }
+
+/** PAY-D12: current PT, overlapping employment dates (historical PT is unavailable). */
+export function findPayslipEmployees(companyId: string, from: Date, to: Date) {
+  return getPrisma().employee.findMany({
+    where: {
+      companyId,
+      onboardingStatus: "APPROVED",
+      joinDate: { lte: to },
+      OR: [{ endDate: null }, { endDate: { gte: from } }],
+    },
+    select: { id: true, employeeNumber: true, fullName: true },
+    orderBy: [{ employeeNumber: "asc" }, { id: "asc" }],
+  });
+}
+
+export function findPayslipHeaders(ids: string[]) {
+  return getPrisma().employee.findMany({
+    where: { id: { in: ids }, onboardingStatus: "APPROVED" },
+    select: {
+      id: true,
+      employeeNumber: true,
+      fullName: true,
+      companyId: true,
+      positionId: true,
+      gradeId: true,
+      hrLevelCode: true,
+      personal: { select: { birthDate: true, npwpNumber: true, ptkpStatus: true } },
+      bankAccount: { select: { bankName: true, accountNumber: true } },
+    },
+  });
+}

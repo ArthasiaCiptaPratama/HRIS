@@ -103,6 +103,18 @@ export function ForbiddenMessage({ me }: { me?: Me }) {
 
 const EMPLOYEE_REDIRECT_TEXT =
   "Halaman itu tidak tersedia untuk akun Karyawan — dibuka halaman Absen.";
+const AFTER_LOGIN_REDIRECT_TEXT = "Halaman tujuan tidak tersedia untuk akun ini — dibuka Beranda.";
+
+/**
+ * Tujuan `?next` setelah login yang tidak boleh dibuka akun ini (mis. /absen milik akun Karyawan sebelumnya,
+ * lalu masuk sebagai SA tanpa data karyawan) → Beranda + pemberitahuan, bukan layar "Akses ditolak".
+ */
+function RedirectHomeAfterLogin() {
+  useEffect(() => {
+    toast.info(AFTER_LOGIN_REDIRECT_TEXT, { id: "after-login-forbidden-redirect" });
+  }, []);
+  return <Navigate to="/" replace />;
+}
 
 /**
  * #102 (TM-D30) susulan: akun Karyawan (beranda /absen) tidak diberi layar "Akses ditolak" — rute yang
@@ -159,10 +171,13 @@ export function StandaloneNoEmployee() {
   );
 }
 
-/** Tampilan saat `check` gagal: Karyawan → /absen; role lain → pesan Akses ditolak. */
+/** Tampilan saat `check` gagal: Karyawan → /absen; tepat setelah login → Beranda; lainnya → Akses ditolak. */
 function Denied({ me }: { me: Me }) {
+  const location = useLocation();
   if (isStandalone() && !tmAccess.punch(me)) return <StandaloneNoEmployee />;
-  return tmAccess.absenHome(me) ? <RedirectToAbsen /> : <ForbiddenMessage me={me} />;
+  if (tmAccess.absenHome(me)) return <RedirectToAbsen />;
+  const afterLogin = (location.state as { afterLogin?: boolean } | null)?.afterLogin === true;
+  return afterLogin ? <RedirectHomeAfterLogin /> : <ForbiddenMessage me={me} />;
 }
 
 export function RequireAccess({

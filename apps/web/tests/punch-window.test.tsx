@@ -121,7 +121,10 @@ describe.skipIf(!FEATURES.timeManagement)("batas waktu absen di HP (TM-D12)", ()
       breakClosesAt: null,
     });
     renderAt("/absen");
-    expect(await screen.findByText(/Silakan beristirahat/)).toBeInTheDocument();
+    // Muat pertama rute lazy /absen bisa > 1 dtk saat suite paralel (pola repo: 15 dtk).
+    expect(
+      await screen.findByText(/Silakan beristirahat/, {}, { timeout: 15_000 }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Lembur hari libur/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Datang/ })).not.toBeInTheDocument();
   });

@@ -1,0 +1,139 @@
+// Payroll — dua jalur, satu skema (PAY-D24): slip IMPOR (E1, PAY-D1–D12, D21–D23) sekarang; jalur HITUNG Fase 8
+// (rancangan Mat, HRIS/Mat/Mac design.md §4) nanti mengisi tabel yang sama. Rumus: docs/features/payroll/rumus.md.
+// Nominal hanya SA + HR ber-grant `payroll.payslip.manage` (PT ditugaskan) + karyawan atas slipnya sendiri (PAY-D2).
+
+enum PayrollPeriodKind {
+  REGULAR
+  THR
+
+  @@schema("payroll")
+}
+
+enum PayrollPeriodSource {
+  IMPORT
+  CALCULATED
+
+  @@schema("payroll")
+}
+
+// Jalur impor hanya DRAFT → PUBLISHED; CALCULATED/LOCKED milik jalur hitung (PLAN §5.5).
+enum PayrollPeriodStatus {
+  DRAFT
+  CALCULATED
+  LOCKED
+  PUBLISHED
+
+  @@schema("payroll")
+}
+
+enum PayrollRunKind {
+  IMPORT
+  CALCULATE
+
+  @@schema("payroll")
+}
+
+enum PayslipItemGroup {
+  EARNING
+  DEDUCTION
+  BENEFIT
+  COMPENSATION
+
+  @@schema("payroll")
+}
+
+// Skema gaji per slip (PAY-D33): dari kolom "Keterangan Gaji" laporan payroll finance; null = impor tabel massal.
+enum SalaryScheme {
+  GROSS
+  NETT
+
+  @@schema("payroll")
+}
+
+model PayrollPeriod {
+  id          String              @id @default(uuid()) @db.Uuid
+  companyId   String              @map("company_id") @db.Uuid
+  company     Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // PAY-D23 / PAY-D8 Mat: rentang tanggal; E1 = satu bulan kalender.
+  periodStart DateTime            @map("period_start") @db.Date
+  periodEnd   DateTime            @map("period_end") @db.Date
+  // Tercetak "Payroll CutOff" di slip (PAY-D4); bukan batas hitung.
+  cutoffDate  DateTime            @map("cutoff_date") @db.Date
+  kind        PayrollPeriodKind   @default(REGULAR)
+  source      PayrollPeriodSource
+  status      PayrollPeriodStatus @default(DRAFT)
+  publishedAt DateTime?           @map("published_at") @db.Timestamptz(6)
+  publishedBy String?             @map("published_by") @db.Uuid
+  createdBy   String              @map("created_by") @db.Uuid
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  runs        PayrollRun[]
+  payslips    Payslip[]
+
+  @@unique([companyId, periodStart, periodEnd, kind])
+  @@index([status, periodStart])
+  @@map("payroll_periods")
+  @@schema("payroll")
+}
+
+// IMPORT = jejak unggah tabel massal (tanpa nilai rupiah; file tidak disimpan, pola D-042). CALCULATE = jalur hitung.
+model PayrollRun {
+  id        String         @id @default(uuid()) @db.Uuid
+  periodId  String         @map("period_id") @db.Uuid
+  period    PayrollPeriod  @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  kind      PayrollRunKind
+  actorId   String         @map("actor_id") @db.Uuid
+  rowCount  Int            @map("row_count")
+  // Ringkasan tanpa nominal: jumlah slip baru/berubah/tetap/dilewati.
+  summary   Json           @default("{}")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([periodId, createdAt(sort: Desc)])
+  @@map("payroll_runs")
+  @@schema("payroll")
+}
+
+// Append-only per versi (PAY-D4): terbit pertama = version 1; revisi = baris baru version n+1, baris lama diberi
+// `superseded_at`. Draf = version 1 dengan `published_at` null (boleh ditimpa selama periode DRAFT). Jalur hitung
+// selalu version 1. Satu slip aktif per (periode, karyawan): index unik parsial di migrasi.
+model Payslip {
+  id              String        @id @default(uuid()) @db.Uuid
+  periodId        String        @map("period_id") @db.Uuid
+  period          PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  employeeId      String        @map("employee_id") @db.Uuid
+  employee        Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  version         Int           @default(1)
+  // Snapshot kepala saat terbit (PAY-D8): NIP, nama, jabatan, unit, PT, grade, PTKP, NPWP, bank.
+  header          Json
+  totalEarnings   Decimal       @map("total_earnings") @db.Decimal(15, 2)
+  totalDeductions Decimal       @map("total_deductions") @db.Decimal(15, 2)
+  takeHomePay     Decimal       @map("take_home_pay") @db.Decimal(15, 2)
+  totalBenefits   Decimal       @map("total_benefits") @db.Decimal(15, 2)
+  compensationNet Decimal       @map("compensation_net") @db.Decimal(15, 2)
+  salaryScheme    SalaryScheme? @map("salary_scheme")
+  revisionReason  String?       @map("revision_reason") @db.VarChar(300)
+  publishedAt     DateTime?     @map("published_at") @db.Timestamptz(6)
+  supersededAt    DateTime?     @map("superseded_at") @db.Timestamptz(6)
+  createdBy       String        @map("created_by") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  items           PayslipItem[]
+
+  @@unique([periodId, employeeId, version])
+  @@index([employeeId, publishedAt(sort: Desc)])
+  @@map("payslips")
+  @@schema("payroll")
+}
+
+model PayslipItem {
+  id            String           @id @default(uuid()) @db.Uuid
+  payslipId     String           @map("payslip_id") @db.Uuid
+  payslip       Payslip          @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  // Kode komponen (teks, tanpa FK): katalog E1 di packages/shared/src/payroll.ts; jalur hitung dari salary_components.
+  componentCode String           @map("component_code") @db.VarChar(60)
+  group         PayslipItemGroup
+  amount        Decimal          @db.Decimal(15, 2)
+
+  @@unique([payslipId, componentCode])
+  @@map("payslip_items")
+  @@schema("payroll")
+}

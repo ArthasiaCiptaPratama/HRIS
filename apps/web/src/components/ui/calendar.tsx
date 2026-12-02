@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 // Nama hari/bulan Indonesia tetap (tidak bergantung ICU runtime), dan tanggal kalender biasa
 // `YYYY-MM-DD` <-> Date lokal tanpa pergeseran zona waktu.
 const DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"] as const;
-const MONTHS = [
+export const MONTHS = [
   "Januari",
   "Februari",
   "Maret",
