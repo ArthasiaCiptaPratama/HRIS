@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
 import { formatPrice } from "@/features/assets/components/display";
+import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
 
 vi.mock("@/lib/supabase", async () => ({
@@ -156,7 +157,7 @@ function mockFetch(
             personal: { domicileAddress: "Jl. Lama 1", religion: "ISLAM", ktpNumber: null },
             emergency: { name: "Siti", relationship: "Istri", phone: "081200000001" },
             family: [],
-            bank: { bankName: "BRI", accountNumber: "••••••2233", accountHolder: "Agus" },
+            bank: { bankName: "BRI", accountNumber: "••••2233", accountHolder: "Agus" },
             pendingSections: [],
           },
         });
@@ -318,8 +319,12 @@ describe.skipIf(!FEATURES.assets || !FEATURES.selfService)(
   () => {
     it('karyawan mengonfirmasi "Sudah saya terima"', async () => {
       const calls = mockFetch(me("EMPLOYEE", false, "e1"));
-      renderAt("/ess");
-      await userEvent.click(await screen.findByRole("tab", { name: /Aset saya/ }));
+      // Portal (S-9): Aset saya = layar sendiri di Profil; web /ess tetap tab.
+      if (portalOn()) renderAt("/absen/profil/assets");
+      else {
+        renderAt("/ess");
+        await userEvent.click(await screen.findByRole("tab", { name: /Aset saya/ }));
+      }
       await userEvent.click(await screen.findByRole("button", { name: /Sudah saya terima/ }));
       await waitFor(() =>
         expect(

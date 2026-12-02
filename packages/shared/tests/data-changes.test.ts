@@ -75,7 +75,8 @@ describe("changedFields", () => {
 
 describe("maskAccountNumber", () => {
   test("hanya 4 digit terakhir", () => {
-    expect(maskAccountNumber("1234567890")).toBe("••••••7890");
+    expect(maskAccountNumber("1234567890")).toBe("••••7890");
+    expect(maskAccountNumber("123")).toBe("••••");
     expect(maskAccountNumber(null)).toBeNull();
   });
 });

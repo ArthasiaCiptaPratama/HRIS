@@ -34,6 +34,8 @@ enum Permission {
   LABOR_COST_READ            @map("labor.cost.read")
   // ORG-D2: ubah bagan organisasi (mode edit) di PT yang ditugaskan.
   ORG_STRUCTURE_MANAGE       @map("org.structure.manage")
+  // PAY-D2 (E1): kelola slip gaji impor di PT yang ditugaskan.
+  PAYROLL_PAYSLIP_MANAGE     @map("payroll.payslip.manage")
 
   @@schema("iam")
 }

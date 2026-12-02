@@ -19,6 +19,7 @@ export * from "./org-chart.ts";
 export * from "./org-chart-edit.ts";
 export * from "./organization.ts";
 export * from "./overtime.ts";
+export * from "./payroll.ts";
 export * from "./permissions.ts";
 export * from "./personal-fields.ts";
 export * from "./report.ts";

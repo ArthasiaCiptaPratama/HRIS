@@ -133,5 +133,7 @@ export function changedFields(
 /** Rekening milik sendiri ditampilkan tersamar (design §8): hanya 4 digit terakhir. */
 export function maskAccountNumber(value: string | null | undefined): string | null {
   if (!value) return null;
-  return `${"•".repeat(Math.max(value.length - 4, 0))}${value.slice(-4)}`;
+  // ESS-Rapi S-7: satu gaya samaran di semua layar = "••••" + 4 karakter terakhir (panjang asli tidak dibocorkan).
+  if (value.length <= 4) return "••••";
+  return `••••${value.slice(-4)}`;
 }

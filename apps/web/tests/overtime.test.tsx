@@ -352,7 +352,10 @@ describe.skipIf(!FEATURES.timeManagement)("Absen HP — istirahat (TM-D7)", () =
   it("lokasi wajib istirahat: Mulai → sedang istirahat → selesai menampilkan jam istirahat", async () => {
     mockToday(today("NONE", [punch("IN", "2026-10-20T23:00:00.000Z")]));
     const first = renderAt("/absen");
-    expect(await screen.findByRole("button", { name: /Mulai istirahat/ })).toBeInTheDocument();
+    // Muat pertama rute lazy /absen bisa > 1 dtk saat suite paralel (pola repo: 15 dtk).
+    expect(
+      await screen.findByRole("button", { name: /Mulai istirahat/ }, { timeout: 15_000 }),
+    ).toBeInTheDocument();
     first.unmount();
 
     mockToday(

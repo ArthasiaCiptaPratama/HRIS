@@ -15,9 +15,11 @@ const DevDbSwitcher = import.meta.env.DEV
     )
   : null;
 
-// 401 dari API (token kedaluwarsa/akun dinonaktifkan) → keluarkan sesi; guard mengarahkan ke /login.
+// 401 dari API (token kedaluwarsa/akun dinonaktifkan) → keluarkan sesi di perangkat ini; guard mengarahkan
+// ke /login. Perangkat lain keluar sendiri saat menerima 401-nya (scope local, sama dengan Keluar).
 function handleUnauthenticated(error: unknown) {
-  if (error instanceof ApiError && error.status === 401) void supabase.auth.signOut();
+  if (error instanceof ApiError && error.status === 401)
+    void supabase.auth.signOut({ scope: "local" });
 }
 
 export function createQueryClient(): QueryClient {

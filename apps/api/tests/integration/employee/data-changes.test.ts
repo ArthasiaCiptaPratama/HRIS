@@ -172,7 +172,7 @@ describe("data diri (ESS)", () => {
   test("rekening tersamar; akun tanpa data karyawan 404; tanpa token 401", async () => {
     const mine = (await body(await call("GET", "/self/employee-data", emp.headers))).data;
     expect(mine.personal.domicileAddress).toBe("Jl. Lama 1");
-    expect(mine.bank.accountNumber).toBe("••••••2233");
+    expect(mine.bank.accountNumber).toBe("••••2233");
     expect(mine.family).toHaveLength(1);
     expect((await call("GET", "/self/employee-data", noEmployee.headers)).status).toBe(404);
     expect((await call("GET", "/self/employee-data", {})).status).toBe(401);
@@ -474,7 +474,7 @@ describe("rekening & dokumen", () => {
     });
     expect([pending.status, pending.isCurrent]).toEqual(["PENDING_REVIEW", false]);
     const own = (await body(await call("GET", `/data-changes/${id}`, emp.headers))).data;
-    expect(own.proposed.accountNumber).toBe("••••••8877");
+    expect(own.proposed.accountNumber).toBe("••••8877");
     expect(own.access).toEqual({ review: false, cancel: true });
     expect((await decide(hrFull, id, "APPROVE")).status).toBe(403);
     const full = (await body(await call("GET", `/data-changes/${id}`, hrBank.headers))).data;
