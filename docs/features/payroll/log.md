@@ -11,6 +11,24 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-02 — Rapikan template slip (Oatse)
+- **Pemicu:** KUTIPAN PENGGUNA 11:0x WIB lewat supervisor-23 (Deduction pakai "Rp" seperti Earnings, baris kosong di
+  bawah logo, "Payroll CutOff" → "Periode" bulan + tahun).
+- **Dikerjakan:** `payslip-pdf.ts` (baris template ≥ 5 bergeser +1, logo berhenti di atas baris 5, `formatPayslipMonth`
+  menggantikan `formatPayslipDate`, Earnings/Deduction memakai helper yang sama label · Rp · nilai, Total in IDR ikut);
+  `slip-details.tsx` (prop `cutoffDate` → `periodStart`, kolom `MONEY_ROW` sama di kedua kotak, `pt-5` di bawah logo);
+  pemanggil admin + portal; pemetaan `template/README.md`.
+- **Lanjutan (KUTIPAN PENGGUNA 11:2x):** PDF dipusatkan horizontal (render 1075 px: celah kiri 95 px, kanan 97 px);
+  nilai Organization panjang dibungkus dua baris; subjudul admin "PT … · Periode … · Cut-off …"; teks bantu form periode
+  tidak lagi menyebut "Payroll CutOff".
+- **Lanjutan (KUTIPAN PENGGUNA 11:3x):** "Periode:" / "ID/Name:" bertitik dua; nama karyawan tebal (PDF: teks berbagian
+  `parts`, kata berfont sama digabung per run); label Pension → Pensiun (Employee & Company) + `PAYSLIP_LABEL_ALIASES`
+  untuk tabel massal lama; parser laporan menerima judul "Pension"/"Pensiun".
+- **Keputusan:** PAY-D36.
+- **Verifikasi:** lihat laporan commit. Screenshot sintetis `QA/2026-12-02-payroll-e1d/p1–p2` (render PDF) + `t1–t2`.
+- **Catatan:** "Periode" diambil dari `period_start`. Bila cut-off jatuh di bulan lain (form periode mengizinkan
+  tanggal bebas), slip tetap menulis bulan periode. Di DB lokal semua periode ber-cut-off di bulan yang sama.
+
 ### 2026-12-02 — E1d impor laporan payroll finance (Oatse)
 - **Pemicu:** tugas supervisor-23; rencana + Q1–Q3 disetujui pengguna (KUTIPAN PENGGUNA 2026-12-02 10:0x WIB).
 - **Dikerjakan:** shared (Rapel `ARREARS`, Pinjaman Karyawan `EMPLOYEE_LOAN`, kasbon keluar dari Kompensasi,

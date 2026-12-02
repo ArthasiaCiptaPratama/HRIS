@@ -46,6 +46,18 @@ describe("pemetaan tabel massal slip", () => {
     expect(mapped.input.compensation[0]?.values.OVERTIME).toBeNull();
     expect(payslipImportInputSchema.safeParse(mapped.input).success).toBe(true);
   });
+  it("judul kolom lama 'Pension' tetap diterima; judul baru 'Pensiun' (PAY-D36)", () => {
+    const book = workbook();
+    const header = book.sheets[0]?.grid[0];
+    if (!header) throw new Error("fixture");
+    expect(header).toContain("BPJS Ketenagakerjaan Pensiun (Employee)");
+    expect(header).toContain("BPJS Ketenagakerjaan Pensiun (Company)");
+    const legacy = header.map((cell) =>
+      typeof cell === "string" ? cell.replace("Pensiun", "Pension") : cell,
+    );
+    book.sheets[0]?.grid.splice(0, 1, legacy);
+    expect(mapPayslipWorkbook(book).issues).toEqual([]);
+  });
   it("melaporkan sheet hilang", () => {
     const book = workbook();
     book.sheets.pop();

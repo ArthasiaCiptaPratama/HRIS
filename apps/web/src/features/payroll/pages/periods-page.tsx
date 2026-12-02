@@ -237,7 +237,7 @@ function CreatePeriod({ companyId, onClose }: { companyId: string; onClose: () =
               defaultMonth={`${year}-${pad(month)}-01`}
             />
             <p className="text-muted-foreground text-xs">
-              Tercetak sebagai "Payroll CutOff" di slip.
+              Catatan admin; slip mencetak bulan periode, bukan tanggal ini.
             </p>
           </div>
           <DialogFooter>

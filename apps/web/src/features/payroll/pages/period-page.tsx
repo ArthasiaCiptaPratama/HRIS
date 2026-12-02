@@ -274,7 +274,7 @@ function PeriodContent({ id }: { id: string }) {
             <PeriodStatusBadge status={p.status} />
           </span>
         }
-        description={`${company?.name ?? "—"} · Payroll CutOff ${formatDate(p.cutoffDate)}`}
+        description={`${company?.name ?? "—"} · Periode ${formatMonth(p.periodStart)} · Cut-off ${formatDate(p.cutoffDate)}`}
         actions={
           draft ? (
             <DropdownMenu>
@@ -713,7 +713,7 @@ function SlipDialog({
                   NPWP & rekening disamarkan di layar ini. PDF untuk karyawan memuat data lengkap.
                 </p>
               ) : null}
-              <SlipDetails slip={slip} cutoffDate={period.cutoffDate} />
+              <SlipDetails slip={slip} periodStart={period.periodStart} />
             </TabsContent>
             <TabsContent value="history" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
               <VersionHistory id={slip.id} />

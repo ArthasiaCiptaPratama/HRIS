@@ -43,11 +43,11 @@ const base: Payslip = {
 
 describe("rincian slip dari laporan payroll (E1d)", () => {
   it("Nett: catatan skema; Rapel & Pinjaman tampil; Benefits/Kompensasi kosong disembunyikan", () => {
-    render(<SlipDetails slip={base} cutoffDate="2026-11-25" />);
+    render(<SlipDetails slip={base} periodStart="2026-11-01" />);
     expect(screen.getByText(SALARY_SCHEME_NETT_NOTE)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Earnings" })).toHaveTextContent("RapelRp150.000");
     expect(screen.getByRole("region", { name: "Deduction" })).toHaveTextContent(
-      "Pinjaman Karyawan50.000",
+      "Pinjaman KaryawanRp50.000",
     );
     expect(screen.queryByRole("region", { name: "Benefits" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Kompensasi" })).toBeNull();
@@ -66,7 +66,7 @@ describe("rincian slip dari laporan payroll (E1d)", () => {
           ],
           totalBenefits: "9000.00",
         }}
-        cutoffDate="2026-11-25"
+        periodStart="2026-11-01"
       />,
     );
     expect(screen.queryByText(SALARY_SCHEME_NETT_NOTE)).toBeNull();

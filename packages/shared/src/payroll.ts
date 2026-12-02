@@ -24,7 +24,7 @@ export const PAYSLIP_COMPONENTS = [
   {
     code: "BPJS_PENSION_EMPLOYEE",
     group: "DEDUCTION",
-    label: "BPJS Ketenagakerjaan Pension (Employee)",
+    label: "BPJS Ketenagakerjaan Pensiun (Employee)",
   },
   { code: "BPJS_JHT_EMPLOYEE", group: "DEDUCTION", label: "BPJS Ketenagakerjaan JHT (Employee)" },
   { code: "PPH21", group: "DEDUCTION", label: "PPh 21" },
@@ -35,10 +35,19 @@ export const PAYSLIP_COMPONENTS = [
   {
     code: "BPJS_PENSION_COMPANY",
     group: "BENEFIT",
-    label: "BPJS Ketenagakerjaan Pension (Company)",
+    label: "BPJS Ketenagakerjaan Pensiun (Company)",
   },
   { code: "BPJS_HEALTH_COMPANY", group: "BENEFIT", label: "BPJS Kesehatan (Company)" },
 ] as const satisfies readonly { code: string; group: PayslipItemGroup; label: string }[];
+
+/**
+ * Judul kolom lama yang masih diterima saat mengunggah tabel massal yang diunduh sebelum label diganti
+ * ("Pension" → "Pensiun", PAY-D36). Kode komponen tidak berubah.
+ */
+export const PAYSLIP_LABEL_ALIASES: Partial<Record<PayslipComponentCode, readonly string[]>> = {
+  BPJS_PENSION_EMPLOYEE: ["BPJS Ketenagakerjaan Pension (Employee)"],
+  BPJS_PENSION_COMPANY: ["BPJS Ketenagakerjaan Pension (Company)"],
+};
 
 /**
  * Kompensasi (sheet kedua, PAY-D6). `sign` = tanda di total bersih (PAY-D21, rumus A5). Cicilan kasbon tidak lagi di

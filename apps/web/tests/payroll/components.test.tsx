@@ -242,14 +242,14 @@ describe("rincian template slip", () => {
     render(
       <SlipDetails
         slip={slip}
-        cutoffDate="2026-11-25"
+        periodStart="2026-11-01"
         support={{ overtimeHours: 12.5, alphaDays: 2 }}
       />,
     );
     for (const label of [
       "CONFIDENTIAL",
-      "Payroll CutOff",
-      "ID/Name",
+      "Periode:",
+      "ID/Name:",
       "Job Position:",
       "Organization:",
       "Grade / Level:",
@@ -264,14 +264,21 @@ describe("rincian template slip", () => {
       PAYSLIP_BENEFIT_NOTE,
     ])
       expect(screen.getByText(label)).toBeInTheDocument();
-    expect(screen.getByText("25 November 2026")).toBeInTheDocument();
+    // PAY-D36: "Periode" = bulan + tahun saja (bukan tanggal cut-off).
+    expect(screen.getByText("November 2026")).toBeInTheDocument();
+    expect(screen.queryByText("Payroll CutOff")).not.toBeInTheDocument();
+    // Nama karyawan tebal di nilai ID/Name.
+    expect(screen.getByText("Ani Uji").tagName).toBe("STRONG");
     expect(screen.getAllByText("Total in IDR")).toHaveLength(2);
-    // Total & THP memakai "Rp"; baris komponen tanpa "Rp" (Earnings punya kolom "Rp" sendiri); nol = "-".
+    // THP memakai "Rp"; Earnings & Deduction sama-sama berkolom "Rp" (baris komponen + Total in IDR); nol = "-".
     expect(screen.getByText("Rp 1.399.999,50")).toBeInTheDocument();
     expect(screen.getByText("(Rp 1.000,25)")).toBeInTheDocument();
     const earnings = screen.getByRole("region", { name: "Earnings" });
     expect(earnings).toHaveTextContent("Gaji PokokRp1.500.000");
-    expect(screen.getByRole("region", { name: "Deduction" })).toHaveTextContent("PPh 21-");
+    const deduction = screen.getByRole("region", { name: "Deduction" });
+    expect(deduction).toHaveTextContent("PPh 21Rp-");
+    expect(deduction).toHaveTextContent("Total in IDRRp100.000,50");
+    expect(earnings).toHaveTextContent("Total in IDRRp1.500.000");
     expect(screen.getByText(/12,5 jam lembur disetujui · 2 hari tidak hadir/)).toBeInTheDocument();
   });
   it("format template: nol '-', negatif dalam kurung, sen hanya bila ada", () => {

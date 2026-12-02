@@ -19,13 +19,13 @@ Semua nilai dari file impor (tabel massal atau laporan payroll finance, [PAY-D30
 | # | Rumus | Keterangan | Keputusan | Kode |
 |---|---|---|---|---|
 | A1 | `Total Earnings = Gaji Pokok + Tunjangan Tetap Fungsional + Tunjangan Tetap Makan & Transport + Rapel` | dihitung sistem (template `=SUM(D11:D20)`); Rapel sejak E1d | PAY-D3, PAY-D7, [PAY-D31](README.md#pay-d31) | `packages/shared/src/payroll.ts:computePayslipTotals` |
-| A2 | `Total Deduction = BPJS Kesehatan (Employee) + BPJS TK Pension (Employee) + BPJS TK JHT (Employee) + PPh 21 + Pinjaman Karyawan` | dihitung sistem (template `=SUM(G11:G20)`); Pinjaman sejak E1d. Skema Nett: BPJS karyawan & PPh 21 kosong (ditanggung perusahaan, catatan di slip [PAY-D33](README.md#pay-d33)) | PAY-D3, PAY-D7, PAY-D31 | `computePayslipTotals` |
+| A2 | `Total Deduction = BPJS Kesehatan (Employee) + BPJS TK Pensiun (Employee) + BPJS TK JHT (Employee) + PPh 21 + Pinjaman Karyawan` | dihitung sistem (template `=SUM(G11:G20)`); Pinjaman sejak E1d. Skema Nett: BPJS karyawan & PPh 21 kosong (ditanggung perusahaan, catatan di slip [PAY-D33](README.md#pay-d33)) | PAY-D3, PAY-D7, PAY-D31 | `computePayslipTotals` |
 | A3 | `TAKE HOME PAY = Total Earnings − Total Deduction` | dihitung sistem (template `=D21-H21`); boleh negatif? → **ditolak saat validasi** (A9) | PAY-D3, PAY-D7 | – |
-| A4 | `Benefits* = BPJS TK JHT + JKK + JKM + Pension + BPJS Kesehatan (Company)` | hanya ditampilkan; **tidak** masuk THP ("* the benefits that entitled for employee were not included in employee's take home pay") | PAY-D3 | – |
+| A4 | `Benefits* = BPJS TK JHT + JKK + JKM + Pensiun + BPJS Kesehatan (Company)` | hanya ditampilkan; **tidak** masuk THP ("* the benefits that entitled for employee were not included in employee's take home pay") | PAY-D3 | – |
 | A5 | `Total bersih Kompensasi = Lembur + THR + Bonus − Potongan Absen` | dihitung sistem; **THP slip tidak berubah**. Cicilan Kasbon **dihapus** (E1d): potongan pinjaman masuk Deduction (A2) supaya tidak dobel. Semua komponen nol → bagian disembunyikan ([PAY-D32](README.md#pay-d32)) | PAY-D6, [PAY-D21](README.md#pay-d21) → PAY-D31 | `computePayslipTotals` |
 | A6 | `Jam lembur disetujui = Σ jam lembur berstatus disetujui milik karyawan dengan tanggal kerja dalam [period_start, period_end]` | info pendukung, **tanpa rupiah**; jam nyata yang disetujui (bukan jam setara pengali TM-D6) | PAY-D6, [PAY-D23](README.md#pay-d23) | – |
 | A7 | `Hari tidak hadir = jumlah hari berstatus Alpha (tanpa keterangan) dalam [period_start, period_end]` | info pendukung, **tanpa rupiah**; izin/sakit/cuti tidak dihitung | PAY-D6, [PAY-D22](README.md#pay-d22), PAY-D23 | – |
-| A8 | `[period_start, period_end] = bulan kalender periode` (tgl 1 s.d. akhir bulan) | cut-off hanya tampilan "Payroll CutOff" | PAY-D23, PAY-D4 | – |
+| A8 | `[period_start, period_end] = bulan kalender periode` (tgl 1 s.d. akhir bulan) | cut-off tidak dicetak di slip; kepala slip menulis "Periode" = bulan periode ([PAY-D36](README.md#pay-d36)) | PAY-D23, PAY-D4 | – |
 
 **A9. Validasi impor (semua-atau-tidak, [PAY-D7](README.md#pay-d7)):**
 - NIP dikenal **dan** karyawan masuk cakupan periode: aktif kapan pun dalam bulan periode, PT saat cut-off ([PAY-D12](README.md#pay-d12)).

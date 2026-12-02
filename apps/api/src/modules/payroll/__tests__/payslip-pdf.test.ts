@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatPayslipDate, formatPayslipMoney } from "../payslip-pdf.ts";
+import { formatPayslipMoney, formatPayslipMonth } from "../payslip-pdf.ts";
 
 describe("format PDF = template slip", () => {
   test("angka #,##0: titik ribuan, nol '-', negatif dalam kurung, sen hanya bila ada", () => {
@@ -11,8 +11,8 @@ describe("format PDF = template slip", () => {
     expect(formatPayslipMoney("-1000.25", true)).toBe("(Rp 1.000,25)");
     expect(formatPayslipMoney("9999999999999.99")).toBe("9.999.999.999.999,99");
   });
-  test("tanggal Indonesia tanpa geser zona waktu", () => {
-    expect(formatPayslipDate("2026-12-25")).toBe("25 Desember 2026");
-    expect(formatPayslipDate("2026-02-01")).toBe("1 Februari 2026");
+  test("periode = bulan + tahun tanpa tanggal, tanpa geser zona waktu (PAY-D36)", () => {
+    expect(formatPayslipMonth("2026-12-01")).toBe("Desember 2026");
+    expect(formatPayslipMonth("2026-02-01")).toBe("Februari 2026");
   });
 });

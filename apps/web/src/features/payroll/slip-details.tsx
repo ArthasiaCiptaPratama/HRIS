@@ -8,16 +8,20 @@ import {
 import type { ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
 import { cn } from "@/lib/utils";
-import { formatDate, formatTemplateMoney } from "./format";
+import { formatMonth, formatTemplateMoney } from "./format";
 import type { Payslip } from "./schemas";
 
 // Tampilan = template `Template_Kosong_Slip_Gaji.xlsx` (PAY-D3/D8), sama dengan PDF (`payslip-pdf.ts`):
 // logo + CONFIDENTIAL, kepala dua kolom bergaris bawah, kotak Earnings | Deduction bergaris tebal dengan kepala &
 // total abu-abu, TAKE HOME PAY kuning di bawah Deduction, Benefits *, catatan; Kompensasi = bagian tambahan bergaya
 // Benefits. Di layar sempit satu kolom dengan urutan yang sama. Benefits/Kompensasi disembunyikan bila semuanya nol
-// (PAY-D32); slip Nett diberi catatan kecil di bawah Deduction (PAY-D33).
+// (PAY-D32); slip Nett diberi catatan kecil di bawah Deduction (PAY-D33). Penyesuaian 2026-12-02 (PAY-D36): Deduction
+// memakai kolom "Rp" yang sama dengan Earnings (termasuk Total in IDR), satu baris kosong di bawah logo, dan label
+// "Periode" = bulan + tahun periode slip (bukan tanggal cut-off).
 const GRAY = "bg-[#d9d9d9] text-black";
 const BOX = "border-2 border-foreground";
+/** Kolom label | "Rp" | nominal — sama persis di Earnings dan Deduction supaya kedua kotak simetris. */
+const MONEY_ROW = "grid grid-cols-[1fr_1.75rem_6.5rem] gap-2";
 
 function HeadField({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -30,11 +34,12 @@ function HeadField({ label, value }: { label: string; value: ReactNode }) {
 
 export function SlipDetails({
   slip,
-  cutoffDate,
+  periodStart,
   support,
 }: {
   slip: Payslip;
-  cutoffDate: string;
+  /** Awal bulan periode slip ("2026-06-01"); ditampilkan "Juni 2026". */
+  periodStart: string;
   /** Info pendukung tanpa rupiah (portal): jam lembur disetujui & hari Alpha. */
   support?: { overtimeHours: number; alphaDays: number };
 }) {
@@ -56,10 +61,19 @@ export function SlipDetails({
           ) : null}
         </div>
       </div>
-      <dl className="grid gap-x-8 gap-y-1.5 md:grid-cols-2">
+      {/* pt-5 = satu baris kosong antara logo dan kepala slip (PAY-D36). */}
+      <dl className="grid gap-x-8 gap-y-1.5 pt-5 md:grid-cols-2">
         <div className="space-y-1.5">
-          <HeadField label="Payroll CutOff" value={formatDate(cutoffDate)} />
-          <HeadField label="ID/Name" value={`${h.employeeNumber ?? "-"} / ${h.fullName}`} />
+          <HeadField label="Periode:" value={formatMonth(periodStart)} />
+          {/* Nama karyawan tebal supaya jelas (PAY-D36); NIP tetap biasa. */}
+          <HeadField
+            label="ID/Name:"
+            value={
+              <>
+                {h.employeeNumber ?? "-"} / <strong>{h.fullName}</strong>
+              </>
+            }
+          />
           <HeadField label="Job Position:" value={h.jobPosition} />
           <HeadField label="Organization:" value={`${h.organization} · ${h.companyName}`} />
         </div>
@@ -78,31 +92,38 @@ export function SlipDetails({
           <h3 className={cn(GRAY, "py-1 text-center font-bold")}>Earnings</h3>
           <dl className="flex-1 space-y-1 p-1.5 md:min-h-36">
             {earnings.map((c) => (
-              <div key={c.code} className="grid grid-cols-[1fr_1.75rem_6.5rem] gap-2">
+              <div key={c.code} className={MONEY_ROW}>
                 <dt>{c.label}</dt>
                 <dd>Rp</dd>
                 <dd className="text-right tabular-nums">{amount(c.code)}</dd>
               </div>
             ))}
           </dl>
-          <p className={cn(GRAY, "flex justify-between gap-4 px-1.5 py-1 font-bold")}>
+          <p className={cn(GRAY, MONEY_ROW, "px-1.5 py-1 font-bold")}>
             <span>Total in IDR</span>
-            <span className="tabular-nums">{formatTemplateMoney(slip.totalEarnings, true)}</span>
+            <span>Rp</span>
+            <span className="text-right tabular-nums">
+              {formatTemplateMoney(slip.totalEarnings)}
+            </span>
           </p>
         </section>
         <section aria-label="Deduction" className={cn(BOX, "flex flex-col")}>
           <h3 className={cn(GRAY, "py-1 text-center font-bold")}>Deduction</h3>
           <dl className="flex-1 space-y-1 p-1.5 md:min-h-36">
             {deductions.map((c) => (
-              <div key={c.code} className="grid grid-cols-[1fr_7rem] gap-2">
+              <div key={c.code} className={MONEY_ROW}>
                 <dt>{c.label}</dt>
-                <dd className="tabular-nums">{amount(c.code)}</dd>
+                <dd>Rp</dd>
+                <dd className="text-right tabular-nums">{amount(c.code)}</dd>
               </div>
             ))}
           </dl>
-          <p className={cn(GRAY, "flex justify-between gap-4 px-1.5 py-1 font-bold")}>
+          <p className={cn(GRAY, MONEY_ROW, "px-1.5 py-1 font-bold")}>
             <span>Total in IDR</span>
-            <span className="tabular-nums">{formatTemplateMoney(slip.totalDeductions, true)}</span>
+            <span>Rp</span>
+            <span className="text-right tabular-nums">
+              {formatTemplateMoney(slip.totalDeductions)}
+            </span>
           </p>
         </section>
         {slip.salaryScheme === "NETT" ? (

@@ -48,7 +48,7 @@ export function PortalPayslipDetailPage() {
       <PortalCard className="p-4">
         <SlipDetails
           slip={slip}
-          cutoffDate={slip.period.cutoffDate}
+          periodStart={slip.period.periodStart}
           support={{ overtimeHours: slip.overtimeHours, alphaDays: slip.alphaDays }}
         />
       </PortalCard>

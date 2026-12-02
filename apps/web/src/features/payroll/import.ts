@@ -3,6 +3,7 @@ import {
   type Grid,
   type GridCell,
   PAYSLIP_COMPONENTS,
+  PAYSLIP_LABEL_ALIASES,
   type PayslipImportInput,
   type PayslipImportRow,
   payslipImportInputSchema,
@@ -37,8 +38,17 @@ export function mapPayslipWorkbook(book: ParsedWorkbook): {
     if (book.sheets.filter((s) => s.name === name).length !== 1)
       issue(1, "Sheet", "Nama sheet ganda.");
     const headers = ["NIP", "Nama", ...components.map((c) => c.label)];
+    // Judul lama ("Pension") tetap diterima untuk tabel massal yang diunduh sebelum label diganti (PAY-D36).
+    const aliases: readonly (readonly string[])[] = [
+      [],
+      [],
+      ...components.map(
+        (c) => PAYSLIP_LABEL_ALIASES[c.code as keyof typeof PAYSLIP_LABEL_ALIASES] ?? [],
+      ),
+    ];
     headers.forEach((label, i) => {
-      if (sheet.grid[0]?.[i] !== label)
+      const cell = sheet.grid[0]?.[i];
+      if (cell !== label && !(typeof cell === "string" && aliases[i]?.includes(cell)))
         issue(1, label, "Label atau urutan kolom tidak sesuai tabel massal.");
     });
     if ((sheet.grid[0]?.length ?? 0) > headers.length)
@@ -115,7 +125,15 @@ const reportColumns = [
   {
     key: "BPJS_PENSION_EMPLOYEE",
     label: "BPJSTK JP",
-    prefixes: ["bpjstk jp", "bpjs tk jp", "bpjs ketenagakerjaan jp", "bpjstk pensiun"],
+    prefixes: [
+      "bpjstk jp",
+      "bpjs tk jp",
+      "bpjs ketenagakerjaan jp",
+      "bpjstk pensiun",
+      "bpjstk pension",
+      "bpjs ketenagakerjaan pensiun",
+      "bpjs ketenagakerjaan pension",
+    ],
   },
   { key: "PPH21", label: "PPh 21", prefixes: ["pph 21", "pph21"] },
   { key: "nett", label: "Upah Nett", prefixes: ["upah nett", "upah net"], required: true },
