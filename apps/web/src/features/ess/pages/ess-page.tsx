@@ -11,7 +11,15 @@ import {
   Phone,
   ShieldAlert,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { FEATURES } from "@/app/feature-flags";
@@ -24,7 +32,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MyAssets } from "@/features/assets/components/holdings";
 import { useCancelDataChange, useMyData, useMyDataChanges } from "@/features/data-changes/api";
 import { StatusBadge } from "@/features/data-changes/components/change-comparison";
-import { DataChangeDialog } from "@/features/data-changes/components/change-dialog";
 import { FIELD_LABELS, formatValue, memberLine } from "@/features/data-changes/labels";
 import type { MyData } from "@/features/data-changes/schemas";
 import { MyWarningLetters } from "@/features/discipline/components/letter-list";
@@ -51,6 +58,25 @@ const PERSONAL_SHOWN = [
   "bpjsEmploymentNumber",
   "bpjsHealthNumber",
 ];
+
+// Dialog ubah data menarik FormScreen, DatePicker (react-day-picker), dan FilePicker: dimuat saat pertama kali dibuka
+// supaya chunk /ess tetap ringan (CI rilis gel. 45 timeout menunggu muat /ess). Setelah dibuka tetap terpasang
+// agar animasi tutup tidak berubah.
+const DataChangeDialog = lazy(() =>
+  import("@/features/data-changes/components/change-dialog").then((m) => ({
+    default: m.DataChangeDialog,
+  })),
+);
+function LazyDataChangeDialog(props: ComponentProps<typeof DataChangeDialog>) {
+  const opened = useRef(false);
+  if (props.section) opened.current = true;
+  if (!opened.current) return null;
+  return (
+    <Suspense fallback={null}>
+      <DataChangeDialog {...props} />
+    </Suspense>
+  );
+}
 
 export type EssSection = "data" | "documents" | "assets" | "sp";
 
@@ -113,7 +139,11 @@ export function EssPage({
           ) : null}
           {only === "assets" && FEATURES.assets ? <MyAssets /> : null}
           {only === "sp" && FEATURES.discipline ? <MyWarningLetters /> : null}
-          <DataChangeDialog section={section} data={mine.data} onClose={() => setSection(null)} />
+          <LazyDataChangeDialog
+            section={section}
+            data={mine.data}
+            onClose={() => setSection(null)}
+          />
         </div>
       ) : (
         <Tabs value={tab} onValueChange={setTab} className="gap-6">
@@ -160,7 +190,11 @@ export function EssPage({
           <TabsContent value="requests">
             <MyDataChangeRequests />
           </TabsContent>
-          <DataChangeDialog section={section} data={mine.data} onClose={() => setSection(null)} />
+          <LazyDataChangeDialog
+            section={section}
+            data={mine.data}
+            onClose={() => setSection(null)}
+          />
         </Tabs>
       )}
     </div>

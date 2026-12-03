@@ -16,7 +16,10 @@ vi.mock("@/app/feature-flags", async (importOriginal) => {
   return { ...actual, FEATURES: { ...actual.FEATURES, payslip: true } };
 });
 vi.mock("@/lib/xlsx-write", () => ({ downloadBytes: mocks.download }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toast }, Toaster: () => null }));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), info: vi.fn(), error: mocks.toast },
+  Toaster: () => null,
+}));
 vi.mock("@/features/employee/import/parse-file", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/employee/import/parse-file")>()),
   parseImportFile: vi.fn(async () => ({
