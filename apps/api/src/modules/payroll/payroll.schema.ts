@@ -6,6 +6,7 @@ import {
   payslipEditInputSchema,
   payslipImportInputSchema,
   payslipPeriodInputSchema,
+  roleSchema,
 } from "@hris/shared";
 
 const money = z.string().regex(/^-?\d+\.\d{2}$/);
@@ -48,6 +49,15 @@ export const adminPeriodSchema = periodSchema
     slipCount: z.number().int(),
     employeeCount: z.number().int().nullable(),
     publishedByName: z.string().nullable(),
+    /** PAY-D37: penerbit terstruktur — web menampilkan nama karyawan atau peran, email hanya tooltip. */
+    publisher: z
+      .object({
+        employeeId: z.uuid().nullable(),
+        employeeName: z.string().nullable(),
+        role: roleSchema,
+        email: z.string(),
+      })
+      .nullable(),
   })
   .openapi("PayslipAdminPeriod");
 export const payslipHeaderSchema = z
@@ -84,6 +94,8 @@ export const slipSchema = z
     takeHomePay: money,
     totalBenefits: money,
     compensationNet: money,
+    /** PAY-D33: null = impor tabel massal (tanpa keterangan skema). */
+    salaryScheme: z.enum(["GROSS", "NETT"]).nullable(),
     revisionReason: z.string().nullable(),
     publishedAt: z.string().nullable(),
     supersededAt: z.string().nullable(),
@@ -94,7 +106,7 @@ export const adminSlipSchema = slipSchema
   .openapi("PayslipAdminPreview");
 export const importIssueSchema = z
   .object({
-    sheet: z.enum(["Slip", "Kompensasi"]),
+    sheet: z.enum(["Slip", "Kompensasi", "Laporan"]),
     row: z.number().int(),
     column: z.string(),
     message: z.string(),
@@ -120,8 +132,12 @@ export const importSummarySchema = z
 export const importResultSchema = z
   .object({
     issues: z.array(importIssueSchema),
+    /** Tidak menolak impor: selisih pembulatan, rekening file ≠ sistem (PAY-D34, PAY-D35). */
+    warnings: z.array(importIssueSchema),
     summary: importSummarySchema,
     changes: z.array(importChangeSchema),
+    /** Periode terbit: alasan umum wajib karena ada baris berubah tanpa keterangan perubahan (PAY-D34). */
+    revisionReasonRequired: z.boolean(),
   })
   .openapi("PayslipImportResult");
 export const versionSchema = z

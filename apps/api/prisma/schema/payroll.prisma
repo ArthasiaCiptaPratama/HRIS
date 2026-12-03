@@ -42,6 +42,14 @@ enum PayslipItemGroup {
   @@schema("payroll")
 }
 
+// Skema gaji per slip (PAY-D33): dari kolom "Keterangan Gaji" laporan payroll finance; null = impor tabel massal.
+enum SalaryScheme {
+  GROSS
+  NETT
+
+  @@schema("payroll")
+}
+
 model PayrollPeriod {
   id          String              @id @default(uuid()) @db.Uuid
   companyId   String              @map("company_id") @db.Uuid
@@ -102,6 +110,7 @@ model Payslip {
   takeHomePay     Decimal       @map("take_home_pay") @db.Decimal(15, 2)
   totalBenefits   Decimal       @map("total_benefits") @db.Decimal(15, 2)
   compensationNet Decimal       @map("compensation_net") @db.Decimal(15, 2)
+  salaryScheme    SalaryScheme? @map("salary_scheme")
   revisionReason  String?       @map("revision_reason") @db.VarChar(300)
   publishedAt     DateTime?     @map("published_at") @db.Timestamptz(6)
   supersededAt    DateTime?     @map("superseded_at") @db.Timestamptz(6)

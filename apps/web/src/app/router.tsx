@@ -52,6 +52,7 @@ export const routes: RouteObject[] = [
                         { index: true, lazy: pages.portalHome },
                         { path: "kehadiran", lazy: pages.absen },
                         { path: "pengajuan", lazy: pages.portalRequests },
+                        { path: "pengajuan/ubah-data", lazy: pages.portalDataChanges },
                         { path: "slip", lazy: pages.portalPayslip },
                         {
                           // E1c: rincian slip sendiri (juga tujuan notifikasi "slip terbit/direvisi").
@@ -87,6 +88,10 @@ export const routes: RouteObject[] = [
                   },
                   { path: "notifikasi", lazy: pages.mobileNotifications },
                   { path: "profil", lazy: portalOn() ? pages.portalProfile : pages.mobileProfile },
+                  // S-9: bagian Profil sebagai layar sendiri (Data · Dokumen · Aset · Surat peringatan).
+                  ...(portalOn()
+                    ? [{ path: "profil/:section", lazy: pages.portalProfileSection }]
+                    : []),
                   { path: "*", element: <Navigate to="/absen" replace /> },
                 ],
               },

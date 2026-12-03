@@ -6,7 +6,8 @@ import { DecisionsCard, PortalCard, PortalTile } from "../components/portal-ui";
 
 /**
  * Tab Pengajuan (ESS-D1): satu pintu untuk semua pengajuan karyawan. Cuti/koreksi/lembur memakai halaman TM
- * yang ada tanpa perubahan logika (ESS-D5); Reimbursement (E2) & Form Administrasi (E3) "Segera" (ESS-D8).
+ * yang ada tanpa perubahan logika (ESS-D5); Reimbursement (E2) & Form Administrasi (E3) muncul saat saklarnya aktif
+ * (ESS-D21, sebelumnya ubin "Segera" ESS-D8).
  */
 export function PortalRequestsPage() {
   const { me } = useMobileApp();
@@ -38,21 +39,26 @@ export function PortalRequestsPage() {
             label="Ajukan Lembur"
             tone="bg-indigo-100 text-indigo-700"
           />
-          <PortalTile
-            to={FEATURES.reimbursement ? "/absen/pengajuan/reimburse" : undefined}
-            icon={Receipt}
-            label="Reimbursement"
-            tone="bg-emerald-100 text-emerald-700"
-          />
-          <PortalTile
-            to={FEATURES.adminRequests ? "/absen/pengajuan/form" : undefined}
-            icon={FileText}
-            label="Form Administrasi"
-            tone="bg-orange-100 text-orange-700"
-          />
+          {/* ESS-D21: fitur yang belum aktif tidak ditampilkan (bukan ubin "Segera"). */}
+          {FEATURES.reimbursement ? (
+            <PortalTile
+              to="/absen/pengajuan/reimburse"
+              icon={Receipt}
+              label="Reimbursement"
+              tone="bg-emerald-100 text-emerald-700"
+            />
+          ) : null}
+          {FEATURES.adminRequests ? (
+            <PortalTile
+              to="/absen/pengajuan/form"
+              icon={FileText}
+              label="Form Administrasi"
+              tone="bg-orange-100 text-orange-700"
+            />
+          ) : null}
           {FEATURES.selfService ? (
             <PortalTile
-              to="/absen/profil?tab=data"
+              to="/absen/profil/data"
               icon={UserPen}
               label="Ubah Data"
               tone="bg-lime-100 text-lime-700"

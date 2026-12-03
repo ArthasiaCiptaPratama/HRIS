@@ -69,7 +69,7 @@ describe("Portal › Slip (E1c)", () => {
     expect(screen.getByRole("button", { name: "Unduh PDF" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Ubah data" })).toHaveAttribute(
       "href",
-      "/absen/profil?tab=data",
+      "/absen/profil/data",
     );
   });
 

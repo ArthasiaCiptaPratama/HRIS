@@ -328,7 +328,9 @@ describe("wajib absen datang & pulang (TM-D26)", () => {
 });
 
 describe("absen pulang di luar lokasi kantor (TM-D26)", () => {
-  const month = today.slice(0, 7);
+  // Bulan tetap di masa lalu: kuota dihitung per bulan tanggal kerja, dan hari karyawan `out` buatan test Alpha di atas
+  // (kemarin & 2 hari lalu) tidak boleh jatuh di tanggal yang sama (dulu `today.slice(0, 7)` → gagal tiap tanggal 2–5).
+  const month = "2025-01";
   const dates = [`${month}-01`, `${month}-02`, `${month}-03`];
 
   test("ke-1 & ke-2 bulan ini langsung disetujui + peringatan; ke-3 wajib approval; alasan tetap wajib", async () => {

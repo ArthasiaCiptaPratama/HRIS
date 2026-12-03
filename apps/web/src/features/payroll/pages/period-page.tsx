@@ -1,7 +1,13 @@
-import type { PayslipImportInput } from "@hris/shared";
+import { type PayslipImportInput, ROLE_LABELS } from "@hris/shared";
 import { createColumnHelper } from "@tanstack/react-table";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  Building2,
+  CalendarDays,
+  CircleCheck,
+  Clock,
   Download,
   FileSpreadsheet,
   MoreHorizontal,
@@ -12,7 +18,7 @@ import {
   TriangleAlert,
   Upload,
 } from "lucide-react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import {
@@ -22,9 +28,9 @@ import {
   type tableFeaturesNone,
 } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
-import { ListPanel } from "@/components/list-panel";
 import { PageHeader } from "@/components/page-header";
 import { SearchField } from "@/components/search-field";
+import { TablePagination } from "@/components/table-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,6 +50,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCompanyScope } from "@/features/employee/api";
 import { ImportFileError, parseImportFile } from "@/features/employee/import/parse-file";
 import { errorMessage } from "@/lib/errors";
@@ -58,9 +65,18 @@ import {
 } from "../api";
 import { PeriodStatusBadge, versionLabel } from "../components";
 import { EditSlipDialog } from "../edit-slip-dialog";
-import { formatDate, formatMoney, formatMonth, isZeroMoney, sumMoney } from "../format";
+import {
+  divideMoney,
+  formatDate,
+  formatDateTimeWib,
+  formatMoney,
+  formatMonth,
+  isZeroMoney,
+  sumMoney,
+} from "../format";
 import { mapPayslipWorkbook } from "../import";
 import { ImportPreview } from "../import-preview";
+import { PAYROLL_PAGE_SIZES, usePageSize } from "../page-size";
 import type { AdminPayslip, ImportResult, PayslipPeriod } from "../schemas";
 import { SlipDetails } from "../slip-details";
 
@@ -72,14 +88,169 @@ export function PayslipPeriodPage() {
   return <PeriodContent key={id} id={id} />;
 }
 
-function BackLink() {
+/** Satu-satunya jalan kembali di halaman ini (breadcrumb dimatikan): tombol seukuran tombol lain, kiri judul. */
+function BackButton() {
   return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="outline" size="icon" asChild>
+          <Link to="/payroll/slip" aria-label="Kembali ke Periode Slip Gaji">
+            <ArrowLeft />
+          </Link>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Kembali ke Periode Slip Gaji</TooltipContent>
+    </Tooltip>
+  );
+}
+
+const PANEL =
+  "bg-card overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(24_24_27/0.04),0_12px_32px_-16px_rgb(24_24_27/0.08)]";
+
+/** Siapa yang menerbitkan: nama karyawan (bertaut) atau peran akun; email hanya di tooltip (PAY-D37). */
+function Publisher({ publisher }: { publisher: NonNullable<PayslipPeriod["publisher"]> }) {
+  const name = publisher.employeeName ?? ROLE_LABELS[publisher.role];
+  const label = publisher.employeeName ? (
     <Link
-      to="/payroll/slip"
-      className="text-muted-foreground hover:text-foreground mb-3 inline-flex items-center gap-1 text-xs"
+      to={`/personal/pegawai-aktif/semua?pegawai=${publisher.employeeId}`}
+      className="text-foreground font-medium underline-offset-4 hover:underline"
     >
-      <ArrowLeft className="size-3" /> Kembali ke Periode Slip Gaji
+      {name}
     </Link>
+  ) : (
+    <span className="text-foreground font-medium">{name}</span>
+  );
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{label}</TooltipTrigger>
+      <TooltipContent>{publisher.email}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * Fakta periode sebagai pasangan label–nilai (PAY-D37, menggantikan satu kalimat abu): PT, Cut-off, Diterbitkan.
+ * HP: PT selebar kartu, Cut-off & Diterbitkan berdampingan.
+ */
+function PeriodFacts({ period, companyName }: { period: PayslipPeriod; companyName: string }) {
+  const published = period.status === "PUBLISHED" && period.publishedAt;
+  const facts = [
+    { key: "pt", icon: Building2, label: "Perusahaan", value: companyName, wide: true },
+    { key: "cutoff", icon: CalendarDays, label: "Cut-off", value: formatDate(period.cutoffDate) },
+    {
+      key: "published",
+      icon: published ? CircleCheck : Clock,
+      label: "Diterbitkan",
+      value: published ? (
+        // Tanggal & jam masing-masing tidak dipotong; di HP jam turun utuh ke baris kedua.
+        formatDateTimeWib(period.publishedAt as string)
+          .split(" · ")
+          .map((part, i) => (
+            <Fragment key={part}>
+              {i ? " · " : null}
+              <span className="whitespace-nowrap">{part}</span>
+            </Fragment>
+          ))
+      ) : (
+        <span className="text-muted-foreground">Belum diterbitkan</span>
+      ),
+      sub: published ? (
+        period.publisher ? (
+          <>
+            oleh <Publisher publisher={period.publisher} />
+          </>
+        ) : period.publishedByName ? (
+          `oleh ${period.publishedByName}`
+        ) : null
+      ) : (
+        "Karyawan belum melihat slip"
+      ),
+    },
+  ];
+  return (
+    // 4 kolom seperti StatGrid (Perusahaan selebar 2) supaya garis pembatas segaris.
+    <dl className="grid grid-cols-2 md:grid-cols-4">
+      {facts.map((f, i) => (
+        <div
+          key={f.key}
+          className={cn(
+            "min-w-0 px-5 py-4",
+            f.wide && "col-span-2",
+            i === 1 && "max-md:border-t md:border-l",
+            i === 2 && "border-l max-md:border-t",
+          )}
+        >
+          <dt className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+            <f.icon className="size-3.5" aria-hidden />
+            {f.label}
+          </dt>
+          <dd className="text-foreground mt-1.5 text-sm font-medium tabular-nums">{f.value}</dd>
+          {"sub" in f && f.sub ? (
+            <dd className="text-muted-foreground mt-0.5 text-xs">{f.sub}</dd>
+          ) : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+interface Stat {
+  label: string;
+  value: string;
+  suffix?: string | undefined;
+  tone?: "warning" | "muted";
+}
+
+/** Angka kunci di dalam kartu: label kecil di atas, nilai besar; pemisah vertikal antar-kolom (2×2 di HP). */
+function StatGrid({ items, loading }: { items: Stat[]; loading: boolean }) {
+  return (
+    <dl className="grid grid-cols-2 border-t md:grid-cols-4">
+      {items.map((item, i) => (
+        <div
+          key={item.label}
+          className={cn(
+            "min-w-0 px-5 py-4",
+            i % 2 === 1 && "border-l",
+            i >= 2 && "border-t md:border-t-0",
+            i === 2 && "md:border-l",
+          )}
+        >
+          <dt className="text-muted-foreground text-xs font-medium">{item.label}</dt>
+          <dd className="mt-1.5">
+            {loading ? (
+              <Skeleton className="h-7 w-24" />
+            ) : (
+              <span className="flex flex-wrap items-baseline gap-x-1.5">
+                <span
+                  className={cn(
+                    "text-lg font-semibold tracking-tight whitespace-nowrap tabular-nums md:text-2xl",
+                    item.tone === "warning" && "text-warning-soft-foreground",
+                    item.tone === "muted" && "text-muted-foreground",
+                  )}
+                >
+                  {item.value}
+                </span>
+                {item.suffix ? (
+                  <span className="text-muted-foreground text-sm">{item.suffix}</span>
+                ) : null}
+              </span>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function SlipCardTitle({ total, children }: { total: number; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <h2 className="text-sm font-semibold">
+        Slip karyawan{" "}
+        <span className="text-muted-foreground font-normal tabular-nums">({total})</span>
+      </h2>
+      {children}
+    </div>
   );
 }
 
@@ -117,6 +288,8 @@ function PeriodContent({ id }: { id: string }) {
       const result = mapped.issues.length
         ? {
             issues: mapped.issues,
+            warnings: [],
+            revisionReasonRequired: false,
             summary: { new: 0, changed: 0, unchanged: 0, skipped: 0 },
             changes: [],
           }
@@ -130,11 +303,14 @@ function PeriodContent({ id }: { id: string }) {
   };
   const save = async () => {
     const published = p?.status === "PUBLISHED";
-    if (!upload || upload.result.issues.length || (published && reason.trim().length < 5)) return;
+    if (!upload || upload.result.issues.length) return;
+    const reasonRequired = published && upload.result.revisionReasonRequired;
+    const trimmedReason = reason.trim();
+    if (reasonRequired && (trimmedReason.length < 5 || trimmedReason.length > 300)) return;
     try {
       const result = await commit.mutateAsync({
         id,
-        body: { ...upload.input, ...(published ? { revisionReason: reason.trim() } : {}) },
+        body: { ...upload.input, ...(trimmedReason ? { revisionReason: trimmedReason } : {}) },
       });
       if (result.issues.length) {
         setUpload({ ...upload, result });
@@ -196,7 +372,7 @@ function PeriodContent({ id }: { id: string }) {
   if (period.isError)
     return (
       <div>
-        <BackLink />
+        <PageHeader breadcrumb={false} leading={<BackButton />} title="Slip Gaji" />
         <EmptyState
           icon={FileSpreadsheet}
           title="Periode tidak dapat dibuka"
@@ -207,8 +383,10 @@ function PeriodContent({ id }: { id: string }) {
   if (!p)
     return (
       <div className="space-y-4">
-        <BackLink />
-        <Skeleton className="h-9 w-72" />
+        <div className="flex items-center gap-3">
+          <BackButton />
+          <Skeleton className="h-9 w-72" />
+        </div>
         <Skeleton className="h-5 w-96" />
         <Skeleton className="h-64" />
       </div>
@@ -232,64 +410,119 @@ function PeriodContent({ id }: { id: string }) {
   const withoutSlip = p.employeeCount === null ? 0 : Math.max(0, p.employeeCount - all.length);
   const uploadLabel = parsing || preview.isPending ? "Memeriksa…" : null;
 
-  const facts = slips.data ? (
-    <p className="text-muted-foreground mb-4 flex flex-wrap gap-x-2 text-sm">
-      {published && p.publishedAt ? (
-        <span>
-          Terbit {formatDateTime(p.publishedAt)}
-          {p.publishedByName ? ` oleh ${p.publishedByName}` : ""} ·
-        </span>
-      ) : null}
-      <span>
-        <span className="text-foreground font-medium tabular-nums">{all.length}</span>
-        {p.employeeCount !== null ? ` dari ${p.employeeCount} karyawan aktif` : " slip"} ·
-      </span>
-      <span>
-        Total THP{" "}
-        <span className="text-foreground font-medium tabular-nums">{formatMoney(totalThp)}</span>
-      </span>
-      {missing ? (
-        <span className="text-warning-soft-foreground inline-flex items-center gap-1">
-          · <TriangleAlert className="size-3.5" aria-hidden /> {missing} tanpa tanggal lahir (PDF
-          ditahan)
-        </span>
-      ) : null}
+  const average = all.length ? divideMoney(totalThp, all.length) : null;
+
+  const statItems: Stat[] = [
+    {
+      label: "Slip terisi",
+      value: String(all.length),
+      suffix: p.employeeCount !== null ? `/ ${p.employeeCount} karyawan aktif` : undefined,
+    },
+    { label: "Total THP", value: all.length ? formatMoney(totalThp) : "—" },
+    { label: "Rata-rata THP", value: average ? formatMoney(average) : "—" },
+    {
+      label: "Tanpa tanggal lahir",
+      value: String(missing),
+      tone: missing ? "warning" : "muted",
+    },
+  ];
+  const warning = missing ? (
+    <p className="text-warning-soft-foreground bg-warning-soft/60 flex items-start gap-2 px-5 py-3 text-sm">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {missing} karyawan belum punya tanggal lahir, jadi PDF slipnya ditahan sampai data dilengkapi.
     </p>
-  ) : (
-    <Skeleton className="mb-4 h-5 w-96" />
+  ) : null;
+  const loadingSummary = !slips.data && !slips.isError;
+
+  const uploadButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="outline" disabled={busy} onClick={() => input.current?.click()}>
+          <Upload /> {uploadLabel ?? (published ? "Unggah revisi" : "Unggah ulang")}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Tabel massal atau laporan payroll finance (.xlsx)</TooltipContent>
+    </Tooltip>
   );
+  const publishButton = draft ? (
+    <Button disabled={busy || !all.length} onClick={() => setConfirm("publish")}>
+      <Send /> Terbitkan
+    </Button>
+  ) : null;
+  // H2: satu aksi utama per status (Draf berisi = Terbitkan), paling kanan. Draf kosong: aksi ada di kartu slip.
+  const actions =
+    !empty && importable ? (
+      <>
+        <Button variant="outline" disabled={downloading || busy} onClick={downloadTemplate}>
+          <Download /> Unduh template
+        </Button>
+        {uploadButton}
+        {publishButton}
+      </>
+    ) : null;
+
+  const emptySlips = (
+    <EmptyState
+      icon={FileSpreadsheet}
+      title="Belum ada slip"
+      description="Unduh template, isi, lalu unggah. Laporan payroll finance (.xlsx) juga bisa langsung diunggah."
+      action={
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button disabled={downloading || busy} onClick={downloadTemplate}>
+            <Download /> Unduh template
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || !importable}
+            onClick={() => input.current?.click()}
+          >
+            <Upload /> {uploadLabel ?? "Unggah tabel"}
+          </Button>
+        </div>
+      }
+    />
+  );
+  const slipTable = (
+    <SlipTable
+      total={all.length}
+      rows={rows}
+      loading={!slips.data && !slips.isError}
+      {...(slips.isError ? { error: errorMessage(slips.error) } : {})}
+      filtered={!!q}
+      canEdit={importable && !busy}
+      downloading={downloading}
+      query={query}
+      onQuery={setQuery}
+      showSearch={all.length > 10}
+      onOpen={(slip, tab) => setDetail({ slip, tab })}
+      onEdit={setEditing}
+      onPdf={downloadPdf}
+    />
+  );
+  const preview_ = upload ? (
+    <ImportPreview
+      result={upload.result}
+      published={published}
+      reason={reason}
+      onReasonChange={setReason}
+      pending={busy}
+      onSave={() => void save()}
+      onCancel={() => setUpload(null)}
+    />
+  ) : null;
 
   return (
     <div>
-      <BackLink />
       <PageHeader
+        breadcrumb={false}
+        leading={<BackButton />}
         title={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
             Slip Gaji {formatMonth(p.periodStart)}
-            <PeriodStatusBadge status={p.status} />
+            <PeriodStatusBadge status={p.status} size="lg" />
           </span>
         }
-        description={`${company?.name ?? "—"} · Payroll CutOff ${formatDate(p.cutoffDate)}`}
-        actions={
-          draft ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Aksi lain periode">
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={busy}
-                  onSelect={() => setConfirm("remove")}
-                >
-                  <Trash2 /> Hapus draf
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null
-        }
+        actions={actions}
       />
       <input
         ref={input}
@@ -303,74 +536,43 @@ function PeriodContent({ id }: { id: string }) {
           if (file) void readFile(file);
         }}
       />
-      {empty ? null : facts}
-      {/* H2: satu aksi utama per status — Draf berisi = Terbitkan; Terbit = tanpa tombol utama. */}
-      {!empty && importable ? (
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          {draft ? (
-            <Button disabled={busy || !all.length} onClick={() => setConfirm("publish")}>
-              <Send /> Terbitkan
-            </Button>
-          ) : null}
-          <Button variant="outline" disabled={busy} onClick={() => input.current?.click()}>
-            <Upload /> {uploadLabel ?? (published ? "Unggah revisi" : "Unggah ulang")}
-          </Button>
-          <Button variant="outline" disabled={downloading || busy} onClick={downloadTemplate}>
-            <Download /> Tabel massal
-          </Button>
-        </div>
-      ) : null}
-      <div className="space-y-4">
-        {upload ? (
-          <ImportPreview
-            result={upload.result}
-            published={published}
-            reason={reason}
-            onReasonChange={setReason}
-            pending={busy}
-            onSave={() => void save()}
-            onCancel={() => setUpload(null)}
-          />
-        ) : null}
+      <div className="space-y-6">
+        <section aria-label="Ringkasan periode" className={PANEL}>
+          <PeriodFacts period={p} companyName={company?.name ?? "—"} />
+          <StatGrid items={statItems} loading={loadingSummary} />
+          {warning ? <div className="border-t">{warning}</div> : null}
+        </section>
+        {preview_}
         {empty && !upload ? (
-          <div className="bg-card rounded-xl border">
-            <EmptyState
-              icon={FileSpreadsheet}
-              title="Belum ada slip"
-              description="Isi tabel massal di Excel, lalu unggah kembali."
-              action={
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button disabled={downloading || busy} onClick={downloadTemplate}>
-                    <Download /> Unduh tabel massal
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={busy || !importable}
-                    onClick={() => input.current?.click()}
-                  >
-                    <Upload /> {uploadLabel ?? "Unggah tabel"}
-                  </Button>
-                </div>
-              }
-            />
-          </div>
-        ) : null}
-        {empty ? null : (
-          <SlipTable
-            rows={rows}
-            loading={!slips.data && !slips.isError}
-            {...(slips.isError ? { error: errorMessage(slips.error) } : {})}
-            filtered={!!q}
-            canEdit={importable && !busy}
-            downloading={downloading}
-            query={query}
-            onQuery={setQuery}
-            showSearch={all.length > 10}
-            onOpen={(slip, tab) => setDetail({ slip, tab })}
-            onEdit={setEditing}
-            onPdf={downloadPdf}
-          />
+          <section aria-label="Slip karyawan" className={PANEL}>
+            <SlipCardTitle total={0} />
+            <div className="border-t">{emptySlips}</div>
+          </section>
+        ) : empty ? null : (
+          slipTable
         )}
+        {draft ? (
+          <section
+            aria-label="Zona berbahaya"
+            className="border-destructive/25 flex flex-col gap-3 rounded-2xl border px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="space-y-0.5">
+              <p className="text-sm font-medium">Hapus draf periode</p>
+              <p className="text-muted-foreground text-sm">
+                Periode dan semua slip drafnya dihapus. Karyawan tidak melihat apa pun karena belum
+                terbit.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              className="text-destructive hover:text-destructive border-destructive/40 hover:bg-destructive/5 shrink-0"
+              disabled={busy}
+              onClick={() => setConfirm("remove")}
+            >
+              <Trash2 /> Hapus draf
+            </Button>
+          </section>
+        ) : null}
       </div>
       <SlipDialog
         period={p}
@@ -488,6 +690,7 @@ export function sortSlips(rows: AdminPayslip[], sort: SortState): AdminPayslip[]
 }
 
 function SlipTable({
+  total,
   rows,
   loading,
   error,
@@ -501,6 +704,7 @@ function SlipTable({
   onEdit,
   onPdf,
 }: {
+  total: number;
   rows: AdminPayslip[];
   loading: boolean;
   error?: string;
@@ -515,42 +719,90 @@ function SlipTable({
   onPdf: (slip: AdminPayslip) => void;
 }) {
   const [sort, setSort] = useState<SortState>({ field: "employeeNumber", direction: "asc" });
+  const [page, setPage] = useState(1);
   const sorted = useMemo(() => sortSlips(rows, sort), [rows, sort]);
-  const money = (v: string) => (
-    <span className={cn("tabular-nums", isZeroMoney(v) && "text-muted-foreground")}>
-      {formatMoney(v)}
-    </span>
-  );
+  const [pageSize, setPageSize] = usePageSize("payslips");
+  const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const current = Math.min(page, pages);
+  const visible = sorted.slice((current - 1) * pageSize, current * pageSize);
+  const changeSort = (next: SortState) => {
+    setSort(next);
+    setPage(1);
+  };
+  const sortButton = (field: string, label: string) => {
+    const active = sort.field === field ? sort.direction : null;
+    const Icon = active === "asc" ? ArrowUp : active === "desc" ? ArrowDown : null;
+    return (
+      <button
+        type="button"
+        aria-label={`Urutkan menurut ${label}`}
+        className={cn(
+          "hover:text-foreground -mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors",
+          active && "text-foreground",
+        )}
+        onClick={() => changeSort({ field, direction: active === "asc" ? "desc" : "asc" })}
+      >
+        {label}
+        {Icon ? <Icon className="size-3.5" aria-hidden /> : null}
+      </button>
+    );
+  };
+  const money = (v: string, zeroDash = false) =>
+    zeroDash && isZeroMoney(v) ? (
+      <span className="text-muted-foreground/60">
+        —<span className="sr-only">Rp 0</span>
+      </span>
+    ) : (
+      <span className={cn("tabular-nums", isZeroMoney(v) && "text-muted-foreground")}>
+        {formatMoney(v)}
+      </span>
+    );
   const columns: DataColumn<AdminPayslip>[] = [
     slipCol.display({
-      id: "employeeNumber",
-      header: "NIP",
-      meta: { sortKey: "employeeNumber", className: "font-mono text-xs whitespace-nowrap" },
-      cell: ({ row }) => row.original.header.employeeNumber ?? "—",
-    }),
-    slipCol.display({
-      id: "fullName",
-      header: "Karyawan",
-      meta: { sortKey: "fullName", className: "min-w-32" },
-      cell: ({ row }) => (
-        <span className="group-hover:text-brand inline-flex items-center gap-1.5 font-medium transition-colors">
-          {row.original.header.fullName}
-          {row.original.missingBirthDate ? (
-            <TriangleAlert
-              className="text-warning-soft-foreground size-3.5"
-              aria-label="Tanggal lahir kosong"
-            />
-          ) : null}
+      id: "employee",
+      // Satu kolom orang: nama + NIP; urut menurut nama atau NIP dari kepala kolom.
+      header: () => (
+        <span className="inline-flex items-center gap-2">
+          {sortButton("fullName", "Karyawan")}
+          <span aria-hidden className="text-border">
+            /
+          </span>
+          {sortButton("employeeNumber", "NIP")}
         </span>
       ),
+      meta: { className: "min-w-48 py-2" },
+      cell: ({ row }) => {
+        const s = row.original;
+        return (
+          <div className="min-w-0">
+            <p className="group-hover:text-brand flex items-center gap-1.5 truncate text-sm font-medium transition-colors">
+              {s.header.fullName}
+              {s.missingBirthDate ? (
+                <TriangleAlert
+                  className="text-warning-soft-foreground size-3.5 shrink-0"
+                  aria-label="Tanggal lahir kosong"
+                />
+              ) : null}
+              {s.version > 1 ? (
+                <Badge variant="warning" className="ml-1">
+                  {versionLabel(s.version)}
+                </Badge>
+              ) : null}
+            </p>
+            <p className="text-muted-foreground font-mono text-xs">
+              {s.header.employeeNumber ?? "—"}
+            </p>
+          </div>
+        );
+      },
     }),
     slipCol.display({
       id: "takeHomePay",
       header: "Take Home Pay",
       meta: {
         sortKey: "takeHomePay",
-        className: "text-right whitespace-nowrap",
-        headerClassName: "text-right",
+        className: "w-44 py-2 text-right whitespace-nowrap",
+        headerClassName: "w-44 text-right",
       },
       cell: ({ row }) => money(row.original.takeHomePay),
     }),
@@ -559,42 +811,42 @@ function SlipTable({
       header: "Kompensasi",
       meta: {
         sortKey: "compensationNet",
-        className: "text-right whitespace-nowrap",
-        headerClassName: "text-right",
+        className: "w-40 py-2 text-right whitespace-nowrap max-sm:hidden",
+        headerClassName: "w-40 text-right max-sm:hidden",
       },
-      cell: ({ row }) => money(row.original.compensationNet),
-    }),
-    slipCol.display({
-      id: "version",
-      header: "Versi",
-      meta: { sortKey: "version", className: "whitespace-nowrap" },
-      cell: ({ row }) =>
-        row.original.version === 1 ? (
-          <span className="text-muted-foreground">1</span>
-        ) : (
-          <Badge variant="warning">{versionLabel(row.original.version)}</Badge>
-        ),
+      cell: ({ row }) => money(row.original.compensationNet, true),
     }),
     slipCol.display({
       id: "actions",
       header: () => <span className="sr-only">Aksi</span>,
-      meta: { className: "w-12 text-right", headerClassName: "w-12" },
+      // HP: kolom aksi disembunyikan; baris membuka rincian yang memuat Riwayat, PDF, dan Ubah.
+      meta: {
+        className: "w-16 py-2 pr-4 text-right max-sm:hidden",
+        headerClassName: "w-16 max-sm:hidden",
+      },
       cell: ({ row }) => {
         const s = row.original;
         return (
           // biome-ignore lint/a11y/noStaticElementInteractions: hanya menahan klik/tombol agar baris tidak ikut terbuka
           <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-8"
-                  aria-label={`Aksi slip ${s.header.fullName}`}
-                >
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      aria-label={`Aksi slip ${s.header.fullName}`}
+                    >
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Aksi slip: rincian, riwayat, PDF{canEdit ? ", ubah" : ""}
+                </TooltipContent>
+              </Tooltip>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => onOpen(s, "detail")}>Rincian</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => onOpen(s, "history")}>
@@ -619,41 +871,67 @@ function SlipTable({
       },
     }),
   ];
-  return (
-    <ListPanel
-      toolbar={
-        showSearch ? (
-          <div className="w-full sm:max-w-xs">
-            <SearchField
-              value={query}
-              onChange={onQuery}
-              placeholder="Cari nama atau NIP…"
-              aria-label="Cari slip"
-            />
-          </div>
-        ) : undefined
+  const head = (
+    <SlipCardTitle total={total}>
+      {showSearch ? (
+        <div className="w-full sm:max-w-xs">
+          <SearchField
+            value={query}
+            onChange={(value) => {
+              onQuery(value);
+              setPage(1);
+            }}
+            placeholder="Cari nama atau NIP…"
+            aria-label="Cari slip"
+          />
+        </div>
+      ) : null}
+    </SlipCardTitle>
+  );
+  const table = (
+    <DataTable
+      label="Slip gaji periode"
+      columns={columns}
+      data={visible}
+      loading={loading}
+      sort={sort}
+      onSortChange={changeSort}
+      onRowClick={(row) => onOpen(row, "detail")}
+      skeletonRows={6}
+      skeletonAvatar={false}
+      empty={
+        error
+          ? { icon: FileSpreadsheet, title: "Gagal memuat slip", description: error }
+          : {
+              icon: filtered ? SearchX : FileSpreadsheet,
+              title: filtered ? "Tidak ada slip yang cocok" : "Belum ada slip",
+            }
       }
-    >
-      <DataTable
-        label="Slip gaji periode"
-        columns={columns}
-        data={sorted}
-        loading={loading}
-        sort={sort}
-        onSortChange={setSort}
-        onRowClick={(row) => onOpen(row, "detail")}
-        skeletonRows={6}
-        skeletonAvatar={false}
-        empty={
-          error
-            ? { icon: FileSpreadsheet, title: "Gagal memuat slip", description: error }
-            : {
-                icon: filtered ? SearchX : FileSpreadsheet,
-                title: filtered ? "Tidak ada slip yang cocok" : "Belum ada slip",
-              }
-        }
-      />
-    </ListPanel>
+    />
+  );
+  // Selalu dipaginasi (bawaan 10 baris); cari & urut berlaku untuk seluruh data, lalu kembali ke halaman 1.
+  const footer =
+    sorted.length > 0 ? (
+      <div className="border-t">
+        <TablePagination
+          page={current}
+          pageSize={pageSize}
+          total={sorted.length}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          sizes={PAYROLL_PAGE_SIZES}
+        />
+      </div>
+    ) : null;
+  return (
+    <section aria-label="Slip karyawan" className={PANEL}>
+      {head}
+      <div className="border-t">{table}</div>
+      {footer}
+    </section>
   );
 }
 
@@ -699,7 +977,13 @@ function SlipDialog({
               <TabsTrigger value="history">Riwayat versi</TabsTrigger>
             </TabsList>
             <TabsContent value="detail" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-              <SlipDetails slip={slip} cutoffDate={period.cutoffDate} />
+              {/* S-6: layar admin tersamar tanpa izin baca; PDF serah tetap utuh (PAY-D25) — katakan terang. */}
+              {`${slip.header.npwp ?? ""}${slip.header.accountNumber ?? ""}`.includes("•") ? (
+                <p className="text-muted-foreground mb-3 text-xs">
+                  NPWP & rekening disamarkan di layar ini. PDF untuk karyawan memuat data lengkap.
+                </p>
+              ) : null}
+              <SlipDetails slip={slip} periodStart={period.periodStart} />
             </TabsContent>
             <TabsContent value="history" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
               <VersionHistory id={slip.id} />

@@ -1,7 +1,11 @@
 import {
   COMPENSATION_COMPONENTS,
+  type Grid,
+  type GridCell,
   PAYSLIP_COMPONENTS,
+  PAYSLIP_LABEL_ALIASES,
   type PayslipImportInput,
+  type PayslipImportRow,
   payslipImportInputSchema,
 } from "@hris/shared";
 import type { ParsedWorkbook } from "@/features/employee/import/parse-file";
@@ -12,6 +16,13 @@ export function mapPayslipWorkbook(book: ParsedWorkbook): {
   input: PayslipImportInput;
   issues: ImportIssue[];
 } {
+  for (const sheet of book.sheets) {
+    const headerIndex = sheet.grid.slice(0, 15).findIndex((row) => {
+      const labels = row.map(normalizeLabel);
+      return labels.includes("nip") && (labels.includes("thp") || labels.includes("upah gross"));
+    });
+    if (headerIndex !== -1) return mapPayrollReport(sheet.grid, headerIndex);
+  }
   const issues: ImportIssue[] = [];
   const mapSheet = (
     name: "Slip" | "Kompensasi",
@@ -27,8 +38,17 @@ export function mapPayslipWorkbook(book: ParsedWorkbook): {
     if (book.sheets.filter((s) => s.name === name).length !== 1)
       issue(1, "Sheet", "Nama sheet ganda.");
     const headers = ["NIP", "Nama", ...components.map((c) => c.label)];
+    // Judul lama ("Pension") tetap diterima untuk tabel massal yang diunduh sebelum label diganti (PAY-D36).
+    const aliases: readonly (readonly string[])[] = [
+      [],
+      [],
+      ...components.map(
+        (c) => PAYSLIP_LABEL_ALIASES[c.code as keyof typeof PAYSLIP_LABEL_ALIASES] ?? [],
+      ),
+    ];
     headers.forEach((label, i) => {
-      if (sheet.grid[0]?.[i] !== label)
+      const cell = sheet.grid[0]?.[i];
+      if (cell !== label && !(typeof cell === "string" && aliases[i]?.includes(cell)))
         issue(1, label, "Label atau urutan kolom tidak sesuai tabel massal.");
     });
     if ((sheet.grid[0]?.length ?? 0) > headers.length)
@@ -58,7 +78,8 @@ export function mapPayslipWorkbook(book: ParsedWorkbook): {
         : [];
     });
   };
-  const input = {
+  const input: PayslipImportInput = {
+    format: "TEMPLATE",
     slip: mapSheet("Slip", PAYSLIP_COMPONENTS),
     compensation: mapSheet("Kompensasi", COMPENSATION_COMPONENTS),
   };
@@ -74,4 +95,134 @@ export function mapPayslipWorkbook(book: ParsedWorkbook): {
   // Jangan kirim payload yang melanggar batas input. Isu struktur tetap ditampilkan di panel lokal.
   if (!issues.length) return { input: payslipImportInputSchema.parse(input), issues };
   return { input, issues };
+}
+
+function normalizeLabel(cell: GridCell | undefined): string {
+  return typeof cell === "string" ? cell.toLowerCase().replace(/\s+/g, " ").trim() : "";
+}
+
+const reportColumns = [
+  { key: "employeeNumber", label: "NIP", prefixes: ["nip"], required: true },
+  { key: "BASIC_SALARY", label: "GP", prefixes: ["gp", "gaji pokok"], required: true },
+  {
+    key: "FIXED_ALLOWANCE_MEAL_TRANSPORT",
+    label: "TT. Makan & Transport",
+    prefixes: ["tt. makan", "tunjangan makan", "makan & transport"],
+  },
+  {
+    key: "FIXED_ALLOWANCE_FUNCTIONAL",
+    label: "Tunjangan Fungsional",
+    prefixes: ["tunjangan fungsional"],
+  },
+  { key: "ARREARS", label: "Rapel", prefixes: ["rapel"] },
+  { key: "gross", label: "Upah Gross", prefixes: ["upah gross"], required: true },
+  { key: "BPJS_HEALTH_EMPLOYEE", label: "BPJS Kesehatan", prefixes: ["bpjs kesehatan"] },
+  {
+    key: "BPJS_JHT_EMPLOYEE",
+    label: "BPJSTK JHT",
+    prefixes: ["bpjstk jht", "bpjs tk jht", "bpjs ketenagakerjaan jht"],
+  },
+  {
+    key: "BPJS_PENSION_EMPLOYEE",
+    label: "BPJSTK JP",
+    prefixes: [
+      "bpjstk jp",
+      "bpjs tk jp",
+      "bpjs ketenagakerjaan jp",
+      "bpjstk pensiun",
+      "bpjstk pension",
+      "bpjs ketenagakerjaan pensiun",
+      "bpjs ketenagakerjaan pension",
+    ],
+  },
+  { key: "PPH21", label: "PPh 21", prefixes: ["pph 21", "pph21"] },
+  { key: "nett", label: "Upah Nett", prefixes: ["upah nett", "upah net"], required: true },
+  { key: "EMPLOYEE_LOAN", label: "Pinjaman Karyawan", prefixes: ["pinjaman karyawan"] },
+  { key: "thp", label: "THP", prefixes: ["thp", "take home pay"], required: true },
+  {
+    key: "accountNumber",
+    label: "Nomor Rekening",
+    prefixes: ["nomor rekening", "no rekening", "no. rekening"],
+  },
+  { key: "scheme", label: "Keterangan Gaji", prefixes: ["keterangan gaji"], required: true },
+  { key: "changeNote", label: "Keterangan Perubahan", prefixes: ["keterangan perubahan"] },
+];
+
+function mapPayrollReport(
+  grid: Grid,
+  headerIndex: number,
+): {
+  input: PayslipImportInput;
+  issues: ImportIssue[];
+} {
+  const issues: ImportIssue[] = [];
+  const issue = (row: number, column: string, message: string) =>
+    issues.push({ sheet: "Laporan", row, column, message });
+  const top = grid[headerIndex] ?? [];
+  const sub = grid[headerIndex + 1] ?? [];
+  const labels = Array.from(
+    { length: Math.max(top.length, sub.length) },
+    (_, i) => normalizeLabel(sub[i]) || normalizeLabel(top[i]),
+  );
+  const columns = new Map(
+    reportColumns.map((column) => {
+      const index = labels.findIndex((label) =>
+        column.prefixes.some((prefix) => label.startsWith(prefix)),
+      );
+      if (column.required && index === -1)
+        issue(headerIndex + 1, column.label, "Kolom wajib tidak ditemukan.");
+      return [column.key, { index, label: column.label }];
+    }),
+  );
+  const slip: PayslipImportRow[] = [];
+  for (let i = headerIndex + 2; i < grid.length; i++) {
+    const row = grid[i] ?? [];
+    if (row.slice(0, 4).some((cell) => normalizeLabel(cell) === "grand total")) break;
+    const cell = (key: string) => row[columns.get(key)?.index ?? -1] ?? null;
+    const nip = cell("employeeNumber");
+    const employeeNumber =
+      typeof nip === "string" || typeof nip === "number" ? String(nip).trim() : "";
+    if (!employeeNumber) continue;
+    if (employeeNumber.length > 50) {
+      issue(i + 1, "NIP", "NIP wajib diisi, maksimal 50 karakter.");
+      continue;
+    }
+    const money = (key: string) => {
+      const value = cell(key);
+      if (typeof value === "boolean" || value instanceof Date) {
+        issue(i + 1, columns.get(key)?.label ?? key, "Sel harus berisi angka atau kosong.");
+        return null;
+      }
+      return value === "" ? null : value;
+    };
+    const account = cell("accountNumber");
+    const scheme = normalizeLabel(cell("scheme"));
+    const note = cell("changeNote");
+    slip.push({
+      rowNumber: i + 1,
+      employeeNumber,
+      values: Object.fromEntries(
+        PAYSLIP_COMPONENTS.filter((c) => c.group !== "BENEFIT").map((c) => [c.code, money(c.code)]),
+      ),
+      report: {
+        gross: money("gross"),
+        nett: money("nett"),
+        thp: money("thp"),
+        scheme:
+          scheme === "gross" ? "GROSS" : scheme === "nett" || scheme === "net" ? "NETT" : null,
+        accountNumber:
+          typeof account === "string"
+            ? account
+            : typeof account === "number"
+              ? Number.isSafeInteger(account)
+                ? BigInt(Math.round(account)).toString()
+                : String(account)
+              : null,
+        changeNote: typeof note === "string" ? note.trim() || null : null,
+      },
+    });
+  }
+  if (slip.length > 5000) issue(headerIndex + 1, "Baris", "Maksimal 5000 baris per sheet.");
+  // Nominal dan catatan diteruskan mentah; API menangani validasi dan pembulatan laporan.
+  return { input: { format: "PAYROLL_REPORT", slip, compensation: [] }, issues };
 }

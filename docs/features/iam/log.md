@@ -11,6 +11,12 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-01 — Teks Grant izin sesuai PAY-D2 (Oatse)
+- **Dikerjakan:** `grants-page.tsx` + `grant-batch-dialog.tsx`: "Data gaji tidak pernah bisa di-grant" → "Data gaji hanya
+  lewat izin Kelola slip gaji (HR Admin, per PT) dan upah harian THL" (temuan T6 audit ESS,
+  `QA/2026-12-01-ess-audit/AUDIT.md`). Kode keputusan dihapus dari teks UI.
+- **Verifikasi:** `tests/admin-pages.test.tsx` 8 ✔ (+ cek teks baru & teks lama tidak kembali); typecheck ✔; biome ✔.
+
 ### 2026-12-01 — Keluar hanya di perangkat ini + tujuan login tidak berhak (Oatse)
 - **Dikerjakan:** `auth-provider.tsx` `signOut({ scope: "local" })` (semua tombol Keluar / "Masuk dengan akun lain"),
   `providers.tsx` 401 → `signOut({ scope: "local" })`; `login-page.tsx` membawa `state.afterLogin`, `guards.tsx`

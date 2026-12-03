@@ -48,7 +48,7 @@ export function PortalPayslipDetailPage() {
       <PortalCard className="p-4">
         <SlipDetails
           slip={slip}
-          cutoffDate={slip.period.cutoffDate}
+          periodStart={slip.period.periodStart}
           support={{ overtimeHours: slip.overtimeHours, alphaDays: slip.alphaDays }}
         />
       </PortalCard>
@@ -61,7 +61,7 @@ export function PortalPayslipDetailPage() {
         ) : (
           <p className="text-muted-foreground flex-1 text-xs">
             Lengkapi tanggal lahir lewat{" "}
-            <Link to="/absen/profil?tab=data" className="text-foreground underline">
+            <Link to="/absen/profil/data" className="text-foreground underline">
               Ubah data
             </Link>{" "}
             untuk mengunduh PDF.

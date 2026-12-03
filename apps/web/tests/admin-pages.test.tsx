@@ -114,6 +114,9 @@ describe("Administrasi", () => {
     expect(await within(table).findByText("hr.uji@example.test")).toBeInTheDocument();
     expect(within(table).getByRole("button", { name: "Cabut" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Filter status grant" })).toBeInTheDocument();
+    // PAY-D2: data gaji bisa di-grant lewat "Kelola slip gaji" — teks lama "tidak pernah bisa" tidak boleh kembali.
+    expect(screen.getByText(/Data gaji hanya lewat izin Kelola slip gaji/)).toBeInTheDocument();
+    expect(screen.queryByText(/tidak pernah bisa di-grant/)).not.toBeInTheDocument();
   });
 
   it("Audit log: header, tabel berisi aksi; kosong → EmptyState", async () => {

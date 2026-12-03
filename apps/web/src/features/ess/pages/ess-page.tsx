@@ -52,8 +52,19 @@ const PERSONAL_SHOWN = [
   "bpjsHealthNumber",
 ];
 
-/** `embedded` = di dalam Profil portal (ESS-D1): judul halaman web disembunyikan. */
-export function EssPage({ embedded = false }: { embedded?: boolean } = {}) {
+export type EssSection = "data" | "documents" | "assets" | "sp";
+
+/**
+ * `embedded` = di dalam Profil portal (ESS-D1): judul halaman web disembunyikan. `only` = satu bagian tanpa tab
+ * (Profil portal membuka tiap bagian sebagai layar sendiri, ESS-D17/S-9); web `/ess` tetap memakai tab.
+ */
+export function EssPage({
+  embedded = false,
+  only,
+}: {
+  embedded?: boolean;
+  only?: EssSection;
+} = {}) {
   const mine = useMyData();
   const [section, setSection] = useState<DataChangeSection | null>(null);
   // Di layar HP daftar tab bergeser horizontal; tab dari tautan (mis. `?tab=sp`) digeser agar terlihat.
@@ -94,6 +105,16 @@ export function EssPage({ embedded = false }: { embedded?: boolean } = {}) {
           title="Data karyawan tidak tersedia"
           description={mine.isError ? errorMessage(mine.error) : undefined}
         />
+      ) : only ? (
+        <div className="space-y-4">
+          {only === "data" ? <MyDataCards data={mine.data} onChange={setSection} /> : null}
+          {only === "documents" ? (
+            <MyDocuments data={mine.data} onUpload={() => setSection("DOCUMENT")} />
+          ) : null}
+          {only === "assets" && FEATURES.assets ? <MyAssets /> : null}
+          {only === "sp" && FEATURES.discipline ? <MyWarningLetters /> : null}
+          <DataChangeDialog section={section} data={mine.data} onClose={() => setSection(null)} />
+        </div>
       ) : (
         <Tabs value={tab} onValueChange={setTab} className="gap-6">
           {/* Portal (layar HP): tab dibungkus ke baris berikut supaya semua terlihat, termasuk "Data saya". */}
@@ -137,7 +158,7 @@ export function EssPage({ embedded = false }: { embedded?: boolean } = {}) {
             </TabsContent>
           ) : null}
           <TabsContent value="requests">
-            <MyRequests />
+            <MyDataChangeRequests />
           </TabsContent>
           <DataChangeDialog section={section} data={mine.data} onClose={() => setSection(null)} />
         </Tabs>
@@ -317,7 +338,8 @@ function MyDocuments({ data, onUpload }: { data: MyData; onUpload: () => void })
   );
 }
 
-function MyRequests() {
+/** Riwayat pengajuan perubahan data (lihat rinci, batalkan) — di portal: Pengajuan › Ubah data (ESS-D17). */
+export function MyDataChangeRequests() {
   const list = useMyDataChanges();
   const cancel = useCancelDataChange();
   if (list.isPending) return <Skeleton className="h-24" />;

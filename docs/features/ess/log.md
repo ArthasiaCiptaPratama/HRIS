@@ -3,6 +3,32 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+
+### 2026-12-02 — ESS-Rapi R-B bagian berkas ESS (Oatse)
+- **Dikerjakan:** rencana R-B disetujui supervisor-23 atas nama pengguna (catatan: info pengingat tidak hilang;
+  FormScreen desktop = dialog tengah). `components/form-screen.tsx`, `components/file-picker.tsx`; `DatePicker` + `years`
+  (kepala kalender pilihan bulan/tahun) & `ariaLabel`; form Ubah data (`change-dialog.tsx`) memakai ketiganya. Beranda
+  portal ditulis ulang di `portal-home.tsx` (ESS-D16) dari hook TM yang sudah ada, tanpa menyentuh berkas TM.
+- **Keputusan:** tidak ada baru. Antrean keputusan atasan = satu baris "n keputusan menunggu Anda" (tampil bila > 0).
+- **Verifikasi:** typecheck, `biome ci`, boundaries ✔; test `ess-home-status` (baru), `ess-portal`, `employee-absen-home`,
+  `data-changes`, `date-picker`, `date-range-picker` ✔; screenshot `QA/2026-12-01-ess-rapi/rb-*` (data uji lokal).
+- **Masalah / catatan:** `data-changes` test pertama memuat `/ess` dingin > 5 dtk saat beberapa berkas jalan bersamaan
+  (kalender ikut termuat) → batas tunggu 15 dtk seperti test portal lain.
+- **Berikutnya:** bagian TM R-B setelah Mat konfirmasi.
+
+### 2026-12-02 — ESS-Rapi R-A (Oatse)
+- **Dikerjakan:** checklist ESS-Rapi › R-A (lanjutan sesi `hris-b1` yang mati karena reboot; isi tree diperiksa lalu
+  diselesaikan). Tambahan sesi ini: `maskAccountNumber` jadi "••••" + 4 terakhir (sebelumnya titik sepanjang nilai asli);
+  `/ess` untuk akun portal langsung ke layar bagian (`PORTAL_OLD_TABS`, tanpa tab → Data saya); label "Akun Saya (versi
+  web)" dipertahankan; test `assets`/`data-changes`/`discipline`/`ess-portal` disesuaikan dengan Profil berbentuk daftar.
+- **Keputusan:** tidak ada baru (ESS-D16–D23 dari pengguna 2026-12-01).
+- **Verifikasi:** typecheck ✔ · `bunx biome ci .` ✔ (1 peringatan lama) · boundaries ✔ · shared 514 ✔ · web 644 ✔
+  (1 skip) · api 1692/1693 — 1 gagal `time-management/require-checkout.test.ts` TM-D26 (bergantung tanggal: hari ini
+  2 Des bentrok dengan hari `${bulan}-02` buatan test; berkas tidak diubah tugas ini). Screenshot Zen headless (bingkai
+  390 px / 1366 px, DB lokal): `QA/2026-12-01-ess-rapi/ra-*` (9 png).
+- **Masalah / catatan:** lokasi "Kantor Pusat Jakarta" di DB lokal berzona Asia/Makassar → Profil menulis "WITA" (S-9,
+  data, bukan kode).
+- **Berikutnya:** pengguna melihat screenshot → commit `feat:` + push develop → R-B.
 ### YYYY-MM-DD — <judul singkat> (<PIC>)
 - **Dikerjakan:** … (rujuk item checklist README)
 - **Keputusan:** ESS-Dn / PAY-Dn baru, ESS-ODn / PAY-ODn terjawab

@@ -1,4 +1,4 @@
-import { COMPENSATION_CODES, PAYSLIP_COMPONENT_CODES } from "@hris/shared";
+import { COMPENSATION_CODES, PAYSLIP_COMPONENT_CODES, roleSchema } from "@hris/shared";
 import { z } from "zod";
 
 const money = z.string().regex(/^-?\d+\.\d{2}$/);
@@ -19,6 +19,15 @@ export const periodSchema = basePeriodSchema.extend({
   slipCount: z.number().int(),
   employeeCount: z.number().int().nullable(),
   publishedByName: z.string().nullable(),
+  /** PAY-D37: tampilkan nama karyawan / peran; email hanya di tooltip. */
+  publisher: z
+    .object({
+      employeeId: z.string().nullable(),
+      employeeName: z.string().nullable(),
+      role: roleSchema,
+      email: z.string(),
+    })
+    .nullable(),
 });
 export type PayslipPeriod = z.infer<typeof periodSchema>;
 export const slipSchema = z.object({
@@ -50,6 +59,8 @@ export const slipSchema = z.object({
   takeHomePay: money,
   totalBenefits: money,
   compensationNet: money,
+  /** PAY-D33: null = impor tabel massal. */
+  salaryScheme: z.enum(["GROSS", "NETT"]).nullable(),
   revisionReason: z.string().nullable(),
   publishedAt: z.string().nullable(),
   supersededAt: z.string().nullable(),
@@ -58,7 +69,8 @@ export type Payslip = z.infer<typeof slipSchema>;
 export const adminSlipSchema = slipSchema.extend({ missingBirthDate: z.boolean() });
 export type AdminPayslip = z.infer<typeof adminSlipSchema>;
 export const importIssueSchema = z.object({
-  sheet: z.enum(["Slip", "Kompensasi"]),
+  /** "Laporan" = laporan payroll finance (PAY-D30). */
+  sheet: z.enum(["Slip", "Kompensasi", "Laporan"]),
   row: z.number().int(),
   column: z.string(),
   message: z.string(),
@@ -74,6 +86,10 @@ export const importChangeSchema = z.object({
 export type ImportChange = z.infer<typeof importChangeSchema>;
 export const importResultSchema = z.object({
   issues: z.array(importIssueSchema),
+  /** Tidak menolak impor: selisih pembulatan, rekening file ≠ sistem (PAY-D34, PAY-D35). */
+  warnings: z.array(importIssueSchema),
+  /** Periode terbit: alasan umum wajib (ada baris berubah tanpa Keterangan Perubahan, PAY-D34). */
+  revisionReasonRequired: z.boolean(),
   summary: z.object({
     new: z.number().int(),
     changed: z.number().int(),

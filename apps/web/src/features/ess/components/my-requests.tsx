@@ -98,7 +98,7 @@ export function MyRequestsCard() {
       status: asStatus(r.status),
       statusLabel: label(DATA_CHANGE_STATUS_LABELS, r.status),
       createdAt: r.createdAt,
-      to: "/absen/profil?tab=requests",
+      to: "/absen/pengajuan/ubah-data",
     })),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 

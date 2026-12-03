@@ -11,6 +11,59 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-02 — Tampilan admin periode slip lebih jelas (Oatse)
+- **Dikerjakan:** checklist "Web admin Payroll › Slip Gaji" sub-item PAY-D37. Dua varian nyata dibandingkan (V1 kartu
+  terpisah + Zona berbahaya, V2 satu panel + menu Lainnya); pengguna memilih V1, V2 dan saklar sementara `?v=`/`?ps=`
+  dihapus. Tabel slip: Karyawan dua baris, Revisi n, "—" untuk 0, paginasi 10/25/50 (localStorage
+  `hris.pageSize.*`, `TablePagination` + prop `sizes`), HP tanpa kolom Kompensasi/⋯. Daftar periode dalam kartu,
+  cut-off di bawah bulan di HP, paginasi bila > 10. Lencana status Draf/Terbit berwarna + ikon (`PeriodStatusBadge`
+  `size="lg"` di judul). Baris meta kalimat abu → fakta label–nilai (Perusahaan, Cut-off, Diterbitkan tanggal + jam WIB
+  + penerbit bernama/peran, email di tooltip; API `publisher` aditif). `PageHeader` + prop `leading`/`breadcrumb` (aditif), `divideMoney` (rata-rata dibulatkan).
+- **Keputusan:** PAY-D37 (KUTIPAN PENGGUNA 16:0x–16:5x via supervisor-23). Label pemilih tetap "Baris" seperti tabel
+  lain (keputusan supervisor, konsistensi app).
+- **Verifikasi:** typecheck ✔ · biome ci ✔ (1 warning lama di API) · check:boundaries ✔ · test payroll 49/49 (baru:
+  paginasi 27 slip, cari kembali ke hal 1, ukuran tersimpan; penerbit bertaut / peran tanpa email) · integrasi API payroll 14/14 (`publisher`) · suite web penuh (lihat RELEASE #127). Screenshot
+  desktop 1366 + HP 390 di `QA/2026-12-02-payroll-ux/` dengan data sintetis (periode Okt/Nov/Des 2026; tabel 34 baris
+  dari respons yang dilipatgandakan di peramban, tanpa tulis DB).
+- **Masalah / catatan:** garis antarbaris yang kadang hilang di screenshot = artefak subpiksel headless.
+- **Berikutnya:** —
+
+### 2026-12-02 — Rapikan template slip (Oatse)
+- **Pemicu:** KUTIPAN PENGGUNA 11:0x WIB lewat supervisor-23 (Deduction pakai "Rp" seperti Earnings, baris kosong di
+  bawah logo, "Payroll CutOff" → "Periode" bulan + tahun).
+- **Dikerjakan:** `payslip-pdf.ts` (baris template ≥ 5 bergeser +1, logo berhenti di atas baris 5, `formatPayslipMonth`
+  menggantikan `formatPayslipDate`, Earnings/Deduction memakai helper yang sama label · Rp · nilai, Total in IDR ikut);
+  `slip-details.tsx` (prop `cutoffDate` → `periodStart`, kolom `MONEY_ROW` sama di kedua kotak, `pt-5` di bawah logo);
+  pemanggil admin + portal; pemetaan `template/README.md`.
+- **Lanjutan (KUTIPAN PENGGUNA 11:2x):** PDF dipusatkan horizontal (render 1075 px: celah kiri 95 px, kanan 97 px);
+  nilai Organization panjang dibungkus dua baris; subjudul admin "PT … · Periode … · Cut-off …"; teks bantu form periode
+  tidak lagi menyebut "Payroll CutOff".
+- **Lanjutan (KUTIPAN PENGGUNA 11:3x):** "Periode:" / "ID/Name:" bertitik dua; nama karyawan tebal (PDF: teks berbagian
+  `parts`, kata berfont sama digabung per run); label Pension → Pensiun (Employee & Company) + `PAYSLIP_LABEL_ALIASES`
+  untuk tabel massal lama; parser laporan menerima judul "Pension"/"Pensiun".
+- **Keputusan:** PAY-D36.
+- **Verifikasi:** lihat laporan commit. Screenshot sintetis `QA/2026-12-02-payroll-e1d/p1–p2` (render PDF) + `t1–t2`.
+- **Catatan:** "Periode" diambil dari `period_start`. Bila cut-off jatuh di bulan lain (form periode mengizinkan
+  tanggal bebas), slip tetap menulis bulan periode. Di DB lokal semua periode ber-cut-off di bulan yang sama.
+
+### 2026-12-02 — E1d impor laporan payroll finance (Oatse)
+- **Pemicu:** tugas supervisor-23; rencana + Q1–Q3 disetujui pengguna (KUTIPAN PENGGUNA 2026-12-02 10:0x WIB).
+- **Dikerjakan:** shared (Rapel `ARREARS`, Pinjaman Karyawan `EMPLOYEE_LOAN`, kasbon keluar dari Kompensasi,
+  `SALARY_SCHEMES`, `reportMoneySchema`, `checkReportTotals`, `payslipVisibleSections`, format impor
+  `PAYROLL_REPORT`); migrasi `20261202030253_payroll_e1d_salary_scheme` (`payslips.salary_scheme`); API pratinjau/commit
+  laporan (masalah tanpa angka, `warnings`, `revisionReasonRequired`, Keterangan Perubahan = alasan revisi per slip,
+  rekening dibandingkan ber-masking); PDF + `slip-details` sembunyikan bagian kosong + catatan Nett; web unggah deteksi
+  format (Codex sol-medium, fixture sintetis).
+- **Keputusan:** PAY-D30–D35.
+- **Verifikasi:** lihat laporan commit. File asli finance hanya dibaca lokal untuk struktur (tidak disalin ke repo/test/log).
+- **Tambahan:** peringatan pratinjau digabung per jenis (`groupWarnings`, keputusan pengguna 10:3x). File asli dicoba di
+  localhost (pratinjau 58 baru, 0 masalah) dengan 58 karyawan uji lokal (hanya NIP/nama/jabatan; skrip di scratchpad,
+  penanda departemen "[UJI E1d] Impor Payroll"). Screenshot data sintetis: `QA/2026-12-02-payroll-e1d/` (periode uji
+  lokal Juni 2026). Catatan: 3 slip sintetis sempat tersimpan di periode lokal Januari 2027 yang dipakai pengguna;
+  dihapus dari DB lokal atas KUTIPAN PENGGUNA 10:4x WIB "Hapus 3 slip palsu" (3 slip + itemnya, SQL tepat sasaran,
+  db:which = localhost; slip periode 61 → 58, slip pengguna tidak disentuh).
+- **Berikutnya:** screenshot data uji sintetis → OK pengguna → commit develop (tidak ke rilis).
+
 ### 2026-12-01 — E1c tab Slip di portal karyawan (Oatse)
 - **Dikerjakan:** `features/ess/pages/portal-payslip.tsx` (tab Slip: slip terbaru + THP + [Lihat rincian] [PDF], periode
   lama sebagai daftar, kosong = satu kalimat), `portal-payslip-detail.tsx` (rute `/absen/slip/:periodId`, layar penuh di

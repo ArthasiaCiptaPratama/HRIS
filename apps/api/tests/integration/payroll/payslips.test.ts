@@ -361,13 +361,15 @@ test("supporting attendance facts include approved real hours and Alpha only wit
 });
 
 describe("publish and version lifecycle", () => {
-  test("import preview and commit, 17 items, draft replacement and masking", async () => {
+  test("import preview and commit, 18 items, draft replacement and masking", async () => {
     const preview = await data(
       await call("POST", `${period()}/import/preview`, hr, input()),
       importResultSchema,
     );
     expect(preview).toEqual({
       issues: [],
+      warnings: [],
+      revisionReasonRequired: false,
       summary: { new: 2, changed: 0, unchanged: 0, skipped: 0 },
       changes: [
         expect.objectContaining({ kind: "NEW", takeHomePayBefore: null }),
@@ -388,11 +390,11 @@ describe("publish and version lifecycle", () => {
     expect(admin).toHaveLength(2);
     const s = admin.find((s) => s.employeeId === employee);
     expect(s).toBeDefined();
-    expect(s?.items).toHaveLength(17);
+    expect(s?.items).toHaveLength(18);
     expect(s?.takeHomePay).toBe("9876543.21");
     expect(s?.compensationNet).toBe("333333.23");
-    expect(s?.header.npwp).toBe("****2345");
-    expect(s?.header.accountNumber).toBe("****0123");
+    expect(s?.header.npwp).toBe("••••2345");
+    expect(s?.header.accountNumber).toBe("••••0123");
     expect(s?.header).not.toHaveProperty("birthDate");
     expect(s?.missingBirthDate).toBe(false);
     const saRows = await data(
@@ -412,7 +414,7 @@ describe("publish and version lifecycle", () => {
       "123456789012345",
     );
     expect(personalRows.find((s) => s.employeeId === employee)?.header.accountNumber).toBe(
-      "****0123",
+      "••••0123",
     );
     if (!s) throw new Error("Missing slip");
     const edited = await data(
@@ -642,8 +644,8 @@ describe("publish and version lifecycle", () => {
     try {
       expect((await call("GET", `/payslips/${edited.id}/pdf`, hr)).status).toBe(200);
       const header = spy.mock.calls.at(-1)?.[0].header;
-      expect(header?.npwp).not.toContain("****");
-      expect(header?.accountNumber).not.toContain("****");
+      expect(header?.npwp).not.toContain("•");
+      expect(header?.accountNumber).not.toContain("•");
       expect(header?.npwp?.endsWith("2345")).toBe(true);
       expect(header?.accountNumber?.endsWith("0123")).toBe(true);
     } finally {
@@ -801,7 +803,12 @@ describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode a
       adminPeriodSchema,
       201,
     );
-    expect(created).toMatchObject({ slipCount: 0, employeeCount: null, publishedByName: null });
+    expect(created).toMatchObject({
+      slipCount: 0,
+      employeeCount: null,
+      publishedByName: null,
+      publisher: null,
+    });
     // Karyawan baru sendiri: test sebelumnya menonaktifkan sebagian karyawan bersama.
     const filledOne = await makeEmployee();
     const blankOne = await makeEmployee();
@@ -831,6 +838,8 @@ describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode a
     );
     expect(preview).toEqual({
       issues: [],
+      warnings: [],
+      revisionReasonRequired: false,
       summary: { new: 1, changed: 0, unchanged: 0, skipped: 1 },
       changes: [
         {
@@ -874,6 +883,11 @@ describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode a
     const published = await data(await call("POST", `${p}/publish`, sa), adminPeriodSchema);
     expect(published.status).toBe("PUBLISHED");
     expect(published.publishedByName).toEqual(expect.any(String));
+    // PAY-D37: penerbit terstruktur; web menampilkan nama/peran, email hanya tooltip.
+    const publisher = published.publisher;
+    expect(publisher?.role).toBe("SUPER_ADMIN");
+    expect(publisher?.email).toContain("@");
+    expect(published.publishedByName).toBe(publisher?.employeeName ?? publisher?.email ?? null);
     expect(published.slipCount).toBe(1);
 
     // PDF admin (dipakai HR untuk diserahkan): sandi = tanggal lahir di DB dalam DDMMYYYY (PAY-D5).
@@ -909,6 +923,202 @@ describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode a
       expect(item.period).not.toHaveProperty("slipCount");
       expect(item.period).not.toHaveProperty("employeeCount");
       expect(item.period).not.toHaveProperty("publishedByName");
+      expect(item.period).not.toHaveProperty("publisher");
     }
+  });
+});
+
+describe("E1d: impor laporan payroll finance (PAY-D30–D35)", () => {
+  const reportRow = (
+    id: string,
+    values: Record<string, string | number | null>,
+    report: Record<string, unknown>,
+    rowNumber = 5,
+  ) => ({
+    employeeNumber: nip(id),
+    rowNumber,
+    values,
+    report: { scheme: "GROSS", accountNumber: null, changeNote: null, ...report },
+  });
+  const reportInput = (slip: unknown[], extra: Record<string, unknown> = {}) => ({
+    format: "PAYROLL_REPORT",
+    slip,
+    compensation: [],
+    ...extra,
+  });
+
+  test("hitung ulang total, pembulatan sen, skema per slip, rekening = peringatan, keterangan = alasan revisi", async () => {
+    const created = await data(
+      await call("POST", base, sa, {
+        companyId: company,
+        month: "2027-04",
+        cutoffDate: "2027-04-25",
+      }),
+      adminPeriodSchema,
+      201,
+    );
+    const p = `${base}/${created.id}`;
+    const gross = await makeEmployee();
+    const nett = await makeEmployee();
+    // Gross: prorata berpecahan (dibulatkan ke sen) + Rapel + Pinjaman; rekening sama dengan sistem.
+    const grossValues = {
+      BASIC_SALARY: (1625000 / 21) * 12, // 928571.4285… → 928571.43
+      FIXED_ALLOWANCE_MEAL_TRANSPORT: 500000,
+      FIXED_ALLOWANCE_FUNCTIONAL: null,
+      ARREARS: 100000,
+      BPJS_HEALTH_EMPLOYEE: 15285.71,
+      BPJS_JHT_EMPLOYEE: 30571.43,
+      BPJS_PENSION_EMPLOYEE: 15285.71,
+      PPH21: null,
+      EMPLOYEE_LOAN: 50000,
+    };
+    const grossRow = reportRow(gross, grossValues, {
+      gross: 1528571.428571, // file: rumus SUM, nilai cache berpecahan
+      nett: 1467428.578571,
+      thp: 1417428.578571,
+      accountNumber: "1234-5678-90123",
+    });
+    // Nett: tanpa potongan; THP file selisih 1 sen (pembulatan) → peringatan; rekening beda → peringatan.
+    const nettRow = reportRow(
+      nett,
+      { BASIC_SALARY: 3000000, FIXED_ALLOWANCE_MEAL_TRANSPORT: 49975 },
+      {
+        gross: 3049975,
+        nett: 3049975,
+        thp: 3049974.99,
+        scheme: "NETT",
+        accountNumber: "9999888877776666",
+      },
+      6,
+    );
+
+    const wrong = reportRow(nett, nettRow.values, { ...nettRow.report, gross: 3149975 }, 6);
+    const bad = await data(
+      await call("POST", `${p}/import/preview`, sa, reportInput([grossRow, wrong])),
+      importResultSchema,
+    );
+    expect(bad.issues).toEqual([
+      { sheet: "Laporan", row: 6, column: "Upah Gross", message: expect.any(String) },
+    ]);
+    // Pesan tanpa angka rupiah/NIP/rekening utuh (PROMPT §3 #7); rekening hanya ••••+4 digit.
+    for (const i of [...bad.issues, ...bad.warnings]) expect(i.message).not.toMatch(/\d{5}/);
+    expect(
+      (await call("POST", `${p}/import/commit`, sa, reportInput([grossRow, wrong]))).status,
+    ).toBe(400);
+
+    for (const [payload, column] of [
+      [
+        reportInput([reportRow(gross, grossValues, { ...grossRow.report, scheme: null })]),
+        "Keterangan Gaji",
+      ],
+      [{ ...reportInput([grossRow]), compensation: [row(gross, { OVERTIME: "1" })] }, "Sheet"],
+      [reportInput([{ ...grossRow, report: undefined }]), "Baris"],
+      [reportInput([reportRow(gross, { BASIC_SALARY: "#REF!" }, grossRow.report)]), "Gaji Pokok"],
+    ] as const) {
+      const r = await data(
+        await call("POST", `${p}/import/preview`, sa, payload),
+        importResultSchema,
+      );
+      expect(r.issues.map((i) => i.column)).toContain(column);
+    }
+
+    const ok = await data(
+      await call("POST", `${p}/import/preview`, sa, reportInput([grossRow, nettRow])),
+      importResultSchema,
+    );
+    expect(ok.issues).toEqual([]);
+    expect(ok.warnings.map((w) => [w.row, w.column])).toEqual([
+      [6, "THP"],
+      [6, "Nomor Rekening"],
+    ]);
+    const bank = ok.warnings.find((w) => w.column === "Nomor Rekening")?.message ?? "";
+    expect(bank).toContain("••••0123");
+    expect(bank).toContain("••••6666");
+    expect(bank).not.toContain("9999888877776666");
+    expect(ok.summary).toEqual({ new: 2, changed: 0, unchanged: 0, skipped: 0 });
+
+    await data(
+      await call("POST", `${p}/import/commit`, sa, reportInput([grossRow, nettRow])),
+      importResultSchema,
+    );
+    const slips = await data(await call("GET", `${p}/payslips`, sa), z.array(adminSlipSchema));
+    const g = slips.find((s) => s.employeeId === gross);
+    const n = slips.find((s) => s.employeeId === nett);
+    expect(g?.salaryScheme).toBe("GROSS");
+    expect(n?.salaryScheme).toBe("NETT");
+    const amountOf = (s: typeof g, code: string) =>
+      s?.items.find((i) => i.componentCode === code)?.amount;
+    expect(amountOf(g, "BASIC_SALARY")).toBe("928571.43");
+    expect(amountOf(g, "ARREARS")).toBe("100000.00");
+    expect(amountOf(g, "EMPLOYEE_LOAN")).toBe("50000.00");
+    expect(g?.totalEarnings).toBe("1528571.43");
+    expect(g?.takeHomePay).toBe("1417428.58");
+    expect(n?.takeHomePay).toBe("3049975.00");
+    // Slip memakai rekening sistem (snapshot), bukan rekening file (PAY-D34).
+    expect(n?.header.accountNumber).toBe("1234567890123");
+    expect(g?.compensationNet).toBe("0.00");
+    expect(g?.totalBenefits).toBe("0.00");
+
+    // Tabel massal tetap jalan, ikut 2 komponen baru; Kompensasi tanpa Cicilan Kasbon (PAY-D31).
+    const files = unzipSync(
+      new Uint8Array(await (await call("GET", `${p}/template`, sa)).arrayBuffer()),
+    );
+    const book = Object.values(files)
+      .map((bytes) => strFromU8(bytes))
+      .join("\n");
+    expect(book).toContain("Rapel");
+    expect(book).toContain("Pinjaman Karyawan");
+    expect(book).not.toContain("Cicilan Kasbon");
+
+    await data(await call("POST", `${p}/publish`, sa), adminPeriodSchema);
+    // Terbit: baris berubah ber-"Keterangan Perubahan" tidak butuh alasan umum; slip lain tetap.
+    const revised = reportRow(
+      gross,
+      { ...grossValues, ARREARS: 150000 },
+      {
+        ...grossRow.report,
+        gross: 1578571.43,
+        nett: 1517428.58,
+        thp: 1467428.58,
+        changeNote: "Rapel kurang bayar Oktober",
+      },
+    );
+    const revPreview = await data(
+      await call("POST", `${p}/import/preview`, sa, reportInput([revised, nettRow])),
+      importResultSchema,
+    );
+    expect(revPreview.revisionReasonRequired).toBe(false);
+    expect(revPreview.summary).toMatchObject({ changed: 1, unchanged: 1 });
+    await data(
+      await call("POST", `${p}/import/commit`, sa, reportInput([revised, nettRow])),
+      importResultSchema,
+    );
+    const after = await prisma.payslip.findFirstOrThrow({
+      where: { periodId: created.id, employeeId: gross, supersededAt: null },
+    });
+    expect(after.version).toBe(2);
+    expect(after.revisionReason).toBe("Rapel kurang bayar Oktober");
+    expect(after.salaryScheme).toBe("GROSS");
+    // Tanpa keterangan dan tanpa alasan umum → tetap 400 (PAY-D4).
+    const noNote = reportRow(
+      gross,
+      { ...grossValues, ARREARS: 0 },
+      {
+        ...grossRow.report,
+        gross: 1428571.43,
+        nett: 1367428.58,
+        thp: 1317428.58,
+      },
+    );
+    const need = await data(
+      await call("POST", `${p}/import/preview`, sa, reportInput([noNote])),
+      importResultSchema,
+    );
+    expect(need.revisionReasonRequired).toBe(true);
+    expect((await call("POST", `${p}/import/commit`, sa, reportInput([noNote]))).status).toBe(400);
+
+    // PDF slip Nett tanpa Benefits/Kompensasi tetap terbentuk (bagian kosong disembunyikan, PAY-D32).
+    const pdf = await call("GET", `/payslips/${n?.id}/pdf`, sa);
+    expect(pdf.status).toBe(200);
   });
 });

@@ -14,22 +14,26 @@ luar sistem; jalur **hitung** (Fase 8, rancangan Mat) menghitung sendiri. Keduan
 ## A. Jalur impor (E1) — berlaku
 
 Simbol: `E_i` komponen Earnings, `D_j` komponen Deduction, `B_k` Benefits perusahaan, `K_*` komponen Kompensasi.
-Semua nilai dari file impor (tabel massal), kecuali yang ditandai "dihitung sistem".
+Semua nilai dari file impor (tabel massal atau laporan payroll finance, [PAY-D30](README.md#pay-d30)), kecuali yang ditandai "dihitung sistem".
 
 | # | Rumus | Keterangan | Keputusan | Kode |
 |---|---|---|---|---|
-| A1 | `Total Earnings = Gaji Pokok + Tunjangan Tetap Fungsional + Tunjangan Tetap Makan & Transport` | dihitung sistem (template `=SUM(D11:D20)`) | PAY-D3, PAY-D7 | – |
-| A2 | `Total Deduction = BPJS Kesehatan (Employee) + BPJS TK Pension (Employee) + BPJS TK JHT (Employee) + PPh 21` | dihitung sistem (template `=SUM(G11:G20)`) | PAY-D3, PAY-D7 | – |
+| A1 | `Total Earnings = Gaji Pokok + Tunjangan Tetap Fungsional + Tunjangan Tetap Makan & Transport + Rapel` | dihitung sistem (template `=SUM(D11:D20)`); Rapel sejak E1d | PAY-D3, PAY-D7, [PAY-D31](README.md#pay-d31) | `packages/shared/src/payroll.ts:computePayslipTotals` |
+| A2 | `Total Deduction = BPJS Kesehatan (Employee) + BPJS TK Pensiun (Employee) + BPJS TK JHT (Employee) + PPh 21 + Pinjaman Karyawan` | dihitung sistem (template `=SUM(G11:G20)`); Pinjaman sejak E1d. Skema Nett: BPJS karyawan & PPh 21 kosong (ditanggung perusahaan, catatan di slip [PAY-D33](README.md#pay-d33)) | PAY-D3, PAY-D7, PAY-D31 | `computePayslipTotals` |
 | A3 | `TAKE HOME PAY = Total Earnings − Total Deduction` | dihitung sistem (template `=D21-H21`); boleh negatif? → **ditolak saat validasi** (A9) | PAY-D3, PAY-D7 | – |
-| A4 | `Benefits* = BPJS TK JHT + JKK + JKM + Pension + BPJS Kesehatan (Company)` | hanya ditampilkan; **tidak** masuk THP ("* the benefits that entitled for employee were not included in employee's take home pay") | PAY-D3 | – |
-| A5 | `Total bersih Kompensasi = Lembur + THR + Bonus − Potongan Absen − Cicilan Kasbon` | dihitung sistem; **THP slip tidak berubah** | PAY-D6, [PAY-D21](README.md#pay-d21) | – |
+| A4 | `Benefits* = BPJS TK JHT + JKK + JKM + Pensiun + BPJS Kesehatan (Company)` | hanya ditampilkan; **tidak** masuk THP ("* the benefits that entitled for employee were not included in employee's take home pay") | PAY-D3 | – |
+| A5 | `Total bersih Kompensasi = Lembur + THR + Bonus − Potongan Absen` | dihitung sistem; **THP slip tidak berubah**. Cicilan Kasbon **dihapus** (E1d): potongan pinjaman masuk Deduction (A2) supaya tidak dobel. Semua komponen nol → bagian disembunyikan ([PAY-D32](README.md#pay-d32)) | PAY-D6, [PAY-D21](README.md#pay-d21) → PAY-D31 | `computePayslipTotals` |
 | A6 | `Jam lembur disetujui = Σ jam lembur berstatus disetujui milik karyawan dengan tanggal kerja dalam [period_start, period_end]` | info pendukung, **tanpa rupiah**; jam nyata yang disetujui (bukan jam setara pengali TM-D6) | PAY-D6, [PAY-D23](README.md#pay-d23) | – |
 | A7 | `Hari tidak hadir = jumlah hari berstatus Alpha (tanpa keterangan) dalam [period_start, period_end]` | info pendukung, **tanpa rupiah**; izin/sakit/cuti tidak dihitung | PAY-D6, [PAY-D22](README.md#pay-d22), PAY-D23 | – |
-| A8 | `[period_start, period_end] = bulan kalender periode` (tgl 1 s.d. akhir bulan) | cut-off hanya tampilan "Payroll CutOff" | PAY-D23, PAY-D4 | – |
+| A8 | `[period_start, period_end] = bulan kalender periode` (tgl 1 s.d. akhir bulan) | cut-off tidak dicetak di slip; kepala slip menulis "Periode" = bulan periode ([PAY-D36](README.md#pay-d36)) | PAY-D23, PAY-D4 | – |
 
 **A9. Validasi impor (semua-atau-tidak, [PAY-D7](README.md#pay-d7)):**
 - NIP dikenal **dan** karyawan masuk cakupan periode: aktif kapan pun dalam bulan periode, PT saat cut-off ([PAY-D12](README.md#pay-d12)).
-- Tidak ada NIP ganda. Kedua sheet ("Slip", "Kompensasi") ada dengan kolom sesuai urutan template.
+- Tidak ada NIP ganda. Tabel massal: kedua sheet ("Slip", "Kompensasi") ada dengan kolom sesuai urutan template. Laporan
+  payroll: kolom wajib (NIP, GP, Upah Gross, Upah Nett, THP, Keterangan Gaji) dicari dari judulnya; NIP asing → seluruh
+  file ditolak (PAY-D30).
+- Laporan payroll: Gross/Nett/THP di file harus sama dengan A1/A12 (toleransi pembulatan A10); Keterangan Gaji wajib
+  "Gross"/"Nett". Rekening beda dengan sistem = peringatan, bukan penolakan (PAY-D34).
 - Setiap angka ≥ 0, maksimal 2 angka desimal, maksimal 13 digit sebelum koma (`Decimal(15,2)`); **sel kosong = 0**.
 - THP (A3) ≥ 0. Total bersih Kompensasi (A5) boleh negatif? → **(usulan)** boleh, ditampilkan apa adanya dengan tanda minus.
 - Baris pemegang grant sendiri ditolak untuk HR; SA yang mengisi ([PAY-D10](README.md#pay-d10)).
@@ -37,8 +41,15 @@ Semua nilai dari file impor (tabel massal), kecuali yang ditandai "dihitung sist
 
 **A10. Desimal & pembulatan (jalur impor):**
 - Disimpan apa adanya sebagai `Decimal(15,2)`; **tidak ada pembulatan** karena A1–A5 hanya penjumlahan/pengurangan
-  angka berdesimal 2 (hasil tetap tepat). Perhitungan memakai `Prisma.Decimal`, tidak pernah `number` (PROMPT §4).
+  angka berdesimal 2 (hasil tetap tepat). Perhitungan memakai sen `bigint`, tidak pernah `number` (PROMPT §4).
+- **Laporan payroll ([PAY-D35](README.md#pay-d35)):** sel berpecahan > 2 desimal dibulatkan ke sen, setengah ke atas,
+  lewat teks desimal (`reportMoneySchema`); total dihitung ulang dari nilai bulat. Selisih ≤ Rp1 dengan angka file =
+  peringatan "selisih pembulatan"; > Rp1 = masalah (`checkReportTotals`, `REPORT_ROUNDING_TOLERANCE_CENTS`).
 - Tampilan (layar & PDF): format `id-ID` dengan pemisah ribuan; sen ditampilkan hanya bila tidak `,00` **(usulan)**.
+
+**A12. Laporan payroll finance (E1d, [PAY-D30](README.md#pay-d30)):** `Upah Gross = A1`, `Upah Nett = A1 − (BPJS
+Kesehatan + BPJS TK JHT + BPJS TK JP + PPh 21)`, `THP = Upah Nett − Pinjaman Karyawan = A3`. Ketiganya hanya
+dicocokkan, tidak disimpan; THP slip = hasil hitung sistem (`packages/shared/src/payroll.ts:checkReportTotals`).
 
 **A11. Sandi PDF:** `tanggal lahir karyawan` format `DDMMYYYY` (mis. 17 Agustus 1990 → `17081990`); tanggal lahir
 kosong → unduhan PDF ditahan ([PAY-D5](README.md#pay-d5), [PAY-D11](README.md#pay-d11)). Enkripsi AES-256.

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { FormSelect } from "@/components/form-select";
 import { PageHeader } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { MONTHS } from "@/components/ui/calendar";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -26,6 +27,10 @@ import { errorMessage } from "@/lib/errors";
 import { usePayrollMutations, usePayslipPeriods } from "../api";
 import { PeriodStatusBadge } from "../components";
 import { formatDate, formatMonth } from "../format";
+import { PAYROLL_PAGE_SIZES, usePageSize } from "../page-size";
+
+const PANEL =
+  "bg-card overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgb(24_24_27/0.04),0_12px_32px_-16px_rgb(24_24_27/0.08)]";
 
 export function PayslipPeriodsPage() {
   const navigate = useNavigate();
@@ -34,6 +39,12 @@ export function PayslipPeriodsPage() {
   const companyId = scope.selectedId ?? scope.companies[0]?.id;
   const list = usePayslipPeriods(companyId);
   const [creating, setCreating] = useState(false);
+  const [pageSize, setPageSize] = usePageSize("payslipPeriods");
+  const [page, setPage] = useState(1);
+  const periods = list.data ?? [];
+  const pages = Math.max(1, Math.ceil(periods.length / pageSize));
+  const current = Math.min(page, pages);
+  const visible = periods.slice((current - 1) * pageSize, current * pageSize);
   const create = (
     <Button disabled={!companyId} onClick={() => setCreating(true)}>
       <Plus /> Periode baru
@@ -43,97 +54,136 @@ export function PayslipPeriodsPage() {
     <div>
       <PageHeader
         title="Periode Slip Gaji"
-        description="Slip gaji per bulan dan PT, diimpor dari tabel massal Excel."
+        description="Slip gaji per bulan dan PT, diimpor dari tabel massal atau laporan payroll finance (.xlsx)."
         actions={create}
       />
-      {scope.companies.length > 1 ? (
-        <div className="mb-4">
-          <FormSelect
-            aria-label="Perusahaan"
-            className="h-9 sm:w-72"
-            value={companyId ?? ""}
-            onChange={setSelectedCompany}
-            placeholder="Pilih perusahaan"
-            options={scope.companies.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))}
-          />
+      <section aria-label="Daftar periode" className={PANEL}>
+        <div className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-sm font-semibold">
+            Periode{" "}
+            <span className="text-muted-foreground font-normal tabular-nums">
+              ({list.data?.length ?? "…"})
+            </span>
+            {scope.companies.length === 1 ? (
+              <span className="text-muted-foreground font-normal">
+                {" "}
+                · {scope.companies[0]?.name}
+              </span>
+            ) : null}
+          </h2>
+          {scope.companies.length > 1 ? (
+            <FormSelect
+              aria-label="Perusahaan"
+              className="h-9 sm:w-72"
+              value={companyId ?? ""}
+              onChange={(value) => {
+                setSelectedCompany(value);
+                setPage(1);
+              }}
+              placeholder="Pilih perusahaan"
+              options={scope.companies.map((c) => ({
+                value: c.id,
+                label: `${c.code} · ${c.name}`,
+              }))}
+            />
+          ) : null}
         </div>
-      ) : null}
-      {!companyId && master.isSuccess ? (
-        <EmptyState
-          icon={FileSpreadsheet}
-          title="Belum ada PT dalam cakupan Anda"
-          description="Hubungi Super Admin untuk akses kelola slip gaji PT."
-        />
-      ) : list.isError ? (
-        <EmptyState
-          icon={FileSpreadsheet}
-          title="Gagal memuat periode"
-          description={errorMessage(list.error)}
-        />
-      ) : list.data && list.data.length === 0 ? (
-        <div className="bg-card rounded-xl border">
-          <EmptyState
-            icon={FileSpreadsheet}
-            title="Belum ada periode"
-            description="Buat periode untuk bulan gaji, lalu unggah tabel massal slip."
-            action={create}
-          />
-        </div>
-      ) : (
-        <div className="bg-card overflow-x-auto rounded-xl border">
-          <table className="w-full text-sm" aria-label="Periode Slip Gaji">
-            <thead className="text-muted-foreground border-b text-xs">
-              <tr>
-                <th className="px-4 py-2.5 text-left font-medium">Bulan</th>
-                <th className="px-4 py-2.5 text-left font-medium">Cut-off</th>
-                <th className="px-4 py-2.5 text-left font-medium">Status</th>
-                <th className="px-4 py-2.5 text-right font-medium">Slip</th>
-                <th className="w-10 px-2 py-2.5">
-                  <span className="sr-only">Buka</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {list.data
-                ? list.data.map((p) => (
-                    <tr
-                      key={p.id}
-                      className="hover:bg-muted/50 cursor-pointer"
-                      onClick={() => void navigate(`/payroll/slip/${p.id}`)}
-                    >
-                      <td className="px-4 py-3 font-medium">
-                        {/* Tautan = jalur keyboard; baris yang dapat diklik hanya kemudahan tetikus. */}
-                        <a
-                          href={`/payroll/slip/${p.id}`}
-                          className="focus-visible:ring-ring/50 rounded-sm outline-none focus-visible:ring-[3px]"
-                          onClick={(e) => e.preventDefault()}
+        <div className="border-t">
+          {!companyId && master.isSuccess ? (
+            <EmptyState
+              icon={FileSpreadsheet}
+              title="Belum ada PT dalam cakupan Anda"
+              description="Hubungi Super Admin untuk akses kelola slip gaji PT."
+            />
+          ) : list.isError ? (
+            <EmptyState
+              icon={FileSpreadsheet}
+              title="Gagal memuat periode"
+              description={errorMessage(list.error)}
+            />
+          ) : list.data && list.data.length === 0 ? (
+            <EmptyState
+              icon={FileSpreadsheet}
+              title="Belum ada periode"
+              description="Buat periode untuk bulan gaji, lalu unggah tabel massal atau laporan payroll finance."
+              action={create}
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm" aria-label="Periode Slip Gaji">
+                <thead className="text-muted-foreground bg-muted/40 border-b text-xs">
+                  <tr>
+                    <th className="px-4 py-2.5 text-left font-medium">Bulan</th>
+                    <th className="px-4 py-2.5 text-left font-medium max-sm:hidden">Cut-off</th>
+                    <th className="px-4 py-2.5 text-left font-medium">Status</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Slip</th>
+                    <th className="w-10 px-2 py-2.5 max-sm:hidden">
+                      <span className="sr-only">Buka</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {list.data
+                    ? visible.map((p) => (
+                        <tr
+                          key={p.id}
+                          className="hover:bg-muted/50 cursor-pointer"
+                          onClick={() => void navigate(`/payroll/slip/${p.id}`)}
                         >
-                          {formatMonth(p.periodStart)}
-                        </a>
-                      </td>
-                      <td className="text-muted-foreground px-4 py-3">
-                        {formatDate(p.cutoffDate)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <PeriodStatusBadge status={p.status} />
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">{p.slipCount}</td>
-                      <td className="text-muted-foreground px-2 py-3">
-                        <ChevronRight className="size-4" aria-hidden />
-                      </td>
-                    </tr>
-                  ))
-                : [0, 1, 2].map((i) => (
-                    <tr key={i}>
-                      <td colSpan={5} className="px-4 py-3">
-                        <Skeleton className="h-5" />
-                      </td>
-                    </tr>
-                  ))}
-            </tbody>
-          </table>
+                          <td className="px-4 py-3 font-medium whitespace-nowrap">
+                            {/* Tautan = jalur keyboard; baris yang dapat diklik hanya kemudahan tetikus. */}
+                            <a
+                              href={`/payroll/slip/${p.id}`}
+                              className="focus-visible:ring-ring/50 rounded-sm outline-none focus-visible:ring-[3px]"
+                              onClick={(e) => e.preventDefault()}
+                            >
+                              {formatMonth(p.periodStart)}
+                            </a>
+                            <span className="text-muted-foreground block text-xs font-normal sm:hidden">
+                              Cut-off {formatDate(p.cutoffDate)}
+                            </span>
+                          </td>
+                          <td className="text-muted-foreground px-4 py-3 whitespace-nowrap max-sm:hidden">
+                            {formatDate(p.cutoffDate)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <PeriodStatusBadge status={p.status} />
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums">{p.slipCount}</td>
+                          <td className="text-muted-foreground px-2 py-3 max-sm:hidden">
+                            <ChevronRight className="size-4" aria-hidden />
+                          </td>
+                        </tr>
+                      ))
+                    : [0, 1, 2].map((i) => (
+                        <tr key={i}>
+                          <td colSpan={5} className="px-4 py-3">
+                            <Skeleton className="h-5" />
+                          </td>
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+              {/* Paginasi hanya bila > 10 periode (kutipan pengguna 2026-12-02). */}
+              {periods.length > 10 ? (
+                <div className="border-t">
+                  <TablePagination
+                    page={current}
+                    pageSize={pageSize}
+                    total={periods.length}
+                    onPageChange={setPage}
+                    onPageSizeChange={(size) => {
+                      setPageSize(size);
+                      setPage(1);
+                    }}
+                    sizes={PAYROLL_PAGE_SIZES}
+                  />
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
-      )}
+      </section>
       {creating && companyId ? (
         <CreatePeriod companyId={companyId} onClose={() => setCreating(false)} />
       ) : null}
@@ -237,7 +287,7 @@ function CreatePeriod({ companyId, onClose }: { companyId: string; onClose: () =
               defaultMonth={`${year}-${pad(month)}-01`}
             />
             <p className="text-muted-foreground text-xs">
-              Tercetak sebagai "Payroll CutOff" di slip.
+              Catatan admin; slip mencetak bulan periode, bukan tanggal ini.
             </p>
           </div>
           <DialogFooter>

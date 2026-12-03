@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
+import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
 import { supabaseMock } from "./supabase-mock";
 
@@ -26,7 +27,7 @@ const myData = {
   personal: { domicileAddress: "Jl. Lama 1", religion: "ISLAM", ktpNumber: null },
   emergency: { name: "Siti", relationship: "Istri", phone: "081200000001" },
   family: [{ name: "Siti", relationship: "SPOUSE", birthDate: null, phoneNumber: null }],
-  bank: { bankName: "BRI", accountNumber: "••••••2233", accountHolder: "Agus" },
+  bank: { bankName: "BRI", accountNumber: "••••2233", accountHolder: "Agus" },
   pendingSections: ["PERSONAL"],
 };
 const queueRow = (canReview: boolean, section = "BANK") => ({
@@ -163,7 +164,8 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
   it("rekening tersamar; bagian menunggu tanpa tombol; ajukan kontak darurat", async () => {
     const calls = mockFetch(me("EMPLOYEE", false, "e1"));
     renderAt("/ess");
-    expect(await screen.findByText("••••••2233")).toBeInTheDocument();
+    // Muat dingin halaman /ess (lazy + kalender) bisa > 5 detik saat beberapa berkas test berjalan bersamaan.
+    expect(await screen.findByText("••••2233", {}, { timeout: 15000 })).toBeInTheDocument();
     const personal = screen
       .getByRole("heading", { name: /Data pribadi/ })
       .closest("section") as HTMLElement;
@@ -190,7 +192,7 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
   it("rekening: buku tabungan wajib; diunggah lalu path ikut pengajuan", async () => {
     const calls = mockFetch(me("EMPLOYEE", false, "e1"));
     renderAt("/ess");
-    await screen.findByText("••••••2233");
+    await screen.findByText("••••2233");
     const bank = screen
       .getByRole("heading", { name: /Rekening bank/ })
       .closest("section") as HTMLElement;
@@ -219,9 +221,13 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
 
   it("riwayat pengajuan: batalkan yang menunggu", async () => {
     const calls = mockFetch(me("EMPLOYEE", false, "e1"));
-    renderAt("/ess");
-    await screen.findByText("••••••2233");
-    await userEvent.click(screen.getByRole("tab", { name: /Riwayat pengajuan/ }));
+    // Portal (ESS-D17): riwayat ubah data ada di Pengajuan › Ubah data; web /ess tetap tab.
+    if (portalOn()) renderAt("/absen/pengajuan/ubah-data");
+    else {
+      renderAt("/ess");
+      await screen.findByText("••••2233");
+      await userEvent.click(screen.getByRole("tab", { name: /Riwayat pengajuan/ }));
+    }
     await userEvent.click(await screen.findByRole("button", { name: "Batalkan" }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === "POST" && c.path === "/data-changes/r1/cancel")).toBe(
