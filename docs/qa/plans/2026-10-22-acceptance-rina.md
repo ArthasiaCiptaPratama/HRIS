@@ -9,11 +9,22 @@
   - Web `http://localhost:5173`
   - API `http://localhost:3000`
   - DB Postgres.app dan Supabase lokal. Data Supabase remote tidak disentuh.
-- **Menyiapkan / mengulang data** (menghapus data lama Rina, Budi, Joko, lalu mengisi ulang relatif ke hari ini):
+- **Menyiapkan / mengulang data** (hanya DB & Auth/Storage **lokal**; script menolak bila `DATABASE_URL`/`DIRECT_URL`/`SUPABASE_URL` bukan lokal). Seed menghapus data lama lingkupnya sendiri, lalu mengisi ulang relatif ke hari ini:
   ```
-  cd apps/api && bun run db:seed:acceptance
+  bun run db:which && bun run --cwd apps/api db:seed:acceptance
   ```
-  Prasyarat sekali saja: `db:seed:time -- --demo --accounts` dan `db:seed:qa`.
+  Hanya mengosongkan lingkupnya sendiri lalu berhenti:
+  ```
+  bun run db:which && bun run --cwd apps/api db:seed:acceptance -- --reset
+  ```
+  - **Lingkup reset:** data transaksi Rina (TMDEMO-EMP), Budi (TMDEMO-MGR), Joko (TMDEMO-JT): absen/punch, usulan/perintah/klaim lembur, koreksi, pernyataan, tukar shift, edit roster, cuti, lapor cepat, saldo, roster, crew member, approval yang mereka ajukan. Lalu notifikasi & layout dashboard 6 akun skenario, serta shift/pola/crew/tanggal merah bernama "… (Uji QA)". Baris karyawan lain, termasuk baris "yatim" sisa test, **tidak** disentuh. Akun, user Auth, karyawan (termasuk TMDEMO-JT), grant & audit tetap.
+  - **Mengubah master bersama di DB lokal** (tidak dikembalikan oleh `--reset`): upah grade Staf/Staf Senior/Supervisor/Manajer/Direktur, serta jabatan (`positionId` saja, `orgPostId` tidak disentuh) & grade TMDEMO-EMP/JT/LAP/EXIT/MGR.
+  - **Email & push tidak dikirim:** app dipasang dengan pengirim log (baris log `email (not sent: SMTP not configured)`), push & Google Drive nonaktif.
+  - **Selfie** diunggah sungguhan ke Supabase Storage lokal di bawah `STORAGE_PATH_PREFIX`. Objeknya menumpuk setiap kali seed dijalankan dan tidak dihapus oleh reset.
+  - **Password akun baru** (jetty.lokal, hr.kepegawaian): hash disalin dari karyawan.lokal di Auth lokal. Bila karyawan.lokal tidak ada, dipakai `DEV_ACCOUNT_PASSWORD` (≥ 12 karakter); bila keduanya tidak ada, seed gagal dengan pesan jelas. Password tidak pernah dicetak.
+  - **Saldo cuti:** Rina & Joko diberi jatah 12 hari untuk setiap tahun kalender yang disentuh hari ini dan cuti H+6..H+7, sehingga cuti 2 hari tidak pernah melebihi saldo walau melewati tahun baru.
+
+  Prasyarat sekali saja: `db:seed` (bagan jabatan ACP), `db:seed:time -- --demo --accounts`, `db:seed:qa`, dan satu akun SUPER_ADMIN aktif di DB lokal (pencatat upah grade).
 - **Hasil uji otomatis:** [runs/2026-10-22-acceptance-rina.md](../runs/2026-10-22-acceptance-rina.md).
 
 ## Akun (password sama dengan akun uji lokal lain)
@@ -52,7 +63,15 @@
   | Direktur | 100 jt + 25 jt | Rp722.543 |
 
   Semua di atas UMSP batubara Kalsel 2026 (Rp3,77 jt).
-- **Jabatan demo:** Rina = Administrasi (Staf), Joko = Checker Jetty (Staf), Dimas = Helper Bor (Staf), Sari = GA Staff (Staf), Budi = Operations Manager (Manajer).
+- **Jabatan demo** (dicari lewat kunci eksplisit, bukan nama saja; bila ada yang tidak ditemukan, seed gagal sekali dengan daftar semua kunci yang hilang dan saran menjalankan `db:seed`):
+
+  | Karyawan | Jabatan | Kunci | Grade |
+  |---|---|---|---|
+  | Rina (TMDEMO-EMP) | General Admin | pos `ACP-GENADM` | Staf |
+  | Joko (TMDEMO-JT) | Checker Jetty | pos `ACP-CKJET1` | Staf |
+  | Dimas (TMDEMO-LAP) | Helper Bor I | pos `ACP-HLBOR1` | Staf |
+  | Sari (TMDEMO-EXIT) | GA Staff | unit "Human Resources & GA" + nama | Staf |
+  | Budi (TMDEMO-MGR) | Operations Manager | unit "Operasional" (grup, bukan "Operasional (CD2)") + nama | Manajer |
 
 | Tanggal | Rina | Joko |
 |---|---|---|
