@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { formatMoney, formatTemplateMoney } from "@/features/payroll/format";
 import type { FileRowPerson } from "@/features/payroll/import";
-import { groupEntries, ImportPreview } from "@/features/payroll/import-preview";
+import { groupEntries, ImportPreview, splitMessage } from "@/features/payroll/import-preview";
 import type { ImportIssue, Payslip } from "@/features/payroll/schemas";
 import { SlipDetails } from "@/features/payroll/slip-details";
 
@@ -189,6 +189,10 @@ describe("PAY-D38: pratinjau per orang", () => {
     ["Laporan-8", { employeeNumber: "9999.AAA.004", name: "Citra File" }],
     ["Laporan-9", { employeeNumber: "9999.AAA.005", name: "Dewi File" }],
   ]);
+  const ZERO =
+    "Angka 0 di depan nomor rekening hilang di data HRIS. Perbaiki di profil karyawan; slip memakai rekening sistem.";
+  const differ = (a: string, b: string) =>
+    `Berbeda dengan rekening di HRIS (HRIS ••••${a}, file ••••${b}); slip memakai rekening sistem.`;
   const acct = (row: number, code: ImportIssue["code"], message: string, id: string | null) =>
     entry({
       sheet: "Laporan",
@@ -200,12 +204,18 @@ describe("PAY-D38: pratinjau per orang", () => {
       employeeId: id,
     });
   const warnings = [
-    acct(5, "ACCOUNT_LEADING_ZERO", "Angka 0 di depan nomor rekening hilang di data HRIS.", "e5"),
-    acct(6, "ACCOUNT_LEADING_ZERO", "Angka 0 di depan nomor rekening hilang di data HRIS.", "e6"),
-    acct(7, "ACCOUNT_DIFFERENT", "Berbeda (HRIS ••••0001, file ••••0002).", "e7"),
-    acct(8, "ACCOUNT_DIFFERENT", "Berbeda (HRIS ••••0003, file ••••0004).", null),
+    acct(5, "ACCOUNT_LEADING_ZERO", ZERO, "e5"),
+    acct(6, "ACCOUNT_LEADING_ZERO", ZERO, "e6"),
+    acct(7, "ACCOUNT_DIFFERENT", differ("0001", "0002"), "e7"),
+    acct(8, "ACCOUNT_DIFFERENT", differ("0003", "0004"), null),
     ...["Upah Gross", "Upah Nett", "THP"].map((column) =>
-      entry({ sheet: "Laporan", row: 9, column, message: "Selisih.", code: "ROUNDING" }),
+      entry({
+        sheet: "Laporan",
+        row: 9,
+        column,
+        message: "Selisih pembulatan ke sen (≤ Rp1); slip memakai hasil hitung ulang.",
+        code: "ROUNDING",
+      }),
     ),
   ];
   const issues = [
@@ -234,18 +244,68 @@ describe("PAY-D38: pratinjau per orang", () => {
     }),
   ];
 
+  it.each([
+    [
+      "NIP_UNKNOWN",
+      "NIP tidak ditemukan di PT yang Anda kelola. Periksa NIP atau minta Super Admin.",
+      "Periksa NIP atau minta Super Admin.",
+      null,
+    ],
+    [
+      "ACCOUNT_LEADING_ZERO",
+      "Angka 0 di depan nomor rekening hilang di data HRIS. Perbaiki di profil karyawan; slip memakai rekening sistem.",
+      "Perbaiki di profil karyawan; slip memakai rekening sistem.",
+      null,
+    ],
+    ["OTHER_COMPANY", "Terdaftar di PT lain: PT Contoh (Dummy).", null, "PT Contoh (Dummy)"],
+    ["OTHER_COMPANY", "Terdaftar di PT lain.", null, null],
+    [
+      "ACCOUNT_DIFFERENT",
+      "Berbeda dengan rekening di HRIS (HRIS ••••0001, file ••••0002); slip memakai rekening sistem.",
+      "Slip memakai rekening sistem.",
+      "HRIS ••••0001, file ••••0002",
+    ],
+    [
+      "JOINED_AFTER",
+      "Mulai bekerja 10 Jun 2027, setelah periode ini.",
+      null,
+      "Mulai bekerja 10 Jun 2027",
+    ],
+  ] as const)("splitMessage %s: tanpa mengulang judul", (code, message, shared, own) => {
+    expect(splitMessage(code, message)).toEqual({ shared, own });
+  });
+
+  it("judul NIP tak dikenal mengikuti pesan (SA vs akun bercakupan terbatas)", () => {
+    const limited = entry({
+      sheet: "Laporan",
+      row: 5,
+      column: "NIP",
+      code: "NIP_UNKNOWN",
+      message: "NIP tidak ditemukan di PT yang Anda kelola. Periksa NIP atau minta Super Admin.",
+    });
+    expect(groupEntries([limited], people)[0]).toMatchObject({
+      title: "NIP tidak ditemukan di PT yang Anda kelola",
+      description: "Periksa NIP atau minta Super Admin.",
+    });
+  });
+
   it("kelompok per jenis, satu baris per orang; pesan sama ditulis sekali", () => {
     const groups = groupEntries(warnings, people);
     expect(groups.map((g) => [g.code, g.people.length, g.description])).toEqual([
-      ["ACCOUNT_LEADING_ZERO", 2, "Angka 0 di depan nomor rekening hilang di data HRIS."],
-      ["ACCOUNT_DIFFERENT", 2, null],
-      ["ROUNDING", 1, "Selisih."],
+      ["ACCOUNT_LEADING_ZERO", 2, "Perbaiki di profil karyawan; slip memakai rekening sistem."],
+      ["ACCOUNT_DIFFERENT", 2, "Slip memakai rekening sistem."],
+      ["ROUNDING", 1, "Slip memakai hasil hitung ulang."],
     ]);
     // Tiga kolom pembulatan pada satu orang = satu baris.
     expect(groups[2]?.people[0]).toMatchObject({
       employeeNumber: "9999.AAA.005",
       places: ["baris 9"],
     });
+    // Rincian per orang = masker saja (judul & tindakan tidak diulang per baris).
+    expect(groups[1]?.people.map((p) => p.lines)).toEqual([
+      ["HRIS ••••0001, file ••••0002"],
+      ["HRIS ••••0003, file ••••0004"],
+    ]);
     // Nama HRIS diutamakan; tanpa nama HRIS → nama di file (ditandai).
     expect(groups[1]?.people.map((p) => [p.name, p.nameFromFile])).toEqual([
       ["HRIS 7", false],
@@ -273,13 +333,13 @@ describe("PAY-D38: pratinjau per orang", () => {
     expect(unknown).toHaveTextContent("Nama Di File");
     expect(unknown).toHaveTextContent("9999.AAA.001");
     expect(screen.getAllByText("(nama di file)")).toHaveLength(2);
-    expect(
-      screen.getByText("NIP tidak ditemukan di HRIS. Tambahkan karyawan atau periksa NIP."),
-    ).toBeInTheDocument();
+    // Keterangan kelompok = tindakannya saja (judul tidak diulang).
+    expect(screen.getByText("Tambahkan karyawan atau periksa NIP.")).toBeVisible();
+    expect(screen.queryByText(/NIP tidak ditemukan di HRIS\. /)).not.toBeInTheDocument();
     const ended = screen.getByRole("list", { name: "Daftar: Sudah keluar sebelum periode" });
     expect(ended).toHaveTextContent("Eko HRIS");
-    // Satu orang di kelompok → pesannya jadi keterangan kelompok (ditulis sekali).
-    expect(screen.getByText("Sudah keluar per 15 Nov 2026, sebelum periode ini.")).toBeVisible();
+    expect(ended).toHaveTextContent("Keluar per 15 Nov 2026");
+    expect(ended).not.toHaveTextContent("sebelum periode ini");
     expect(screen.queryByText("Laporan payroll")).not.toBeInTheDocument();
     expect(screen.queryByText("Sheet")).not.toBeInTheDocument();
     // Tidak ada tautan profil untuk masalah NIP.

@@ -354,36 +354,45 @@ const DATE_ID = new Intl.DateTimeFormat("id-ID", {
 type PayslipCandidate =
   Awaited<ReturnType<typeof findPayslipCandidates>> extends Map<string, infer V> ? V : never;
 /**
- * PAY-D38: kenapa NIP tidak masuk daftar periode. Karyawan tersembunyi (IAM-D3) → pesan generik; nama PT/karyawan
- * hanya bila aktor berhak melihat karyawan itu, selain itu "PT lain" tanpa nama.
+ * PAY-D38 + Q-SEC (a): NIP yang tidak dikenali aktor. Akun bercakupan terbatas (PT tertentu / Head Office
+ * tersembunyi, IAM-D3) mendapat satu pesan untuk NIP tak dikenal DAN karyawan di luar cakupannya, supaya impor
+ * tidak bisa dipakai menebak keberadaan karyawan di PT lain. SA mendapat penyebab lengkap.
+ */
+function unknownNip(
+  actor: Actor,
+): Pick<ImportIssue, "code" | "message" | "fullName" | "employeeId"> {
+  const limited = actor.companyIds !== null || actor.hiddenEmployeeIds !== undefined;
+  return {
+    code: "NIP_UNKNOWN",
+    fullName: null,
+    employeeId: null,
+    message: limited
+      ? "NIP tidak ditemukan di PT yang Anda kelola. Periksa NIP atau minta Super Admin."
+      : "NIP tidak ditemukan di HRIS. Tambahkan karyawan atau periksa NIP.",
+  };
+}
+/**
+ * PAY-D38: kenapa NIP tidak masuk daftar periode. Penyebab (PT lain, keluar/masuk, belum disetujui) hanya untuk
+ * karyawan dalam cakupan aktor; di luar cakupan/tersembunyi = `unknownNip`.
  */
 function exclusionOf(
   actor: Actor,
   p: repo.PeriodRow,
   candidate: PayslipCandidate | undefined,
 ): Pick<ImportIssue, "code" | "message" | "fullName" | "employeeId"> {
-  const none = { fullName: null, employeeId: null };
-  if (!candidate)
-    return {
-      ...none,
-      code: "NIP_UNKNOWN",
-      message: "NIP tidak ditemukan di HRIS. Tambahkan karyawan atau periksa NIP.",
-    };
-  if (isHiddenEmployee(actor, candidate.id))
-    return { ...none, code: "NOT_IN_PERIOD", message: "NIP tidak termasuk daftar periode." };
-  const visible = isInCompanyScope(actor, {
-    companyId: candidate.companyId,
-    employeeId: candidate.id,
-  });
-  const who = visible ? { fullName: candidate.fullName, employeeId: candidate.id } : none;
+  if (
+    !candidate ||
+    !isInCompanyScope(actor, { companyId: candidate.companyId, employeeId: candidate.id })
+  )
+    return unknownNip(actor);
+  const who = { fullName: candidate.fullName, employeeId: candidate.id };
   if (candidate.companyId !== p.companyId)
     return {
       ...who,
       code: "OTHER_COMPANY",
-      message:
-        visible && candidate.companyName
-          ? `Terdaftar di PT lain: ${candidate.companyName}.`
-          : "Terdaftar di PT lain.",
+      message: candidate.companyName
+        ? `Terdaftar di PT lain: ${candidate.companyName}.`
+        : "Terdaftar di PT lain.",
     };
   if (!candidate.approved)
     return { ...who, code: "NOT_APPROVED", message: "Data karyawan belum disetujui." };
@@ -482,13 +491,9 @@ async function prepareImport(
           issueOf({
             ...at,
             column: "NIP",
+            // Karyawan periode yang tersembunyi dari aktor (IAM-D3) = sama dengan NIP tak dikenal (Q-SEC).
             ...(employee
-              ? {
-                  code: "NOT_IN_PERIOD" as const,
-                  message: "NIP tidak termasuk daftar periode.",
-                  fullName: null,
-                  employeeId: null,
-                }
+              ? unknownNip(ctx.actor)
               : exclusionOf(ctx.actor, p, candidates.get(row.employeeNumber))),
           }),
         );

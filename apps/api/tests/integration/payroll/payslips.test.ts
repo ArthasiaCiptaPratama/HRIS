@@ -688,9 +688,10 @@ test("IAM-D3 hides Head Office employees in templates, previews, imports, histor
       }),
       importResultSchema,
     );
+    // Q-SEC (a): karyawan tersembunyi tidak bisa dibedakan dari NIP yang tidak ada.
     expect(issue.issues[0]).toMatchObject({
-      message: "NIP tidak termasuk daftar periode.",
-      code: "NOT_IN_PERIOD",
+      message: "NIP tidak ditemukan di PT yang Anda kelola. Periksa NIP atau minta Super Admin.",
+      code: "NIP_UNKNOWN",
       fullName: null,
       employeeId: null,
     });
@@ -1192,19 +1193,22 @@ describe("E1d: impor laporan payroll finance (PAY-D30–D35)", () => {
       code: "NOT_APPROVED",
       message: "Data karyawan belum disetujui.",
     });
-    // Q1 (a): HR yang cakupannya tidak meliputi PT lain tidak melihat nama PT maupun karyawan.
+    // Q1 (a) + Q-SEC (a): HR bercakupan terbatas tidak bisa membedakan NIP di PT luar cakupan dari NIP yang
+    // tidak ada (tanpa nama PT/karyawan); penyebab lain tetap untuk karyawan dalam cakupannya.
     const byHr = byRow(
       await data(
         await call("POST", `${p}/import/preview`, hr, reportInput(slip)),
         importResultSchema,
       ),
     );
-    expect(byHr.get(6)).toMatchObject({
-      code: "OTHER_COMPANY",
-      message: "Terdaftar di PT lain.",
-      fullName: null,
-      employeeId: null,
-    });
+    for (const r of [5, 6])
+      expect(byHr.get(r)).toMatchObject({
+        code: "NIP_UNKNOWN",
+        message: "NIP tidak ditemukan di PT yang Anda kelola. Periksa NIP atau minta Super Admin.",
+        fullName: null,
+        employeeId: null,
+      });
+    expect(byHr.get(9)).toMatchObject({ code: "NOT_APPROVED", employeeId: pending });
     expect(byHr.get(7)).toMatchObject({ code: "ENDED_BEFORE", employeeId: ended });
 
     // Rekening sistem "1234567890123" (makeEmployee); missingDob tidak punya rekening.

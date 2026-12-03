@@ -9,9 +9,11 @@ import type { ImportIssue, ImportResult } from "./schemas";
 
 const th = "px-3 py-2 font-medium";
 
-/** PAY-D38: judul kelompok per jenis; `OTHER` memakai pesannya sendiri (tanpa rincian dalam kurung). */
+/**
+ * PAY-D38: judul kelompok per jenis. Tanpa judul tetap → kalimat pertama pesan (`NIP_UNKNOWN`: SA "… di HRIS",
+ * akun bercakupan terbatas "… di PT yang Anda kelola", Q-SEC); `OTHER` memakai pesannya (tanpa rincian dalam kurung).
+ */
 const CODE_TITLES: Partial<Record<PayslipImportIssueCode, string>> = {
-  NIP_UNKNOWN: "NIP tidak ditemukan di HRIS",
   NOT_IN_PERIOD: "Tidak termasuk daftar periode",
   NOT_APPROVED: "Data karyawan belum disetujui",
   OTHER_COMPANY: "Terdaftar di PT lain",
@@ -29,6 +31,50 @@ const PROFILE_CODES = new Set<PayslipImportIssueCode>([
   "ACCOUNT_MISSING",
 ]);
 const stripDetails = (message: string) => message.replace(/\s*\([^)]*\)/g, "").trim();
+/** Kalimat sesudah kalimat pertama ("Penyebab. Tindakan." → "Tindakan."); null bila tidak ada. */
+const afterFirstSentence = (message: string) => {
+  const rest = message.replace(/^[^.;]*[.;]\s*/, "").trim();
+  return rest && rest !== message ? rest.charAt(0).toUpperCase() + rest.slice(1) : null;
+};
+
+/**
+ * PAY-D38: pisahkan pesan API menjadi keterangan kelompok (`shared`, sama untuk semua orang: tindakan) dan rincian
+ * per orang (`own`), tanpa mengulang judul kelompok. Pola tak dikenali → pesan utuh per orang.
+ */
+export function splitMessage(
+  code: PayslipImportIssueCode,
+  message: string,
+): { shared: string | null; own: string | null } {
+  switch (code) {
+    case "NIP_UNKNOWN":
+    case "NOT_IN_PERIOD":
+    case "NOT_APPROVED":
+    case "ACCOUNT_LEADING_ZERO":
+    case "ACCOUNT_MISSING":
+    case "ROUNDING":
+      return { shared: afterFirstSentence(message), own: null };
+    case "OTHER_COMPANY":
+      // "Terdaftar di PT lain: <PT>." → "<PT>"; tanpa nama (di luar cakupan) → tidak ada rincian.
+      return { shared: null, own: message.match(/^Terdaftar di PT lain: (.+?)\.?$/)?.[1] ?? null };
+    case "ENDED_BEFORE": {
+      const date = message.match(/^Sudah keluar per (.+?),/)?.[1];
+      return { shared: null, own: date ? `Keluar per ${date}` : message };
+    }
+    case "JOINED_AFTER": {
+      const date = message.match(/^Mulai bekerja (.+?),/)?.[1];
+      return { shared: null, own: date ? `Mulai bekerja ${date}` : message };
+    }
+    case "ACCOUNT_DIFFERENT": {
+      // "Berbeda … (HRIS ••••1234, file ••••5678); slip memakai rekening sistem."
+      const masks = message.match(/\(([^)]*)\)/)?.[1];
+      return masks
+        ? { shared: afterFirstSentence(message), own: masks }
+        : { shared: null, own: message };
+    }
+    default:
+      return { shared: null, own: message };
+  }
+}
 
 export interface PreviewPerson {
   key: string;
@@ -63,19 +109,23 @@ export function groupEntries(
     { code: PayslipImportIssueCode; title: string; items: ImportIssue[] }
   >();
   for (const entry of entries) {
-    const title = CODE_TITLES[entry.code] ?? stripDetails(entry.message);
+    const title =
+      CODE_TITLES[entry.code] ??
+      (entry.code === "OTHER"
+        ? stripDetails(entry.message)
+        : entry.message.replace(/[.;].*$/, "").trim());
     const key = entry.code === "OTHER" ? `OTHER:${title}` : entry.code;
     const group = groups.get(key) ?? { code: entry.code, title, items: [] };
     group.items.push(entry);
     groups.set(key, group);
   }
   return [...groups].map(([key, group]) => {
-    const messages = new Set(group.items.map((i) => i.message));
     // Kelompok OTHER berjudul pesannya sendiri: baris cukup menyebut kolomnya.
-    const description =
-      group.code !== "OTHER" && messages.size === 1 ? (group.items[0]?.message ?? null) : null;
+    const parts = group.items.map((i) => splitMessage(i.code, i.message));
+    const shared = new Set(parts.map((p) => p.shared));
+    const description = shared.size === 1 ? (parts[0]?.shared ?? null) : null;
     const byPerson = new Map<string, PreviewPerson>();
-    for (const item of group.items) {
+    for (const [index, item] of group.items.entries()) {
       const file = people.get(rowKey(item));
       const personKey = file?.employeeNumber ?? rowKey(item);
       const person = byPerson.get(personKey) ?? {
@@ -90,7 +140,12 @@ export function groupEntries(
       const place =
         item.sheet === "Laporan" ? `baris ${item.row}` : `${item.sheet} baris ${item.row}`;
       if (!person.places.includes(place)) person.places.push(place);
-      const line = group.code === "OTHER" ? item.column : description ? null : item.message;
+      const part = parts[index];
+      const line =
+        group.code === "OTHER"
+          ? item.column
+          : // Keterangan yang tidak sama untuk semua orang tetap ditulis per orang.
+            [part?.own, description ? null : part?.shared].filter(Boolean).join(" ") || null;
       if (line && !person.lines.includes(line)) person.lines.push(line);
       byPerson.set(personKey, person);
     }
@@ -107,15 +162,23 @@ export function groupEntries(
 function PersonRow({
   person,
   code,
+  warning,
   onOpenEmployee,
 }: {
   person: PreviewPerson;
   code: PayslipImportIssueCode;
+  warning: boolean;
   onOpenEmployee?: (employeeId: string) => void;
 }) {
   const profile = person.employeeId && PROFILE_CODES.has(code) && onOpenEmployee;
   return (
-    <li className="grid gap-x-4 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_auto] sm:items-baseline">
+    <li
+      className={cn(
+        // Garis tipis di antara setiap orang (bukan di atas yang pertama), jarak seragam.
+        "grid gap-x-4 gap-y-1 border-t px-3 py-2.5 first:border-t-0 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_auto] sm:items-baseline",
+        warning ? "border-amber-200" : "border-border",
+      )}
+    >
       <div className="min-w-0">
         <p className="break-words">
           <span className="font-medium">{person.name ?? "Tanpa nama"}</span>
@@ -139,14 +202,13 @@ function PersonRow({
         )}
       </div>
       {profile ? (
-        <Button
-          variant="link"
-          size="sm"
-          className="h-auto justify-self-start p-0 sm:justify-self-end"
+        <button
+          type="button"
+          className="text-brand justify-self-start text-xs underline underline-offset-4 hover:no-underline sm:justify-self-end"
           onClick={() => onOpenEmployee(person.employeeId as string)}
         >
           Buka profil
-        </Button>
+        </button>
       ) : null}
     </li>
   );
@@ -188,17 +250,22 @@ function GroupList({
             </summary>
             <div className={cn("border-t", warning ? "border-amber-300 text-foreground" : "")}>
               {group.description ? (
-                <p className="text-muted-foreground px-3 pt-2">{group.description}</p>
+                <p
+                  className={cn(
+                    "text-muted-foreground border-b px-3 py-2",
+                    warning ? "border-amber-200" : "border-border",
+                  )}
+                >
+                  {group.description}
+                </p>
               ) : null}
-              <ul
-                aria-label={`Daftar: ${group.title}`}
-                className={cn("max-h-72 divide-y overflow-auto", warning && "divide-amber-200")}
-              >
+              <ul aria-label={`Daftar: ${group.title}`} className="max-h-72 overflow-auto">
                 {group.people.map((person) => (
                   <PersonRow
                     key={person.key}
                     person={person}
                     code={group.code}
+                    warning={warning}
                     onOpenEmployee={onOpenEmployee}
                   />
                 ))}
