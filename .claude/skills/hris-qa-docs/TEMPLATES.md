@@ -46,6 +46,57 @@
 - **Akar masalah:** ... · **Test pencegah:** path test yang gagal sebelum perbaikan
 ```
 
+## quick/<tanggal>-<target>.md (tambahan 2026-11-30, Mat)
+```md
+# Dokumentasi Cepat — <judul> (<tanggal>)
+- **Status:** DEMO / BELUM DIUJI · **Tanggal:** <tanggal> · **Commit:** <sha> · **Pemilik:** <nama>
+
+## Apa ini
+2–3 kalimat: apa yang ditampilkan dan untuk siapa.
+
+## Cara membuka
+Path/URL, akun uji, saklar yang perlu diaktifkan.
+
+## Layar
+| Layar | Aturan yang dicontohkan | Yang perlu diperhatikan |
+|---|---|---|
+| ... | PLAN §... | ... |
+
+## Data contoh
+Fiktif (diberi label di layar). Tidak ada data asli.
+
+## Batasan
+Tidak nyata: tanpa input/CRUD, tanpa API, angka bukan hasil hitung sungguhan.
+
+## Tautan
+Rancangan: `docs/features/<fitur>/rancangan/...` · Plan: ... · Cases: ... · Keputusan: ...
+```
+
+Contoh singkat (fitur netral):
+```md
+# Dokumentasi Cepat — Daftar Pengumuman (2026-11-30)
+- **Status:** DEMO · **Tanggal:** 2026-11-30 · **Commit:** abc1234 · **Pemilik:** Tim QA
+
+## Apa ini
+Halaman HTML statis yang menampilkan daftar pengumuman dan satu pengumuman terbuka. Untuk reviewer yang ingin melihat alur sebelum QA formal.
+
+## Cara membuka
+Buka `docs/features/pengumuman/rancangan/index.html` di browser. Tanpa login.
+
+| Layar | Aturan yang dicontohkan | Yang perlu diperhatikan |
+|---|---|---|
+| Daftar | Urut terbaru di atas | Label "DATA FIKTIF" tampil di pojok |
+
+## Data contoh
+Tiga pengumuman fiktif (Pengumuman A–C).
+
+## Batasan
+Tanpa input/CRUD, tanpa API; tombol hanya tampilan.
+
+## Tautan
+Plan: belum ada.
+```
+
 ## Arsip Drive (fitur LEGIT → `hris-qa:<YYYY-MM-DD>-<target>/`)
 ```bash
 RUN=<YYYY-MM-DD>-<target>                          # nama plan/run

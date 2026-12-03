@@ -5,6 +5,7 @@ import {
   canManageMasterData,
   canManageOrgPost,
   canManageOrgStructure,
+  canManageUnitApprovalLevels,
   canManageUnitZone,
   canReadMasterData,
   canViewMasterDataAdmin,
@@ -66,6 +67,26 @@ describe("ORG-D5 ubah zona unit", () => {
     ["Manager", actor("MANAGER"), "own", false],
   ] as const)("%s → %p", (_label, subject, companyId, expected) => {
     expect(canManageUnitZone(subject, { companyId })).toBe(expected);
+  });
+});
+
+describe("TM-D47 ubah tingkat atasan approval unit", () => {
+  const hr = (grant: boolean, companies: string[]): Actor => ({
+    ...actor("HR_ADMIN"),
+    grants: new Set(grant ? ["org.structure.manage"] : []),
+    companyIds: new Set(companies),
+  });
+  test.each([
+    ["SA unit ber-PT", actor("SUPER_ADMIN"), "own", true],
+    ["SA unit korporat", actor("SUPER_ADMIN"), null, true],
+    ["HR berizin PT sendiri", hr(true, ["own"]), "own", true],
+    ["HR berizin PT lain", hr(true, ["other"]), "own", false],
+    ["HR tanpa izin", hr(false, ["own"]), "own", false],
+    ["HR berizin unit korporat", hr(true, ["own"]), null, false],
+    ["Manager", actor("MANAGER"), "own", false],
+    ["Employee", actor("EMPLOYEE"), "own", false],
+  ] as const)("%s → %p", (_label, subject, companyId, expected) => {
+    expect(canManageUnitApprovalLevels(subject, { companyId })).toBe(expected);
   });
 });
 

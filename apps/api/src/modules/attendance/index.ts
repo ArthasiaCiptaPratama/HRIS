@@ -27,9 +27,18 @@ export * as employeeDirectory from "./directory.ts";
 export {
   datesWithPunches,
   markLeaveDays,
+  relabelLeaveDays,
   rosteredWithoutAttendance,
   rosterMarks,
+  unreportableDates,
+  type WithdrawnAlpha,
+  withdrawNoAttendanceAlpha,
 } from "./leave-bridge.ts";
+export {
+  type LeaveReportHooks,
+  type QuickReportCloseItem,
+  registerLeaveReportHooks,
+} from "./leave-report-hooks.ts";
 export {
   approveNormalPendingPunches,
   type NormalPendingOptions,

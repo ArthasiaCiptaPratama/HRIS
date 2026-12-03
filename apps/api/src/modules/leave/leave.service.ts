@@ -1,18 +1,26 @@
 import {
+  annualShortfall,
   DEFAULT_ANNUAL_QUOTA,
   isLeaveYearExpired,
   LEAVE_ATTACHMENT_MAX_BYTES,
   LEAVE_ATTACHMENT_TYPES,
+  LEAVE_BALANCE_INSUFFICIENT,
+  LEAVE_REJECT_CONSEQUENCE_LABELS,
   LEAVE_YEAR_END_EXPIRY_FROM,
   type LeaveAdjustInput,
   type LeaveBalanceImportInput,
   type LeaveLedgerKind,
   type LeavePreviewInput,
+  type LeaveRejectConsequence,
   type LeaveRequestInput,
   type LeaveTypeInput,
   type LeaveYearInput,
   leaveBalanceLastDay,
   leaveResubmitDeadline,
+  leaveShortfallMessage,
+  QUICK_REPORT_AUTO_DAYS,
+  REJECT_CONSEQUENCE_REJECTER_HOURS,
+  ROLE,
 } from "@hris/shared";
 import { hiddenFilter, isHiddenEmployee } from "../../core/access/index.ts";
 import { writeAudit } from "../../core/audit.ts";
@@ -27,10 +35,13 @@ import {
   type AfterCommit,
   type ApprovalView,
   cancelApprovalRequest,
+  chainSubjectsOf,
   createApprovalRequest,
   getApprovalViews,
+  isChainApprover,
   listActionable,
   registerApprovalHandler,
+  rejecterOf,
 } from "../approval/index.ts";
 import {
   dateLabel,
@@ -41,10 +52,12 @@ import {
   markLeaveDays,
   notifyEmployees,
   type RequestContext,
+  relabelLeaveDays,
   rosteredWithoutAttendance,
   rosterMarks,
   settingsToday,
 } from "../attendance/index.ts";
+import { resolveApprovalChain } from "../employee/index.ts";
 import * as policy from "./leave.policy.ts";
 import * as repository from "./leave.repository.ts";
 import {
@@ -57,7 +70,7 @@ import {
   settlementDays,
   summarize,
 } from "./leave-engine.ts";
-import { syncExitSettlements } from "./leave-exit.service.ts";
+import { notifyPendingApprovers } from "./leave-notify.service.ts";
 
 // Tahap E — cuti tahunan, izin, sakit (docs/features/time-management/design.md §7, D-072).
 
@@ -92,10 +105,12 @@ function ensureBucket() {
   return bucketReady;
 }
 
-const toDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
-const toIso = (date: Date) => date.toISOString().slice(0, 10);
+export const toDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+export const toIso = (date: Date) => date.toISOString().slice(0, 10);
+export const addDays = (iso: string, days: number) =>
+  toIso(new Date(toDate(iso).getTime() + days * 86_400_000));
 
-async function audit(
+export async function audit(
   ctx: RequestContext,
   action: string,
   entityId: string | null,
@@ -203,7 +218,7 @@ const DEFAULT_TYPES = [
 ] as const;
 
 let typesSeeded: Promise<unknown> | undefined;
-async function ensureDefaultTypes() {
+export async function ensureDefaultTypes() {
   typesSeeded ??= repository.createTypes(DEFAULT_TYPES.map((t) => ({ ...t }))).catch((error) => {
     typesSeeded = undefined;
     throw error;
@@ -332,7 +347,7 @@ async function employeeFor(ctx: RequestContext, employeeId: string) {
   return employee;
 }
 
-function selfEmployee(ctx: RequestContext) {
+export function selfEmployee(ctx: RequestContext) {
   if (!ctx.actor.employeeId) {
     throw new ForbiddenError("Pengajuan hanya untuk akun yang terhubung ke data karyawan.");
   }
@@ -341,7 +356,7 @@ function selfEmployee(ctx: RequestContext) {
 }
 
 /** Hari kerja roster terhitung di rentang (§7.3). */
-async function countedDates(employeeId: string, startDate: string, endDate: string) {
+export async function countedDates(employeeId: string, startDate: string, endDate: string) {
   const all = datesBetween(startDate, endDate);
   if (all.length > MAX_RANGE_DAYS) {
     throw new BusinessRuleError(`Rentang pengajuan maksimal ${MAX_RANGE_DAYS} hari.`);
@@ -362,18 +377,38 @@ async function balanceMap(employeeId: string, years: number[], tx?: repository.L
 /**
  * Hari yang memotong saldo cuti tahunan: cuti tahunan = semua hari; izin = hari yang melebihi batas
  * "maks. hari per pengajuan" jenisnya (hari-hari terakhir rentang; permintaan pemilik projek 2026-10-19 —
- * izin boleh melebihi batas, kelebihannya memakai cuti tahunan, saldo boleh minus/hutang seperti D-072).
+ * izin boleh melebihi batas, kelebihannya memakai cuti tahunan). TM-D50: hutang baru tidak dibolehkan —
+ * pemotongan melebihi saldo tersedia ditolak (lapor cepat: kelebihannya tanpa upah).
  * Sakit tidak pernah memotong cuti tahunan.
  */
 export function annualChargedDates(
   type: { category: string; maxDaysPerRequest: number | null },
   dates: string[],
 ): string[] {
-  if (type.category === "ANNUAL") return dates;
+  if (type.category === "ANNUAL") return [...dates].sort();
   if (type.category === "PERMIT" && type.maxDaysPerRequest !== null) {
     return [...dates].sort().slice(type.maxDaysPerRequest);
   }
   return [];
+}
+
+/** TM-D50: 422 saldo cuti tahunan tidak cukup (`details[0].reason` = ANNUAL_BALANCE_INSUFFICIENT). */
+function insufficientBalance(
+  type: { category: string; maxDaysPerRequest: number | null },
+  year: number,
+  available: number,
+  required: number,
+) {
+  return new BusinessRuleError(
+    leaveShortfallMessage({
+      category: type.category,
+      year,
+      available,
+      required,
+      maxDaysPerRequest: type.maxDaysPerRequest,
+    }),
+    [{ reason: LEAVE_BALANCE_INSUFFICIENT, year, available, required }],
+  );
 }
 
 export interface LeavePreview {
@@ -385,6 +420,11 @@ export interface LeavePreview {
   annualDays: number;
   charges: { year: number; days: number }[];
   balances: { year: number; balance: number }[];
+  /**
+   * TM-D50: hari pemotongan cuti tahunan yang tidak tertutup saldo tersedia (termasuk tahanan). > 0 →
+   * pengajuan biasa ditolak 422; pelengkapan lapor cepat tetap boleh, kelebihannya tanpa upah.
+   */
+  shortfallDays: number;
   documentRequired: boolean;
   conflicts: string[];
 }
@@ -418,6 +458,9 @@ export async function previewLeave(
     balances: [...balances.entries()]
       .map(([year, balance]) => ({ year, balance }))
       .sort((a, b) => a.year - b.year),
+    shortfallDays: charging
+      ? annualShortfall(charged.length, balances.get(chargeYear as number) ?? 0)
+      : 0,
     documentRequired:
       type.documentRequiredAfterDays !== null && dates.length > type.documentRequiredAfterDays,
     conflicts: await datesWithPunches(employeeId, dates),
@@ -459,6 +502,11 @@ export interface LeaveRequestDto {
   days: number;
   /** Bagian hari yang memotong saldo cuti tahunan (izin melebihi batas / cuti tahunan). */
   annualDays: number;
+  /**
+   * TM-D50/TM-D64: hari tanpa upah pengajuan dari lapor cepat — kelebihan di atas saldo saat dibuat
+   * (menunggu/disetujui) atau sisa konsekuensi penolakan yang tidak tertutup saldo. Pengajuan biasa = 0.
+   */
+  unpaidDays: number;
   reason: string;
   attachmentUrl: string | null;
   status: string;
@@ -478,9 +526,20 @@ export interface LeaveRequestDto {
   /** TM-D9: pemilik boleh mengajukan ulang (ditolak, ≤ 6 bulan, belum diajukan ulang) s.d. tanggal ini. */
   resubmitUntil: string | null;
   canResubmit: boolean;
+  /** TM-D38: laporan cepat asal pengajuan (null = pengajuan biasa); `dueOn` = keputusan otomatis hari ke-7. */
+  report: { id: string; reportedAt: string; dueOn: string } | null;
+  /** TM-D43: konsekuensi penolakan lapor cepat (null = bukan laporan / tidak ditolak). */
+  rejectConsequence: LeaveRejectConsequence | null;
+  /** Alasan perubahan konsekuensi terakhir (alasan penolak = catatan penolakan). */
+  rejectConsequenceNote: string | null;
+  rejectConsequenceChangedAt: string | null;
+  /** TM-D44: pemilik boleh membunyikan lonceng (batas per hari dicek server). */
+  canNudge: boolean;
+  /** TM-D43: aktor boleh memilih/mengubah konsekuensi penolakan sekarang. */
+  canSetConsequence: boolean;
 }
 
-const subjectOf = (category: string): "LEAVE" | "PERMIT" =>
+export const subjectOf = (category: string): "LEAVE" | "PERMIT" =>
   category === "ANNUAL" ? "LEAVE" : "PERMIT";
 
 /** Catatan langkah yang menolak (atasan/HR) dari tampilan approval. */
@@ -500,13 +559,67 @@ async function rootRejectedOn(row: repository.RequestRow): Promise<string | null
   return current?.decidedAt ? await settingsToday(current.decidedAt) : null;
 }
 
-async function toDtos(
+/** Tanggal (zona pengaturan) keputusan otomatis lapor cepat: hari laporan + 7 (TM-D41). */
+export async function reportDueOn(reportedAt: Date) {
+  return addDays(await settingsToday(reportedAt), QUICK_REPORT_AUTO_DAYS);
+}
+
+/** Semua bulan periode absensi tanggal-tanggal ini masih terbuka. */
+export async function periodsOpen(companyId: string, dates: string[]) {
+  const months = new Map<string, string>();
+  for (const date of dates) months.set(date.slice(0, 7), date);
+  for (const date of months.values()) if (await isDateClosed(companyId, date)) return false;
+  return true;
+}
+
+/**
+ * TM-D43 (Q4 Paket A): penolak boleh mengubah konsekuensi s.d. 24 jam setelah menolak; HR PT / SA kapan
+ * saja (policy). Keduanya hanya selama periode semua tanggalnya masih terbuka.
+ */
+export async function consequenceAllowed(
+  ctx: RequestContext,
+  row: repository.RequestRow,
+  now = new Date(),
+): Promise<"ok" | "forbidden" | "closed" | "invalid"> {
+  if (row.status !== "REJECTED" || !row.report || !row.rejectConsequence) return "invalid";
+  const rejecter = await rejecterOf(subjectOf(row.category), row.id);
+  const recentRejecter =
+    rejecter !== null &&
+    rejecter.accountId === ctx.actor.accountId &&
+    now.getTime() - rejecter.decidedAt.getTime() <= REJECT_CONSEQUENCE_REJECTER_HOURS * 3_600_000;
+  if (
+    !policy.canSetRejectConsequence(
+      ctx.actor,
+      { employeeId: row.employeeId, companyId: row.companyId },
+      recentRejecter,
+    )
+  ) {
+    return "forbidden";
+  }
+  return (await periodsOpen(row.companyId, row.workDates.map(toIso))) ? "ok" : "closed";
+}
+
+export async function toDtos(
   ctx: RequestContext,
   rows: repository.RequestRow[],
   withAttachment = false,
 ): Promise<LeaveRequestDto[]> {
   const people = await employeeDirectory.employeesByIds(rows.map((r) => r.employeeId));
   const charged = await repository.chargedDaysByRequest(rows.map((r) => r.id));
+  const used = await repository.usedDaysByRequest(
+    rows.filter((r) => r.report && r.status === "REJECTED").map((r) => r.id),
+  );
+  const unpaidOf = (row: repository.RequestRow) => {
+    if (!row.report) return 0;
+    if (row.status === "REJECTED") {
+      if (row.rejectConsequence === "UNPAID") return row.days;
+      if (row.rejectConsequence === "ANNUAL")
+        return Math.max(0, row.days - (used.get(row.id) ?? 0));
+      return 0;
+    }
+    if (row.status !== "PENDING" && row.status !== "APPROVED") return 0;
+    return unpaidApprovedDates(row, charged.get(row.id) ?? 0).length;
+  };
   const parents = await repository.requestsByIds(
     rows.map((r) => r.resubmittedFromId).filter((id): id is string => id !== null),
   );
@@ -532,6 +645,12 @@ async function toDtos(
   const paths = withAttachment
     ? rows.map((r) => r.attachmentPath).filter((p): p is string => p !== null)
     : [];
+  const consequenceRights = new Map<string, boolean>();
+  for (const r of rows.filter((x) => x.status === "REJECTED" && x.report)) {
+    consequenceRights.set(r.id, (await consequenceAllowed(ctx, r)) === "ok");
+  }
+  const dueOn = new Map<string, string>();
+  for (const r of rows) if (r.report) dueOn.set(r.id, await reportDueOn(r.report.reportedAt));
   const urls =
     paths.length > 0 && deps
       ? await deps.storage
@@ -558,13 +677,14 @@ async function toDtos(
       workDates: row.workDates.map(toIso),
       days: row.days,
       annualDays: charged.get(row.id) ?? 0,
+      unpaidDays: unpaidOf(row),
       reason: row.reason,
       attachmentUrl: row.attachmentPath ? (urls.get(row.attachmentPath) ?? null) : null,
       status: row.status,
       createdAt: row.createdAt.toISOString(),
       decidedAt: row.decidedAt?.toISOString() ?? null,
       approval: approvals.get(row.id) ?? null,
-      canCancel: row.status === "PENDING" && row.employeeId === ctx.actor.employeeId,
+      canCancel: row.status === "PENDING" && row.employeeId === ctx.actor.employeeId && !row.report,
       rejectionNote: row.status === "REJECTED" ? rejectionNoteOf(approvals.get(row.id)) : null,
       resubmittedFrom: (() => {
         const parent = row.resubmittedFromId ? parentById.get(row.resubmittedFromId) : undefined;
@@ -582,7 +702,152 @@ async function toDtos(
         const until = deadlines.get(row.id);
         return Boolean(until && today <= until && !resubmitted.has(row.id));
       })(),
+      report: row.report
+        ? {
+            id: row.report.id,
+            reportedAt: row.report.reportedAt.toISOString(),
+            dueOn: dueOn.get(row.id) ?? "",
+          }
+        : null,
+      rejectConsequence: row.rejectConsequence,
+      rejectConsequenceNote: row.rejectConsequenceNote,
+      rejectConsequenceChangedAt: row.rejectConsequenceChangedAt?.toISOString() ?? null,
+      canNudge: row.status === "PENDING" && row.employeeId === ctx.actor.employeeId,
+      canSetConsequence: consequenceRights.get(row.id) ?? false,
     };
+  });
+}
+
+/** Dokumen wajib (jenis × jumlah hari) dan lampiran milik karyawan yang sudah terunggah. */
+export async function assertAttachment(
+  employeeId: string,
+  type: { name: string; documentRequiredAfterDays: number | null },
+  days: number,
+  attachmentPath: string | undefined,
+) {
+  const needsDocument =
+    type.documentRequiredAfterDays !== null && days > type.documentRequiredAfterDays;
+  if (needsDocument && !attachmentPath) {
+    throw new BusinessRuleError(`${type.name} ${days} hari wajib melampirkan dokumen.`);
+  }
+  if (attachmentPath) {
+    assertOwnedPath(
+      attachmentPath,
+      `${storage().storagePathPrefix}leave/${employeeId}/`,
+      "Lampiran tidak valid. Unggah ulang.",
+    );
+    const info = await storage().storage.getObjectInfo(LEAVE_ATTACHMENT_BUCKET, attachmentPath);
+    if (!info || info.size <= 0 || info.size > LEAVE_ATTACHMENT_MAX_BYTES) {
+      throw new BusinessRuleError("Lampiran belum terunggah atau terlalu besar. Unggah ulang.");
+    }
+  }
+}
+
+type LeaveTypeRow = NonNullable<Awaited<ReturnType<typeof repository.findType>>>;
+
+export interface InsertLeaveInput {
+  employeeId: string;
+  companyId: string;
+  managerEmployeeId: string | null;
+  type: LeaveTypeRow;
+  /** Hari kerja terhitung (urut). */
+  dates: string[];
+  startDate: string;
+  endDate: string;
+  reason: string;
+  attachmentPath: string | null;
+  resubmittedFromId?: string | null;
+  idempotencyKey?: string | null;
+  /** Akun pencatat tahanan saldo (null = sistem). */
+  accountId: string | null;
+  /**
+   * TM-D50: pemotongan cuti tahunan melebihi saldo tersedia. BLOCK (bawaan, pengajuan biasa) → 422;
+   * UNPAID (lapor cepat: pelengkapan & keputusan otomatis) → hanya sebatas saldo yang ditahan, sisanya
+   * tanpa upah saat disetujui.
+   */
+  overflow?: "BLOCK" | "UNPAID";
+}
+
+/**
+ * Satu pengajuan cuti/izin/sakit + tahanan saldo + approval berjenjang (TM-D46: rantai dari bagan, HR
+ * paralel) di transaksi pemanggil. Dipakai pengajuan biasa, pelengkapan lapor cepat, dan keputusan otomatis.
+ */
+export async function insertLeaveRequest(tx: repository.LeaveTx, input: InsertLeaveInput) {
+  const charged = annualChargedDates(input.type, input.dates);
+  const chargeYear = chargeYearOf(input.dates);
+  let holdDays = 0;
+  if (charged.length > 0 && chargeYear !== null) {
+    // TM-D50: dikunci per (karyawan, tahun) & saldo dibaca di transaksi — dua pengajuan serentak yang
+    // masing-masing muat tidak bersama-sama membuat hutang.
+    await repository.lockEmployeeYear(tx, input.employeeId, chargeYear);
+    const available = (await balanceMap(input.employeeId, [chargeYear], tx)).get(chargeYear) ?? 0;
+    const shortfall = annualShortfall(charged.length, available);
+    if (shortfall > 0 && (input.overflow ?? "BLOCK") === "BLOCK") {
+      throw insufficientBalance(input.type, chargeYear, available, charged.length);
+    }
+    holdDays = charged.length - shortfall;
+  }
+  const created = await repository.createRequest(tx, {
+    employeeId: input.employeeId,
+    companyId: input.companyId,
+    managerEmployeeId: input.managerEmployeeId,
+    leaveTypeId: input.type.id,
+    category: input.type.category,
+    startDate: toDate(input.startDate),
+    endDate: toDate(input.endDate),
+    workDates: input.dates.map(toDate),
+    days: input.dates.length,
+    reason: input.reason,
+    attachmentPath: input.attachmentPath,
+    createdByEmployeeId: input.employeeId,
+    resubmittedFromId: input.resubmittedFromId ?? null,
+    idempotencyKey: input.idempotencyKey ?? null,
+  });
+  if (holdDays > 0 && chargeYear !== null) {
+    const { byYear } = allocateCharges(charged.slice(0, holdDays), chargeYear);
+    await repository.addEntries(
+      tx,
+      [...byYear.entries()].map(([year, days]) => ({
+        employeeId: input.employeeId,
+        companyId: input.companyId,
+        year,
+        kind: "HOLD" as const,
+        days: -days,
+        requestId: created.id,
+        createdByAccount: input.accountId,
+      })),
+    );
+  }
+  const chain = await resolveApprovalChain(input.employeeId, tx);
+  const approval = await createApprovalRequest(tx, {
+    subjectType: subjectOf(input.type.category),
+    subjectId: created.id,
+    requesterEmployeeId: input.employeeId,
+    companyId: input.companyId,
+    managerEmployeeId: input.managerEmployeeId,
+    mode: "TIERED",
+    chain,
+  });
+  return { request: created, approval, charged: holdDays };
+}
+
+/** TM-D46: pengajuan baru → approver yang sedang ditunggu (atasan tingkat giliran) + HR PT. */
+export async function notifyNewRequest(
+  row: repository.RequestRow,
+  employeeName: string,
+  label: string,
+) {
+  const dates = row.workDates.map(toIso);
+  const charged = annualChargedDates(row.type, dates).length;
+  await notifyPendingApprovers(subjectOf(row.category), row.id, row.employeeId, {
+    type: "leave.request_new",
+    title: `${label} ${row.type.name} dari ${employeeName}`,
+    body: `${dateLabel(toIso(row.startDate))} – ${dateLabel(toIso(row.endDate))} (${row.days} hari${
+      charged > 0 && row.category !== "ANNUAL" ? `, ${charged} hari memotong cuti tahunan` : ""
+    }).`,
+    link: "/time/persetujuan-cuti",
+    dedupeKey: `tm-leave-new:${row.id}`,
+    target: { type: "LEAVE_REQUEST", id: row.id },
   });
 }
 
@@ -681,36 +946,25 @@ async function submitLeaveRequest(
       throw new ConflictError("Pengajuan ini sudah diajukan ulang.");
     }
   }
-  const needsDocument =
-    type.documentRequiredAfterDays !== null && dates.length > type.documentRequiredAfterDays;
-  if (needsDocument && !input.attachmentPath) {
-    throw new BusinessRuleError(`${type.name} ${dates.length} hari wajib melampirkan dokumen.`);
-  }
-  if (input.attachmentPath) {
-    assertOwnedPath(
-      input.attachmentPath,
-      `${storage().storagePathPrefix}leave/${employeeId}/`,
-      "Lampiran tidak valid. Unggah ulang.",
-    );
-    const info = await storage().storage.getObjectInfo(
-      LEAVE_ATTACHMENT_BUCKET,
-      input.attachmentPath,
-    );
-    if (!info || info.size <= 0 || info.size > LEAVE_ATTACHMENT_MAX_BYTES) {
-      throw new BusinessRuleError("Lampiran belum terunggah atau terlalu besar. Unggah ulang.");
+  // TM-D50: hutang baru tidak dibolehkan (dicek ulang di transaksi dengan kunci saldo). Setelah cek
+  // kepemilikan pengajuan asal supaya pengajuan ulang milik orang lain tetap 404.
+  if (charged.length > 0) {
+    const available = (await balanceMap(employeeId, [chargeYear])).get(chargeYear) ?? 0;
+    if (annualShortfall(charged.length, available) > 0) {
+      throw insufficientBalance(type, chargeYear, available, charged.length);
     }
   }
+  await assertAttachment(employeeId, type, dates.length, input.attachmentPath);
   for (const date of [dates[0], dates[dates.length - 1]] as string[]) {
     if (await isDateClosed(employee.companyId, date)) {
       throw new BusinessRuleError("Periode absensi pada rentang ini sudah ditutup.");
     }
   }
-  const overlap = await repository.overlapping(
-    employeeId,
-    toDate(input.startDate),
-    toDate(input.endDate),
-  );
-  if (overlap.length > 0) {
+  const range = [toDate(input.startDate), toDate(input.endDate)] as const;
+  const overlap = await repository.overlapping(employeeId, ...range);
+  // TM-D38: laporan "Saya tidak masuk" yang masih terbuka juga menutup rentangnya.
+  const reported = await repository.overlappingReports(employeeId, ...range);
+  if (overlap.length > 0 || reported.length > 0) {
     throw new ConflictError("Sudah ada pengajuan cuti/izin/sakit pada rentang ini.");
   }
   const punched = await datesWithPunches(employeeId, dates);
@@ -719,21 +973,19 @@ async function submitLeaveRequest(
   }
 
   const row = await repository.withTransaction(async (tx) => {
-    const created = await repository.createRequest(tx, {
+    const { request: created } = await insertLeaveRequest(tx, {
       employeeId,
       companyId: employee.companyId,
       managerEmployeeId: employee.managerId,
-      leaveTypeId: type.id,
-      category: type.category,
-      startDate: toDate(input.startDate),
-      endDate: toDate(input.endDate),
-      workDates: dates.map(toDate),
-      days: dates.length,
+      type,
+      dates,
+      startDate: input.startDate,
+      endDate: input.endDate,
       reason: input.reason,
       attachmentPath: input.attachmentPath ?? null,
-      createdByEmployeeId: employeeId,
       resubmittedFromId: resubmitOf?.id ?? null,
       idempotencyKey: idempotencyKey ?? null,
+      accountId: ctx.actor.accountId,
     });
     if (resubmitOf) await repository.lockRequest(tx, resubmitOf.id);
     if (
@@ -742,48 +994,9 @@ async function submitLeaveRequest(
     ) {
       throw new ConflictError("Pengajuan ini sudah diajukan ulang.");
     }
-    if (charged.length > 0) {
-      // Hutang diperbolehkan (D-072): tahanan tetap dicatat walau saldo menjadi minus.
-      const { byYear } = allocateCharges(charged, chargeYear);
-      await repository.addEntries(
-        tx,
-        [...byYear.entries()].map(([year, days]) => ({
-          employeeId,
-          companyId: employee.companyId,
-          year,
-          kind: "HOLD" as const,
-          days: -days,
-          requestId: created.id,
-          createdByAccount: ctx.actor.accountId,
-        })),
-      );
-    }
-    await createApprovalRequest(tx, {
-      subjectType: subjectOf(type.category),
-      subjectId: created.id,
-      requesterEmployeeId: employeeId,
-      companyId: employee.companyId,
-      managerEmployeeId: employee.managerId,
-    });
     return created;
   });
-  if (employee.managerId) {
-    await notifyEmployees([
-      {
-        employeeId: employee.managerId,
-        type: "leave.request_new",
-        title: `${resubmitOf ? "Pengajuan ulang" : "Pengajuan"} ${type.name} dari ${employee.fullName}`,
-        body: `${dateLabel(input.startDate)} – ${dateLabel(input.endDate)} (${dates.length} hari${
-          charged.length > 0 && type.category !== "ANNUAL"
-            ? `, ${charged.length} hari memotong cuti tahunan`
-            : ""
-        }).`,
-        link: "/time/persetujuan-cuti",
-        dedupeKey: `tm-leave-new:${row.id}`,
-        target: { type: "LEAVE_REQUEST", id: row.id },
-      },
-    ]);
-  }
+  await notifyNewRequest(row, employee.fullName, resubmitOf ? "Pengajuan ulang" : "Pengajuan");
   await audit(ctx, "leave.request.create", row.id, null, {
     type: type.code,
     startDate: input.startDate,
@@ -847,6 +1060,12 @@ export async function cancelLeaveRequest(
   if (row.status !== "PENDING") {
     throw new BusinessRuleError("Hanya pengajuan yang masih menunggu yang bisa dibatalkan.");
   }
+  // Q2 Paket A: pengajuan dari lapor cepat tidak bisa dibatalkan (keputusan otomatis hari ke-7 tetap berlaku).
+  if (row.report) {
+    throw new BusinessRuleError(
+      'Pengajuan dari laporan "Saya tidak masuk" tidak bisa dibatalkan; tunggu keputusan.',
+    );
+  }
   const updated = await repository.withTransaction(async (tx) => {
     await cancelApprovalRequest(tx, subjectOf(row.category), row.id);
     await settleHolds(tx, row, false, ctx.actor.accountId);
@@ -854,6 +1073,100 @@ export async function cancelLeaveRequest(
   });
   await audit(ctx, "leave.request.cancel", row.id, { status: row.status }, { status: "CANCELLED" });
   return (await toDtos(ctx, [updated]))[0] as LeaveRequestDto;
+}
+
+/** TM-D55: label hari cuti per konsekuensi penolakan lapor cepat. */
+export const CONSEQUENCE_LABEL: Record<LeaveRejectConsequence, string> = {
+  ANNUAL: "LEAVE_ANNUAL_CUT",
+  UNPAID: "LEAVE_UNPAID",
+};
+
+/**
+ * TM-D43: buku besar saat konsekuensi berubah `from` → `to`. ANNUAL = terpakai −hari (tahun beban = tahun
+ * hari pertama); TM-D50: hanya sebatas saldo tersedia (tanpa hutang baru; tahun yang sudah hangus = 0),
+ * sisanya tanpa upah. UNPAID = tanpa potongan (data saja). Kembali dari ANNUAL dicatat sebagai pembalik
+ * sebesar potongan yang benar-benar tercatat (USE +hari) agar riwayat utuh.
+ */
+export async function applyConsequence(
+  tx: repository.LeaveTx,
+  row: repository.RequestRow,
+  from: LeaveRejectConsequence | null,
+  to: LeaveRejectConsequence,
+  accountId: string | null,
+) {
+  const dates = row.workDates.map(toIso);
+  const year = chargeYearOf(dates);
+  if (year === null || from === to) return;
+  const base = {
+    employeeId: row.employeeId,
+    companyId: row.companyId,
+    year,
+    kind: "USE" as const,
+    requestId: row.id,
+    createdByAccount: accountId,
+  };
+  if (to === "ANNUAL") {
+    await repository.lockEmployeeYear(tx, row.employeeId, year);
+    const available = isLeaveYearExpired(year, await settingsToday())
+      ? 0
+      : ((await balanceMap(row.employeeId, [year], tx)).get(year) ?? 0);
+    const charge = dates.length - annualShortfall(dates.length, available);
+    if (charge > 0) {
+      await repository.addEntries(tx, [
+        { ...base, days: -charge, note: "Lapor cepat ditolak — potong cuti tahunan" },
+      ]);
+    }
+    return;
+  }
+  if (from !== "ANNUAL") return;
+  const used = (await repository.usedDaysByRequest([row.id], tx)).get(row.id) ?? 0;
+  if (used <= 0) return;
+  await repository.addEntries(tx, [
+    { ...base, days: used, note: "Konsekuensi diubah ke tanpa upah — potongan dikembalikan" },
+  ]);
+}
+
+/**
+ * TM-D50/TM-D64: pembagian hari lapor cepat yang ditolak — hari pertama sebanyak potongan tercatat
+ * berlabel "Potong cuti", sisanya "Tanpa upah". Konsekuensi UNPAID → semua tanpa upah.
+ */
+async function consequenceSplit(
+  tx: repository.LeaveTx,
+  row: repository.RequestRow,
+  consequence: LeaveRejectConsequence,
+) {
+  const dates = row.workDates.map(toIso).sort();
+  const used =
+    consequence === "ANNUAL"
+      ? ((await repository.usedDaysByRequest([row.id], tx)).get(row.id) ?? 0)
+      : 0;
+  return { cut: dates.slice(0, used), unpaid: dates.slice(used) };
+}
+
+/** TM-D43: label hari diganti sesuai konsekuensi baru (dipanggil sesudah applyConsequence). */
+export async function relabelConsequence(
+  tx: repository.LeaveTx,
+  row: repository.RequestRow,
+  to: LeaveRejectConsequence,
+) {
+  const split = await consequenceSplit(tx, row, to);
+  const remove = Object.values(CONSEQUENCE_LABEL);
+  for (const [dates, label] of [
+    [split.cut, CONSEQUENCE_LABEL.ANNUAL],
+    [split.unpaid, CONSEQUENCE_LABEL.UNPAID],
+  ] as const) {
+    if (dates.length === 0) continue;
+    await relabelLeaveDays(tx, { employeeId: row.employeeId, dates, add: [label], remove });
+  }
+}
+
+/**
+ * TM-D50/TM-D64: hari lapor cepat yang disetujui tetapi tidak tertutup saldo (tahanan dibatasi saldo saat
+ * dibuat) → tanpa upah. Hanya pengajuan dari lapor cepat; pengajuan biasa selalu ditahan penuh.
+ */
+function unpaidApprovedDates(row: repository.RequestRow, held: number) {
+  if (!row.report) return [];
+  return annualChargedDates(row.type, row.workDates.map(toIso)).slice(Math.max(0, held));
 }
 
 /** Status final dari mesin approval → saldo & penandaan hari (dipanggil di transaksi keputusan). */
@@ -869,18 +1182,63 @@ export function registerLeaveIntegrations() {
   ) => {
     const row = await repository.findRequest(event.subjectId, tx);
     if (row?.status !== "PENDING") return;
+    const held = [...(await repository.heldByYear(tx, row.id)).values()].reduce((t, d) => t + d, 0);
     await settleHolds(tx, row, event.status === "APPROVED", null);
+    const unpaid = event.status === "APPROVED" ? unpaidApprovedDates(row, held) : [];
     if (event.status === "APPROVED") {
-      await markLeaveDays(tx, {
+      const target = {
         employeeId: row.employeeId,
         companyId: row.companyId,
         managerEmployeeId: row.managerEmployeeId,
-        dates: row.workDates.map(toIso),
+      };
+      const unpaidSet = new Set(unpaid);
+      await markLeaveDays(tx, {
+        ...target,
+        dates: row.workDates.map(toIso).filter((d) => !unpaidSet.has(d)),
       });
+      // TM-D64: kelebihan lapor cepat di atas saldo = cuti berlabel "Tanpa upah".
+      if (unpaid.length > 0) {
+        await markLeaveDays(tx, { ...target, dates: unpaid, labels: [CONSEQUENCE_LABEL.UNPAID] });
+      }
+    }
+    // TM-D43/D55: lapor cepat ditolak → konsekuensi bawaan "Potong cuti" (penolak/HR boleh mengubah),
+    // hari dicatat cuti berlabel, bukan Alpha. Pengajuan biasa yang ditolak tidak berubah (Q5).
+    const consequence: LeaveRejectConsequence | null =
+      event.status === "REJECTED" && row.report ? "ANNUAL" : null;
+    if (consequence) {
+      await applyConsequence(tx, row, null, consequence, null);
+      // TM-D50: potongan sebatas saldo; hari sisanya berlabel "Tanpa upah".
+      const split = await consequenceSplit(tx, row, consequence);
+      for (const [dates, label] of [
+        [split.cut, CONSEQUENCE_LABEL.ANNUAL],
+        [split.unpaid, CONSEQUENCE_LABEL.UNPAID],
+      ] as const) {
+        if (dates.length === 0) continue;
+        await markLeaveDays(tx, {
+          employeeId: row.employeeId,
+          companyId: row.companyId,
+          managerEmployeeId: row.managerEmployeeId,
+          dates,
+          labels: [label],
+        });
+      }
+      await writeAudit(
+        {
+          actorAccountId: null,
+          action: "leave.request.consequence",
+          entityType: "leave",
+          entityId: row.id,
+          before: { rejectConsequence: null },
+          after: { rejectConsequence: consequence, days: row.days, default: true },
+          reason: "Bawaan saat lapor cepat ditolak (TM-D43)",
+        },
+        tx,
+      );
     }
     await repository.updateRequest(tx, row.id, {
       status: event.status,
       decidedAt: event.decidedAt,
+      ...(consequence ? { rejectConsequence: consequence } : {}),
     });
     if (event.status === "APPROVED" || event.status === "REJECTED") {
       const approved = event.status === "APPROVED";
@@ -894,8 +1252,12 @@ export function registerLeaveIntegrations() {
               approved ? "disetujui" : "ditolak"
             }`,
             body: approved
-              ? `${row.days} hari tercatat sebagai cuti/izin.`
-              : "Tahanan saldo dikembalikan. Lihat catatan penolakan di halaman Cuti.",
+              ? unpaid.length > 0
+                ? `${row.days} hari tercatat sebagai cuti/izin; ${unpaid.length} hari tanpa upah karena saldo cuti tahunan tidak cukup.`
+                : `${row.days} hari tercatat sebagai cuti/izin.`
+              : consequence
+                ? `${row.days} hari dicatat "${LEAVE_REJECT_CONSEQUENCE_LABELS[consequence]}". Lihat catatan penolakan di halaman Cuti.`
+                : "Tahanan saldo dikembalikan. Lihat catatan penolakan di halaman Cuti.",
             link: "/absen/cuti",
             dedupeKey: `tm-leave-decided:${row.id}`,
             target: { type: "LEAVE_REQUEST", id: row.id },
@@ -965,23 +1327,46 @@ export async function listLeaveRequests(
     const scope = [...(actor.companyIds ?? [])];
     if (query.companyId && !scope.includes(query.companyId)) throw new ForbiddenError();
     where.companyId = query.companyId ?? { in: scope };
-  } else if (actor.role === "MANAGER" && actor.employeeId) {
-    where.employeeId = { in: await employeeDirectory.teamIds(actor.employeeId) };
+  } else if (actor.employeeId) {
+    // TM-D48: approver rantai (tingkat mana pun) melihat pengajuan rantainya; MANAGER juga timnya.
+    const chain = await chainRequestIds(actor.employeeId);
+    const team =
+      actor.role === ROLE.MANAGER ? await employeeDirectory.teamIds(actor.employeeId) : [];
+    where.OR = [{ employeeId: { in: team } }, { id: { in: [...chain] } }];
+    if (query.companyId) where.companyId = query.companyId;
   } else {
     throw new ForbiddenError();
   }
   return toDtos(ctx, await repository.listRequests(where), true);
 }
 
-export async function getLeaveRequest(ctx: RequestContext, id: string): Promise<LeaveRequestDto> {
-  const row = await repository.findRequest(id);
-  if (!row) throw new NotFoundError();
+/** TM-D48: id pengajuan cuti/izin yang approver rantainya mencakup karyawan ini. */
+async function chainRequestIds(employeeId: string) {
+  const [leave, permit] = await Promise.all([
+    chainSubjectsOf("LEAVE", employeeId),
+    chainSubjectsOf("PERMIT", employeeId),
+  ]);
+  return new Set([...leave, ...permit]);
+}
+
+/** Pengajuan terlihat oleh aktor (pemilik, atasan snapshot, approver rantai, HR PT, SA). */
+export async function canSeeRequest(ctx: RequestContext, row: repository.RequestRow) {
   const target = {
     employeeId: row.employeeId,
     companyId: row.companyId,
     managerId: row.managerEmployeeId,
   };
-  if (!policy.canViewEmployeeLeave(ctx.actor, target)) throw new NotFoundError();
+  if (policy.canViewEmployeeLeave(ctx.actor, target)) return true;
+  const chain =
+    ctx.actor.employeeId !== null &&
+    (await isChainApprover(subjectOf(row.category), row.id, ctx.actor.employeeId));
+  return policy.canViewEmployeeLeave(ctx.actor, target, chain);
+}
+
+export async function getLeaveRequest(ctx: RequestContext, id: string): Promise<LeaveRequestDto> {
+  const row = await repository.findRequest(id);
+  if (!row) throw new NotFoundError();
+  if (!(await canSeeRequest(ctx, row))) throw new NotFoundError();
   return (await toDtos(ctx, [row], true))[0] as LeaveRequestDto;
 }
 
@@ -1158,7 +1543,7 @@ export async function importBalances(
 
 // ── Pekerjaan harian (cron `leave-daily`) ──────────────────────────────────────
 
-async function ensureYear(year: number) {
+export async function ensureYear(year: number) {
   return (
     (await repository.findYear(year)) ??
     repository.upsertYear(year, { quota: DEFAULT_ANNUAL_QUOTA, isActive: true })
@@ -1318,65 +1703,4 @@ export async function chargeCollectiveLeave(date: string): Promise<{ charged: nu
     charged++;
   }
   return { charged };
-}
-
-/**
- * Cron harian `leave-daily` (Vercel Hobby: satu kali sehari). Setiap langkah idempoten dan mengejar
- * ketertinggalan bila cron sempat tidak jalan: cuti bersama 7 hari terakhir (lebih dulu, supaya cuti
- * bersama akhir Desember dibebankan sebelum sisa hangus), jatah (≥ 1 Jan), hangus sisa tahun lalu
- * (TM-D9: ≥ 1 Jan; saldo lama D-072: ≥ 1 Apr), pelunasan hutang (≥ 31 Jan), hak cuti karyawan keluar.
- */
-export interface LeaveDailyResult {
-  collective: { charged: number };
-  grant?: { granted: number };
-  expire?: { expired: number };
-  settle?: { settled: number; remainingDebt: number };
-  exits: { created: number; cancelled: number };
-}
-
-export async function runLeaveDaily(now = new Date()): Promise<LeaveDailyResult> {
-  const today = await settingsToday(now);
-  const year = Number(today.slice(0, 4));
-  const monthDay = today.slice(5);
-  const master = await ensureYear(year);
-  const result: Partial<LeaveDailyResult> = {};
-  let charged = 0;
-  // Cuti bersama 62 hari terakhir (idempoten): menangkap juga hari yang tadinya tertutup pengajuan cuti
-  // yang lama menunggu lalu ditolak/dibatalkan.
-  const from = toDate(today);
-  from.setUTCDate(from.getUTCDate() - 62);
-  const yesterday = toDate(today);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  for (const holiday of (await holidaysBetween(toIso(from), toIso(yesterday))).values()) {
-    if (holiday.kind === "COLLECTIVE_LEAVE") {
-      charged += (await chargeCollectiveLeave(holiday.date)).charged;
-    }
-  }
-  result.collective = { charged };
-  if (!master.grantedAt) result.grant = await grantAnnual(year);
-  const expireFrom = year - 1 >= LEAVE_YEAR_END_EXPIRY_FROM ? "01-01" : "04-01";
-  if (monthDay >= expireFrom && !master.expiredAt) result.expire = await expireCarry(year);
-  if (monthDay >= "01-31" && !master.settledAt) result.settle = await settleDebts(year);
-  result.exits = await syncExitSettlements();
-  return result as LeaveDailyResult;
-}
-
-export async function runLeaveJob(
-  ctx: RequestContext,
-  job: "grant" | "settle" | "expire" | "collective" | "daily",
-  value: string,
-) {
-  if (!policy.canRunLeaveJobs(ctx.actor)) throw new ForbiddenError();
-  const result =
-    job === "grant"
-      ? await grantAnnual(Number(value))
-      : job === "settle"
-        ? await settleDebts(Number(value))
-        : job === "expire"
-          ? await expireCarry(Number(value))
-          : job === "collective"
-            ? await chargeCollectiveLeave(value)
-            : await runLeaveDaily();
-  await audit(ctx, `leave.job.${job}`, null, null, { value, result });
-  return result;
 }

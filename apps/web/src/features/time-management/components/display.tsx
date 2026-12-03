@@ -1,10 +1,10 @@
 import {
   APPROVAL_REQUEST_STATUS_LABELS,
-  APPROVAL_STEP_LABELS,
   ATTENDANCE_DAY_STATUS_LABELS,
   ATTENDANCE_LABEL_TEXT,
   type AttendanceDayStatus,
   type AttendanceLabel,
+  approvalStepLabel,
   ROSTER_CHANGE_STATUS_LABELS,
   type RosterChangeStatus,
   TIME_OFF_CODE,
@@ -70,21 +70,42 @@ export function LabelChips({ labels, className }: { labels: string[]; className?
 
 const STEP_ICON = { PENDING: Clock, APPROVED: Check, REJECTED: X, CANCELLED: Ban } as const;
 
-/** Langkah approval paralel (D-068): Atasan & HR, masing-masing dengan keputusan & catatan. */
+/** Kunci unik langkah: beberapa langkah MANAGER bisa ada (berjenjang), dibedakan oleh level. */
+const stepKey = (step: Approval["steps"][number]) => `${step.kind}-${step.level}`;
+
+/** TM-D47: tingkat atasan yang masih menunggu tingkat sebelumnya (hanya berjenjang). */
+function waitingForLevel(approval: Approval, step: Approval["steps"][number]): number | null {
+  if (approval.mode !== "TIERED" || step.kind !== "MANAGER" || step.decision !== "PENDING") {
+    return null;
+  }
+  const blockers = approval.steps.filter(
+    (s) => s.kind === "MANAGER" && s.level < step.level && s.decision === "PENDING",
+  );
+  return blockers.length > 0 ? Math.max(...blockers.map((s) => s.level)) : null;
+}
+
+/** Langkah approval (D-068): Atasan & HR paralel, atau berjenjang (TM-D47) tingkat 1 → 3 lalu HR. */
 export function ApprovalSteps({ approval }: { approval: Approval | null }) {
   if (!approval) return <p className="text-muted-foreground text-xs">Belum masuk approval.</p>;
+  const tiered = approval.mode === "TIERED";
   return (
     <div className="space-y-2">
       <p className="text-xs">
         Status approval:{" "}
         <span className="font-medium">{APPROVAL_REQUEST_STATUS_LABELS[approval.status]}</span>
       </p>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {approval.steps.map((step) => {
+      {tiered ? (
+        <p className="text-muted-foreground text-xs">
+          Berjenjang: Atasan → tingkat 2 → tingkat 3, HR paralel.
+        </p>
+      ) : null}
+      <ul className={cn("grid gap-2", !tiered && "sm:grid-cols-2")}>
+        {approval.steps.map((step, index) => {
           const Icon = STEP_ICON[step.decision];
+          const waiting = waitingForLevel(approval, step);
           return (
             <li
-              key={step.kind}
+              key={stepKey(step)}
               className={cn(
                 "rounded-lg border p-2.5 text-xs",
                 step.decision === "APPROVED" && "border-success/40 bg-success-soft/40",
@@ -93,7 +114,11 @@ export function ApprovalSteps({ approval }: { approval: Approval | null }) {
             >
               <p className="flex items-center gap-1.5 font-medium">
                 <Icon className="size-3.5" aria-hidden />
-                {APPROVAL_STEP_LABELS[step.kind]}
+                {tiered ? <span aria-hidden>{index + 1}.</span> : null}
+                {approvalStepLabel(step)}
+                {step.approverName ? (
+                  <span className="text-muted-foreground font-normal">· {step.approverName}</span>
+                ) : null}
                 {step.isOverride ? (
                   <Badge variant="muted" className="ml-auto text-[10px]">
                     Diambil alih
@@ -102,7 +127,11 @@ export function ApprovalSteps({ approval }: { approval: Approval | null }) {
               </p>
               <p className="text-muted-foreground mt-1">
                 {step.decision === "PENDING"
-                  ? "Menunggu"
+                  ? waiting !== null
+                    ? `Menunggu tingkat ${waiting}`
+                    : tiered && step.kind === "HR"
+                      ? "Menunggu (paralel dengan atasan)"
+                      : "Menunggu"
                   : step.decision === "CANCELLED"
                     ? "Dibatalkan"
                     : formatDateTime(step.decidedAt)}
@@ -199,11 +228,16 @@ const STEP_BADGE = {
 export function StepBadge({
   approval,
   kind,
+  level,
 }: {
   approval: Approval | null;
   kind: "MANAGER" | "HR";
+  /** Opsional: tingkat atasan tertentu; tanpa ini memakai langkah pertama jenis itu. */
+  level?: number;
 }) {
-  const step = approval?.steps.find((s) => s.kind === kind);
+  const step = approval?.steps.find(
+    (s) => s.kind === kind && (level === undefined || s.level === level),
+  );
   if (!step) return <span className="text-muted-foreground text-xs">—</span>;
   const look = STEP_BADGE[step.decision];
   return (
@@ -224,9 +258,9 @@ export function StepChips({ approval }: { approval: Approval | null }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
       {approval.steps.map((step) => (
-        <span key={step.kind} className="flex items-center gap-1">
-          <span className="text-muted-foreground">{APPROVAL_STEP_LABELS[step.kind]}</span>
-          <StepBadge approval={approval} kind={step.kind} />
+        <span key={stepKey(step)} className="flex items-center gap-1">
+          <span className="text-muted-foreground">{approvalStepLabel(step)}</span>
+          <StepBadge approval={approval} kind={step.kind} level={step.level} />
         </span>
       ))}
     </div>

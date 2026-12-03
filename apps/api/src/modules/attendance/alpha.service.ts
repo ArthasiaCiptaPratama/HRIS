@@ -23,6 +23,7 @@ import {
   toIso,
 } from "./calendar.service.ts";
 import * as directory from "./directory.ts";
+import { leaveReportHooks } from "./leave-report-hooks.ts";
 import { isoAddDays } from "./roster-engine.ts";
 import { dateLabel, notifyEmployees } from "./time-notify.service.ts";
 
@@ -60,9 +61,17 @@ export async function markNoAttendanceAlpha(
       .filter((h) => h.kind === "COLLECTIVE_LEAVE")
       .map((h) => h.date),
   );
+  // TM-D38: hari lapor cepat "Menunggu alasan" (atau pengajuannya masih menunggu) bukan Alpha.
+  const reported =
+    (await leaveReportHooks()?.excludedDates({
+      ...(employeeIds ? { employeeIds } : {}),
+      from: ALPHA_RULE_START,
+      to: today,
+    })) ?? new Set<string>();
   const due = roster.filter((r) => {
     if (!r.shift || has.has(`${r.employeeId}|${toIso(r.workDate)}`)) return false;
     if (collective.has(toIso(r.workDate))) return false;
+    if (reported.has(`${r.employeeId}|${toIso(r.workDate)}`)) return false;
     const window = shiftWindow(toIso(r.workDate), r.shift, timezone);
     return window.checkOutDeadline.getTime() < now.getTime();
   });

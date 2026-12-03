@@ -1,5 +1,6 @@
 import { getPrisma } from "../../core/db.ts";
 import type { Prisma } from "../../generated/prisma/client.ts";
+import { pendingRequestsForSubjects } from "../approval/index.ts";
 import { toDate, toIso } from "./calendar.service.ts";
 import { isDateClosed } from "./period.service.ts";
 
@@ -47,8 +48,11 @@ export async function markLeaveDays(
     companyId: string;
     managerEmployeeId: string | null;
     dates: string[];
+    /** TM-D55: label tambahan (mis. LEAVE_ANNUAL_CUT / LEAVE_UNPAID untuk lapor cepat ditolak). */
+    labels?: string[];
   },
 ): Promise<number> {
+  const extra = input.labels ?? [];
   let marked = 0;
   for (const date of input.dates) {
     const workDate = toDate(date);
@@ -64,8 +68,16 @@ export async function markLeaveDays(
         where: { id: existing.id },
         data: {
           status: "LEAVE",
-          ...(afterClose
-            ? { labels: [...new Set([...existing.labels, "LEAVE_AFTER_CLOSE"])] }
+          ...(afterClose || extra.length > 0
+            ? {
+                labels: [
+                  ...new Set([
+                    ...existing.labels,
+                    ...extra,
+                    ...(afterClose ? ["LEAVE_AFTER_CLOSE"] : []),
+                  ]),
+                ],
+              }
             : {}),
         },
       });
@@ -77,7 +89,7 @@ export async function markLeaveDays(
           managerEmployeeId: input.managerEmployeeId,
           workDate,
           status: "LEAVE",
-          labels: afterClose ? ["LEAVE_AFTER_CLOSE"] : [],
+          labels: [...extra, ...(afterClose ? ["LEAVE_AFTER_CLOSE"] : [])],
         },
       });
     }
@@ -107,4 +119,117 @@ export async function rosteredWithoutAttendance(date: string): Promise<string[]>
   ]);
   const seen = new Set(present.map((p) => p.employeeId));
   return rostered.map((r) => r.employeeId).filter((id) => !seen.has(id));
+}
+
+/**
+ * TM-D43/D55: ganti label konsekuensi pada hari LEAVE (tanpa absen) milik karyawan — mis. "Potong cuti" →
+ * "Tanpa upah" saat HR mengubah konsekuensi. Mengembalikan jumlah hari yang diubah.
+ */
+export async function relabelLeaveDays(
+  tx: Tx,
+  input: { employeeId: string; dates: string[]; add: string[]; remove: string[] },
+): Promise<number> {
+  const rows = await tx.attendanceDay.findMany({
+    where: {
+      employeeId: input.employeeId,
+      workDate: { in: input.dates.map(toDate) },
+      status: "LEAVE",
+      punches: { none: {} },
+    },
+    select: { id: true, labels: true },
+  });
+  for (const row of rows) {
+    const labels = [
+      ...new Set([...row.labels.filter((l) => !input.remove.includes(l)), ...input.add]),
+    ];
+    await tx.attendanceDay.update({ where: { id: row.id }, data: { labels } });
+  }
+  return rows.length;
+}
+
+/** Hari Alpha harian TM-D3 yang boleh ditarik saat lapor cepat (Q10 Paket A; pengecualian TM-D3). */
+const isWithdrawableAlpha = (day: { status: string; labels: string[]; punches: unknown[] }) =>
+  day.status === "ALPHA" && day.labels.includes("NO_ATTENDANCE") && day.punches.length === 0;
+
+/**
+ * TM-D38: tanggal yang TIDAK bisa dilaporkan "Saya tidak masuk": sudah ada absen, hari berstatus selain
+ * Alpha harian tanpa absen (mis. disetujui, cuti, Alpha hasil Tutup Periode), atau Alpha yang sudah punya
+ * surat pernyataan / koreksi aktif / approval hari yang menunggu.
+ */
+export async function unreportableDates(employeeId: string, dates: string[]): Promise<string[]> {
+  if (dates.length === 0) return [];
+  const workDates = dates.map(toDate);
+  const [days, corrections] = await Promise.all([
+    getPrisma().attendanceDay.findMany({
+      where: { employeeId, workDate: { in: workDates } },
+      include: { punches: { select: { id: true } } },
+    }),
+    getPrisma().attendanceCorrection.findMany({
+      where: { employeeId, workDate: { in: workDates }, status: { in: ["PENDING", "APPROVED"] } },
+      select: { workDate: true },
+    }),
+  ]);
+  const ids = days.map((d) => d.id);
+  const [statements, approvals] = await Promise.all([
+    getPrisma().attendanceStatement.findMany({
+      where: { dayId: { in: ids } },
+      select: { dayId: true },
+    }),
+    pendingRequestsForSubjects("ATTENDANCE_DAY", ids),
+  ]);
+  const busy = new Set([...statements.map((s) => s.dayId), ...approvals.map((a) => a.subjectId)]);
+  const blocked = new Set(corrections.map((c) => toIso(c.workDate)));
+  for (const day of days) {
+    if (!isWithdrawableAlpha(day) || busy.has(day.id)) blocked.add(toIso(day.workDate));
+  }
+  return [...blocked].sort();
+}
+
+export interface WithdrawnAlpha {
+  id: string;
+  workDate: string;
+  status: string;
+  labels: string[];
+  alphaVerification: string | null;
+  alphaVerifiedAt: string | null;
+}
+
+/**
+ * TM-D38 (Q10 Paket A): Alpha harian tanpa absen pada tanggal laporan ditarik (dihapus) agar hari itu
+ * "Menunggu alasan", bukan Alpha. Snapshot dikembalikan untuk audit pemanggil. Hari yang berubah sejak
+ * diperiksa (ada absen/status lain) tidak disentuh dan dikembalikan sebagai `blocked`.
+ */
+export async function withdrawNoAttendanceAlpha(
+  tx: Tx,
+  employeeId: string,
+  dates: string[],
+): Promise<{ withdrawn: WithdrawnAlpha[]; blocked: string[] }> {
+  const days = await tx.attendanceDay.findMany({
+    where: { employeeId, workDate: { in: dates.map(toDate) } },
+    include: { punches: { select: { id: true } } },
+  });
+  const withdrawn: WithdrawnAlpha[] = [];
+  const blocked: string[] = [];
+  for (const day of days) {
+    if (!isWithdrawableAlpha(day)) {
+      blocked.push(toIso(day.workDate));
+      continue;
+    }
+    const { count } = await tx.attendanceDay.deleteMany({
+      where: { id: day.id, status: "ALPHA", punches: { none: {} } },
+    });
+    if (count !== 1) {
+      blocked.push(toIso(day.workDate));
+      continue;
+    }
+    withdrawn.push({
+      id: day.id,
+      workDate: toIso(day.workDate),
+      status: day.status,
+      labels: day.labels,
+      alphaVerification: day.alphaVerification,
+      alphaVerifiedAt: day.alphaVerifiedAt?.toISOString() ?? null,
+    });
+  }
+  return { withdrawn, blocked };
 }

@@ -3,6 +3,8 @@ import {
   LEAVE_CATEGORIES,
   LEAVE_EXIT_STATUSES,
   LEAVE_LEDGER_KINDS,
+  LEAVE_REJECT_CONSEQUENCES,
+  LEAVE_REPORT_STATUSES,
   OVERTIME_FORMULAS,
 } from "@hris/shared";
 import { assertExact, nullableRef } from "../../core/contract.ts";
@@ -10,15 +12,18 @@ import { approvalViewSchema } from "../approval/index.ts";
 import type * as service from "./leave.service.ts";
 import type {
   BalanceRow,
-  LeaveDailyResult,
   LeavePreview,
   LeaveRequestDto,
   LeaveTypeDto,
   LeaveYearDto,
 } from "./leave.service.ts";
+import type * as daily from "./leave-daily.service.ts";
+import type { LeaveDailyResult } from "./leave-daily.service.ts";
 import type { BalanceSummary } from "./leave-engine.ts";
 import type * as exits from "./leave-exit.service.ts";
 import type { ExitSettlementView } from "./leave-exit.service.ts";
+import type * as reports from "./leave-report.service.ts";
+import type { LeaveReportDto, NudgeResult } from "./leave-report.service.ts";
 
 // MOB-D7 #1: skema respons OpenAPI modul leave (dipakai codegen app mobile, MOB-D9).
 // Setiap skema dikunci ke tipe service dengan assertExact → typecheck gagal bila tidak sama.
@@ -32,6 +37,12 @@ export const leaveRequestScopeSchema = z.enum(["inbox", "all"]).openapi("LeaveRe
 export const leaveRequestStatusSchema = z
   .enum(["PENDING", "APPROVED", "REJECTED", "CANCELLED"])
   .openapi("LeaveRequestStatus");
+/** TM-D38/D57: status laporan "Saya tidak masuk" (AWAITING_REASON = "Menunggu alasan"). */
+export const leaveReportStatusSchema = z.enum(LEAVE_REPORT_STATUSES).openapi("LeaveReportStatus");
+/** TM-D43/D57: konsekuensi lapor cepat ditolak (ANNUAL = potong cuti, UNPAID = tanpa upah). */
+export const leaveRejectConsequenceSchema = z
+  .enum(LEAVE_REJECT_CONSEQUENCES)
+  .openapi("LeaveRejectConsequence");
 
 const employeeRef = z.object({
   id: z.uuid(),
@@ -90,6 +101,8 @@ export const leavePreviewSchema = z
     annualDays: z.number().int(),
     charges: z.array(z.object({ year: z.number().int(), days: z.number() })),
     balances: z.array(z.object({ year: z.number().int(), balance: z.number() })),
+    /** TM-D50: hari pemotongan cuti tahunan yang tidak tertutup saldo (> 0 → pengajuan biasa 422). */
+    shortfallDays: z.number().int(),
     documentRequired: z.boolean(),
     conflicts: z.array(z.iso.date()),
   })
@@ -131,6 +144,8 @@ export const leaveRequestSchema = z
     workDates: z.array(z.iso.date()),
     days: z.number().int(),
     annualDays: z.number(),
+    /** TM-D50/TM-D64: hari tanpa upah (lapor cepat, kelebihan di atas saldo); pengajuan biasa 0. */
+    unpaidDays: z.number(),
     reason: z.string(),
     attachmentUrl: z.string().nullable(),
     status: z.string(),
@@ -149,6 +164,19 @@ export const leaveRequestSchema = z
       .nullable(),
     resubmitUntil: z.iso.date().nullable(),
     canResubmit: z.boolean(),
+    report: z
+      .object({ id: z.uuid(), reportedAt: z.iso.datetime(), dueOn: z.iso.date() })
+      .nullable()
+      .openapi({
+        description:
+          'TM-D38: laporan "Saya tidak masuk" asal pengajuan; dueOn = otomatis hari ke-7',
+      }),
+    // Union dengan null (bukan `.nullable()`): komponen enum bernama tidak ikut nullable di body PUT.
+    rejectConsequence: nullableRef(leaveRejectConsequenceSchema),
+    rejectConsequenceNote: z.string().nullable(),
+    rejectConsequenceChangedAt: z.iso.datetime().nullable(),
+    canNudge: z.boolean().openapi({ description: "TM-D44: pemilik boleh membunyikan lonceng" }),
+    canSetConsequence: z.boolean(),
   })
   .openapi("LeaveRequest");
 assertExact<z.infer<typeof leaveRequestSchema>, LeaveRequestDto>(true);
@@ -255,9 +283,61 @@ assertExact<
   Awaited<ReturnType<typeof exits.markExitSettlementPaid>>
 >(true);
 
+export const leaveReportSchema = z
+  .object({
+    id: z.uuid(),
+    employee: employeeRef,
+    startDate: z.iso.date(),
+    endDate: z.iso.date(),
+    workDates: z.array(z.iso.date()),
+    days: z.number().int(),
+    leaveType: leaveRequestTypeSchema.nullable(),
+    status: leaveReportStatusSchema,
+    reportedAt: z.iso.datetime(),
+    reminderOn: z.iso.date(),
+    dueOn: z.iso.date(),
+    completedAt: z.iso.datetime().nullable(),
+    autoDecidedAt: z.iso.datetime().nullable(),
+    cancelledAt: z.iso.datetime().nullable(),
+    leaveRequestId: z.uuid().nullable(),
+    canComplete: z.boolean(),
+    canCancel: z.boolean(),
+  })
+  .openapi("LeaveReport");
+assertExact<z.infer<typeof leaveReportSchema>, LeaveReportDto>(true);
+
+export const leaveMyReportsSchema = z
+  .object({
+    quota: z.object({
+      month: z.string(),
+      limit: z.number().int(),
+      used: z.number().int(),
+    }),
+    reports: z.array(leaveReportSchema),
+  })
+  .openapi("LeaveMyReports");
+assertExact<
+  z.infer<typeof leaveMyReportsSchema>,
+  Awaited<ReturnType<typeof reports.myLeaveReports>>
+>(true);
+
+export const leaveNudgeResultSchema = z
+  .object({
+    sentAt: z.iso.datetime(),
+    remainingToday: z.number().int(),
+    nextAllowedAt: z.iso.datetime().nullable(),
+  })
+  .openapi("LeaveNudgeResult");
+assertExact<z.infer<typeof leaveNudgeResultSchema>, NudgeResult>(true);
+
 const leaveDailyResultSchema = z
   .object({
     collective: z.object({ charged: z.number().int() }),
+    reports: z.object({
+      reminded: z.number().int(),
+      autoDecided: z.number().int(),
+      failed: z.number().int(),
+    }),
     grant: z.object({ granted: z.number().int() }).optional(),
     expire: z.object({ expired: z.number().int() }).optional(),
     settle: z.object({ settled: z.number().int(), remainingDebt: z.number().int() }).optional(),
@@ -275,6 +355,6 @@ export const leaveJobResultSchema = z
     leaveDailyResultSchema,
   ])
   .openapi("LeaveJobResult");
-assertExact<z.infer<typeof leaveJobResultSchema>, Awaited<ReturnType<typeof service.runLeaveJob>>>(
+assertExact<z.infer<typeof leaveJobResultSchema>, Awaited<ReturnType<typeof daily.runLeaveJob>>>(
   true,
 );

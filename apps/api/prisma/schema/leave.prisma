@@ -19,6 +19,24 @@ enum LeaveRequestStatus {
   @@schema("leave")
 }
 
+/// TM-D38: status lapor cepat "Saya tidak masuk".
+enum LeaveReportStatus {
+  AWAITING_REASON // menunggu jenis + alasan + dokumen; hari bukan Alpha
+  COMPLETED // dilengkapi → LeaveRequest dibuat (approval biasa)
+  AUTO_DECIDED // hari ke-7 / Tutup Periode tanpa alasan → LeaveRequest dibuat & disetujui otomatis (TM-D41)
+  CANCELLED
+
+  @@schema("leave")
+}
+
+/// TM-D43: konsekuensi hari yang pengajuannya ditolak.
+enum LeaveRejectConsequence {
+  ANNUAL // potong cuti tahunan (bawaan)
+  UNPAID // tanpa upah — data saja untuk payroll
+
+  @@schema("leave")
+}
+
 /// Jenis baris buku besar saldo cuti tahunan (§7.2). `days` bertanda: + menambah, − mengurangi.
 enum LeaveLedgerKind {
   GRANT // jatah 1 Januari (penuh / prorata)
@@ -52,6 +70,7 @@ model LeaveType {
   updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   requests LeaveRequest[]
+  reports  LeaveReport[]
 
   @@map("leave_types")
   @@schema("leave")
@@ -119,12 +138,75 @@ model LeaveRequest {
   createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  type LeaveType @relation(fields: [leaveTypeId], references: [id])
+  /// TM-D43: konsekuensi bila ditolak (dipilih penolak, bawaan ANNUAL; HR boleh mengubah). Null = tidak ditolak.
+  rejectConsequence                   LeaveRejectConsequence? @map("reject_consequence")
+  /// Alasan perubahan konsekuensi oleh HR (alasan penolak = catatan langkah approval).
+  rejectConsequenceNote               String?                 @map("reject_consequence_note") @db.VarChar(500)
+  rejectConsequenceChangedByAccountId String?                 @map("reject_consequence_changed_by_account_id") @db.Uuid
+  rejectConsequenceChangedAt          DateTime?               @map("reject_consequence_changed_at") @db.Timestamptz(6)
+
+  type   LeaveType           @relation(fields: [leaveTypeId], references: [id])
+  /// TM-D38: laporan cepat asal pengajuan ini (FK ada di leave_reports.leave_request_id).
+  report LeaveReport?
+  nudges LeaveRequestNudge[]
 
   @@index([employeeId, startDate])
   @@index([resubmittedFromId])
   @@index([companyId, status])
   @@map("leave_requests")
+  @@schema("leave")
+}
+
+/// TM-D38–D42: lapor cepat "Saya tidak masuk" — hari dilaporkan tanpa jenis; dilengkapi atau diputus
+/// otomatis hari ke-7 menjadi LeaveRequest. Kuota bulanan dihitung dari tabel ini (TM-D40).
+model LeaveReport {
+  id                  String            @id @default(uuid()) @db.Uuid
+  employeeId          String            @map("employee_id") @db.Uuid
+  companyId           String            @map("company_id") @db.Uuid
+  startDate           DateTime          @map("start_date") @db.Date
+  endDate             DateTime          @map("end_date") @db.Date
+  /// Hari kerja roster yang dilaporkan.
+  workDates           DateTime[]        @map("work_dates") @db.Date
+  /// 1–7 hari (TM-D39, CHECK di migrasi).
+  days                Int               @db.SmallInt
+  /// TM-D42: jenis pilihan karyawan (draf); null = dihitung cuti tahunan saat diputus otomatis.
+  leaveTypeId         String?           @map("leave_type_id") @db.Uuid
+  status              LeaveReportStatus @default(AWAITING_REASON)
+  reportedAt          DateTime          @default(now()) @map("reported_at") @db.Timestamptz(6)
+  createdByEmployeeId String            @map("created_by_employee_id") @db.Uuid
+  /// TM-D41: pengingat hari ke-5 sudah dikirim.
+  reminderSentAt      DateTime?         @map("reminder_sent_at") @db.Timestamptz(6)
+  completedAt         DateTime?         @map("completed_at") @db.Timestamptz(6)
+  autoDecidedAt       DateTime?         @map("auto_decided_at") @db.Timestamptz(6)
+  cancelledAt         DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  /// Pengajuan yang dibuat saat dilengkapi / diputus otomatis.
+  leaveRequestId      String?           @unique @map("leave_request_id") @db.Uuid
+  /// MOB-D22: kunci idempotensi dari klien.
+  idempotencyKey      String?           @unique @map("idempotency_key") @db.VarChar(64)
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  type    LeaveType?    @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  request LeaveRequest? @relation(fields: [leaveRequestId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, reportedAt])
+  @@index([status, reportedAt])
+  @@index([companyId, status])
+  @@index([leaveTypeId])
+  @@map("leave_reports")
+  @@schema("leave")
+}
+
+/// TM-D44: lonceng ke approver — maks 2 per pengajuan per hari, jarak ≥ 1 jam (dijaga service).
+model LeaveRequestNudge {
+  id        String       @id @default(uuid()) @db.Uuid
+  requestId String       @map("request_id") @db.Uuid
+  accountId String       @map("account_id") @db.Uuid
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  request   LeaveRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+  @@map("leave_request_nudges")
   @@schema("leave")
 }
 

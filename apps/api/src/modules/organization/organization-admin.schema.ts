@@ -41,6 +41,11 @@ export const departmentAdminSchema = z
     zone: orgUnitZoneSchema.nullable(),
     /** ORG-D5: aktor boleh mengubah zona unit ini (SA; HR ber-izin untuk PT cakupannya). */
     canEditZone: z.boolean(),
+    // TM-D47/D52: tingkat atasan approval cuti/izin tersimpan (null = ikut induk) & efektif (akar null = 1).
+    approvalLevels: z.number().int().min(1).max(3).nullable(),
+    effectiveApprovalLevels: z.number().int().min(1).max(3),
+    /** TM-D47: aktor boleh mengubah tingkat atasan unit ini (SA; HR ber-izin untuk PT cakupannya). */
+    canEditApprovalLevels: z.boolean(),
     positionCount: z.number().int(),
   })
   .openapi("DepartmentAdmin");

@@ -17,6 +17,9 @@ export const approvalStepSchema = z.object({
   note: z.string().nullable(),
   isOverride: z.boolean(),
   myRight: z.enum(["regular", "override"]).nullable(),
+  // TM-D47: 0 = bukan berjenjang / HR; 1-3 = tingkat atasan.
+  level: z.number().int().default(0),
+  approverName: z.string().nullable().default(null),
 });
 
 export const approvalSchema = z.object({
@@ -26,6 +29,7 @@ export const approvalSchema = z.object({
   status: z.enum(["PENDING", "APPROVED", "REJECTED", "CANCELLED"]),
   createdAt: z.string(),
   decidedAt: z.string().nullable(),
+  mode: z.enum(["PARALLEL", "SINGLE", "TIERED"]).default("PARALLEL"),
   steps: z.array(approvalStepSchema),
   canDecide: z.boolean(),
   canOverride: z.boolean(),
@@ -141,6 +145,7 @@ export const todaySchema = z.object({
   requireCheckOut: z.boolean().optional(),
   checkOutDeadline: z.string().nullable().optional(),
   freeOutsideCheckOutsPerMonth: z.number().optional(),
+  quickReportsPerMonth: z.number().int().min(0).max(31).optional(),
 });
 export type Today = z.infer<typeof todaySchema>;
 
