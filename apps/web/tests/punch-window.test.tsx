@@ -1,7 +1,11 @@
 import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
+import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
+
+// Kartu jam lengkap (istirahat, pulang darurat, lembur hari libur) ada di tab Absen; Beranda portal ringkas (ESS-D16).
+const ABSEN_TAB = portalOn() ? "/absen/kehadiran" : "/absen";
 
 vi.mock("@/lib/supabase", async () => ({
   supabase: (await import("./supabase-mock")).supabaseMock,
@@ -120,7 +124,7 @@ describe.skipIf(!FEATURES.timeManagement)("batas waktu absen di HP (TM-D12)", ()
       breakOpensAt: null,
       breakClosesAt: null,
     });
-    renderAt("/absen");
+    renderAt(ABSEN_TAB);
     // Muat pertama rute lazy /absen bisa > 1 dtk saat suite paralel (pola repo: 15 dtk).
     expect(
       await screen.findByText(/Silakan beristirahat/, {}, { timeout: 15_000 }),
@@ -131,14 +135,14 @@ describe.skipIf(!FEATURES.timeManagement)("batas waktu absen di HP (TM-D12)", ()
 
   it("sebelum Clock Out dibuka: tombol Pulang darurat + jam buka", async () => {
     mockToday(working({}));
-    renderAt("/absen");
+    renderAt(ABSEN_TAB);
     expect(await screen.findByRole("button", { name: /Pulang darurat/ })).toBeInTheDocument();
     expect(screen.getByText(/Clock Out dibuka 14\.30/)).toBeInTheDocument();
   });
 
   it("sesudah Clock Out dibuka: tombol Pulang biasa", async () => {
     mockToday(working({ checkOutOpensAt: "2026-10-21T02:30:00.000Z" }));
-    renderAt("/absen");
+    renderAt(ABSEN_TAB);
     await screen.findByText("Rina");
     expect(screen.queryByRole("button", { name: /Pulang darurat/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pulang/ })).toBeInTheDocument();
@@ -146,7 +150,7 @@ describe.skipIf(!FEATURES.timeManagement)("batas waktu absen di HP (TM-D12)", ()
 
   it("sebelum jendela istirahat: Mulai istirahat terkunci dengan jam buka", async () => {
     mockToday(working({}));
-    renderAt("/absen");
+    renderAt(ABSEN_TAB);
     expect(await screen.findByText(/Istirahat dibuka 12\.00/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Mulai istirahat/ })).not.toBeInTheDocument();
   });
@@ -158,7 +162,7 @@ describe.skipIf(!FEATURES.timeManagement)("batas waktu absen di HP (TM-D12)", ()
         breakClosesAt: "2026-10-21T03:30:00.000Z",
       }),
     );
-    renderAt("/absen");
+    renderAt(ABSEN_TAB);
     expect(await screen.findByRole("button", { name: /Mulai istirahat/ })).toBeEnabled();
   });
 
@@ -169,7 +173,7 @@ describe.skipIf(!FEATURES.timeManagement)("batas waktu absen di HP (TM-D12)", ()
         breakClosesAt: "2026-10-21T02:00:00.000Z",
       }),
     );
-    renderAt("/absen");
+    renderAt(ABSEN_TAB);
     expect(await screen.findByText(/Jam istirahat 09\.00–10\.00 sudah lewat/)).toBeInTheDocument();
   });
 });

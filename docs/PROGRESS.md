@@ -119,6 +119,7 @@ Ringkasan & status. Pertanyaan lengkap + rekomendasi: [decisions.md](decisions.m
 
 ## Backlog
 
+- **(2026-12-02, PAY-D37)** **Nama tampilan akun** tanpa karyawan tertaut (mis. "Admin Arthasia (Super Admin)") untuk penerbit slip & tempat lain; sekarang hanya label peran + email di tooltip. Perlu kolom nama di `iam.accounts` + migrasi; belum dijadwalkan.
 - **(2026-11-30, PAY-D26)** **Riwayat penempatan PT** karyawan (tanggal mulai/akhir per PT), agar tabel massal slip memakai PT saat cut-off (PAY-D12), bukan PT saat ini; perlu tabel + migrasi baru, belum dijadwalkan.
 - **(2026-11-30, ESS-D7 / PAY-D1)** Pengajuan **kasbon/pinjaman** karyawan (sekarang hanya cicilan kasbon dari impor Kompensasi); **hitung payroll otomatis** Fase 8 (D-012 ditunda sadar); formulir 1721-A1; OCR/cek struk ganda & batas reimbursement per grade; surat keterangan kerja otomatis dari template; jadwal terbit slip.
 - **(2026-11-30, dari Mat — ditahan sampai pasca-MVP)** Konsistensi UI web (`apps/web/src/components/**`): input tanggal ditulis ulang di 12+ tempat, belum ada komponen `StatusBadge` bersama, dan alert dibuat manual padahal sudah ada `ui/alert.tsx`. Terkait backlog K1 pemilih kalender (2026-11-25).

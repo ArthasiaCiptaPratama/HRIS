@@ -163,11 +163,15 @@ describe.skipIf(!tmOn("tmAbsen"))("#102: karyawan berberanda di halaman absen", 
     mockBackend({ completionRequired: true, alphaWithoutStatement: true });
     renderAt("/absen");
     await onAbsenHome();
-    expect(screen.getByRole("link", { name: /Lengkapi data Anda/ })).toHaveAttribute(
-      "href",
-      "/onboarding",
-    );
-    const tasks = await screen.findByRole("region", { name: "Perlu ditindaklanjuti" });
+    // Portal (ESS-D16): permintaan HR menjadi baris "Perlu tindakan", bukan banner.
+    expect(
+      await screen.findByRole("link", {
+        name: portal ? /Lengkapi data karyawan/ : /Lengkapi data Anda/,
+      }),
+    ).toHaveAttribute("href", "/onboarding");
+    const tasks = await screen.findByRole("region", {
+      name: portal ? /^Perlu tindakan/ : "Perlu ditindaklanjuti",
+    });
     expect(
       within(tasks).getByRole("link", { name: /1 hari Alpha belum ada surat pernyataan/ }),
     ).toHaveAttribute("href", "/absen/koreksi");
@@ -188,9 +192,13 @@ describe.skipIf(!tmOn("tmAbsen"))("#102: karyawan berberanda di halaman absen", 
     renderAt("/absen");
     await onAbsenHome();
     await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Perlu ditindaklanjuti" })).toBeNull(),
+      expect(
+        screen.queryByRole("region", {
+          name: portal ? /^Perlu tindakan/ : "Perlu ditindaklanjuti",
+        }),
+      ).toBeNull(),
     );
-    expect(screen.queryByText(/Lengkapi data Anda/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lengkapi data (Anda|karyawan)/)).not.toBeInTheDocument();
   });
 
   it("profil absen: EMPLOYEE melihat 'Akun Saya (versi web)' tanpa tautan versi web ke /", async () => {

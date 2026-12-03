@@ -803,7 +803,12 @@ describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode a
       adminPeriodSchema,
       201,
     );
-    expect(created).toMatchObject({ slipCount: 0, employeeCount: null, publishedByName: null });
+    expect(created).toMatchObject({
+      slipCount: 0,
+      employeeCount: null,
+      publishedByName: null,
+      publisher: null,
+    });
     // Karyawan baru sendiri: test sebelumnya menonaktifkan sebagian karyawan bersama.
     const filledOne = await makeEmployee();
     const blankOne = await makeEmployee();
@@ -878,6 +883,11 @@ describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode a
     const published = await data(await call("POST", `${p}/publish`, sa), adminPeriodSchema);
     expect(published.status).toBe("PUBLISHED");
     expect(published.publishedByName).toEqual(expect.any(String));
+    // PAY-D37: penerbit terstruktur; web menampilkan nama/peran, email hanya tooltip.
+    const publisher = published.publisher;
+    expect(publisher?.role).toBe("SUPER_ADMIN");
+    expect(publisher?.email).toContain("@");
+    expect(published.publishedByName).toBe(publisher?.employeeName ?? publisher?.email ?? null);
     expect(published.slipCount).toBe(1);
 
     // PDF admin (dipakai HR untuk diserahkan): sandi = tanggal lahir di DB dalam DDMMYYYY (PAY-D5).
@@ -913,6 +923,7 @@ describe("E1b: baris kosong dilewati (PAY-D27), daftar perubahan, info periode a
       expect(item.period).not.toHaveProperty("slipCount");
       expect(item.period).not.toHaveProperty("employeeCount");
       expect(item.period).not.toHaveProperty("publishedByName");
+      expect(item.period).not.toHaveProperty("publisher");
     }
   });
 });

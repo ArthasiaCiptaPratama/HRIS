@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { DayPicker } from "react-day-picker";
 import { id as idLocale } from "react-day-picker/locale";
 import { cn } from "@/lib/utils";
@@ -70,13 +70,18 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
           `${dayLabel(date)}${modifiers.today ? ", hari ini" : ""}${modifiers.selected ? ", dipilih" : ""}`,
         labelPrevious: () => "Bulan sebelumnya",
         labelNext: () => "Bulan berikutnya",
+        labelMonthDropdown: () => "Pilih bulan",
+        labelYearDropdown: () => "Pilih tahun",
       }}
       classNames={{
         root: "w-fit text-sm",
         months: "relative flex flex-col gap-2",
         month: "flex flex-col gap-2",
         month_caption: "flex h-8 items-center justify-center px-8",
-        caption_label: "text-sm font-medium",
+        caption_label: "flex items-center text-sm font-medium",
+        dropdowns: "flex items-center gap-1.5",
+        dropdown_root: "relative flex h-8 items-center rounded-md border px-2 hover:bg-accent",
+        dropdown: "absolute inset-0 cursor-pointer opacity-0",
         nav: "absolute inset-x-0 top-0 flex items-center justify-between",
         button_previous: navButton,
         button_next: navButton,
@@ -102,6 +107,8 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         Chevron: ({ orientation, className: c }) =>
           orientation === "left" ? (
             <ChevronLeft className={cn("size-4", c)} aria-hidden />
+          ) : orientation === "down" ? (
+            <ChevronDown className={cn("ml-0.5 size-3.5 opacity-60", c)} aria-hidden />
           ) : (
             <ChevronRight className={cn("size-4", c)} aria-hidden />
           ),

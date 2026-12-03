@@ -24,12 +24,15 @@ export function TablePagination({
   total,
   onPageChange,
   onPageSizeChange,
+  sizes = PAGE_SIZES,
 }: {
   page: number;
   pageSize: number;
   total: number;
   onPageChange: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
+  /** Pilihan baris per halaman (bawaan 10/20/50/100). */
+  sizes?: number[];
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -50,7 +53,7 @@ export function TablePagination({
               value={String(pageSize)}
               onChange={(value) => onPageSizeChange(Number(value))}
               placeholder="20"
-              options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
+              options={sizes.map((size) => ({ value: String(size), label: String(size) }))}
             />
           </div>
         ) : null}

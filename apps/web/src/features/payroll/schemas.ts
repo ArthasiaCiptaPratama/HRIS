@@ -1,4 +1,4 @@
-import { COMPENSATION_CODES, PAYSLIP_COMPONENT_CODES } from "@hris/shared";
+import { COMPENSATION_CODES, PAYSLIP_COMPONENT_CODES, roleSchema } from "@hris/shared";
 import { z } from "zod";
 
 const money = z.string().regex(/^-?\d+\.\d{2}$/);
@@ -19,6 +19,15 @@ export const periodSchema = basePeriodSchema.extend({
   slipCount: z.number().int(),
   employeeCount: z.number().int().nullable(),
   publishedByName: z.string().nullable(),
+  /** PAY-D37: tampilkan nama karyawan / peran; email hanya di tooltip. */
+  publisher: z
+    .object({
+      employeeId: z.string().nullable(),
+      employeeName: z.string().nullable(),
+      role: roleSchema,
+      email: z.string(),
+    })
+    .nullable(),
 });
 export type PayslipPeriod = z.infer<typeof periodSchema>;
 export const slipSchema = z.object({
