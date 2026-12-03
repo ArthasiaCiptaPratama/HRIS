@@ -4,8 +4,12 @@ Jejak **aturan (PLAN) → kasus uji → test otomatis/manual → hasil**. Format
 
 **Aturan umum uji manual (2026-11-16):** satu akun per browser — pakai jendela privat atau browser/profil lain untuk akun kedua. Sesi Supabase disimpan di `localStorage` dan dipakai bersama **semua tab** di satu browser: login/aktivasi akun lain di satu tab mengganti akun di tab lain, dan tab yang sesinya berakhir menyimpan `?next=<halaman tab itu>` untuk login berikutnya (investigasi "Akses ditolak", TM-D30 susulan). Sesi per tab hanya ada di dev (switcher akun uji).
 
+**Jenis "Cepat" (tambahan 2026-11-30, Mat):** dokumentasi satu halaman untuk demo, walkthrough, atau contoh view-only, disimpan di `quick/<YYYY-MM-DD>-<target>.md`. Statusnya hanya `DEMO` atau `BELUM DIUJI`, bukan hasil uji, dan tidak menggantikan plan/case/run. Templat: skill `hris-qa-docs`.
+
 | Jenis | File | Keterangan |
 |---|---|---|
+| Cepat | [quick/2026-12-01-tahap-g-seed.md](quick/2026-12-01-tahap-g-seed.md) | BELUM DIUJI: seed lokal `db:seed:qa-tahap-g` (data & akun bertanda QA-TG) untuk uji manual Cuti Tahap G — cara jalan, reset, login, skenario per akun |
+| Cepat | [quick/2026-11-30-cuti-demo.md](quick/2026-11-30-cuti-demo.md) | DEMO: halaman HTML statis Cuti, Izin & Sakit, Persetujuan, dan Saldo Cuti mengikuti tampilan aplikasi (data fiktif, bukan hasil uji) |
 | Rencana | [plans/2026-09-29-staging.md](plans/2026-09-29-staging.md) | Staging Vercel (D-036): smoke, auth sungguhan, matriks akses, UI per role |
 | Rencana | [plans/2026-09-29-personal-management.md](plans/2026-09-29-personal-management.md) | Target D-035: web Personal Management + API employee/organization |
 | Rencana | [plans/2026-09-29-detail-print.md](plans/2026-09-29-detail-print.md) | Detail pegawai layar penuh, riwayat "diubah oleh", Print data (.xlsx) |

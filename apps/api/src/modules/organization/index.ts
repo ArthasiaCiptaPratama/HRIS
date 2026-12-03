@@ -1,5 +1,7 @@
 // Interface publik modul organization (PLAN §3.2.5): hanya file ini yang boleh di-import dari luar modul.
 
+// TM-D47/D52: tingkat atasan approval cuti/izin efektif (dipakai resolver rantai di modul employee).
+export { getEffectiveApprovalLevels } from "./approval-levels.service.ts";
 export {
   companyExists,
   type GradeBrief,

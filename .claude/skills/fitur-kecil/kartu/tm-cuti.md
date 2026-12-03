@@ -3,8 +3,8 @@
 - **Area:** Cuti, izin & sakit (modul `leave`)
 - **Fitur:** Time Management — [docs/features/time-management/README.md](../../../../docs/features/time-management/README.md)
 - **Modul:** `apps/api/src/modules/leave/` · `apps/web/src/features/time-management/`
-- **diverifikasi:** 99bd49a 2026-11-24
-- **Jalur yang dipantau:** `apps/api/src/modules/leave/` `apps/api/src/modules/attendance/leave-bridge.ts` `packages/shared/src/time-management.ts` `packages/shared/tests/leave-rules.test.ts` `apps/web/src/features/time-management/leave-api.ts` `apps/web/src/features/time-management/pages/leave-page.tsx` `apps/web/src/features/time-management/pages/leave-admin-pages.tsx` `apps/web/src/features/time-management/access.ts` `apps/api/tests/integration/time-management/leave.test.ts`
+- **diverifikasi:** f997d0f 2026-11-30
+- **Jalur yang dipantau:** `apps/api/src/modules/leave/` `apps/api/src/modules/attendance/leave-bridge.ts` `packages/shared/src/time-management.ts` `packages/shared/tests/leave-rules.test.ts` `apps/web/src/features/time-management/leave-api.ts` `apps/web/src/features/time-management/pages/leave-page.tsx` `apps/web/src/features/time-management/pages/leave-admin-pages.tsx` `apps/web/src/features/time-management/components/leave-status.tsx` `apps/web/src/features/time-management/access.ts` `apps/api/tests/integration/time-management/leave.test.ts`
 
 ## Ringkasan
 Jenis cuti/izin/sakit (`leave_types`), Master Cuti per tahun (`leave_years`), buku besar saldo (`leave_ledger`: GRANT/HOLD/USE/dst), pengajuan (`leave_requests`) dengan approval paralel Atasan + HR (mesin ada di modul approval, lihat `tm-approval.md`). Hari terhitung = hari kerja roster (OFF/tanggal merah tidak memotong; cuti bersama pada hari kerja = 1 hari). Cron `leave-daily` (`app.ts`) menjalankan `runLeaveDaily`: cuti bersama, jatah 1 Jan, hangus 31 Des, pelunasan hutang akhir Jan, hak keluar. Pengguna: karyawan (ajukan/saldo), atasan & HR (putuskan), HR (saldo/import), SA (master/job manual).
@@ -40,8 +40,9 @@ Jenis cuti/izin/sakit (`leave_types`), Master Cuti per tahun (`leave_years`), bu
 ### Web — `apps/web/src/features/time-management/`
 | Jenis | File | Simbol penting |
 |---|---|---|
-| Halaman | `pages/leave-page.tsx` | `LeavePage` (/time/cuti), `RequestCard`, `LeaveStatusBadge` |
-| Halaman | `pages/leave-admin-pages.tsx` | `LeaveApprovalsPage` (/time/persetujuan-cuti), `LeaveBalancesPage` (/time/saldo-cuti, termasuk hak keluar), `LeaveMasterPage` (/time/master-cuti) |
+| Halaman | `pages/leave-page.tsx` | `LeavePage` (/time/cuti), `RequestCard`, `RequestDetailSheet`, `RequestDialog` (pemilih tanggal bersama `DateRangePicker`) |
+| Komponen | `components/leave-status.tsx` | `LEAVE_STATUS_VARIANT`, `LeaveStatusBadge`, `LEAVE_EXIT_STATUS_VARIANT`, `LeaveExitStatusBadge` (satu peta status) |
+| Halaman | `pages/leave-admin-pages.tsx` | `LeaveApprovalsPage` (/time/persetujuan-cuti), `LeaveBalancesPage` (/time/saldo-cuti, termasuk hak keluar), `LeaveMasterPage` (/time/master-cuti); detail pengajuan = Sheet `DecisionSheet`, catatan keputusan = Dialog `DecisionNoteDialog` |
 | Hook/API | `leave-api.ts` | `leaveKeys`, `useLeaveTypes`, `useLeaveYears`, `useMyLeave`, `useLeavePreview`, `useLeaveActions`, `useLeaveRequests`, `useLeaveBalances`, `useEmployeeLedger`, `useBalanceActions`, `useExitSettlements`, `exitSettlementSchema` |
 | Akses UI | `access.ts` | `tmAccess.requestLeave`, `decideLeave`, `manageLeaveBalances`, `manageLeaveMaster`, `viewLeaveMaster` |
 | Saklar | `apps/web/src/app/feature-flags.ts` | `tmLeave`, `tmLeaveApprovals`, `tmLeaveBalances`, `tmLeaveMaster` (jalur rilis: jangan diubah) |
@@ -93,7 +94,7 @@ Semua di `leave.routes.ts`; policy dipanggil dari service (403 `ForbiddenError`,
 - Test: `leave.test.ts` (200/400/401/403), `__tests__/self-management.policy.test.ts`
 
 ### R5. Mengubah teks/label status pengajuan
-- File: `time-management.ts` (`LEAVE_REQUEST_STATUS_LABELS`, `LEAVE_LEDGER_KIND_LABELS`), `leave-page.tsx` (`LeaveStatusBadge`)
+- File: `time-management.ts` (`LEAVE_REQUEST_STATUS_LABELS`, `LEAVE_LEDGER_KIND_LABELS`), `components/leave-status.tsx` (`LEAVE_STATUS_VARIANT`, `LeaveStatusBadge`)
 - Test: `apps/web/tests/leave.test.tsx`
 
 ## Cek & test area ini

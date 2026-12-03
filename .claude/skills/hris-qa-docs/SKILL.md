@@ -1,6 +1,6 @@
 ---
 name: hris-qa-docs
-description: Menyusun dokumentasi QA HRIS di docs/qa/ — rencana uji (test plan) per target mingguan/fase, kasus uji (test case) per modul yang terlacak ke PLAN & checklist fitur (docs/features/), laporan eksekusi uji (test run) dengan bukti, laporan bug, dan arsip QA fitur yang sudah lulus ke Google Drive (rclone). Use when the user asks for QA documentation, test plan, test case, test scenario, UAT checklist, bug report, test report/"laporan pengujian", uploading/archiving QA results to Google Drive, or when a feature is finished and needs to be documented as tested.
+description: Menyusun dokumentasi QA HRIS di docs/qa/ — rencana uji (test plan) per target mingguan/fase, kasus uji (test case) per modul yang terlacak ke PLAN & checklist fitur (docs/features/), laporan eksekusi uji (test run) dengan bukti, laporan bug, dan arsip QA fitur yang sudah lulus ke Google Drive (rclone). Use when the user asks for QA documentation, test plan, test case, test scenario, UAT checklist, bug report, test report/"laporan pengujian", uploading/archiving QA results to Google Drive, or when a feature is finished and needs to be documented as tested. (tambahan 2026-11-30, Mat) Also use for dokumentasi cepat / quick doc, demo, walkthrough, or "penjelasan singkat fitur" (satu halaman, bukan pengganti laporan uji).
 ---
 
 # Dokumentasi QA HRIS
@@ -15,7 +15,8 @@ docs/qa/
 ├── plans/<YYYY-MM-DD>-<target>.md    # rencana uji per target mingguan/fase
 ├── cases/<modul>.md                  # kasus uji per modul (ID stabil TC-<MODUL>-NNN)
 ├── runs/<YYYY-MM-DD>-<target>.md     # hasil eksekusi (commit, env, lulus/gagal, bukti)
-└── bugs/BUG-NNN-<slug>.md            # satu file per bug
+├── bugs/BUG-NNN-<slug>.md            # satu file per bug
+└── quick/<YYYY-MM-DD>-<target>.md    # dokumentasi cepat: demo/walkthrough, 1 halaman (tambahan 2026-11-30, Mat)
 ```
 
 Buat folder/README saat pertama dipakai, lalu catat di CODEMAP §1.
@@ -38,8 +39,36 @@ Buat folder/README saat pertama dipakai, lalu catat di CODEMAP §1.
 - Jangan menandai case LULUS tanpa menjalankannya di commit yang disebut. Case yang tidak dijalankan = `BELUM`.
 - Bukti tidak boleh memuat data sensitif asli (PROMPT §3.7); pakai data dummy.
 - **Lokasi bukti visual (WAJIB, permintaan pemilik projek 2026-09-29):** screenshot/trace/video hasil QA & testing disimpan di **`/mnt/winD/WORK/Magang/QA/<YYYY-MM-DD>-<target>/`** (di luar repo, tidak di-commit) — **bukan** di scratchpad sesi, `/tmp`, atau folder repo. Satu subfolder per sesi uji; path itu yang dirujuk di `runs/*.md`.
+  - (tambahan 2026-11-30, Mat — padanan Mac, aturan pemilik projek di atas tetap) Di Mac Mat: `/Users/jessicaputrivirdianti/Documents/HRIS/QA/<YYYY-MM-DD>-<target>/` (di luar repo, tidak di-commit). Perlu diketahui Oatse/pemilik projek.
 - Prioritas: P1 = akses/data sensitif/payroll/uang, P2 = aturan bisnis, P3 = tampilan.
 - ID case tidak pernah dipakai ulang; case usang diberi status `DIHAPUS` + alasan.
+
+## Dokumentasi cepat (tambahan 2026-11-30, Mat)
+
+Satu halaman ringkas untuk menjelaskan sesuatu, bukan untuk membuktikan lulus.
+
+**Kapan dipakai**
+- Demo atau contoh view-only (mis. HTML statis di `docs/features/<fitur>/rancangan/`).
+- Walkthrough fitur baru sebelum QA formal.
+- Penjelasan singkat untuk reviewer.
+
+**Kapan TIDAK dipakai**
+- Sebagai pengganti plan/case/run untuk fitur yang akan dirilis. Dokumentasi cepat **tidak pernah** menggantikan laporan run.
+
+**Aturan**
+- Status hanya `DEMO` atau `BELUM DIUJI`, tidak pernah `LULUS`.
+- Data harus fiktif dan diberi label.
+- Wajib menyebut cara membukanya (path atau URL, akun uji, saklar) dan apa yang TIDAK nyata (tanpa input/CRUD, tanpa API).
+- Tautkan plan/case terkait bila ada.
+- Maksimal ~1 halaman.
+- Bukti visual mengikuti aturan lokasi bukti yang sama (lihat "Aturan").
+
+**Langkah**
+```
+- [ ] Tulis file `docs/qa/quick/<YYYY-MM-DD>-<target>.md` dari templat (TEMPLATES.md)
+- [ ] Tambah baris jenis "Cepat" di docs/qa/README.md
+- [ ] Sebut di log.md fitur terkait
+```
 
 Templat plan, case, run, dan bug: [TEMPLATES.md](TEMPLATES.md).
 
@@ -58,5 +87,6 @@ Drive = **arsip bersih** hasil QA per fitur untuk dibaca/dibagikan. Sumber utama
 - **Tanpa penumpukan:** susun di folder sementara (scratchpad sesi), lalu `rclone sync` ke folder fitur itu — unggah ulang mengganti isi, bukan menambah. Jangan membuat folder kedua untuk fitur yang sama; jangan menyentuh folder lain di Drive.
 - **Aksi keluar:** unggah ditanyakan ke pemilik projek **tepat sebelum** dijalankan (skill `hris-workflow`).
 - Bukti hanya data dummy (email akun uji boleh tampak); tidak ada data sensitif asli.
+- (tambahan 2026-11-30, Mat) Di Mac, `QA=` pada perintah di bawah menunjuk ke `/Users/jessicaputrivirdianti/Documents/HRIS/QA`.
 
 Perintah: [TEMPLATES.md](TEMPLATES.md) bagian "Arsip Drive".

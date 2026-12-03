@@ -4,7 +4,8 @@ import { z } from "zod";
 export const approvalStatusSchema = z.enum(["PENDING", "APPROVED", "REJECTED", "CANCELLED"]);
 export type ApprovalStatus = z.infer<typeof approvalStatusSchema>;
 
-export const approvalModeSchema = z.enum(["PARALLEL", "SINGLE"]);
+// TM-D46–D48: TIERED = tingkat atasan 1–3 berurutan + HR paralel (LEAVE/PERMIT).
+export const approvalModeSchema = z.enum(["PARALLEL", "SINGLE", "TIERED"]);
 export type ApprovalMode = z.infer<typeof approvalModeSchema>;
 
 export const approvalSubjectTypeSchema = z.enum([

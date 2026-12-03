@@ -129,7 +129,14 @@ function adminRowQueries(prisma: OrganizationTx) {
       orderBy: { code: "asc" },
     }),
     prisma.department.findMany({
-      select: { ...ADMIN_SELECT, parentId: true, unitType: true, companyId: true, zone: true },
+      select: {
+        ...ADMIN_SELECT,
+        parentId: true,
+        unitType: true,
+        companyId: true,
+        zone: true,
+        approvalLevels: true,
+      },
       orderBy: { name: "asc" },
     }),
     prisma.position.findMany({
@@ -204,6 +211,7 @@ export const departmentRepo = {
       unitType?: OrgUnitType;
       companyId?: string | null;
       zone?: OrgZone | null;
+      approvalLevels?: number | null;
     },
   ) => tx.department.update({ where: { id }, data, select: { id: true } }),
   /** Pindahkan sub-departemen ke induk lain (gabungkan departemen). */
@@ -456,4 +464,24 @@ export async function lockOrgChartRevision(
     RETURNING revision
   `;
   return rows[0]?.revision ?? null;
+}
+
+// ── TM-D47/D52: tingkat atasan approval per unit ───────────────────────────────
+
+/** Pohon unit (aktif & arsip) untuk pewarisan tingkat atasan; tabel kecil → dibaca utuh. */
+export function listUnitApprovalLevels(tx?: OrganizationTx) {
+  return (tx ?? getPrisma()).department.findMany({
+    select: { id: true, parentId: true, approvalLevels: true },
+  });
+}
+
+export async function findPositionDepartmentId(
+  positionId: string,
+  tx?: OrganizationTx,
+): Promise<string | null> {
+  const row = await (tx ?? getPrisma()).position.findUnique({
+    where: { id: positionId },
+    select: { departmentId: true },
+  });
+  return row?.departmentId ?? null;
 }

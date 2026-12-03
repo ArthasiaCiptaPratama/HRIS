@@ -12,6 +12,7 @@ import {
   MERGEABLE_MASTER_DATA,
   mergeMasterDataInputSchema,
   positionInputSchema,
+  unitApprovalLevelsInputSchema,
   unitZoneInputSchema,
   workLocationBaseSchema,
   workLocationInputSchema,
@@ -209,6 +210,19 @@ export function registerOrganizationAdminRoutes(
       200,
     ),
   );
+  // TM-D47/D52: tingkat atasan approval cuti/izin unit — SA, HR ber-izin org.structure.manage (PT cakupannya).
+  app.openapi(guard(unitApprovalLevelsRoute), async (c) =>
+    c.json(
+      ok(
+        await service.updateUnitApprovalLevels(
+          ctxOf(c),
+          c.req.valid("param").id,
+          c.req.valid("json"),
+        ),
+      ),
+      200,
+    ),
+  );
 }
 
 const unitZoneRoute = createRoute({
@@ -227,6 +241,26 @@ const unitZoneRoute = createRoute({
   },
   responses: {
     200: json("Zona diubah", dataEnvelope(mutationResultSchema)),
+    ...errors(400, 401, 403, 404, 422, 500),
+  },
+});
+
+const unitApprovalLevelsRoute = createRoute({
+  method: "put",
+  path: `${API_BASE_PATH}/departments/{id}/approval-levels`,
+  tags: TAGS,
+  summary:
+    "Unit organisasi: ubah jumlah tingkat atasan approval cuti/izin 1–3 (null = ikut induk) — SA, HR ber-izin org.structure.manage untuk PT cakupannya",
+  security,
+  request: {
+    params: idParamSchema,
+    body: {
+      content: { "application/json": { schema: unitApprovalLevelsInputSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: json("Tingkat atasan diubah", dataEnvelope(mutationResultSchema)),
     ...errors(400, 401, 403, 404, 422, 500),
   },
 });

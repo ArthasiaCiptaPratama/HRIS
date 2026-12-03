@@ -1,5 +1,7 @@
 // Interface publik modul employee (PLAN §3.2.5): hanya file ini yang boleh di-import dari luar modul.
 
+// TM-D47/D51: rantai atasan approval berjenjang cuti/izin (snapshot saat pengajuan, TM-D54).
+export { resolveApprovalChain } from "./approval-chain.ts";
 // KTR-D5/D6 (K2): pengingat kontrak/masa percobaan untuk cron `contract-daily`.
 export { remindContracts } from "./contract-reminder.service.ts";
 export {

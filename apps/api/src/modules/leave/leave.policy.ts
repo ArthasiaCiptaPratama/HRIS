@@ -28,14 +28,56 @@ export interface LeaveTarget {
  * Lihat saldo & pengajuan seorang karyawan: SA; HR PT-nya; karyawan sendiri; atasan langsungnya apa pun
  * role akunnya (ORG-D9 — konteks memutuskan cuti bawahan). Daftar cuti tim (scope all) tetap MANAGER.
  */
-export function canViewEmployeeLeave(actor: Actor, target: LeaveTarget): boolean {
+export function canViewEmployeeLeave(
+  actor: Actor,
+  target: LeaveTarget,
+  /** TM-D48: aktor approver rantai pengajuan ini (dihitung service) — melihat sebelum gilirannya. */
+  chainApprover = false,
+): boolean {
   // IAM-D3: berlaku juga saat aktor adalah pemilik/atasan.
   if (isHiddenEmployee(actor, target.employeeId)) return false;
   if (isSa(actor)) return true;
   if (actor.employeeId !== null && actor.employeeId === target.employeeId) return true;
   // IAM-D3: karyawan tersembunyi (Head Office) tidak terlihat HR yang dibatasi.
   if (hrOf(actor, target.companyId) && !isHiddenEmployee(actor, target.employeeId)) return true;
-  return actor.employeeId !== null && target.managerId === actor.employeeId;
+  if (actor.employeeId !== null && target.managerId === actor.employeeId) return true;
+  return chainApprover && actor.employeeId !== null;
+}
+
+/** TM-D38: lapor cepat "Saya tidak masuk" hanya untuk diri sendiri (akun terhubung ke data karyawan). */
+export const canReportAbsence = (actor: Actor, employeeId: string) =>
+  canRequestLeave(actor, employeeId);
+
+/**
+ * TM-D38/D45: melihat laporan cepat — pemilik, atasan dalam rantai pengaju (`inChain`, dihitung service
+ * dari resolver rantai), HR PT-nya, SA. IAM-D3 berlaku untuk semua.
+ */
+export function canViewLeaveReport(
+  actor: Actor,
+  target: Pick<LeaveTarget, "employeeId" | "companyId">,
+  inChain: boolean,
+): boolean {
+  if (isHiddenEmployee(actor, target.employeeId)) return false;
+  if (isSa(actor)) return true;
+  if (actor.employeeId !== null && actor.employeeId === target.employeeId) return true;
+  if (hrOf(actor, target.companyId)) return true;
+  return inChain && actor.employeeId !== null;
+}
+
+/**
+ * TM-D43 (Q4 Paket A): memilih/mengubah konsekuensi penolakan lapor cepat — HR PT-nya / SA kapan saja,
+ * penolak dalam 24 jam (`recentRejecter`, dihitung service). Pemilik tidak pernah (termasuk HR/SA pemilik).
+ * Syarat periode terbuka dicek service.
+ */
+export function canSetRejectConsequence(
+  actor: Actor,
+  target: Pick<LeaveTarget, "employeeId" | "companyId">,
+  recentRejecter: boolean,
+): boolean {
+  if (isHiddenEmployee(actor, target.employeeId)) return false;
+  if (actor.employeeId !== null && actor.employeeId === target.employeeId) return false;
+  if (isSa(actor) || hrOf(actor, target.companyId)) return true;
+  return recentRejecter;
 }
 
 /** Daftar saldo/pengajuan per PT & penyesuaian/import saldo: SA; HR PT ditugaskan. */

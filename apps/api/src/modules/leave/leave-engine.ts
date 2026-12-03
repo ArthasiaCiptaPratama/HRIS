@@ -46,7 +46,8 @@ export function countLeaveDates(
 /**
  * TM-D9: tahun jatah yang menanggung pengajuan = tahun hari terhitung PERTAMA pengajuan (cuti lintas
  * tahun 29 Des–3 Jan seluruhnya memakai saldo tahun mulai). Tidak ada lagi pemakaian sisa tahun lalu
- * (D-072 lama: s.d. 31 Maret) — sisa tahun lalu sudah hangus 31 Desember. Saldo boleh minus (hutang).
+ * (D-072 lama: s.d. 31 Maret) — sisa tahun lalu sudah hangus 31 Desember. TM-D50: hutang baru tidak
+ * dibolehkan untuk pengajuan (cek saldo di leave.service); cuti bersama & koreksi HR tetap boleh minus.
  */
 export const chargeYearOf = (countedDates: string[]): number | null => {
   const first = [...countedDates].sort()[0];
