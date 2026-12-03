@@ -8,6 +8,7 @@ export {
   type AnalyticsEmployeeBrief,
   type EmployeeBrief,
   type ExitedEmployeeBrief,
+  findPayslipCandidates,
   getEmployeeBriefs,
   getEmployeeDocumentRef,
   getEmployeeExitStatuses,

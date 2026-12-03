@@ -11,6 +11,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-03 — Pratinjau impor per orang, penyebab spesifik, bulan file, rekening (Oatse)
+- **Dikerjakan:** checklist "(tambahan 2026-12-03) Pratinjau impor per orang …" — butir 1–4 serah-terima supervisor-cd (butir 5 simpan sebagian tidak dikerjakan). API `PayslipImportIssue` + `code`/`fullName`/`employeeId` (aditif), penyebab NIP di luar periode, tiga jenis peringatan rekening; web parser nama per baris + bulan file, pratinjau dikelompokkan per jenis dengan satu baris per orang, "Buka profil" lewat panel profil bersama.
+- **Keputusan:** PAY-D38 (Q1 (a) nama PT/karyawan hanya dalam cakupan aktor; Q2 (a) bulan beda cukup peringatan).
+- **Verifikasi:** typecheck ✔ · biome ✔ (1 peringatan lama) · boundaries ✔ · shared 532 · api 1800 · web 711 (1 skip) ✔. Uji lokal Zen headless (file laporan sintetis dari karyawan seed): screenshot `QA/2026-12-03-payroll-pratinjau/` s1–s4 (desktop 1366 + HP 390); "Buka profil" membuka panel profil dan pratinjau tetap ada setelah ditutup. Periode uji Desember 2026 dihapus lagi (payroll lokal 0 periode).
+- **Masalah / catatan:** galat commit (400) memuat `code` tanpa nama/id; NIP tidak dipantulkan API (test "diagnostics never echo identifiers"). Data payroll lokal dikosongkan atas KUTIPAN PENGGUNA 16:23 (audit log tidak dihapus).
+- **Berikutnya:** butir 5 (simpan sebagian) menunggu keputusan pengguna.
+
 ### 2026-12-02 — Tampilan admin periode slip lebih jelas (Oatse)
 - **Dikerjakan:** checklist "Web admin Payroll › Slip Gaji" sub-item PAY-D37. Dua varian nyata dibandingkan (V1 kartu
   terpisah + Zona berbahaya, V2 satu panel + menu Lainnya); pengguna memilih V1, V2 dan saklar sementara `?v=`/`?ps=`

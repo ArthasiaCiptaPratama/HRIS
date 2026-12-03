@@ -9,12 +9,14 @@ import {
   PAYSLIP_COMPONENTS,
   type PayslipEditInput,
   type PayslipImportInput,
+  type PayslipImportIssueCode,
   type PayslipPeriodInput,
   payslipPdfPassword,
   REPORT_TOTAL_LABELS,
   type Role,
   reportMoneySchema,
   type SalaryScheme,
+  sameAccountIgnoringLeadingZeros,
   toCents,
 } from "@hris/shared";
 import {
@@ -22,6 +24,7 @@ import {
   hasPermission,
   isCompanyInScope,
   isHiddenEmployee,
+  isInCompanyScope,
 } from "../../core/access/index.ts";
 import { writeAudit } from "../../core/audit.ts";
 import {
@@ -33,7 +36,12 @@ import {
 } from "../../core/errors.ts";
 import { Prisma } from "../../generated/prisma/client.ts";
 import { alphaDaysByEmployee, overtimeHoursByEmployee } from "../attendance/index.ts";
-import { getEmployeeBriefs, getPayslipHeaders, listPayslipEmployees } from "../employee/index.ts";
+import {
+  findPayslipCandidates,
+  getEmployeeBriefs,
+  getPayslipHeaders,
+  listPayslipEmployees,
+} from "../employee/index.ts";
 import { getAccountSummaries, getEmployeeAccountStates } from "../iam/index.ts";
 import { notify } from "../notification/index.ts";
 import { companyExists } from "../organization/index.ts";
@@ -321,6 +329,77 @@ export interface ImportIssue {
   row: number;
   column: string;
   message: string;
+  /**
+   * PAY-D38: jenis untuk pengelompokan + siapa (nama/id HRIS hanya bila karyawan dalam cakupan aktor). NIP tidak
+   * dipantulkan: web membacanya dari baris file sendiri.
+   */
+  code: PayslipImportIssueCode;
+  fullName: string | null;
+  employeeId: string | null;
+}
+type IssueDraft = Pick<ImportIssue, "sheet" | "row" | "column" | "message"> &
+  Partial<Omit<ImportIssue, "sheet" | "row" | "column" | "message">>;
+const issueOf = (draft: IssueDraft): ImportIssue => ({
+  code: "OTHER",
+  fullName: null,
+  employeeId: null,
+  ...draft,
+});
+const DATE_ID = new Intl.DateTimeFormat("id-ID", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+type PayslipCandidate =
+  Awaited<ReturnType<typeof findPayslipCandidates>> extends Map<string, infer V> ? V : never;
+/**
+ * PAY-D38: kenapa NIP tidak masuk daftar periode. Karyawan tersembunyi (IAM-D3) → pesan generik; nama PT/karyawan
+ * hanya bila aktor berhak melihat karyawan itu, selain itu "PT lain" tanpa nama.
+ */
+function exclusionOf(
+  actor: Actor,
+  p: repo.PeriodRow,
+  candidate: PayslipCandidate | undefined,
+): Pick<ImportIssue, "code" | "message" | "fullName" | "employeeId"> {
+  const none = { fullName: null, employeeId: null };
+  if (!candidate)
+    return {
+      ...none,
+      code: "NIP_UNKNOWN",
+      message: "NIP tidak ditemukan di HRIS. Tambahkan karyawan atau periksa NIP.",
+    };
+  if (isHiddenEmployee(actor, candidate.id))
+    return { ...none, code: "NOT_IN_PERIOD", message: "NIP tidak termasuk daftar periode." };
+  const visible = isInCompanyScope(actor, {
+    companyId: candidate.companyId,
+    employeeId: candidate.id,
+  });
+  const who = visible ? { fullName: candidate.fullName, employeeId: candidate.id } : none;
+  if (candidate.companyId !== p.companyId)
+    return {
+      ...who,
+      code: "OTHER_COMPANY",
+      message:
+        visible && candidate.companyName
+          ? `Terdaftar di PT lain: ${candidate.companyName}.`
+          : "Terdaftar di PT lain.",
+    };
+  if (!candidate.approved)
+    return { ...who, code: "NOT_APPROVED", message: "Data karyawan belum disetujui." };
+  if (candidate.endDate && candidate.endDate < p.periodStart)
+    return {
+      ...who,
+      code: "ENDED_BEFORE",
+      message: `Sudah keluar per ${DATE_ID.format(candidate.endDate)}, sebelum periode ini.`,
+    };
+  if (candidate.joinDate > p.periodEnd)
+    return {
+      ...who,
+      code: "JOINED_AFTER",
+      message: `Mulai bekerja ${DATE_ID.format(candidate.joinDate)}, setelah periode ini.`,
+    };
+  return { ...who, code: "NOT_IN_PERIOD", message: "NIP tidak termasuk daftar periode." };
 }
 async function prepareImport(
   ctx: RequestContext,
@@ -342,12 +421,14 @@ async function prepareImport(
   const schemes = new Map<string, SalaryScheme>();
   const notes = new Map<string, string>();
   if (report && input.compensation.length)
-    issues.push({
-      sheet: "Kompensasi",
-      row: 1,
-      column: "Sheet",
-      message: "Laporan payroll tidak memuat Kompensasi.",
-    });
+    issues.push(
+      issueOf({
+        sheet: "Kompensasi",
+        row: 1,
+        column: "Sheet",
+        message: "Laporan payroll tidak memuat Kompensasi.",
+      }),
+    );
   const banks = report
     ? await getPayslipHeaders(
         input.slip.flatMap((r) => {
@@ -356,6 +437,12 @@ async function prepareImport(
         }),
       )
     : new Map();
+  // PAY-D38: NIP di luar daftar periode → cari penyebabnya sekali untuk semua baris.
+  const candidates = await findPayslipCandidates(
+    [...input.slip, ...input.compensation]
+      .map((r) => r.employeeNumber)
+      .filter((n) => !byNumber.has(n)),
+  );
   // PAY-D27: NIP yang semua sel angkanya kosong di semua sheet = tidak diisi → dilewati (tanpa slip / slip lama
   // tetap). Sel kosong pada baris yang terisi tetap = 0 (PAY-D7). Angka 0 yang diketik tetap dihitung terisi.
   const blank = (v: unknown) =>
@@ -377,15 +464,34 @@ async function prepareImport(
     const seen = new Set<string>();
     for (const row of input[key]) {
       if (skipped.has(row.employeeNumber)) continue;
-      const issue = (column: string, message: string) =>
-        issues.push({ sheet, row: row.rowNumber, column, message });
-      const warn = (column: string, message: string) =>
-        warnings.push({ sheet, row: row.rowNumber, column, message });
       const employee = byNumber.get(row.employeeNumber);
+      // PAY-D38: siapa karyawannya; nama/id HRIS hanya bila dalam cakupan aktor.
+      const who =
+        employee && isInCompanyScope(ctx.actor, { companyId: p.companyId, employeeId: employee.id })
+          ? { fullName: employee.fullName, employeeId: employee.id }
+          : {};
+      const at = { sheet, row: row.rowNumber, ...who };
+      const issue = (column: string, message: string) =>
+        issues.push(issueOf({ ...at, column, message }));
+      const warn = (column: string, message: string, code: PayslipImportIssueCode = "OTHER") =>
+        warnings.push(issueOf({ ...at, column, message, code }));
       if (seen.has(row.employeeNumber)) issue("NIP", "NIP ganda dalam sheet.");
       seen.add(row.employeeNumber);
       if (!employee || isHiddenEmployee(ctx.actor, employee.id)) {
-        issue("NIP", "NIP tidak termasuk daftar periode.");
+        issues.push(
+          issueOf({
+            ...at,
+            column: "NIP",
+            ...(employee
+              ? {
+                  code: "NOT_IN_PERIOD" as const,
+                  message: "NIP tidak termasuk daftar periode.",
+                  fullName: null,
+                  employeeId: null,
+                }
+              : exclusionOf(ctx.actor, p, candidates.get(row.employeeNumber))),
+          }),
+        );
         continue;
       }
       if (
@@ -436,7 +542,7 @@ async function prepareImport(
     employeeId: string,
     values: Record<string, string>,
     issue: (column: string, message: string) => void,
-    warn: (column: string, message: string) => void,
+    warn: (column: string, message: string, code?: PayslipImportIssueCode) => void,
   ) {
     const r = row.report;
     if (!r) return issue("Baris", "Data laporan payroll tidak lengkap.");
@@ -454,6 +560,7 @@ async function prepareImport(
         warn(
           REPORT_TOTAL_LABELS[d.key],
           "Selisih pembulatan ke sen (≤ Rp1); slip memakai hasil hitung ulang.",
+          "ROUNDING",
         );
     }
     if (!r.scheme) issue("Keterangan Gaji", "Isi Gross atau Nett.");
@@ -462,12 +569,24 @@ async function prepareImport(
     const digits = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "");
     const fileAccount = digits(r.accountNumber);
     const systemAccount = digits(banks.get(employeeId)?.accountNumber);
+    // PAY-D38: tiga jenis dibedakan; data karyawan tidak pernah ditulis dari file (slip memakai rekening sistem).
     if (fileAccount && !systemAccount)
-      warn("Nomor Rekening", "Rekening belum ada di sistem; slip tanpa nomor rekening.");
+      warn(
+        "Nomor Rekening",
+        "Rekening belum ada di HRIS; slip tanpa nomor rekening.",
+        "ACCOUNT_MISSING",
+      );
+    else if (sameAccountIgnoringLeadingZeros(fileAccount, systemAccount))
+      warn(
+        "Nomor Rekening",
+        "Angka 0 di depan nomor rekening hilang di data HRIS. Perbaiki di profil karyawan; slip memakai rekening sistem.",
+        "ACCOUNT_LEADING_ZERO",
+      );
     else if (fileAccount && fileAccount !== systemAccount)
       warn(
         "Nomor Rekening",
-        `Berbeda dengan rekening di sistem (sistem ${maskAccountNumber(systemAccount)}, file ${maskAccountNumber(fileAccount)}); slip memakai rekening sistem.`,
+        `Berbeda dengan rekening di HRIS (HRIS ${maskAccountNumber(systemAccount)}, file ${maskAccountNumber(fileAccount)}); slip memakai rekening sistem.`,
+        "ACCOUNT_DIFFERENT",
       );
   }
   const changes = [...planned].map(([employeeId, values]) => {
@@ -615,7 +734,11 @@ export async function commitImport(
     await repo.lockPeriod(tx, id);
     const p = await loadPeriod(ctx, id, tx);
     const prepared = await prepareImport(ctx, p, input, tx);
-    if (prepared.issues.length) throw new ValidationError(prepared.issues);
+    // Galat tanpa nama karyawan (PROMPT §3 #7): pratinjau sudah menampilkan siapa.
+    if (prepared.issues.length)
+      throw new ValidationError(
+        prepared.issues.map((i) => ({ ...i, fullName: null, employeeId: null })),
+      );
     const ids = await writeChanges(ctx, p, prepared.changes, input.revisionReason, tx, now);
     await repo.createRun(tx, {
       periodId: id,

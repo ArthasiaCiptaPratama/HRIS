@@ -198,6 +198,37 @@ export async function getEmployeePhotoUrls(
 export const listPayslipEmployees = (companyId: string, from: Date, to: Date) =>
   repository.findPayslipEmployees(companyId, from, to);
 
+/**
+ * PAY-D38: karyawan ber-NIP tertentu (semua PT/status) + nama PT, untuk menjelaskan kenapa NIP tidak masuk daftar
+ * periode. Payroll wajib menyaring nama/PT dengan cakupan aktor sebelum dikirim.
+ */
+export async function findPayslipCandidates(numbers: string[]) {
+  const [rows, lookup] = await Promise.all([
+    repository.findPayslipCandidatesByNumbers([...new Set(numbers)]),
+    getMasterLookup(),
+  ]);
+  return new Map(
+    rows.flatMap((row) =>
+      row.employeeNumber
+        ? [
+            [
+              row.employeeNumber,
+              {
+                id: row.id,
+                fullName: row.fullName,
+                companyId: row.companyId,
+                companyName: lookup.companies.get(row.companyId)?.name ?? null,
+                approved: row.onboardingStatus === "APPROVED",
+                joinDate: row.joinDate,
+                endDate: row.endDate,
+              },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+}
+
 /** Sensitive read interface: payroll must apply its own access policy before returning these fields. */
 export async function getPayslipHeaders(employeeIds: string[]) {
   const [rows, lookup] = await Promise.all([

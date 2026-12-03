@@ -2,8 +2,9 @@ import { PAYSLIP_BENEFIT_NOTE } from "@hris/shared";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { formatMoney, formatTemplateMoney } from "@/features/payroll/format";
-import { groupWarnings, ImportPreview } from "@/features/payroll/import-preview";
-import type { Payslip } from "@/features/payroll/schemas";
+import type { FileRowPerson } from "@/features/payroll/import";
+import { groupEntries, ImportPreview } from "@/features/payroll/import-preview";
+import type { ImportIssue, Payslip } from "@/features/payroll/schemas";
 import { SlipDetails } from "@/features/payroll/slip-details";
 
 const slip: Payslip = {
@@ -40,6 +41,9 @@ const slip: Payslip = {
   supersededAt: null,
 };
 const summary = { new: 1, changed: 2, unchanged: 3, skipped: 0 };
+const entry = (
+  e: Pick<ImportIssue, "sheet" | "row" | "column" | "message"> & Partial<ImportIssue>,
+): ImportIssue => ({ code: "OTHER", fullName: null, employeeId: null, ...e });
 const changes = [
   {
     employeeNumber: "001",
@@ -59,7 +63,9 @@ describe("pratinjau impor", () => {
           revisionReasonRequired: false,
           summary,
           changes: [],
-          issues: [{ sheet: "Slip", row: 2, column: "Gaji Pokok", message: "Angka tidak valid" }],
+          issues: [
+            entry({ sheet: "Slip", row: 2, column: "Gaji Pokok", message: "Angka tidak valid" }),
+          ],
         }}
         published={false}
         reason=""
@@ -70,10 +76,12 @@ describe("pratinjau impor", () => {
       />,
     );
     expect(screen.queryByText(/Berubah 2/)).not.toBeInTheDocument();
-    expect(screen.getByText("Baris Excel")).toBeInTheDocument();
     expect(screen.getByText("Perbaiki di Excel, lalu unggah ulang.")).toBeInTheDocument();
-    expect(screen.getByText("Angka tidak valid")).toBeInTheDocument();
-    expect(screen.getByText("Gaji Pokok")).toBeInTheDocument();
+    // Tabel massal: kelompok berjudul pesannya, baris menyebut kolom + sheet & baris Excel.
+    const list = screen.getByRole("list", { name: "Masalah impor" });
+    expect(list).toHaveTextContent("Angka tidak valid");
+    expect(list).toHaveTextContent("Kolom Gaji Pokok");
+    expect(list).toHaveTextContent("Slip baris 2");
     expect(screen.getByRole("button", { name: "Simpan" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
     expect(save).not.toHaveBeenCalled();
@@ -112,7 +120,15 @@ describe("pratinjau impor", () => {
             issues: [],
             changes,
             revisionReasonRequired: false,
-            warnings: [{ sheet: "Laporan", row: 5, column: "THP", message: "Selisih pembulatan" }],
+            warnings: [
+              entry({
+                sheet: "Laporan",
+                row: 5,
+                column: "THP",
+                message: "Selisih pembulatan",
+                code: "ROUNDING",
+              }),
+            ],
           }}
           published={published}
           reason=""
@@ -123,11 +139,11 @@ describe("pratinjau impor", () => {
         />,
       );
       const table = screen.getByRole("list", { name: "Peringatan impor" });
-      expect(table).toHaveTextContent("Laporan payroll");
-      expect(table).toHaveTextContent("5");
-      expect(table).toHaveTextContent("THP");
-      expect(table).toHaveTextContent("Selisih pembulatan");
-      expect(screen.queryByRole("table", { name: "Masalah impor" })).not.toBeInTheDocument();
+      // Laporan payroll: tanpa nama sheet; baris Excel jadi info sekunder.
+      expect(table).not.toHaveTextContent("Laporan payroll");
+      expect(table).toHaveTextContent("Selisih pembulatan ke sen");
+      expect(table).toHaveTextContent("baris 5");
+      expect(screen.queryByRole("list", { name: "Masalah impor" })).not.toBeInTheDocument();
       if (published) {
         expect(screen.getByLabelText("Alasan revisi")).not.toBeRequired();
         expect(
@@ -165,40 +181,83 @@ describe("pratinjau impor", () => {
     expect(screen.queryByLabelText("Alasan revisi")).not.toBeInTheDocument();
   });
 });
-describe("peringatan digabung per jenis", () => {
-  it("satu baris per jenis + jumlah baris; rincian bermasking dalam kurung tidak memecah grup", () => {
-    const acct = (row: number, msg: string) => ({
-      sheet: "Laporan" as const,
+describe("PAY-D38: pratinjau per orang", () => {
+  const people = new Map<string, FileRowPerson>([
+    ["Laporan-5", { employeeNumber: "9999.AAA.001", name: "Nama Di File" }],
+    ["Laporan-6", { employeeNumber: "9999.AAA.002", name: "Budi File" }],
+    ["Laporan-7", { employeeNumber: "9999.AAA.003", name: null }],
+    ["Laporan-8", { employeeNumber: "9999.AAA.004", name: "Citra File" }],
+    ["Laporan-9", { employeeNumber: "9999.AAA.005", name: "Dewi File" }],
+  ]);
+  const acct = (row: number, code: ImportIssue["code"], message: string, id: string | null) =>
+    entry({
+      sheet: "Laporan",
       row,
       column: "Nomor Rekening",
-      message: msg,
+      message,
+      code,
+      fullName: id ? `HRIS ${row}` : null,
+      employeeId: id,
     });
-    const warnings = [
-      acct(5, "Rekening belum ada di sistem; slip tanpa nomor rekening."),
-      acct(6, "Rekening belum ada di sistem; slip tanpa nomor rekening."),
-      acct(
-        7,
-        "Berbeda dengan rekening di sistem (sistem ••••0001, file ••••0002); slip memakai rekening sistem.",
-      ),
-      acct(
-        8,
-        "Berbeda dengan rekening di sistem (sistem ••••0003, file ••••0004); slip memakai rekening sistem.",
-      ),
-      ...["Upah Gross", "Upah Nett", "THP"].map((column) => ({
-        sheet: "Laporan" as const,
-        row: 9,
-        column,
-        message: "Selisih pembulatan ke sen (≤ Rp1); slip memakai hasil hitung ulang.",
-      })),
-    ];
-    expect(groupWarnings(warnings).map((g) => [g.title, g.rows, g.items.length])).toEqual([
-      ["Rekening belum ada di sistem; slip tanpa nomor rekening.", 2, 2],
-      ["Berbeda dengan rekening di sistem; slip memakai rekening sistem.", 2, 2],
-      ["Selisih pembulatan ke sen; slip memakai hasil hitung ulang.", 1, 3],
+  const warnings = [
+    acct(5, "ACCOUNT_LEADING_ZERO", "Angka 0 di depan nomor rekening hilang di data HRIS.", "e5"),
+    acct(6, "ACCOUNT_LEADING_ZERO", "Angka 0 di depan nomor rekening hilang di data HRIS.", "e6"),
+    acct(7, "ACCOUNT_DIFFERENT", "Berbeda (HRIS ••••0001, file ••••0002).", "e7"),
+    acct(8, "ACCOUNT_DIFFERENT", "Berbeda (HRIS ••••0003, file ••••0004).", null),
+    ...["Upah Gross", "Upah Nett", "THP"].map((column) =>
+      entry({ sheet: "Laporan", row: 9, column, message: "Selisih.", code: "ROUNDING" }),
+    ),
+  ];
+  const issues = [
+    entry({
+      sheet: "Laporan",
+      row: 5,
+      column: "NIP",
+      code: "NIP_UNKNOWN",
+      message: "NIP tidak ditemukan di HRIS. Tambahkan karyawan atau periksa NIP.",
+    }),
+    entry({
+      sheet: "Laporan",
+      row: 6,
+      column: "NIP",
+      code: "NIP_UNKNOWN",
+      message: "NIP tidak ditemukan di HRIS. Tambahkan karyawan atau periksa NIP.",
+    }),
+    entry({
+      sheet: "Laporan",
+      row: 7,
+      column: "NIP",
+      code: "ENDED_BEFORE",
+      message: "Sudah keluar per 15 Nov 2026, sebelum periode ini.",
+      fullName: "Eko HRIS",
+      employeeId: "e7",
+    }),
+  ];
+
+  it("kelompok per jenis, satu baris per orang; pesan sama ditulis sekali", () => {
+    const groups = groupEntries(warnings, people);
+    expect(groups.map((g) => [g.code, g.people.length, g.description])).toEqual([
+      ["ACCOUNT_LEADING_ZERO", 2, "Angka 0 di depan nomor rekening hilang di data HRIS."],
+      ["ACCOUNT_DIFFERENT", 2, null],
+      ["ROUNDING", 1, "Selisih."],
     ]);
+    // Tiga kolom pembulatan pada satu orang = satu baris.
+    expect(groups[2]?.people[0]).toMatchObject({
+      employeeNumber: "9999.AAA.005",
+      places: ["baris 9"],
+    });
+    // Nama HRIS diutamakan; tanpa nama HRIS → nama di file (ditandai).
+    expect(groups[1]?.people.map((p) => [p.name, p.nameFromFile])).toEqual([
+      ["HRIS 7", false],
+      ["Citra File", true],
+    ]);
+  });
+
+  it("masalah: ringkasan jumlah orang, nama di file ditandai, tanpa kolom Sheet", () => {
     render(
       <ImportPreview
-        result={{ summary, issues: [], changes, revisionReasonRequired: false, warnings }}
+        result={{ summary, issues, changes: [], revisionReasonRequired: false, warnings: [] }}
+        people={people}
         published={false}
         reason=""
         onReasonChange={vi.fn()}
@@ -207,11 +266,77 @@ describe("peringatan digabung per jenis", () => {
         onCancel={vi.fn()}
       />,
     );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "3 masalah pada 3 karyawan — belum ada yang disimpan.",
+    );
+    const unknown = screen.getByRole("list", { name: "Daftar: NIP tidak ditemukan di HRIS" });
+    expect(unknown).toHaveTextContent("Nama Di File");
+    expect(unknown).toHaveTextContent("9999.AAA.001");
+    expect(screen.getAllByText("(nama di file)")).toHaveLength(2);
+    expect(
+      screen.getByText("NIP tidak ditemukan di HRIS. Tambahkan karyawan atau periksa NIP."),
+    ).toBeInTheDocument();
+    const ended = screen.getByRole("list", { name: "Daftar: Sudah keluar sebelum periode" });
+    expect(ended).toHaveTextContent("Eko HRIS");
+    // Satu orang di kelompok → pesannya jadi keterangan kelompok (ditulis sekali).
+    expect(screen.getByText("Sudah keluar per 15 Nov 2026, sebelum periode ini.")).toBeVisible();
+    expect(screen.queryByText("Laporan payroll")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sheet")).not.toBeInTheDocument();
+    // Tidak ada tautan profil untuk masalah NIP.
+    expect(screen.queryByRole("button", { name: "Buka profil" })).not.toBeInTheDocument();
+  });
+
+  it("peringatan rekening: Buka profil hanya bila id dikirim API; bulan file ≠ periode di atas", () => {
+    const open = vi.fn();
+    const save = vi.fn();
+    render(
+      <ImportPreview
+        result={{ summary, issues: [], changes, revisionReasonRequired: false, warnings }}
+        people={people}
+        fileMonth="2026-11"
+        periodMonth="2026-12"
+        onOpenEmployee={open}
+        published={false}
+        reason=""
+        onReasonChange={vi.fn()}
+        pending={false}
+        onSave={save}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "File tampaknya untuk November 2026, sedangkan periode ini Desember 2026. Pastikan periodenya benar sebelum menyimpan.",
+      ),
+    ).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Peringatan impor" });
     expect(list.querySelectorAll(":scope > li")).toHaveLength(3);
-    expect(screen.getAllByText("Lihat daftar")).toHaveLength(3);
-    expect(screen.getAllByText("2 baris")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Simpan" })).toBeEnabled();
+    expect(screen.getAllByText("2 karyawan")).toHaveLength(2);
+    // e5, e6, e7 punya id → 3 tautan; baris 8 tanpa id (di luar cakupan) tanpa tautan.
+    const links = screen.getAllByRole("button", { name: "Buka profil", hidden: true });
+    expect(links).toHaveLength(3);
+    fireEvent.click(links[0] as HTMLElement);
+    expect(open).toHaveBeenCalledWith("e5");
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it("bulan sama atau tidak terdeteksi → tanpa peringatan bulan", () => {
+    const base = {
+      result: { summary, issues: [], changes, revisionReasonRequired: false, warnings: [] },
+      published: false,
+      reason: "",
+      onReasonChange: vi.fn(),
+      pending: false,
+      onSave: vi.fn(),
+      onCancel: vi.fn(),
+    };
+    const { rerender } = render(
+      <ImportPreview {...base} fileMonth="2026-12" periodMonth="2026-12" />,
+    );
+    expect(screen.queryByText(/File tampaknya untuk/)).not.toBeInTheDocument();
+    rerender(<ImportPreview {...base} fileMonth={null} periodMonth="2026-12" />);
+    expect(screen.queryByText(/File tampaknya untuk/)).not.toBeInTheDocument();
   });
 });
 describe("pratinjau tanpa perubahan", () => {
