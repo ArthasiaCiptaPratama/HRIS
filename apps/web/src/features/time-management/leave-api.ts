@@ -139,6 +139,8 @@ const previewSchema = z.object({
   conflicts: z.array(z.string()),
   /** TM-D9 — saldo cuti tahun ini sudah hangus; cuti tahunan ditolak server. API lama → null. */
   expiredYear: z.number().nullable().default(null),
+  /** TM-D50 — hari potong cuti tahunan yang tidak tertutup saldo; > 0 → pengajuan ditolak server. API lama → 0. */
+  shortfallDays: z.number().default(0),
 });
 export type LeavePreview = z.infer<typeof previewSchema>;
 

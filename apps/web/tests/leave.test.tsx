@@ -287,6 +287,26 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Cuti (TM-D9)", ()
     expect(await within(dialog).findByText(/Saldo cuti 2025 sudah hangus/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Kirim" })).toBeDisabled();
   });
+
+  it("TM-D50: saldo tidak cukup menampilkan Alert & tombol Kirim nonaktif", async () => {
+    const user = userEvent.setup();
+    mockFetch(employee(), {
+      preview: { shortfallDays: 1, balances: [{ year: 2026, balance: -2 }] },
+    });
+    renderAt("/time/cuti");
+    await screen.findByText("Saldo cuti 2026");
+    await user.click(screen.getByRole("button", { name: /Ajukan$/ }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /Cuti Tahunan/ }));
+    await user.type(within(dialog).getByLabelText("Alasan"), "Liburan keluarga");
+    expect(
+      await within(dialog).findByText(
+        /Saldo cuti tahunan 2026 tidak cukup: sisa -2 hari \(hutang\)/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Kirim" })).toBeDisabled();
+  });
 });
 
 describe.skipIf(!FEATURES.timeManagement)("Time Management › Persetujuan Cuti (TM-D9)", () => {

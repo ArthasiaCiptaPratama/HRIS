@@ -101,6 +101,8 @@ export const leavePreviewSchema = z
     annualDays: z.number().int(),
     charges: z.array(z.object({ year: z.number().int(), days: z.number() })),
     balances: z.array(z.object({ year: z.number().int(), balance: z.number() })),
+    /** TM-D50: hari pemotongan cuti tahunan yang tidak tertutup saldo (> 0 → pengajuan biasa 422). */
+    shortfallDays: z.number().int(),
     documentRequired: z.boolean(),
     conflicts: z.array(z.iso.date()),
   })
@@ -142,6 +144,8 @@ export const leaveRequestSchema = z
     workDates: z.array(z.iso.date()),
     days: z.number().int(),
     annualDays: z.number(),
+    /** TM-D50/TM-D64: hari tanpa upah (lapor cepat, kelebihan di atas saldo); pengajuan biasa 0. */
+    unpaidDays: z.number(),
     reason: z.string(),
     attachmentUrl: z.string().nullable(),
     status: z.string(),

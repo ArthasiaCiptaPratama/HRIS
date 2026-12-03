@@ -67,7 +67,7 @@ import {
   useNudgeLeave,
 } from "../leave-report-api";
 
-// D-072: cuti tahunan (memotong saldo; hutang boleh), izin & sakit (tidak memotong). Approval paralel
+// D-072/TM-D50: cuti tahunan (memotong saldo; tanpa hutang baru — saldo tidak cukup = tidak bisa dikirim), izin & sakit (tidak memotong). Approval paralel
 // Atasan + HR. TM-D9: mulai saldo 2026 sisa cuti hangus 31 Desember tahun itu (tidak dibawa ke tahun
 // berikutnya); pengajuan yang ditolak boleh diajukan ulang ≤ 6 bulan, hanya untuk tanggal ke depan.
 
@@ -772,9 +772,14 @@ function RequestDialog({
   // TM-D9: pengajuan ulang hanya untuk tanggal ke depan (besok atau setelahnya).
   const startTooEarly = Boolean(resubmit) && startDate < tomorrow;
   const expired = p?.expiredYear ?? null;
+  // TM-D50: saldo cuti tahunan tidak cukup → tidak bisa dikirim (tanpa hutang baru).
+  const shortfall = p?.shortfallDays ?? 0;
+  const chargeYear = p?.charges[0]?.year;
+  const available = p?.balances.find((b) => b.year === chargeYear)?.balance ?? 0;
   const valid =
     Boolean(type && p && p.days > 0 && p.conflicts.length === 0 && !tooMany) &&
     expired === null &&
+    shortfall === 0 &&
     !startTooEarly &&
     reason.trim().length >= 3 &&
     (!p?.documentRequired || file !== null);
@@ -853,8 +858,7 @@ function RequestDialog({
               {type.category === "ANNUAL" ? (
                 <p className="text-muted-foreground text-xs">
                   Dipotong dari{" "}
-                  {p.charges.map((c) => `${c.days} hari saldo ${c.year}`).join(" + ") || "—"}. Saldo
-                  boleh minus (hutang), dilunasi dari jatah tahun berikutnya.
+                  {p.charges.map((c) => `${c.days} hari saldo ${c.year}`).join(" + ") || "—"}.
                 </p>
               ) : p.annualDays > 0 ? (
                 <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
@@ -863,12 +867,22 @@ function RequestDialog({
                     <b>{p.days - p.annualDays}</b> hari {type.name} +{" "}
                     <b>{p.annualDays} hari memotong cuti tahunan</b> (
                     {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}) karena melebihi jatah{" "}
-                    {type.maxDaysPerRequest} hari. Saldo boleh minus (hutang).
+                    {type.maxDaysPerRequest} hari.
                   </AlertDescription>
                 </Alert>
               ) : (
                 <p className="text-muted-foreground text-xs">Tidak memotong saldo cuti tahunan.</p>
               )}
+              {shortfall > 0 && expired === null ? (
+                <Alert variant="destructive">
+                  <AlertDescription className="text-destructive/90">
+                    Saldo cuti tahunan {chargeYear} tidak cukup: sisa {available} hari
+                    {available < 0 ? " (hutang)" : ""}, dibutuhkan{" "}
+                    {p.charges.reduce((n, c) => n + c.days, 0)} hari. Kurangi jumlah hari atau pilih
+                    jenis lain.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               {expired !== null ? (
                 <Alert variant="destructive">
                   <AlertDescription className="text-destructive/90">

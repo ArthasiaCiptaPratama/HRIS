@@ -590,6 +590,37 @@ export const leaveBalanceLastDay = (year: number) =>
 export const isLeaveYearExpired = (year: number, today: string) =>
   today > leaveBalanceLastDay(year);
 
+/**
+ * TM-D50 (ratifikasi pemilik projek via Oatse 2026-12-01): hutang cuti baru tidak dibolehkan. Pengajuan
+ * yang memotong cuti tahunan (cuti tahunan / kelebihan izin TM-D4) melebihi saldo tersedia (termasuk
+ * tahanan) ditolak 422 dengan `details[0].reason` ini.
+ */
+export const LEAVE_BALANCE_INSUFFICIENT = "ANNUAL_BALANCE_INSUFFICIENT";
+
+/** Hari yang tidak tertutup saldo: pemotongan − max(0, saldo tersedia). */
+export const annualShortfall = (chargedDays: number, available: number) =>
+  Math.max(0, chargedDays - Math.max(0, available));
+
+const balanceLabel = (available: number) =>
+  available < 0 ? `${available} hari (hutang)` : `${available} hari`;
+
+/** Pesan pengguna saat saldo cuti tahunan tidak cukup (API & web memakai teks yang sama). */
+export function leaveShortfallMessage(input: {
+  category: string;
+  year: number;
+  available: number;
+  /** Hari yang memotong cuti tahunan. */
+  required: number;
+  /** Izin: jatah hari per pengajuan (kelebihannya memotong cuti tahunan). */
+  maxDaysPerRequest?: number | null;
+}): string {
+  const sisa = balanceLabel(input.available);
+  if (input.category === "PERMIT" && input.maxDaysPerRequest != null) {
+    return `Izin melebihi jatah ${input.maxDaysPerRequest} hari; kelebihan ${input.required} hari memotong cuti tahunan, tetapi sisa saldo ${input.year} hanya ${sisa}.`;
+  }
+  return `Saldo cuti tahunan ${input.year} tidak cukup: sisa ${sisa}, dibutuhkan ${input.required} hari. Kurangi jumlah hari atau pilih jenis lain.`;
+}
+
 /** TM-D9: pengajuan yang ditolak boleh diajukan ulang dalam 6 bulan sejak penolakan pertama. */
 export const LEAVE_RESUBMIT_MONTHS = 6;
 /** Batas akhir pengajuan ulang: tanggal penolakan + 6 bulan kalender (akhir bulan dijepit). */

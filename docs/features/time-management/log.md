@@ -18,6 +18,12 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-03 — TM-D50 blokir cuti saat saldo habis + TM-D64 (Mat)
+- **Dikerjakan:** backend tolak 422 bila potongan cuti tahunan melebihi saldo tersedia (pengajuan baru & ajukan ulang; cek setelah validasi pengajuan asal agar milik orang lain tetap 404); lapor cepat/keputusan otomatis/konsekuensi tolak memotong sebatas saldo, sisanya tanpa upah; web: `shortfallDays` di pratinjau, Alert merah + tombol Kirim nonaktif, teks "saldo boleh minus" dihapus.
+- **Keputusan:** TM-D50 aktif (ratifikasi pemilik projek via Oatse 2026-12-01; D-072 diberi catatan); TM-D64 baru; TM-OD1 terjawab.
+- **Verifikasi:** `bun run test:api` per file leave/leave-balance-block/quick-report 47/0; web leave + leave-report 24/0; typecheck & biome bersih (lihat run gabungan berikutnya).
+- **Masalah / catatan:** dialog lengkapi lapor cepat belum menampilkan info hari tanpa upah (server sudah mencatat). Catatan codemap: `docs/codemap/leave.md` perlu baris TM-D50 saat merge ke develop.
+
 ### 2026-12-01 — Perbaikan test digest approval (lambat karena volume data lokal) (Mat)
 - **Dikerjakan:** `runApprovalDigest(now, { accountIds? })` di `attendance/time-notify.service.ts` menerima filter akun opsional (aditif; cron di `app.ts` tetap tanpa filter, perilaku sama). `time-notify.test.ts` ("koreksi: atasan diberi tahu…") dan `require-checkout.test.ts` (antrean pengajuan lembur) memanggil digest hanya untuk akun ujinya; asersi lama (termasuk dedupe per tanggal) tetap. Kasus baru: atasan yang punya antrean tetapi di luar filter tidak menerima ringkasan.
 - **Keputusan:** — (batas waktu test tidak dinaikkan).

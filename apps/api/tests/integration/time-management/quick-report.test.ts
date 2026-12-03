@@ -182,6 +182,19 @@ beforeAll(async () => {
     }
   }
   await prisma.rosterDay.createMany({ data: roster });
+  // TM-D50: potong cuti hanya sebatas saldo — beri jatah supaya alur bawaan memotong penuh.
+  const years = new Set([addDays(today, -8), addDays(today, 12)].map((d) => Number(d.slice(0, 4))));
+  await prisma.leaveLedger.createMany({
+    data: ids.employees.flatMap((employeeId) =>
+      [...years].map((year) => ({
+        employeeId,
+        companyId: ids.company,
+        year,
+        kind: "GRANT" as const,
+        days: 12,
+      })),
+    ),
+  });
 
   const login = async (who: Who, role: Parameters<typeof auth.loginAs>[0], employeeId?: string) => {
     const r = await auth.loginAs(role, {

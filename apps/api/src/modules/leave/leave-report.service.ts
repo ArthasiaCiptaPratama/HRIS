@@ -541,6 +541,8 @@ async function completeReport(
       reason: input.reason,
       attachmentPath: input.attachmentPath ?? null,
       accountId: ctx.actor.accountId,
+      // TM-D50 (TM-OD1 terjawab): lapor cepat tetap boleh; kelebihan di atas saldo tanpa upah.
+      overflow: "UNPAID",
     });
     await repository.updateReport(tx, report.id, { leaveRequestId: created.id });
     return repository.findRequest(created.id, tx);
@@ -792,6 +794,8 @@ async function autoDecideReport(
     reason: AUTO_REASON,
     attachmentPath: null,
     accountId: null,
+    // TM-D50: keputusan otomatis tidak membuat hutang; kelebihan di atas saldo tanpa upah.
+    overflow: "UNPAID",
   });
   await repository.updateReport(tx, report.id, { leaveRequestId: request.id });
   await autoApproveRequest(tx, approval.id, now, AUTO_NOTE, afterCommit);
