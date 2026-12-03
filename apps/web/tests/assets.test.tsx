@@ -323,9 +323,14 @@ describe.skipIf(!FEATURES.assets || !FEATURES.selfService)(
       if (portalOn()) renderAt("/absen/profil/assets");
       else {
         renderAt("/ess");
-        await userEvent.click(await screen.findByRole("tab", { name: /Aset saya/ }));
+        // Muat pertama chunk lazy /ess bisa > 1 dtk di runner CI.
+        await userEvent.click(
+          await screen.findByRole("tab", { name: /Aset saya/ }, { timeout: 15_000 }),
+        );
       }
-      await userEvent.click(await screen.findByRole("button", { name: /Sudah saya terima/ }));
+      await userEvent.click(
+        await screen.findByRole("button", { name: /Sudah saya terima/ }, { timeout: 15_000 }),
+      );
       await waitFor(() =>
         expect(
           calls.some(

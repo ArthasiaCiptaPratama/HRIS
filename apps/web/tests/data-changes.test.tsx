@@ -192,7 +192,7 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
   it("rekening: buku tabungan wajib; diunggah lalu path ikut pengajuan", async () => {
     const calls = mockFetch(me("EMPLOYEE", false, "e1"));
     renderAt("/ess");
-    await screen.findByText("••••2233");
+    await screen.findByText("••••2233", {}, { timeout: 15_000 });
     const bank = screen
       .getByRole("heading", { name: /Rekening bank/ })
       .closest("section") as HTMLElement;
@@ -225,10 +225,12 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
     if (portalOn()) renderAt("/absen/pengajuan/ubah-data");
     else {
       renderAt("/ess");
-      await screen.findByText("••••2233");
+      await screen.findByText("••••2233", {}, { timeout: 15_000 });
       await userEvent.click(screen.getByRole("tab", { name: /Riwayat pengajuan/ }));
     }
-    await userEvent.click(await screen.findByRole("button", { name: "Batalkan" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Batalkan" }, { timeout: 15_000 }),
+    );
     await waitFor(() =>
       expect(calls.some((c) => c.method === "POST" && c.path === "/data-changes/r1/cancel")).toBe(
         true,
