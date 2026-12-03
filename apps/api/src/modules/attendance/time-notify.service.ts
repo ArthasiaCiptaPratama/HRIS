@@ -290,12 +290,21 @@ export async function runAttendanceReminders(now = new Date(), employeeIds?: str
 
 // ── Ringkasan antrean harian untuk atasan & HR (OD-15 rekomendasi) ─────────────
 
-/** Cron harian: satu notifikasi per pemutus yang masih punya antrean (sekali per tanggal). */
-export async function runApprovalDigest(now = new Date()) {
+/**
+ * Cron harian: satu notifikasi per pemutus yang masih punya antrean (sekali per tanggal).
+ * `accountIds` (opsional) membatasi ke akun tertentu — dipakai test agar biaya tidak bergantung pada
+ * jumlah akun pemutus di DB dan tidak menotifikasi akun lain. Cron memanggil tanpa filter.
+ */
+export async function runApprovalDigest(
+  now = new Date(),
+  options: { accountIds?: readonly string[] } = {},
+) {
   const { timezone } = await readTimeSettings();
   const today = localDate(now, timezone);
+  const only = options.accountIds ? new Set(options.accountIds) : null;
   let sent = 0;
   for (const account of await listApproverAccounts()) {
+    if (only && !only.has(account.accountId)) continue;
     const actor = await loadActor(account.authUserId, now);
     if (!actor) continue;
     const queue = await queueFor(actor);

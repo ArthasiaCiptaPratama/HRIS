@@ -21,6 +21,8 @@ enum ApprovalSubjectType {
 enum ApprovalMode {
   PARALLEL
   SINGLE
+  // TM-D46–D48: subjek LEAVE/PERMIT — tingkat atasan 1–3 berurutan + HR paralel sejak awal.
+  TIERED
 
   @@schema("approval")
 }
@@ -91,11 +93,18 @@ model ApprovalStep {
   note               String?          @db.VarChar(500)
   // PLAN §5.2: HR/SA mengambil alih langkah atasan (alasan wajib, diaudit).
   isOverride         Boolean          @default(false) @map("is_override")
+  // TM-D47/D48: 0 = tidak berjenjang (semua langkah HR & langkah MANAGER mode PARALLEL/SINGLE);
+  // 1–3 = tingkat atasan pada mode TIERED (CHECK 0–3 di migrasi).
+  level              Int              @default(0) @db.SmallInt
+  // TM-D48: approver langkah MANAGER mode TIERED, snapshot saat dibuat dan TIDAK dipindah (beda dengan EMP-D8
+  // yang memindah managerEmployeeId permintaan). Null untuk HR dan mode lama (mereka membaca kolom permintaan).
+  approverEmployeeId String?          @map("approver_employee_id") @db.Uuid
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  @@unique([requestId, kind])
+  @@unique([requestId, kind, level])
   @@index([decidedByAccountId])
+  @@index([approverEmployeeId, decision])
   @@map("approval_steps")
   @@schema("approval")
 }

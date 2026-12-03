@@ -161,3 +161,69 @@ export function unitZones(
   }
   return result;
 }
+
+// ── TM-D47/D48/D51/D52: approval berjenjang cuti/izin ─────────────────────────
+
+export type ApprovalLevelCount = 1 | 2 | 3;
+/** TM-D52: bawaan puncak bila unit & semua leluhurnya kosong (= perilaku lama, satu atasan). */
+export const APPROVAL_LEVELS_DEFAULT: ApprovalLevelCount = 1;
+
+/**
+ * TM-D52: jumlah tingkat atasan efektif tiap unit (id → 1–3). Tersimpan di `departments.approval_levels`;
+ * kosong = ikut leluhur terdekat yang diisi (pola sama dengan zona, ORG-D5); akar kosong, leluhur tak
+ * dikenal, atau nilai di luar 1–3 = 1.
+ */
+export function unitApprovalLevels(
+  units: readonly { id: string; parentId: string | null; approvalLevels: number | null }[],
+): Map<string, ApprovalLevelCount> {
+  const byId = new Map(units.map((unit) => [unit.id, unit]));
+  const result = new Map<string, ApprovalLevelCount>();
+  for (const unit of units) {
+    let levels: ApprovalLevelCount = APPROVAL_LEVELS_DEFAULT;
+    let cursor: (typeof units)[number] | undefined = unit;
+    for (let depth = 0; cursor && depth < MAX_DEPTH; depth += 1) {
+      if (cursor.approvalLevels !== null) {
+        const value = cursor.approvalLevels;
+        levels = value === 2 || value === 3 ? value : APPROVAL_LEVELS_DEFAULT;
+        break;
+      }
+      cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+    }
+    result.set(unit.id, levels);
+  }
+  return result;
+}
+
+/** Satu tingkat rantai atasan (bentuknya sama dengan `ChainEntry` modul approval). */
+export interface ApprovalChainLevel {
+  level: ApprovalLevelCount;
+  approverEmployeeId: string;
+}
+
+/**
+ * TM-D48/D51: rantai atasan dari `managerId` (sudah menghormati override manual, ORG-D9). Tingkat N =
+ * atasan ke-N di rantai orang (pos kosong sudah dilompati saat `managerId` dihitung, jadi tidak membuat
+ * celah). Tingkat dilewati — celah tetap — bila: tidak ada atasan, atasan tanpa akun aktif, atasan =
+ * pengaju, atau orang itu sudah ada di rantai (siklus). Penelusuran tetap lanjut lewat orang yang dilewati.
+ */
+export function buildApprovalChain(input: {
+  requesterEmployeeId: string;
+  levels: number;
+  /** id karyawan → `managerId` (cukup untuk pengaju dan leluhurnya). */
+  managerOf: ReadonlyMap<string, string | null>;
+  hasActiveAccount: (employeeId: string) => boolean;
+}): ApprovalChainLevel[] {
+  const chain: ApprovalChainLevel[] = [];
+  const seen = new Set<string>([input.requesterEmployeeId]);
+  const levels = Math.min(Math.max(Math.trunc(input.levels), 0), 3);
+  let cursor = input.managerOf.get(input.requesterEmployeeId) ?? null;
+  for (let level = 1; level <= levels && cursor; level += 1) {
+    const person = cursor;
+    if (!seen.has(person) && input.hasActiveAccount(person)) {
+      chain.push({ level: level as ApprovalLevelCount, approverEmployeeId: person });
+    }
+    seen.add(person);
+    cursor = input.managerOf.get(person) ?? null;
+  }
+  return chain;
+}

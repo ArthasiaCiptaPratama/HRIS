@@ -1,7 +1,7 @@
 import type { ApprovalDecisionBody, ApprovalSubject, BulkApprovalDecisionBody } from "@hris/shared";
 import { ROLE } from "@hris/shared";
 import type { Actor } from "../../core/access/index.ts";
-import { hiddenFilter } from "../../core/access/index.ts";
+import { hiddenFilter, isHiddenEmployee } from "../../core/access/index.ts";
 import { writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
@@ -18,6 +18,7 @@ import * as repository from "./approval.repository.ts";
 //   2. mendaftarkan handler status final lewat registerApprovalHandler (dipanggil di transaksi keputusan).
 //      Efek luar (notifikasi, FCM) didaftarkan lewat `afterCommit` → dijalankan setelah transaksi commit.
 // Aturan paralel: kedua langkah setuju → APPROVED; salah satu menolak → REJECTED final.
+// TM-D46–D48 (mode TIERED, LEAVE/PERMIT): tingkat atasan 1–3 berurutan + HR paralel; aturan final sama.
 
 export interface RequestContext {
   actor: Actor;
@@ -32,6 +33,34 @@ export const countPendingRequestsForEmployees = (tx: ApprovalTx, employeeIds: st
 export type FinalStatus = "APPROVED" | "REJECTED" | "CANCELLED";
 /** Tugas setelah keputusan final ter-commit (gagal = diabaikan; keputusan sudah berlaku). */
 export type AfterCommit = (task: () => Promise<unknown>) => void;
+
+/** Antrean efek setelah commit: `run()` menjalankan semua tugas berurutan; gagal diabaikan. */
+export function afterCommitQueue(): { afterCommit: AfterCommit; run: () => Promise<void> } {
+  const tasks: (() => Promise<unknown>)[] = [];
+  return {
+    afterCommit: (task) => {
+      tasks.push(task);
+    },
+    run: async () => {
+      for (const task of tasks.splice(0)) {
+        try {
+          await task();
+        } catch {
+          // Efek setelah commit bersifat tambahan (notifikasi): keputusan tetap berlaku.
+        }
+      }
+    },
+  };
+}
+
+/** Nama karyawan untuk tampilan approver rantai; disuntik dari modul employee (app.ts) karena dependensi sirkular. */
+export interface ApprovalDeps {
+  employeeNames: (ids: string[]) => Promise<Map<string, { fullName: string }>>;
+}
+let deps: ApprovalDeps | null = null;
+export function configureApproval(next: ApprovalDeps) {
+  deps = next;
+}
 export type ApprovalHandler = (
   tx: ApprovalTx,
   event: {
@@ -71,8 +100,35 @@ export interface CreateApprovalInput {
   submittedByAccountId?: string | null;
   companyId: string;
   managerEmployeeId: string | null;
-  /** PARALLEL = atasan + HR (tanpa atasan → HR saja, EMP-D8 Q-A); SINGLE eksplisit = atasan (lembur). */
-  mode?: "PARALLEL" | "SINGLE";
+  /**
+   * PARALLEL = atasan + HR (tanpa atasan → HR saja, EMP-D8 Q-A); SINGLE eksplisit = atasan (lembur);
+   * TIERED = rantai `chain` berurutan + HR paralel (TM-D46–D48; `managerEmployeeId` diabaikan).
+   */
+  mode?: "PARALLEL" | "SINGLE" | "TIERED";
+  /** Wajib bila (dan hanya bila) mode TIERED. Tingkat naik ketat 1–3; celah = tingkat dilewati. */
+  chain?: readonly ChainEntry[];
+}
+
+/** TM-D47/D51: satu tingkat rantai atasan (dari resolver organisasi). */
+export interface ChainEntry {
+  level: 1 | 2 | 3;
+  approverEmployeeId: string;
+}
+
+/** Rantai salah bentuk = kesalahan pemanggil (resolver sudah melewati pengaju/tingkat kosong, TM-D48). */
+function assertValidChain(chain: readonly ChainEntry[], requesterEmployeeId: string) {
+  const invalid = () => new BusinessRuleError("Rantai atasan pengajuan tidak valid.");
+  let previous = 0;
+  const seen = new Set<string>();
+  for (const entry of chain) {
+    if (!Number.isInteger(entry.level) || entry.level <= previous || entry.level > 3) {
+      throw invalid();
+    }
+    if (seen.has(entry.approverEmployeeId)) throw invalid();
+    if (entry.approverEmployeeId === requesterEmployeeId) throw invalid();
+    seen.add(entry.approverEmployeeId);
+    previous = entry.level;
+  }
 }
 
 /**
@@ -109,22 +165,56 @@ export async function releasePendingManagerSteps(
 }
 
 export async function createApprovalRequest(tx: ApprovalTx, input: CreateApprovalInput) {
+  const tiered = input.mode === "TIERED";
+  if (tiered !== (input.chain !== undefined)) {
+    throw new BusinessRuleError("Rantai atasan hanya untuk pengajuan berjenjang.");
+  }
+  const base = {
+    subjectType: input.subjectType,
+    subjectId: input.subjectId,
+    requesterEmployeeId: input.requesterEmployeeId,
+    submittedByAccountId: input.submittedByAccountId ?? null,
+    companyId: input.companyId,
+  };
+  if (tiered) {
+    const chain = input.chain ?? [];
+    assertValidChain(chain, input.requesterEmployeeId);
+    // ORG-D9/TM-D48: approver tanpa akun aktif dilewati; nomor tingkat asli dipertahankan.
+    const active =
+      chain.length > 0
+        ? await employeesWithActiveAccount(chain.map((e) => e.approverEmployeeId))
+        : new Set<string>();
+    const kept = chain.filter((e) => active.has(e.approverEmployeeId));
+    const first = kept[0];
+    // EMP-D9: tanpa tingkat sama sekali → HR saja.
+    if (!first) {
+      return repository.createRequest(tx, { ...base, managerEmployeeId: null, mode: "SINGLE" }, [
+        { kind: "HR" },
+      ]);
+    }
+    return repository.createRequest(
+      tx,
+      { ...base, managerEmployeeId: first.approverEmployeeId, mode: "TIERED" },
+      [
+        ...kept.map((e) => ({
+          kind: "MANAGER" as const,
+          level: e.level,
+          approverEmployeeId: e.approverEmployeeId,
+        })),
+        { kind: "HR" as const },
+      ],
+    );
+  }
   const managerEmployeeId = await decidingManager(input.managerEmployeeId);
   // EMP-D8 Q-A: tanpa pemutus atasan, pengajuan paralel cukup satu langkah HR.
   const hrOnly = (input.mode ?? "PARALLEL") === "PARALLEL" && managerEmployeeId === null;
   const mode = hrOnly ? "SINGLE" : (input.mode ?? "PARALLEL");
   return repository.createRequest(
     tx,
-    {
-      subjectType: input.subjectType,
-      subjectId: input.subjectId,
-      requesterEmployeeId: input.requesterEmployeeId,
-      submittedByAccountId: input.submittedByAccountId ?? null,
-      companyId: input.companyId,
-      managerEmployeeId,
-      mode,
-    },
-    hrOnly ? ["HR"] : mode === "PARALLEL" ? ["MANAGER", "HR"] : ["MANAGER"],
+    { ...base, managerEmployeeId, mode },
+    (hrOnly ? ["HR"] : mode === "PARALLEL" ? ["MANAGER", "HR"] : ["MANAGER"]).map((kind) => ({
+      kind: kind as "MANAGER" | "HR",
+    })),
   );
 }
 
@@ -132,6 +222,10 @@ export async function createApprovalRequest(tx: ApprovalTx, input: CreateApprova
 
 export interface ApprovalStepView {
   kind: "MANAGER" | "HR";
+  /** TM-D47: 0 = tidak berjenjang (HR & mode lama); 1–3 = tingkat atasan mode TIERED. */
+  level: number;
+  /** Nama approver tingkat (TIERED MANAGER saja); null untuk lainnya, untuk HO tersembunyi (IAM-D3), atau tanpa wiring. */
+  approverName: string | null;
   decision: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
   decidedAt: string | null;
   note: string | null;
@@ -144,6 +238,7 @@ export interface ApprovalView {
   id: string;
   subjectType: ApprovalSubject;
   subjectId: string;
+  mode: "PARALLEL" | "SINGLE" | "TIERED";
   status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
   createdAt: string;
   decidedAt: string | null;
@@ -158,16 +253,45 @@ export interface ApprovalView {
 const decidedAnyStep = (actor: Actor, row: repository.ApprovalRow) =>
   row.steps.some((step) => step.decidedByAccountId === actor.accountId);
 
-export function toView(actor: Actor, row: repository.ApprovalRow): ApprovalView {
+/** Nama approver rantai untuk banyak baris sekaligus (tanpa wiring → kosong, nama null). */
+async function approverNames(rows: repository.ApprovalRow[]): Promise<Map<string, string>> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    for (const step of row.steps) if (step.approverEmployeeId) ids.add(step.approverEmployeeId);
+  }
+  if (ids.size === 0 || !deps) return new Map();
+  const briefs = await deps.employeeNames([...ids]);
+  return new Map([...briefs].map(([id, brief]) => [id, brief.fullName]));
+}
+
+function approverNameOf(
+  actor: Actor,
+  row: repository.ApprovalRow,
+  step: repository.ApprovalRow["steps"][number],
+  names: ReadonlyMap<string, string>,
+): string | null {
+  if (row.mode !== "TIERED" || step.kind !== "MANAGER" || !step.approverEmployeeId) return null;
+  // IAM-D3: nama karyawan HO tidak tampil ke akun yang dibatasi (langkahnya tetap terlihat).
+  if (isHiddenEmployee(actor, step.approverEmployeeId)) return null;
+  return names.get(step.approverEmployeeId) ?? null;
+}
+
+export function toView(
+  actor: Actor,
+  row: repository.ApprovalRow,
+  names: ReadonlyMap<string, string> = new Map(),
+): ApprovalView {
   const steps = row.steps.map((step) => ({
     kind: step.kind,
+    level: step.level,
+    approverName: approverNameOf(actor, row, step, names),
     decision: step.decision,
     decidedAt: step.decidedAt?.toISOString() ?? null,
     note: step.note,
     isOverride: step.isOverride,
     myRight:
       row.status === "PENDING" && step.decision === "PENDING"
-        ? policy.stepRight(actor, row, step.kind)
+        ? policy.stepRight(actor, row, step)
         : null,
   }));
   const decided = decidedAnyStep(actor, row);
@@ -176,6 +300,7 @@ export function toView(actor: Actor, row: repository.ApprovalRow): ApprovalView 
     id: row.id,
     subjectType: row.subjectType,
     subjectId: row.subjectId,
+    mode: row.mode,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     decidedAt: row.decidedAt?.toISOString() ?? null,
@@ -192,7 +317,8 @@ export async function getApprovalViews(
   subjectIds: string[],
 ): Promise<Map<string, ApprovalView>> {
   const rows = await repository.findBySubjects(subjectType, subjectIds);
-  return new Map(rows.map((row) => [row.subjectId, toView(actor, row)]));
+  const names = await approverNames(rows);
+  return new Map(rows.map((row) => [row.subjectId, toView(actor, row, names)]));
 }
 
 /** Permintaan PENDING yang bisa diputuskan aktor (regular), atau semua PENDING dalam cakupan untuk SA/HR override. */
@@ -202,7 +328,11 @@ export async function listActionable(
   options: { includeOverride?: boolean; take?: number } = {},
 ): Promise<ApprovalView[]> {
   const or: object[] = [];
-  if (actor.employeeId) or.push({ managerEmployeeId: actor.employeeId });
+  if (actor.employeeId) {
+    or.push({ managerEmployeeId: actor.employeeId });
+    // TM-D48: approver tingkat 2–3 (giliran disaring canDecide di bawah).
+    or.push({ steps: { some: { approverEmployeeId: actor.employeeId, decision: "PENDING" } } });
+  }
   if (actor.role === ROLE.HR_ADMIN) {
     or.push({ companyId: { in: [...(actor.companyIds ?? [])] } });
   }
@@ -218,9 +348,15 @@ export async function listActionable(
     },
     options.take ?? 1000,
   );
-  return rows
+  const views = rows
     .map((row) => toView(actor, row))
     .filter((view) => view.canDecide || (options.includeOverride === true && view.canOverride));
+  if (views.length === 0) return views;
+  // Nama approver hanya untuk baris yang lolos (satu query).
+  const kept = new Set(views.map((view) => view.id));
+  const keptRows = rows.filter((row) => kept.has(row.id));
+  const names = await approverNames(keptRows);
+  return names.size === 0 ? views : keptRows.map((row) => toView(actor, row, names));
 }
 
 // ── Keputusan ──────────────────────────────────────────────────────────────────
@@ -240,7 +376,7 @@ async function decideInTx(
 ): Promise<DecisionResult> {
   const row = await repository.findRequest(tx, requestId);
   if (!row) throw new NotFoundError();
-  const anyRight = row.steps.some((step) => policy.stepRight(ctx.actor, row, step.kind) !== null);
+  const anyRight = row.steps.some((step) => policy.stepRight(ctx.actor, row, step) !== null);
   // Tidak berhak sama sekali → sama dengan tidak ada (tidak membocorkan keberadaan).
   if (!anyRight && !policy.canViewApproval(ctx.actor, row)) throw new NotFoundError();
   if (row.status !== "PENDING") throw new ConflictError("Pengajuan ini sudah diputuskan.");
@@ -256,7 +392,7 @@ async function decideInTx(
   const pending = row.steps.filter((step) => step.decision === "PENDING");
   const rights = pending.map((step) => ({
     step,
-    right: policy.stepRight(ctx.actor, row, step.kind),
+    right: policy.stepRight(ctx.actor, row, step),
   }));
   // Satu langkah regular per keputusan (mis. HR yang juga atasan pengaju tetap hanya satu langkah).
   let chosen = rights.filter((r) => r.right === "regular").slice(0, 1);
@@ -313,7 +449,13 @@ async function decideInTx(
       entityType: `approval.${row.subjectType.toLowerCase()}`,
       entityId: row.id,
       before: { status: row.status },
-      after: { decision: body.decision, steps: chosen.map((c) => c.step.kind), status },
+      after: {
+        decision: body.decision,
+        steps: chosen.map((c) => c.step.kind),
+        // TM-D53: tingkat yang ditutup (sejajar dengan `steps`), hanya mode berjenjang.
+        ...(row.mode === "TIERED" ? { levels: chosen.map((c) => c.step.level) } : {}),
+        status,
+      },
       reason: body.note ?? null,
       requestId: ctx.requestId ?? null,
       ip: ctx.ip ?? null,
@@ -329,17 +471,11 @@ export async function decide(
   body: ApprovalDecisionBody,
   now = new Date(),
 ): Promise<DecisionResult> {
-  const tasks: (() => Promise<unknown>)[] = [];
+  const queue = afterCommitQueue();
   const result = await repository.withTransaction((tx) =>
-    decideInTx(tx, ctx, requestId, body, now, (task) => tasks.push(task)),
+    decideInTx(tx, ctx, requestId, body, now, queue.afterCommit),
   );
-  for (const task of tasks) {
-    try {
-      await task();
-    } catch {
-      // Efek setelah commit bersifat tambahan (notifikasi): keputusan tetap berlaku.
-    }
-  }
+  await queue.run();
   return result;
 }
 
@@ -394,7 +530,7 @@ export async function cancelApprovalRequest(
 export async function getApproval(ctx: RequestContext, requestId: string): Promise<ApprovalView> {
   const row = await repository.findRequest(undefined, requestId);
   if (!row || !policy.canViewApproval(ctx.actor, row)) throw new NotFoundError();
-  return toView(ctx.actor, row);
+  return toView(ctx.actor, row, await approverNames([row]));
 }
 
 /** EMP-D8 P1: catat penginput bila satu-satunya langkah masih harus diverifikasi orang lain. */
@@ -405,12 +541,17 @@ export async function setApprovalSubmitter(tx: ApprovalTx, requestId: string, ac
 /** EMP-D8 P1: referensi pengajuan menunggu; modul pemilik tetap memeriksa kelayakan subjeknya. */
 export const pendingRequestsForSubjects = repository.pendingRequestsForSubjects;
 
-/** EMP-D8 P1: keputusan sistem tanpa akun, atomik bersama handler subjek dan audit. */
+/**
+ * EMP-D8 P1: keputusan sistem tanpa akun, atomik bersama handler subjek dan audit. Tanpa `afterCommit`,
+ * handler yang mendaftarkan efek setelah commit menggagalkan keputusan (perilaku lama); dengan
+ * `afterCommit` (mis. `afterCommitQueue()`), pemanggil menjalankan efeknya setelah commit.
+ */
 export async function autoApproveRequest(
   tx: ApprovalTx,
   requestId: string,
   now: Date,
   note: string,
+  afterCommit?: AfterCommit,
 ): Promise<boolean> {
   const row = await repository.findRequest(tx, requestId);
   if (row?.status !== "PENDING") return false;
@@ -435,15 +576,18 @@ export async function autoApproveRequest(
     if (updated.count !== 1)
       throw new ConflictError("Langkah ini baru saja diputuskan pihak lain.");
   }
-  // Persetujuan otomatis hanya untuk subjek tanpa efek luar setelah commit.
+  const pendingSteps = row.steps.filter((s) => s.decision === "PENDING");
   await handler(tx, {
     requestId: row.id,
     subjectId: row.subjectId,
     status: "APPROVED",
     decidedAt: now,
-    afterCommit: () => {
-      throw new BusinessRuleError("Persetujuan otomatis tidak mendukung efek setelah commit.");
-    },
+    afterCommit:
+      afterCommit ??
+      (() => {
+        // Tanpa antrean dari pemanggil: hanya untuk subjek tanpa efek luar setelah commit.
+        throw new BusinessRuleError("Persetujuan otomatis tidak mendukung efek setelah commit.");
+      }),
   });
   await writeAudit(
     {
@@ -454,11 +598,100 @@ export async function autoApproveRequest(
       before: { status: row.status },
       after: {
         status: "APPROVED",
-        steps: row.steps.filter((s) => s.decision === "PENDING").map((s) => s.kind),
+        steps: pendingSteps.map((s) => s.kind),
+        // TM-D48: keputusan otomatis mencakup seluruh rantai (tingkat sejajar dengan `steps`).
+        ...(row.mode === "TIERED" ? { levels: pendingSteps.map((s) => s.level) } : {}),
       },
       reason: note,
     },
     tx,
   );
   return true;
+}
+
+/** Keputusan otomatis dengan transaksinya sendiri; efek setelah commit (notifikasi) dijalankan sesudahnya. */
+export async function autoApprove(requestId: string, now: Date, note: string): Promise<boolean> {
+  const queue = afterCommitQueue();
+  const approved = await repository.withTransaction((tx) =>
+    autoApproveRequest(tx, requestId, now, note, queue.afterCommit),
+  );
+  await queue.run();
+  return approved;
+}
+
+// ── Approver yang sedang ditunggu (untuk modul pemilik: notifikasi & visibilitas) ──────────────
+
+export interface PendingApprovers {
+  requestId: string;
+  companyId: string;
+  status: ApprovalView["status"];
+  /** Atasan yang sedang mendapat giliran (TIERED: tingkat terendah yang menunggu; lama: snapshot, level 0). */
+  supervisor: { employeeId: string; level: number } | null;
+  /** Langkah HR masih menunggu (HR PT pengaju bisa memutus). */
+  hrPending: boolean;
+}
+
+export async function pendingApprovers(
+  subjectType: ApprovalSubject,
+  subjectId: string,
+  tx?: ApprovalTx,
+): Promise<PendingApprovers | null> {
+  const row = await repository.findBySubject(tx, subjectType, subjectId);
+  if (!row) return null;
+  const open = row.status === "PENDING";
+  const pendingManagers = open
+    ? row.steps.filter((s) => s.kind === "MANAGER" && s.decision === "PENDING")
+    : [];
+  let supervisor: PendingApprovers["supervisor"] = null;
+  if (row.mode === "TIERED") {
+    const current = pendingManagers
+      .filter((s) => s.approverEmployeeId !== null)
+      .sort((a, b) => a.level - b.level)[0];
+    if (current?.approverEmployeeId) {
+      supervisor = { employeeId: current.approverEmployeeId, level: current.level };
+    }
+  } else if (pendingManagers.length > 0 && row.managerEmployeeId !== null) {
+    supervisor = { employeeId: row.managerEmployeeId, level: 0 };
+  }
+  return {
+    requestId: row.id,
+    companyId: row.companyId,
+    status: row.status,
+    supervisor,
+    hrPending: open && row.steps.some((s) => s.kind === "HR" && s.decision === "PENDING"),
+  };
+}
+
+/** TM-D48: karyawan ini approver rantai (tingkat mana pun, keputusan apa pun) untuk subjek tersebut. */
+export async function isChainApprover(
+  subjectType: ApprovalSubject,
+  subjectId: string,
+  employeeId: string,
+): Promise<boolean> {
+  return (await repository.countChainRequests(subjectType, subjectId, employeeId)) > 0;
+}
+
+/** TM-D48: subjek (dari `subjectIds`) yang approver rantainya mencakup karyawan ini. */
+export async function chainApproverSubjects(
+  subjectType: ApprovalSubject,
+  subjectIds: string[],
+  employeeId: string,
+): Promise<Set<string>> {
+  return new Set(await repository.chainRequestSubjects(subjectType, subjectIds, employeeId));
+}
+
+/** TM-D48: semua subjek yang approver rantainya (tingkat mana pun, keputusan apa pun) mencakup karyawan ini. */
+export async function chainSubjectsOf(
+  subjectType: ApprovalSubject,
+  employeeId: string,
+): Promise<Set<string>> {
+  return new Set(await repository.chainSubjectsOf(subjectType, employeeId));
+}
+
+/** TM-D43: akun yang menolak subjek beserta waktunya; null bila subjek tidak (atau belum) ditolak oleh akun. */
+export function rejecterOf(
+  subjectType: ApprovalSubject,
+  subjectId: string,
+): Promise<{ accountId: string; decidedAt: Date } | null> {
+  return repository.rejecterOf(subjectType, subjectId);
 }

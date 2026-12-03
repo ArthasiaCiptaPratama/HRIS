@@ -74,6 +74,7 @@ import {
   useMasterDataAdmin,
   useMergeMasterData,
   useSaveMasterData,
+  useSetUnitApprovalLevels,
   useSetUnitZone,
 } from "../api";
 import type { GeoPoint } from "../components/geofence-map";
@@ -267,6 +268,39 @@ function ZoneCell({ item }: { item: MasterDataItem }) {
   );
 }
 
+/** TM-D47: jumlah tingkat atasan approval; null = ikut induk (nilai efektif di kurung). */
+function ApprovalLevelsCell({ item }: { item: MasterDataItem }) {
+  const save = useSetUnitApprovalLevels();
+  const inherited = `Ikut induk (${item.effectiveApprovalLevels ?? 1})`;
+  if (!item.canEditApprovalLevels || item.archived) {
+    return item.approvalLevels ? (
+      <Badge variant="outline">{item.approvalLevels} tingkat</Badge>
+    ) : (
+      <span className="text-muted-foreground text-xs">{inherited}</span>
+    );
+  }
+  return (
+    <FormSelect
+      aria-label={`Tingkat approval ${item.name}`}
+      className="h-8 w-40"
+      value={item.approvalLevels ? String(item.approvalLevels) : ""}
+      disabled={save.isPending}
+      onChange={(value) =>
+        save.mutate(
+          { id: item.id, approvalLevels: value ? Number(value) : null },
+          {
+            onSuccess: () => toast.success(`Tingkat approval ${item.name} diperbarui.`),
+            onError: (error) => toast.error(errorMessage(error)),
+          },
+        )
+      }
+      placeholder="Tingkat"
+      noneLabel={inherited}
+      options={[1, 2, 3].map((n) => ({ value: String(n), label: `${n} tingkat` }))}
+    />
+  );
+}
+
 function buildColumns(
   kind: MasterDataKind,
   opts: {
@@ -316,6 +350,11 @@ function buildColumns(
         id: "zone",
         header: "Zona",
         cell: ({ row }) => <ZoneCell item={row.original} />,
+      }),
+      col({
+        id: "approvalLevels",
+        header: "Tingkat approval",
+        cell: ({ row }) => <ApprovalLevelsCell item={row.original} />,
       }),
       col({
         id: "company",

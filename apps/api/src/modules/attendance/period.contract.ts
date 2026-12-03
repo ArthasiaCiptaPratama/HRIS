@@ -72,6 +72,24 @@ export const periodPreviewSchema = z
     sample: z.array(
       z.object({ employee: employeeRef, date: z.iso.date(), status: z.string().nullable() }),
     ),
+    quickReports: z
+      .object({
+        reports: z.number().int(),
+        days: z.number().int(),
+        sample: z.array(
+          z.object({
+            reportId: z.uuid(),
+            employee: employeeRef,
+            dates: z.array(z.iso.date()),
+            typeName: z.string(),
+            source: z.enum(["UNCOMPLETED", "PENDING_DECISION"]).openapi("QuickReportCloseSource"),
+          }),
+        ),
+      })
+      .openapi({
+        description:
+          "TM-D41: lapor cepat yang diputus otomatis lebih awal saat periode ditutup (menjadi cuti)",
+      }),
   })
   .openapi("AttendancePeriodPreview");
 assertExact<z.infer<typeof periodPreviewSchema>, Awaited<ReturnType<typeof service.previewClose>>>(

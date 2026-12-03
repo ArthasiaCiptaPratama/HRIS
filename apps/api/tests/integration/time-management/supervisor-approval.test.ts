@@ -202,7 +202,13 @@ describe("atasan ber-akun EMPLOYEE (ORG-D9)", () => {
       (await call("GET", "/attendance/days?scope=all&from=2097-06-01&to=2097-06-30", h.boss))
         .status,
     ).toBe(403);
-    expect((await call("GET", "/leave-requests?scope=all", h.boss)).status).toBe(403);
+    // TM-D46/D48 (Paket A): daftar "semua" untuk role non-MANAGER = pengajuan yang rantainya memuat
+    // dirinya saja (dulu 403). Atasan ber-akun EMPLOYEE melihat pengajuan bawahannya (tingkat 1).
+    const all = await data<{ employee: { id: string } }[]>(
+      await call("GET", "/leave-requests?scope=all", h.boss),
+    );
+    expect(all.length).toBeGreaterThan(0);
+    expect(all.every((r) => r.employee.id === emp.sub)).toBe(true);
     expect((await call("GET", "/employees", h.boss)).status).toBe(403);
     // Karyawan tanpa bawahan tetap tidak punya antrean Alpha.
     expect((await call("GET", "/attendance/alpha-verifications", h.sub)).status).toBe(403);

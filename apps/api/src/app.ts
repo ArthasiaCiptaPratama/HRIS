@@ -40,7 +40,7 @@ import {
 import { type Env, getEnv } from "./env.ts";
 import { registerCronRoutes } from "./jobs/cron.ts";
 import { registerAnalyticsRoutes } from "./modules/analytics/index.ts";
-import { registerApprovalRoutes } from "./modules/approval/index.ts";
+import { configureApproval, registerApprovalRoutes } from "./modules/approval/index.ts";
 import { registerAssetRoutes, runAssetDaily } from "./modules/asset/index.ts";
 import {
   closeOverdueDays,
@@ -62,6 +62,7 @@ import {
   employeeScopeForIam,
   endEmployeeContract,
   extendEmployeeContract,
+  getEmployeeBriefs,
   getEmployeeContracts,
   processOnboardingInvitations,
   promoteEmployee,
@@ -244,6 +245,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
   configureIam({ employeeScope: employeeScopeForIam });
   // D-049: organization tidak membaca tabel employee; jumlah pemakai & gabungkan disuntik dari employee.
   configureOrganization({ employeeSupport: employeeMasterDataSupport });
+  configureApproval({ employeeNames: getEmployeeBriefs });
 
   const app = new OpenAPIHono({
     // PROMPT §5: input yang tidak lolos Zod → 400 VALIDATION_ERROR lewat envelope standar.
