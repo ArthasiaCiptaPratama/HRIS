@@ -10,7 +10,7 @@ import { authState, me, renderAt } from "./helpers";
 vi.mock("@/lib/supabase", async () => ({
   supabase: (await import("./supabase-mock")).supabaseMock,
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/xlsx-write", () => ({ downloadBytes: vi.fn() }));
 const company = { id: "co-acp", code: "ACP", name: "PT Uji" };
 const person = (id: string, fullName: string) => ({

@@ -298,7 +298,8 @@ describe.skipIf(!FEATURES.discipline || !FEATURES.selfService)(
         self: [letter({ can: { ...can, acknowledge: true } })],
       });
       renderAt("/ess?tab=sp");
-      expect(await screen.findByText("Mangkir")).toBeInTheDocument();
+      // Muat pertama chunk lazy /ess bisa > 1 dtk di runner CI.
+      expect(await screen.findByText("Mangkir", {}, { timeout: 15_000 })).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: /Sudah menerima/ }));
       await waitFor(() =>
         expect(
@@ -332,11 +333,13 @@ describe.skipIf(!FEATURES.discipline || !FEATURES.selfService)(
       const { router } = renderAt("/ess");
       if (portalOn()) {
         // ESS-D1 + S-9: akun karyawan mendarat di Profil › Data saya; tautan notifikasi /ess?tab=sp membuka layar SP.
-        await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/data"));
+        await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/data"), {
+          timeout: 15_000,
+        });
         await act(() => router.navigate("/ess?tab=sp"));
         await waitFor(() => expect(router.state.location.pathname).toBe("/absen/profil/sp"));
       } else {
-        const dataTab = await screen.findByRole("tab", { name: /Data saya/ });
+        const dataTab = await screen.findByRole("tab", { name: /Data saya/ }, { timeout: 15_000 });
         expect(dataTab).toHaveAttribute("aria-selected", "true");
         await userEvent.click(screen.getByRole("button", { name: /Notifikasi/ }));
         await userEvent.click(await screen.findByText("Ada surat untuk Anda"));

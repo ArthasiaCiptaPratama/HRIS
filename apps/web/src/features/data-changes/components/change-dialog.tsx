@@ -12,18 +12,13 @@ import {
   RELIGIONS,
 } from "@hris/shared";
 import { Plus, Send, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { FilePicker } from "@/components/file-picker";
+import { FormScreen } from "@/components/form-screen";
 import { FormSelect } from "@/components/form-select";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -42,6 +37,8 @@ type Member = { name: string; relationship: string; birthDate: string; phoneNumb
 const TEXT_FIELDS = new Set(["ktpAddress", "domicileAddress"]);
 const DATE_FIELDS = new Set(["birthDate"]);
 const BOOL_FIELDS = new Set(["npwpAbsent", "bpjsEmploymentAbsent", "bpjsHealthAbsent"]);
+/** Tanggal lahir: kepala kalender memuat pilihan bulan & tahun (tanpa menggulir puluhan bulan). */
+const BIRTH_YEARS: [number, number] = [1940, new Date().getFullYear()];
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 const orNull = (v: string | undefined) => (v?.trim() ? v.trim() : null);
 
@@ -155,7 +152,7 @@ export function DataChangeDialog({
     }
   };
 
-  const onSubmit = async (event: React.FormEvent) => {
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!section) return;
     const data = body();
@@ -200,13 +197,24 @@ export function DataChangeDialog({
       ) : null}
     </div>
   );
+  const date = (name: string, years?: [number, number]) => (
+    <DatePicker
+      id={`dc-${name}`}
+      value={values[name] ?? ""}
+      onChange={set(name)}
+      invalid={Boolean(errors[name])}
+      {...(years ? { years } : {})}
+    />
+  );
   const text = (
     name: string,
     opts: { wide?: boolean; optional?: boolean; hint?: string; type?: string } = {},
   ) =>
     field(
       name,
-      TEXT_FIELDS.has(name) ? (
+      DATE_FIELDS.has(name) ? (
+        date(name, BIRTH_YEARS)
+      ) : TEXT_FIELDS.has(name) ? (
         <Textarea
           id={`dc-${name}`}
           rows={2}
@@ -216,7 +224,7 @@ export function DataChangeDialog({
       ) : (
         <Input
           id={`dc-${name}`}
-          type={opts.type ?? (DATE_FIELDS.has(name) ? "date" : "text")}
+          type={opts.type ?? "text"}
           value={values[name] ?? ""}
           onChange={(e) => set(name)(e.target.value)}
           aria-invalid={Boolean(errors[name])}
@@ -251,12 +259,12 @@ export function DataChangeDialog({
   const fileInput = (label: string, accept: string, hint: string) => (
     <div className="space-y-2 sm:col-span-2">
       <Label htmlFor={fileId}>{label}</Label>
-      <Input
+      <FilePicker
         id={fileId}
-        type="file"
         accept={accept}
-        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        aria-invalid={Boolean(errors.file)}
+        file={file}
+        onChange={setFile}
+        invalid={Boolean(errors.file)}
       />
       {errors.file ? (
         <p className="text-destructive text-xs">{errors.file}</p>
@@ -348,26 +356,8 @@ export function DataChangeDialog({
           />,
           { wide: true, optional: true },
         )}
-        {field(
-          "issuedAt",
-          <Input
-            id="dc-issuedAt"
-            type="date"
-            value={values.issuedAt ?? ""}
-            onChange={(e) => set("issuedAt")(e.target.value)}
-          />,
-          { optional: true },
-        )}
-        {field(
-          "expiresAt",
-          <Input
-            id="dc-expiresAt"
-            type="date"
-            value={values.expiresAt ?? ""}
-            onChange={(e) => set("expiresAt")(e.target.value)}
-          />,
-          { optional: !type?.hasExpiry },
-        )}
+        {field("issuedAt", date("issuedAt"), { optional: true })}
+        {field("expiresAt", date("expiresAt"), { optional: !type?.hasExpiry })}
       </>
     );
   } else if (section === "FAMILY") {
@@ -404,14 +394,13 @@ export function DataChangeDialog({
                 label: FAMILY_RELATIONSHIP_LABELS[r],
               }))}
             />
-            <Input
-              aria-label={`Tanggal lahir anggota ${i + 1}`}
-              type="date"
+            <DatePicker
+              ariaLabel={`Tanggal lahir anggota ${i + 1}`}
+              placeholder="Tanggal lahir"
+              years={BIRTH_YEARS}
               value={m.birthDate}
-              onChange={(e) =>
-                setMembers((list) =>
-                  list.map((x, j) => (j === i ? { ...x, birthDate: e.target.value } : x)),
-                )
+              onChange={(value) =>
+                setMembers((list) => list.map((x, j) => (j === i ? { ...x, birthDate: value } : x)))
               }
             />
             <div className="flex gap-2">
@@ -462,31 +451,23 @@ export function DataChangeDialog({
   }
 
   return (
-    <Dialog open={section !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
-            {section === "DOCUMENT"
-              ? "Ajukan unggah dokumen"
-              : `Ajukan perubahan ${section ? DATA_CHANGE_SECTION_LABELS[section].toLowerCase() : ""}`}
-          </DialogTitle>
-          <DialogDescription>
-            Perubahan berlaku setelah disetujui HR. Anda mendapat notifikasi saat pengajuan
-            diproses.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={onSubmit} noValidate className="grid gap-4 sm:grid-cols-2">
-          {form}
-          <DialogFooter className="sm:col-span-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Batal
-            </Button>
-            <Button type="submit" variant="brand" disabled={submit.isPending}>
-              <Send /> {submit.isPending ? "Mengirim…" : "Kirim pengajuan"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormScreen
+      open={section !== null}
+      onClose={onClose}
+      title={
+        section === "DOCUMENT"
+          ? "Ajukan unggah dokumen"
+          : `Ajukan perubahan ${section ? DATA_CHANGE_SECTION_LABELS[section].toLowerCase() : ""}`
+      }
+      description="Perubahan berlaku setelah disetujui HR. Anda mendapat notifikasi saat pengajuan diproses."
+      onSubmit={onSubmit}
+      submitLabel="Kirim pengajuan"
+      submitIcon={<Send />}
+      pending={submit.isPending}
+      width="2xl"
+      bodyClassName="grid content-start gap-4 sm:grid-cols-2"
+    >
+      {form}
+    </FormScreen>
   );
 }
