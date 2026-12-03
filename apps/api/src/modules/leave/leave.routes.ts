@@ -4,6 +4,9 @@ import {
   leaveAttachmentUploadSchema,
   leaveBalanceImportSchema,
   leavePreviewInputSchema,
+  leaveRejectConsequenceInputSchema,
+  leaveReportCompleteSchema,
+  leaveReportInputSchema,
   leaveRequestInputSchema,
   leaveTypeInputSchema,
   leaveYearInputSchema,
@@ -23,7 +26,12 @@ import {
   leaveJobResultSchema,
   leaveLedgerSchema,
   leaveMeSchema,
+  leaveMyReportsSchema,
+  leaveNudgeResultSchema,
   leavePreviewSchema,
+  leaveRejectConsequenceSchema,
+  leaveReportSchema,
+  leaveReportStatusSchema,
   leaveRequestSchema,
   leaveRequestScopeSchema,
   leaveRequestStatusSchema,
@@ -32,9 +40,14 @@ import {
   leaveYearSchema,
 } from "./leave.contract.ts";
 import * as service from "./leave.service.ts";
+import * as daily from "./leave-daily.service.ts";
 import * as exits from "./leave-exit.service.ts";
+import * as reports from "./leave-report.service.ts";
 
-// Dokumentasi body saja (validasi tetap `strict(leaveTypeInputSchema)`): kategori = enum bernama (MOB-D9).
+// Dokumentasi body saja (validasi tetap `strict(...)`): enum bernama (MOB-D9).
+const consequenceBodySchema = leaveRejectConsequenceInputSchema.extend({
+  consequence: leaveRejectConsequenceSchema,
+});
 const leaveTypeBodySchema = leaveTypeInputSchema.extend({ category: leaveTypeCategorySchema });
 
 // Tahap E — cuti, izin, sakit (D-072). Body divalidasi skema @hris/shared di handler (400 VALIDATION_ERROR).
@@ -187,7 +200,7 @@ const ROUTES: [ReturnType<typeof route>, Handler][] = [
     route(
       "post",
       "/leave-requests",
-      "Ajukan cuti/izin/sakit (paralel Atasan + HR). Header opsional: Idempotency-Key",
+      "Ajukan cuti/izin/sakit (berjenjang: atasan bertingkat + HR paralel). Header opsional: Idempotency-Key",
       {
         body: leaveRequestInputSchema,
         headers: idempotencyHeaders(
@@ -204,6 +217,81 @@ const ROUTES: [ReturnType<typeof route>, Handler][] = [
         idempotencyKeyOf(c),
       ),
   ],
+  // TM-D38–D45: lapor cepat "Saya tidak masuk". `/me` didaftarkan sebelum `/{id}`.
+  [
+    route(
+      "post",
+      "/leave-reports",
+      'Lapor cepat "Saya tidak masuk" tanpa jenis (TM-D38). Header opsional: Idempotency-Key',
+      {
+        body: leaveReportInputSchema,
+        headers: idempotencyHeaders(
+          "Opsional, satu kunci per laporan (MOB-D22). Kunci sama → laporan yang sudah tercatat " +
+            "(200); kunci milik orang lain → 409.",
+        ),
+        response: leaveReportSchema,
+      },
+    ),
+    async (c) =>
+      reports.createLeaveReport(
+        ctxOf(c),
+        strict(leaveReportInputSchema, await body(c)),
+        idempotencyKeyOf(c),
+      ),
+  ],
+  [
+    route("get", "/leave-reports/me", "Laporan tidak masuk saya + kuota bulan ini (TM-D40)", {
+      response: leaveMyReportsSchema,
+    }),
+    (c) => reports.myLeaveReports(ctxOf(c)),
+  ],
+  [
+    route(
+      "get",
+      "/leave-reports",
+      'Laporan "Menunggu alasan": atasan dalam rantai, HR PT, SA (TM-D45)',
+      {
+        query: z.object({
+          companyId: z.uuid().optional(),
+          status: leaveReportStatusSchema.optional(),
+        }),
+        response: z.array(leaveReportSchema),
+      },
+    ),
+    (c) =>
+      reports.listLeaveReports(ctxOf(c), {
+        companyId: c.req.query("companyId") || undefined,
+        status: strict(leaveReportStatusSchema.optional(), c.req.query("status") || undefined),
+      }),
+  ],
+  [
+    route("get", "/leave-reports/{id}", "Detail laporan tidak masuk", {
+      params: idParam,
+      response: leaveReportSchema,
+    }),
+    (c) => reports.getLeaveReport(ctxOf(c), param(c)),
+  ],
+  [
+    route(
+      "post",
+      "/leave-reports/{id}/complete",
+      "Lengkapi laporan (jenis + alasan + dokumen) → pengajuan cuti/izin berjenjang (TM-D56)",
+      { params: idParam, body: leaveReportCompleteSchema, response: leaveRequestSchema },
+    ),
+    async (c) =>
+      reports.completeLeaveReport(
+        ctxOf(c),
+        param(c),
+        strict(leaveReportCompleteSchema, await body(c)),
+      ),
+  ],
+  [
+    route("post", "/leave-reports/{id}/cancel", 'Batalkan laporan yang masih "Menunggu alasan"', {
+      params: idParam,
+      response: leaveReportSchema,
+    }),
+    (c) => reports.cancelLeaveReport(ctxOf(c), param(c)),
+  ],
   [
     route("get", "/leave-requests/{id}", "Detail pengajuan (lampiran, approval)", {
       params: idParam,
@@ -217,6 +305,29 @@ const ROUTES: [ReturnType<typeof route>, Handler][] = [
       response: leaveRequestSchema,
     }),
     (c) => service.cancelLeaveRequest(ctxOf(c), param(c)),
+  ],
+  [
+    route(
+      "post",
+      "/leave-requests/{id}/nudge",
+      "Lonceng ke approver yang menunggu (TM-D44: maks 2/hari, jarak ≥ 1 jam)",
+      { params: idParam, response: leaveNudgeResultSchema },
+    ),
+    (c) => reports.nudgeLeaveRequest(ctxOf(c), param(c)),
+  ],
+  [
+    route(
+      "put",
+      "/leave-requests/{id}/reject-consequence",
+      "Pilih/ubah konsekuensi lapor cepat ditolak: potong cuti / tanpa upah (TM-D43, alasan wajib)",
+      { params: idParam, body: consequenceBodySchema, response: leaveRequestSchema },
+    ),
+    async (c) =>
+      reports.setRejectConsequence(
+        ctxOf(c),
+        param(c),
+        strict(leaveRejectConsequenceInputSchema, await body(c)),
+      ),
   ],
   [
     route("get", "/leave-balances", "Saldo cuti per PT (SA, HR PT)", {
@@ -301,7 +412,7 @@ const ROUTES: [ReturnType<typeof route>, Handler][] = [
     ),
     async (c) => {
       const input = strict(leaveJobInput, await body(c));
-      return service.runLeaveJob(ctxOf(c), input.job, input.value);
+      return daily.runLeaveJob(ctxOf(c), input.job, input.value);
     },
   ],
 ];
@@ -319,6 +430,7 @@ export function registerLeaveRoutes(app: OpenAPIHono, deps: LeaveRouteDeps): voi
     storagePathPrefix: deps.storagePathPrefix ?? "",
   });
   service.registerLeaveIntegrations();
+  reports.registerQuickReportIntegrations();
   for (const [definition, handler] of ROUTES) {
     app.openapi({ ...definition, middleware: deps.protect }, (async (c: Context) =>
       c.json(ok(await handler(c)), 200)) as never);

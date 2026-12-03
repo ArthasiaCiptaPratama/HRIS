@@ -1,19 +1,36 @@
-// Skenario UAT Time Management untuk Rina (karyawan), Joko (jetty/JT), atasan Budi, & HR — HANYA lokal.
-// Pakai: bun run db:seed:acceptance   (dijalankan ulang = reset + isi ulang relatif ke hari ini)
-// Prasyarat: db:seed:time -- --demo --accounts & db:seed:qa (karyawan TMDEMO-*, akun lokal, lokasi demo).
-// Reset: absen/punch/lembur/koreksi/pernyataan/tukar shift/cuti/saldo/roster/approval Rina, Budi, Joko;
-//   notifikasi & layout dashboard akun karyawan.lokal, manager.lokal, hr.lokal, hr.biaya, jetty.lokal;
-//   shift/pola/crew/tanggal merah bertanda "Uji QA"; usulan lembur & approval yatim (karyawannya sudah
-//   dihapus, sisa test integrasi). Akun, data induk, grant, audit, karyawan lain tetap.
+// Skenario UAT Time Management untuk Rina (karyawan), Joko (jetty/JT), atasan Budi, & HR — HANYA DB & Auth
+// LOKAL (guard-local-db di script package + assertLocal di bawah).
+//
+//   bun run --cwd apps/api db:seed:acceptance              reset lingkup sendiri + isi ulang relatif ke hari ini
+//   bun run --cwd apps/api db:seed:acceptance -- --reset   hanya reset lingkup sendiri lalu berhenti
+//
+// Prasyarat: db:seed (jabatan bagan ACP), db:seed:time -- --demo --accounts & db:seed:qa (karyawan TMDEMO-*,
+// akun lokal, lokasi demo).
+// Lingkup reset (baris lain TIDAK disentuh): data transaksi karyawan TMDEMO-EMP (Rina), TMDEMO-MGR (Budi),
+//   TMDEMO-JT (Joko) — absen/punch, lembur (usulan/perintah/klaim), koreksi, pernyataan, tukar shift, edit
+//   roster, cuti/lapor cepat/saldo, roster, crew member, approval yang mereka ajukan; notifikasi & layout
+//   dashboard 6 akun skenario (EMAILS); shift/pola/crew/tanggal merah bernama "… (Uji QA)". Tidak ada lagi
+//   hapus "yatim" se-DB. Akun, user Auth, karyawan (termasuk TMDEMO-JT), grant, audit tetap.
+// Mengubah master bersama di DB lokal: upah grade Staf/Staf Senior/Supervisor/Manajer/Direktur, serta jabatan
+//   (positionId, lewat kunci pos/unit eksplisit; orgPostId tidak disentuh) & grade TMDEMO-EMP/JT/LAP/EXIT/MGR
+//   (tidak dikembalikan oleh --reset).
 // Isi: tanggal merah H-3 & H+4; Rina shift UQA 08–17 (Mulai istirahat 12–13), riwayat H-8..H-1 (telat,
 //   pulang darurat, lembur hari OFF, tanggal merah, hari kerja, istirahat lebih), hari ini OFF, cuti H+6..H+7;
 //   Joko shift UJT 07–15 aturan JT (lembur rutin 60 mnt, istirahat dibayar, Mulai istirahat 11–12), kerja
 //   H-5..H-1 pulang 15.00 (1 j lembur rutin/hari; H-3 tanggal merah), hari ini kerja. Semua approval menunggu.
-// Akun jetty.lokal dibuat dengan password yang sama dengan karyawan.lokal (hash disalin di Auth lokal).
+// Password akun baru (jetty.lokal, hr.kepegawaian) = password karyawan.lokal (hash disalin di Auth lokal, tidak
+// pernah dibaca/dicetak); bila karyawan.lokal tidak ada di Auth lokal, pakai env DEV_ACCOUNT_PASSWORD (≥ 12).
+// Email/push TIDAK dikirim: createApp dipasang dengan pengirim log, push & Drive nonaktif. Storage = Supabase
+// Storage LOKAL (selfie diunggah sungguhan; objek menumpuk di prefix lokal, tidak dihapus reset).
 import { createClient } from "@supabase/supabase-js";
 import { SQL } from "bun";
 import { createApp } from "../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../src/core/db.ts";
+import { createLogSender } from "../src/core/email.ts";
+import { UNCONFIGURED_DRIVE } from "../src/core/google-drive.ts";
+import { createLogger } from "../src/core/logger.ts";
+import { UNCONFIGURED_PUSH } from "../src/core/push.ts";
+import { createSupabaseStorage } from "../src/core/storage.ts";
 import { createSupabaseAdmin } from "../src/core/supabase-admin.ts";
 import { createSelfieUpload, punch } from "../src/modules/attendance/attendance.service.ts";
 import { offsetMinutes } from "../src/modules/attendance/attendance-engine.ts";
@@ -21,10 +38,11 @@ import { readTimeSettings } from "../src/modules/attendance/calendar.service.ts"
 import { withEmployeeCompanyScope } from "../src/modules/employee/index.ts";
 import { loadActor, provisionAccount } from "../src/modules/iam/index.ts";
 import { createLeaveRequest } from "../src/modules/leave/leave.service.ts";
-import { isRemoteUrl } from "./db-target.ts";
+import { hostOf, isRemoteUrl } from "./db-target.ts";
 
 const out = (line: string) => process.stdout.write(`${line}\n`);
 const prisma = getPrisma();
+const RESET_ONLY = process.argv.includes("--reset");
 const TAG = "(Uji QA)";
 const D = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const addDays = (iso: string, n: number) =>
@@ -39,9 +57,11 @@ const EMAILS = {
 };
 
 function assertLocal() {
-  if (process.env.NODE_ENV === "production") throw new Error("Tidak untuk produksi");
+  if (process.env.NODE_ENV === "production") throw new Error("Tidak untuk produksi.");
   for (const key of ["DATABASE_URL", "DIRECT_URL", "SUPABASE_URL"] as const) {
-    if (isRemoteUrl(process.env[key])) throw new Error(`${key} bukan lokal — dibatalkan.`);
+    const value = process.env[key];
+    if (!value) throw new Error(`${key} kosong.`);
+    if (isRemoteUrl(value)) throw new Error(`${key} bukan lokal (${hostOf(value)}) — dibatalkan.`);
   }
   const authDb =
     process.env.LOCAL_SUPABASE_DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
@@ -49,37 +69,124 @@ function assertLocal() {
   return authDb;
 }
 
+// Hanya baris milik karyawan & akun skenario ini (+ master "(Uji QA)"); urutan aman terhadap FK
+// (approval_steps & leave_request_nudges ikut terhapus cascade; leave_reports → leave_requests RESTRICT).
 async function reset(employeeIds: string[], accountIds: string[]) {
   const where = { employeeId: { in: employeeIds } };
-  await prisma.approvalRequest.deleteMany({ where: { requesterEmployeeId: { in: employeeIds } } });
-  await prisma.overtimeRequest.deleteMany({ where });
-  await prisma.attendanceStatement.deleteMany({ where });
-  await prisma.attendanceCorrection.deleteMany({ where });
-  await prisma.rosterChangeRequest.deleteMany({ where });
-  await prisma.attendanceDay.deleteMany({ where });
-  await prisma.leaveLedger.deleteMany({ where });
-  await prisma.leaveRequest.deleteMany({ where });
-  await prisma.rosterDay.deleteMany({ where });
-  await prisma.crewMember.deleteMany({ where });
-  await prisma.notification.deleteMany({ where: { recipientAccountId: { in: accountIds } } });
-  await prisma.dashboardLayout.deleteMany({ where: { accountId: { in: accountIds } } });
-  await prisma.crew.deleteMany({ where: { name: { endsWith: TAG } } });
-  await prisma.rosterPattern.deleteMany({ where: { name: { endsWith: TAG } } });
-  await prisma.shift.deleteMany({ where: { name: { endsWith: TAG } } });
-  await prisma.holiday.deleteMany({ where: { name: { endsWith: TAG } } });
-  // Sisa test integrasi yang karyawannya sudah dihapus tampil sebagai baris "—" di layar HR.
-  await prisma.$executeRaw`delete from attendance.overtime_requests o
-    where not exists (select 1 from employee.employees e where e.id = o.employee_id)`;
-  await prisma.$executeRaw`delete from approval.approval_requests a
-    where not exists (select 1 from employee.employees e where e.id = a.requester_employee_id)`;
+  const counts: [string, number][] = [];
+  const del = async (label: string, run: () => Promise<{ count: number }>) => {
+    counts.push([label, (await run()).count]);
+  };
+  await del("approval", () =>
+    prisma.approvalRequest.deleteMany({ where: { requesterEmployeeId: { in: employeeIds } } }),
+  );
+  await del("lapor cepat", () => prisma.leaveReport.deleteMany({ where }));
+  await del("klaim lembur", () => prisma.overtimeClaim.deleteMany({ where }));
+  await del("perintah lembur", () => prisma.overtimeOrder.deleteMany({ where }));
+  await del("edit roster", () => prisma.rosterEditRequest.deleteMany({ where }));
+  await del("usulan lembur", () => prisma.overtimeRequest.deleteMany({ where }));
+  await del("pernyataan", () => prisma.attendanceStatement.deleteMany({ where }));
+  await del("koreksi", () => prisma.attendanceCorrection.deleteMany({ where }));
+  await del("tukar shift", () => prisma.rosterChangeRequest.deleteMany({ where }));
+  await del("hari absen", () => prisma.attendanceDay.deleteMany({ where }));
+  await del("ledger cuti", () => prisma.leaveLedger.deleteMany({ where }));
+  await del("cuti", () => prisma.leaveRequest.deleteMany({ where }));
+  await del("roster", () => prisma.rosterDay.deleteMany({ where }));
+  await del("crew member", () => prisma.crewMember.deleteMany({ where }));
+  await del("notifikasi", () =>
+    prisma.notification.deleteMany({ where: { recipientAccountId: { in: accountIds } } }),
+  );
+  await del("layout dashboard", () =>
+    prisma.dashboardLayout.deleteMany({ where: { accountId: { in: accountIds } } }),
+  );
+  const tagged = { where: { name: { endsWith: TAG } } };
+  await del(`crew ${TAG}`, () => prisma.crew.deleteMany(tagged));
+  await del(`pola ${TAG}`, () => prisma.rosterPattern.deleteMany(tagged));
+  await del(`shift ${TAG}`, () => prisma.shift.deleteMany(tagged));
+  await del(`tanggal merah ${TAG}`, () => prisma.holiday.deleteMany(tagged));
+  return counts.map(([label, n]) => `${label} ${n}`).join(", ");
+}
+
+// Jabatan demo lewat kunci eksplisit (kode pos bagan / unit + nama), bukan nama jabatan saja: nama yang
+// sama ada di beberapa unit (mis. Operations Manager di "Operasional" grup & "Operasional (CD2)").
+type PositionKey = { post: string } | { unit: string; position: string };
+const JOBS: [employeeNumber: string, key: PositionKey, grade: string][] = [
+  ["TMDEMO-EMP", { post: "ACP-GENADM" }, "Staf"], // Rina — General Admin
+  ["TMDEMO-JT", { post: "ACP-CKJET1" }, "Staf"], // Joko — Checker Jetty
+  ["TMDEMO-LAP", { post: "ACP-HLBOR1" }, "Staf"], // Dimas — Helper Bor I
+  ["TMDEMO-EXIT", { unit: "Human Resources & GA", position: "GA Staff" }, "Staf"], // Sari
+  ["TMDEMO-MGR", { unit: "Operasional", position: "Operations Manager" }, "Manajer"], // Budi
+];
+
+async function resolvePositions() {
+  const ids = new Map<string, string>();
+  const missing: string[] = [];
+  for (const [employeeNumber, key] of JOBS) {
+    if ("post" in key) {
+      const post = await prisma.orgPost.findFirst({
+        where: { code: key.post, deletedAt: null, position: { deletedAt: null } },
+        select: { positionId: true },
+      });
+      if (post) ids.set(employeeNumber, post.positionId);
+      else missing.push(`pos ${key.post}`);
+    } else {
+      const position = await prisma.position.findFirst({
+        where: {
+          name: key.position,
+          deletedAt: null,
+          department: { name: key.unit, deletedAt: null },
+        },
+        select: { id: true },
+      });
+      if (position) ids.set(employeeNumber, position.id);
+      else missing.push(`jabatan "${key.position}" di unit "${key.unit}"`);
+    }
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `Jabatan demo tidak ditemukan: ${missing.join("; ")}. Jalankan db:seed (bagan ACP) lalu ulangi.`,
+    );
+  }
+  return ids;
 }
 
 async function main() {
   const authDbUrl = assertLocal();
+  out(
+    `Seed acceptance (DB ${hostOf(process.env.DATABASE_URL)}, Auth/Storage ${hostOf(process.env.SUPABASE_URL)})`,
+  );
   const supabaseUrl = process.env.SUPABASE_URL ?? "";
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
-  if (!supabaseUrl || !serviceRoleKey) throw new Error("SUPABASE_URL / SERVICE_ROLE_KEY kosong.");
-  createApp(); // memasang storage, handler approval, & integrasi lembur seperti server API
+  if (!serviceRoleKey) throw new Error("SUPABASE_SERVICE_ROLE_KEY kosong.");
+
+  const scenario = await prisma.employee.findMany({
+    where: { employeeNumber: { in: ["TMDEMO-EMP", "TMDEMO-MGR", "TMDEMO-JT"] } },
+    select: { id: true },
+  });
+  const scenarioAccounts = await prisma.account.findMany({
+    where: { email: { in: Object.values(EMAILS) } },
+    select: { id: true },
+  });
+  if (RESET_ONLY) {
+    const summary = await reset(
+      scenario.map((e) => e.id),
+      scenarioAccounts.map((a) => a.id),
+    );
+    out(`Reset (${scenario.length} karyawan, ${scenarioAccounts.length} akun): ${summary}.`);
+    out("Akun, user Auth, karyawan (termasuk TMDEMO-JT), grant & audit tetap.");
+    return;
+  }
+
+  // Seperti server API (handler approval, integrasi lembur), tanpa email/push/Drive nyata. Storage
+  // dibangun eksplisit dari SUPABASE_URL yang sudah dipastikan lokal di atas.
+  const logger = createLogger("info");
+  createApp({
+    logger,
+    emailSender: createLogSender(logger),
+    pushSender: UNCONFIGURED_PUSH,
+    googleDrive: UNCONFIGURED_DRIVE,
+    storage: createSupabaseStorage(supabaseUrl, serviceRoleKey),
+  });
 
   const settings = await readTimeSettings();
   const offset = offsetMinutes(settings.timezone);
@@ -101,6 +208,15 @@ async function main() {
   if (location.latitude === null || location.longitude === null)
     throw new Error("Lokasi demo tanpa koordinat.");
   const SITE = { latitude: Number(location.latitude), longitude: Number(location.longitude) };
+  // Prasyarat dicek sebelum menulis apa pun.
+  const positions = await resolvePositions();
+  out(`Jabatan demo ditemukan (${positions.size}/${JOBS.length}).`);
+  const sa = await prisma.account.findFirst({ where: { role: "SUPER_ADMIN", isActive: true } });
+  if (!sa) {
+    throw new Error(
+      "Belum ada akun SUPER_ADMIN aktif di DB lokal (pencatat upah grade) — buat dulu dengan bootstrap:super-admin.",
+    );
+  }
 
   // Joko (jetty) — tim Budi, data induk seperti Rina.
   const joko =
@@ -120,33 +236,47 @@ async function main() {
       },
     }));
 
-  // Akun uji baru: password sama dengan karyawan.lokal (hash disalin di Auth lokal, tanpa membaca password).
+  // Akun uji baru: password = karyawan.lokal (hash disalin di Auth lokal, tidak pernah dibaca/dicetak);
+  // tanpa karyawan.lokal di Auth lokal → DEV_ACCOUNT_PASSWORD (≥ 12 karakter).
   const admin = createSupabaseAdmin(supabaseUrl, serviceRoleKey);
-  const ensureAccount = async (
-    email: string,
-    role: "EMPLOYEE" | "HR_PERSONNEL",
-    employeeId: string | null,
-  ) => {
-    const existing = await admin.findUserByEmail(email);
-    const user =
-      existing ??
-      (await admin.createConfirmedUser(email, crypto.randomUUID() + crypto.randomUUID()));
-    const authDb = new SQL(authDbUrl);
-    const copied = await authDb`
-      update auth.users set encrypted_password = src.encrypted_password
-      from auth.users src where src.email = ${EMAILS.rina} and auth.users.id = ${user.id}
-      returning auth.users.id`;
-    await authDb.close();
-    if (copied.length !== 1)
+  const fallbackPassword = process.env.DEV_ACCOUNT_PASSWORD ?? "";
+  const authDb = new SQL(authDbUrl);
+  let jokoAccount: string;
+  let personnelAccount: string;
+  let passwordFrom: "karyawan.lokal" | "DEV_ACCOUNT_PASSWORD";
+  try {
+    const source = await authDb`select id from auth.users where email = ${EMAILS.rina}`;
+    if (source.length === 0 && fallbackPassword.length < 12) {
       throw new Error(
-        `Gagal menyamakan password ${email} (karyawan.lokal tidak ada di Auth lokal).`,
+        `${EMAILS.rina} tidak ada di Auth lokal; isi DEV_ACCOUNT_PASSWORD (≥ 12 karakter) lalu ulangi.`,
       );
-    await provisionAccount({ authUserId: user.id, email, role, employeeId });
-    return existing ? "sudah ada" : "dibuat";
-  };
-  const jokoAccount = await ensureAccount(EMAILS.joko, "EMPLOYEE", joko.id);
-  // IAM-D1: HR Kepegawaian (lihat data kerja karyawan PT ACP saja).
-  const personnelAccount = await ensureAccount(EMAILS.hrPersonnel, "HR_PERSONNEL", null);
+    }
+    passwordFrom = source.length > 0 ? "karyawan.lokal" : "DEV_ACCOUNT_PASSWORD";
+    const ensureAccount = async (
+      email: string,
+      role: "EMPLOYEE" | "HR_PERSONNEL",
+      employeeId: string | null,
+    ) => {
+      const existing = await admin.findUserByEmail(email);
+      const user =
+        existing ??
+        (await admin.createConfirmedUser(
+          email,
+          source.length > 0 ? crypto.randomUUID() + crypto.randomUUID() : fallbackPassword,
+        ));
+      if (source.length > 0) {
+        await authDb`update auth.users set encrypted_password = src.encrypted_password
+          from auth.users src where src.email = ${EMAILS.rina} and auth.users.id = ${user.id}`;
+      }
+      await provisionAccount({ authUserId: user.id, email, role, employeeId });
+      return existing ? "sudah ada" : "dibuat";
+    };
+    jokoAccount = await ensureAccount(EMAILS.joko, "EMPLOYEE", joko.id);
+    // IAM-D1: HR Kepegawaian (lihat data kerja karyawan PT ACP saja).
+    personnelAccount = await ensureAccount(EMAILS.hrPersonnel, "HR_PERSONNEL", null);
+  } finally {
+    await authDb.close();
+  }
   const personnel = await prisma.account.findUniqueOrThrow({
     where: { email: EMAILS.hrPersonnel },
   });
@@ -164,16 +294,15 @@ async function main() {
     if (!a) throw new Error(`Akun ${email} tidak ada — jalankan db:seed:qa.`);
     return a;
   };
-  await reset(
+  const summary = await reset(
     [rina.id, budi.id, joko.id],
     accounts.map((a) => a.id),
   );
-  out("Reset: data Rina, Budi, Joko + notifikasi & dashboard 5 akun dihapus.");
+  out(`Reset lingkup sendiri: ${summary}.`);
 
   // Upah grade mengikuti kisaran umum industri tambang (pokok + tunjangan tetap per bulan); di atas UMSP
   // batubara Kalsel 2026 Rp3,77 jt. Lalu jabatan & grade karyawan demo disesuaikan dengan pekerjaannya.
-  const sa = await prisma.account.findFirst({ where: { role: "SUPER_ADMIN", isActive: true } });
-  if (!sa) throw new Error("Belum ada akun SUPER_ADMIN.");
+  // Mengubah master bersama di DB lokal (tidak dikembalikan oleh --reset).
   const WAGES: [grade: string, basePay: number, fixedAllowance: number][] = [
     ["Staf", 5_700_000, 1_500_000],
     ["Staf Senior", 8_000_000, 2_000_000],
@@ -193,21 +322,14 @@ async function main() {
       update: { basePay, fixedAllowance, updatedByAccountId: sa.id },
     });
   }
-  const JOBS: [employeeNumber: string, position: string, grade: string][] = [
-    ["TMDEMO-EMP", "Administrasi", "Staf"],
-    ["TMDEMO-JT", "Checker Jetty", "Staf"],
-    ["TMDEMO-LAP", "Helper Bor", "Staf"],
-    ["TMDEMO-EXIT", "GA Staff", "Staf"],
-    ["TMDEMO-MGR", "Operations Manager", "Manajer"],
-  ];
-  for (const [employeeNumber, positionName, gradeName] of JOBS) {
-    const position = await prisma.position.findFirst({
-      where: { name: positionName, deletedAt: null },
-    });
-    if (!position) throw new Error(`Jabatan "${positionName}" tidak ada.`);
+  // Hanya positionId & gradeId; orgPostId tidak disentuh.
+  for (const [employeeNumber, , gradeName] of JOBS) {
     await prisma.employee.updateMany({
       where: { employeeNumber },
-      data: { positionId: position.id, gradeId: grades.get(gradeName) as string },
+      data: {
+        positionId: positions.get(employeeNumber) as string,
+        gradeId: grades.get(gradeName) as string,
+      },
     });
   }
   out("Upah grade & jabatan karyawan demo disesuaikan.");
@@ -290,17 +412,20 @@ async function main() {
   }
   await prisma.rosterDay.createMany({ data: roster });
 
-  // Saldo cuti Rina & Joko tahun ini.
-  const year = Number(today.slice(0, 4));
+  // Saldo cuti Rina & Joko: jatah 12 hari untuk setiap tahun yang disentuh hari ini & cuti H+6..H+7
+  // (saldo per tahun kalender), sehingga cuti 2 hari tidak pernah melebihi saldo walau melewati tahun baru.
+  const years = [...new Set([today, day(6), day(7)].map((d) => Number(d.slice(0, 4))))];
   await prisma.leaveLedger.createMany({
-    data: [rina, joko].map((e) => ({
-      employeeId: e.id,
-      companyId: e.companyId,
-      year,
-      kind: "GRANT" as const,
-      days: 12,
-      note: `Jatah uji ${TAG}`,
-    })),
+    data: [rina, joko].flatMap((e) =>
+      years.map((year) => ({
+        employeeId: e.id,
+        companyId: e.companyId,
+        year,
+        kind: "GRANT" as const,
+        days: 12,
+        note: `Jatah uji ${TAG}`,
+      })),
+    ),
   });
 
   // Riwayat absen lewat service asli (approval & usulan lembur terbentuk seperti dari HP).
@@ -310,6 +435,7 @@ async function main() {
     if (!actor) throw new Error(`Aktor ${email} tidak termuat.`);
     return { actor: await withEmployeeCompanyScope(actor), userAgent: "seed-qa-acceptance" };
   };
+  // Klien "HP": unggah selfie ke URL bertanda tangan di Storage lokal (sudah dipastikan oleh assertLocal).
   const storage = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
   const selfie = await Bun.file(new URL("./assets/qa-selfie.jpg", import.meta.url)).arrayBuffer();
   type Ctx = Awaited<ReturnType<typeof ctxOf>>;
@@ -408,7 +534,7 @@ async function main() {
     );
   }
   out(
-    `  Akun jetty.lokal ${jokoAccount}, hr.kepegawaian ${personnelAccount} (password = karyawan.lokal).`,
+    `  Akun jetty.lokal ${jokoAccount}, hr.kepegawaian ${personnelAccount} (password: ${passwordFrom === "karyawan.lokal" ? "sama dengan karyawan.lokal" : "DEV_ACCOUNT_PASSWORD"}).`,
   );
 }
 

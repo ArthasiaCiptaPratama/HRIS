@@ -14,6 +14,8 @@ import {
   ORG_UNIT_TYPE_LABELS,
   type OrgUnitType,
   positionInputSchema,
+  unitApprovalLevels,
+  unitApprovalLevelsInputSchema,
   unitZoneInputSchema,
   workLocationBaseSchema,
   workLocationInputSchema,
@@ -209,6 +211,7 @@ export async function listAdmin(
       const usage = await employeeSupport().countByMasterRef("position");
       const names = new Map(rows.departments.map((d) => [d.id, d.name]));
       const codes = new Map(rows.companies.map((c) => [c.id, c.code]));
+      const effectiveLevels = unitApprovalLevels(rows.departments);
       return rows.departments
         .filter((d) => keep(d.deletedAt !== null, d.name))
         .map((d) => {
@@ -223,6 +226,9 @@ export async function listAdmin(
             companyCode: d.companyId ? (codes.get(d.companyId) ?? null) : null,
             zone: d.zone,
             canEditZone: policy.canManageUnitZone(ctx.actor, d),
+            approvalLevels: d.approvalLevels,
+            effectiveApprovalLevels: effectiveLevels.get(d.id) ?? 1,
+            canEditApprovalLevels: policy.canManageUnitApprovalLevels(ctx.actor, d),
             positionCount: positions.filter((p) => p.deletedAt === null).length,
             archived: d.deletedAt !== null,
             employeeCount: positions.reduce((sum, p) => sum + active(usage, p.id), 0),
@@ -735,6 +741,34 @@ export async function updateUnitZone(
     await audit(ctx, tx, "departments", "zone_update", id, {
       before: { zone: current.zone },
       after: { zone: input.zone },
+    });
+    return { id };
+  });
+}
+
+/**
+ * TM-D47/D52: ubah jumlah tingkat atasan approval cuti/izin satu unit (1–3; null = ikut induk). Jalur
+ * sempit seperti zona: SA, atau HR ber-izin `org.structure.manage` untuk unit PT cakupannya; diaudit.
+ */
+export async function updateUnitApprovalLevels(
+  ctx: RequestContext,
+  id: string,
+  body: unknown,
+): Promise<{ id: string }> {
+  assertCanView(ctx.actor);
+  const input = parseInput(unitApprovalLevelsInputSchema, body);
+  const rows = await repository.listAdminRows();
+  const current = rows.departments.find((d) => d.id === id);
+  if (!current) throw new NotFoundError("Unit organisasi tidak ditemukan.");
+  if (!policy.canManageUnitApprovalLevels(ctx.actor, current)) throw new ForbiddenError();
+  if (current.deletedAt !== null) {
+    throw new BusinessRuleError("Unit organisasi diarsipkan. Pulihkan dulu sebelum mengubah.");
+  }
+  return repository.withTransaction(async (tx) => {
+    await repository.departmentRepo.update(tx, id, { approvalLevels: input.approvalLevels });
+    await audit(ctx, tx, "departments", "approval_levels_update", id, {
+      before: { approvalLevels: current.approvalLevels },
+      after: { approvalLevels: input.approvalLevels },
     });
     return { id };
   });

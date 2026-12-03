@@ -3,13 +3,13 @@ import {
   type ExitReason,
   LEAVE_CATEGORIES,
   LEAVE_CATEGORY_LABELS,
-  LEAVE_EXIT_STATUS_LABELS,
   LEAVE_LEDGER_KIND_LABELS,
+  LEAVE_REJECT_CONSEQUENCE_LABELS,
   LEAVE_REQUEST_STATUS_LABELS,
   LEAVE_REQUEST_STATUSES,
   type LeaveCategory,
-  type LeaveExitStatus,
   type LeaveLedgerKind,
+  type LeaveRejectConsequence,
 } from "@hris/shared";
 import {
   Check,
@@ -49,11 +49,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/features/auth/api";
 import type { Me } from "@/features/auth/schemas";
 import { errorMessage } from "@/lib/errors";
-import { formatDate, formatRupiah } from "@/lib/format";
+import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { tmAccess } from "../access";
 import { useDecideApproval } from "../api";
 import { StepBadge, workDateLabel } from "../components/display";
+import { LeaveExitStatusBadge, LeaveStatusBadge } from "../components/leave-status";
 import { RefreshButton } from "../components/refresh-button";
 import {
   type BalanceRow,
@@ -72,8 +73,9 @@ import {
   useMarkExitPaid,
   useRecalculateExit,
 } from "../leave-api";
+import { type LeaveReport, useLeaveReports, useSetRejectConsequence } from "../leave-report-api";
 import { RosterFileError, readRosterFile } from "../roster-file";
-import { dateRange, RequestCard } from "./leave-page";
+import { dateRange, RequestDetailSheet } from "./leave-page";
 import { useRosterCompany } from "./roster-page";
 
 // D-072: persetujuan cuti/izin/sakit (Atasan tim + HR PT, paralel), saldo per PT (penyesuaian & import
@@ -83,16 +85,24 @@ import { useRosterCompany } from "./roster-page";
 
 export function LeaveApprovalsPage() {
   const { companies, companyId, setCompanyId } = useRosterCompany();
-  const [tab, setTab] = useState<"inbox" | "all">("inbox");
+  const [tab, setTab] = useState<"inbox" | "all" | "reports">("inbox");
   const [status, setStatus] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const openRequest = (list: LeaveRequest[] | undefined) =>
     list?.find((r) => r.id === openId) ?? null;
-  const list = useLeaveRequests({
-    scope: tab,
-    companyId: companies.length > 1 ? companyId : undefined,
-    status: tab === "all" ? status || undefined : undefined,
-  });
+  const list = useLeaveRequests(
+    {
+      scope: tab === "all" ? "all" : "inbox",
+      companyId: companies.length > 1 ? companyId : undefined,
+      status: tab === "all" ? status || undefined : undefined,
+    },
+    tab !== "reports",
+  );
+  // TM-D45: laporan "Saya tidak masuk" yang menunggu alasan (atasan rantai, HR PT, SA).
+  const reports = useLeaveReports(
+    { companyId: companies.length > 1 ? companyId : undefined },
+    tab === "reports",
+  );
   return (
     <div>
       <PageHeader
@@ -115,9 +125,10 @@ export function LeaveApprovalsPage() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as "inbox" | "all")}>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as "inbox" | "all" | "reports")}>
           <TabsList>
             <TabsTrigger value="inbox">Perlu keputusan</TabsTrigger>
+            <TabsTrigger value="reports">Menunggu alasan</TabsTrigger>
             <TabsTrigger value="all">Semua</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -136,7 +147,9 @@ export function LeaveApprovalsPage() {
           />
         ) : null}
       </div>
-      {list.isPending ? (
+      {tab === "reports" ? (
+        <ReportsList query={reports} />
+      ) : list.isPending ? (
         <Skeleton className="h-60" />
       ) : list.isError ? (
         <EmptyState icon={Inbox} title="Gagal memuat" description={errorMessage(list.error)} />
@@ -148,7 +161,7 @@ export function LeaveApprovalsPage() {
       ) : (
         <div className="bg-card overflow-x-auto rounded-xl border">
           <table className="w-full text-sm">
-            <thead className="text-muted-foreground border-b text-xs">
+            <thead className="bg-muted/40 text-muted-foreground border-b text-xs">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">Karyawan</th>
                 <th className="px-3 py-2 text-left font-medium">Kategori</th>
@@ -170,17 +183,10 @@ export function LeaveApprovalsPage() {
         </div>
       )}
       {openRequest(list.data) ? (
-        <Dialog open onOpenChange={(open) => !open && setOpenId(null)}>
-          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-            <DialogHeader>
-              <DialogTitle>Detail pengajuan</DialogTitle>
-              <DialogDescription>Tolak atau ambil alih wajib menulis alasan.</DialogDescription>
-            </DialogHeader>
-            <ul>
-              <DecisionCard request={openRequest(list.data) as LeaveRequest} />
-            </ul>
-          </DialogContent>
-        </Dialog>
+        <DecisionSheet
+          request={openRequest(list.data) as LeaveRequest}
+          onClose={() => setOpenId(null)}
+        />
       ) : null}
     </div>
   );
@@ -203,6 +209,7 @@ function DecisionRow({ request, onOpen }: { request: LeaveRequest; onOpen: () =>
         <p className="flex flex-wrap items-center gap-1 whitespace-nowrap">
           {request.type.name}
           {request.resubmittedFrom ? <Badge variant="brand">Pengajuan ulang</Badge> : null}
+          {request.status !== "PENDING" ? <LeaveStatusBadge status={request.status} /> : null}
         </p>
         <p className="text-muted-foreground line-clamp-1 max-w-48 text-xs" title={request.reason}>
           {request.reason}
@@ -293,96 +300,364 @@ function DecisionRow({ request, onOpen }: { request: LeaveRequest; onOpen: () =>
   );
 }
 
-function DecisionCard({ request }: { request: LeaveRequest }) {
+/** Detail pengajuan di panel samping; keputusan di footer, yang butuh catatan membuka Dialog. */
+function DecisionSheet({ request, onClose }: { request: LeaveRequest; onClose: () => void }) {
   const decide = useDecideApproval();
-  const [note, setNote] = useState("");
   const [showAttachment, setShowAttachment] = useState(false);
+  const [noteFor, setNoteFor] = useState<"APPROVED" | "REJECTED" | null>(null);
+  const [changing, setChanging] = useState(false);
   const detail = useLeaveRequest(showAttachment ? request.id : null);
   const approval = request.approval;
   const canAct = approval?.status === "PENDING" && (approval.canDecide || approval.canOverride);
   const overrideOnly = Boolean(approval && !approval.canDecide && approval.canOverride);
-  const run = (decision: "APPROVED" | "REJECTED") => {
+  const approve = () => {
     if (!approval) return;
-    if ((decision === "REJECTED" || overrideOnly) && !note.trim()) {
-      toast.error(
-        decision === "REJECTED" ? "Tulis alasan penolakan." : "Tulis alasan pengambilalihan.",
-      );
+    // Setujui biasa langsung jalan; ambil alih (override) wajib alasan, jadi lewat Dialog.
+    if (overrideOnly) {
+      setNoteFor("APPROVED");
       return;
     }
     decide.mutate(
-      { requestId: approval.id, decision, note: note.trim() || undefined },
+      { requestId: approval.id, decision: "APPROVED", note: undefined },
       {
-        onSuccess: () =>
-          toast.success(decision === "APPROVED" ? "Pengajuan disetujui." : "Pengajuan ditolak."),
+        onSuccess: () => toast.success("Pengajuan disetujui."),
         onError: (e) => toast.error(errorMessage(e)),
       },
     );
   };
   return (
-    <RequestCard request={request}>
-      <p className="text-sm">
-        <span className="font-medium">{request.employee.fullName}</span>{" "}
-        <span className="text-muted-foreground font-mono text-xs">
-          {request.employee.employeeNumber ?? ""}
-        </span>
-      </p>
-      {request.workDates.length > 0 ? (
-        <p className="text-muted-foreground text-xs">
-          Hari terhitung: {request.workDates.map((d) => workDateLabel(d)).join(", ")}
-        </p>
-      ) : null}
-      {showAttachment ? (
-        detail.data?.attachmentUrl ? (
-          <a
-            href={detail.data.attachmentUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="text-brand inline-flex items-center gap-1 text-xs hover:underline"
-          >
-            <ExternalLink className="size-3" /> Buka lampiran
-          </a>
-        ) : (
-          <span className="text-muted-foreground text-xs">
-            {detail.isPending ? "Memuat lampiran…" : "Tanpa lampiran."}
+    <>
+      <RequestDetailSheet
+        request={request}
+        onClose={onClose}
+        footer={
+          canAct ? (
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                disabled={decide.isPending}
+                onClick={() => setNoteFor("REJECTED")}
+              >
+                <X /> Tolak
+              </Button>
+              <Button variant="brand" disabled={decide.isPending} onClick={approve}>
+                <Check /> Setujui
+              </Button>
+            </div>
+          ) : request.canSetConsequence ? (
+            <div className="flex justify-end">
+              <Button variant="outline" onClick={() => setChanging(true)}>
+                <Pencil /> Ubah konsekuensi
+              </Button>
+            </div>
+          ) : null
+        }
+      >
+        <p className="text-sm">
+          <span className="font-medium">{request.employee.fullName}</span>{" "}
+          <span className="text-muted-foreground font-mono text-xs">
+            {request.employee.employeeNumber ?? ""}
           </span>
-        )
-      ) : (
-        <Button size="xs" variant="outline" onClick={() => setShowAttachment(true)}>
-          Lihat lampiran
-        </Button>
-      )}
-      {canAct ? (
-        <div className="space-y-2">
+        </p>
+        {request.workDates.length > 0 ? (
+          <p className="text-muted-foreground text-xs">
+            Hari terhitung: {request.workDates.map((d) => workDateLabel(d)).join(", ")}
+          </p>
+        ) : null}
+        {showAttachment ? (
+          detail.data?.attachmentUrl ? (
+            <a
+              href={detail.data.attachmentUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-brand inline-flex items-center gap-1 text-xs hover:underline"
+            >
+              <ExternalLink className="size-3" /> Buka lampiran
+            </a>
+          ) : (
+            <span className="text-muted-foreground text-xs">
+              {detail.isPending ? "Memuat lampiran…" : "Tanpa lampiran."}
+            </span>
+          )
+        ) : (
+          <Button size="xs" variant="outline" onClick={() => setShowAttachment(true)}>
+            Lihat lampiran
+          </Button>
+        )}
+      </RequestDetailSheet>
+      {noteFor && approval ? (
+        <DecisionNoteDialog
+          requestId={approval.id}
+          leaveRequestId={request.id}
+          decision={noteFor}
+          overrideOnly={overrideOnly}
+          fromReport={request.report !== null}
+          onClose={() => setNoteFor(null)}
+        />
+      ) : null}
+      {changing ? <ConsequenceDialog request={request} onClose={() => setChanging(false)} /> : null}
+    </>
+  );
+}
+
+function DecisionNoteDialog({
+  requestId,
+  leaveRequestId,
+  decision,
+  overrideOnly,
+  fromReport,
+  onClose,
+}: {
+  requestId: string;
+  /** Id pengajuan cuti (bukan id approval) untuk memanggil konsekuensi. */
+  leaveRequestId: string;
+  decision: "APPROVED" | "REJECTED";
+  overrideOnly: boolean;
+  /** TM-D43: pengajuan berasal dari lapor cepat → penolak memilih konsekuensi. */
+  fromReport: boolean;
+  onClose: () => void;
+}) {
+  const decide = useDecideApproval();
+  const setConsequence = useSetRejectConsequence();
+  const [note, setNote] = useState("");
+  const [consequence, setConsequenceChoice] = useState<LeaveRejectConsequence>("ANNUAL");
+  const rejecting = decision === "REJECTED";
+  const withConsequence = rejecting && fromReport;
+  const submit = () => {
+    if (!note.trim()) {
+      toast.error(rejecting ? "Tulis alasan penolakan." : "Tulis alasan pengambilalihan.");
+      return;
+    }
+    decide.mutate(
+      { requestId, decision, note: note.trim() },
+      {
+        onSuccess: () => {
+          toast.success(rejecting ? "Pengajuan ditolak." : "Pengajuan disetujui.");
+          // TM-D43: bawaan server "Potong cuti"; hanya "Tanpa upah" yang perlu panggilan sendiri,
+          // dan baru sesudah keputusan tolak berhasil.
+          if (withConsequence && consequence !== "ANNUAL") {
+            setConsequence.mutate(
+              { requestId: leaveRequestId, consequence, note: note.trim() },
+              {
+                onError: () =>
+                  toast.error(
+                    "Pengajuan ditolak, tetapi konsekuensi gagal disimpan. Ubah lewat Ubah konsekuensi.",
+                  ),
+              },
+            );
+          }
+          onClose();
+        },
+        onError: (e) => toast.error(errorMessage(e)),
+      },
+    );
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{rejecting ? "Tolak pengajuan" : "Setujui sebagai pengganti"}</DialogTitle>
+          <DialogDescription>
+            {rejecting
+              ? "Alasan penolakan wajib diisi dan terlihat oleh karyawan."
+              : "Mengambil alih keputusan wajib menulis alasan."}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor="lv-decision-note">
+            {overrideOnly && !rejecting ? "Alasan pengambilalihan" : "Catatan keputusan"}
+          </Label>
           <Textarea
-            rows={2}
+            id="lv-decision-note"
+            rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={
-              overrideOnly ? "Alasan pengambilalihan (wajib)" : "Catatan (wajib bila ditolak)"
-            }
-            aria-label="Catatan keputusan"
           />
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={decide.isPending}
-              onClick={() => run("REJECTED")}
-            >
-              <X /> Tolak
-            </Button>
-            <Button
-              size="sm"
-              variant="brand"
-              disabled={decide.isPending}
-              onClick={() => run("APPROVED")}
-            >
-              <Check /> Setujui
-            </Button>
-          </div>
         </div>
-      ) : null}
-    </RequestCard>
+        {withConsequence ? (
+          <ConsequenceChoice
+            name="lv-consequence"
+            value={consequence}
+            onChange={setConsequenceChoice}
+          />
+        ) : null}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Batal
+          </Button>
+          <Button
+            variant={rejecting ? "destructive" : "brand"}
+            disabled={decide.isPending}
+            onClick={submit}
+          >
+            {rejecting ? "Tolak" : "Setujui"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const CONSEQUENCE_OPTIONS: { value: LeaveRejectConsequence; label: string; hint: string }[] = [
+  {
+    value: "ANNUAL",
+    label: "Potong cuti tahunan",
+    hint: "Hari yang dilaporkan memotong saldo cuti tahunan karyawan.",
+  },
+  {
+    value: "UNPAID",
+    label: LEAVE_REJECT_CONSEQUENCE_LABELS.UNPAID,
+    hint: "Hari yang dilaporkan tidak dibayar dan tidak memotong cuti.",
+  },
+];
+
+/** TM-D43: pilihan konsekuensi penolakan lapor cepat (alasan penolakan menjadi catatannya). */
+function ConsequenceChoice({
+  name,
+  value,
+  onChange,
+}: {
+  name: string;
+  value: LeaveRejectConsequence;
+  onChange: (v: LeaveRejectConsequence) => void;
+}) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-1 text-sm font-medium">Konsekuensi penolakan</legend>
+      {CONSEQUENCE_OPTIONS.map((o) => (
+        <label key={o.value} className="flex items-start gap-3 rounded-lg border p-3">
+          <input
+            type="radio"
+            name={name}
+            className="accent-brand mt-0.5 size-4"
+            checked={value === o.value}
+            onChange={() => onChange(o.value)}
+          />
+          <span className="space-y-0.5">
+            <span className="block text-sm font-medium">{o.label}</span>
+            <span className="text-muted-foreground block text-xs">{o.hint}</span>
+          </span>
+        </label>
+      ))}
+      <p className="text-muted-foreground text-xs">
+        Alasan penolakan di atas ikut menjadi catatan konsekuensi.
+      </p>
+    </fieldset>
+  );
+}
+
+/** TM-D43: ubah konsekuensi penolakan (penolak ≤ 24 jam; HR PT / SA kapan saja, selama periode terbuka). */
+function ConsequenceDialog({ request, onClose }: { request: LeaveRequest; onClose: () => void }) {
+  const set = useSetRejectConsequence();
+  const current = (request.rejectConsequence ?? "ANNUAL") as LeaveRejectConsequence;
+  const [consequence, setConsequence] = useState<LeaveRejectConsequence>(
+    current === "ANNUAL" ? "UNPAID" : "ANNUAL",
+  );
+  const [note, setNote] = useState("");
+  const submit = () => {
+    if (note.trim().length < 3) {
+      toast.error("Tulis alasan perubahan konsekuensi.");
+      return;
+    }
+    set.mutate(
+      { requestId: request.id, consequence, note: note.trim() },
+      {
+        onSuccess: () => {
+          toast.success("Konsekuensi diubah.");
+          onClose();
+        },
+        onError: (e) => toast.error(errorMessage(e)),
+      },
+    );
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Ubah konsekuensi</DialogTitle>
+          <DialogDescription>
+            Saat ini: {LEAVE_REJECT_CONSEQUENCE_LABELS[current]}. Penolak dapat mengubahnya dalam 24
+            jam; HR dan Super Admin kapan saja selama periode absensi masih terbuka.
+          </DialogDescription>
+        </DialogHeader>
+        <ConsequenceChoice
+          name="lv-consequence-change"
+          value={consequence}
+          onChange={setConsequence}
+        />
+        <div className="space-y-1.5">
+          <Label htmlFor="lv-consequence-note">Alasan perubahan</Label>
+          <Textarea
+            id="lv-consequence-note"
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Batal
+          </Button>
+          <Button
+            variant="brand"
+            disabled={set.isPending || consequence === current}
+            onClick={submit}
+          >
+            Simpan
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** TM-D45: laporan "Saya tidak masuk" yang menunggu alasan (hanya baca; keputusan setelah dilengkapi). */
+function ReportsList({ query }: { query: ReturnType<typeof useLeaveReports> }) {
+  if (query.isPending) return <Skeleton className="h-60" />;
+  if (query.isError) {
+    return <EmptyState icon={Inbox} title="Gagal memuat" description={errorMessage(query.error)} />;
+  }
+  const rows: LeaveReport[] = query.data ?? [];
+  if (rows.length === 0)
+    return <EmptyState icon={Inbox} title="Tidak ada laporan menunggu alasan" />;
+  return (
+    <div className="bg-card overflow-x-auto rounded-xl border">
+      <table className="w-full text-sm">
+        <thead className="bg-muted/40 text-muted-foreground border-b text-xs">
+          <tr>
+            <th className="px-3 py-2 text-left font-medium">Karyawan</th>
+            <th className="px-3 py-2 text-left font-medium">Tgl mulai</th>
+            <th className="px-3 py-2 text-left font-medium">Tgl selesai</th>
+            <th className="px-3 py-2 text-right font-medium">Hari</th>
+            <th className="px-3 py-2 text-left font-medium">Draf jenis</th>
+            <th className="px-3 py-2 text-left font-medium">Dilaporkan</th>
+            <th className="px-3 py-2 text-left font-medium">Putus otomatis</th>
+            <th className="px-3 py-2 text-left font-medium">Status</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {rows.map((r) => (
+            <tr key={r.id} className="hover:bg-muted/40">
+              <td className="px-3 py-2">
+                <p className="font-medium whitespace-nowrap">{r.employee.fullName}</p>
+                <p className="text-muted-foreground font-mono text-xs">
+                  {r.employee.employeeNumber ?? "—"}
+                </p>
+              </td>
+              <td className="px-3 py-2 whitespace-nowrap">{workDateLabel(r.startDate)}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{workDateLabel(r.endDate)}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{r.days}</td>
+              <td className="px-3 py-2">{r.leaveType?.name ?? "—"}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{formatDateTime(r.reportedAt)}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{formatDate(r.dueOn)}</td>
+              <td className="px-3 py-2">
+                <LeaveStatusBadge status={r.status} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -473,7 +748,7 @@ export function LeaveBalancesPage() {
           ) : (
             <div className="bg-card overflow-x-auto rounded-xl border">
               <table className="w-full text-sm">
-                <thead className="text-muted-foreground border-b text-xs">
+                <thead className="bg-muted/40 text-muted-foreground border-b text-xs">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">Karyawan</th>
                     <th className="px-3 py-2 text-right font-medium">Sisa {year - 1}</th>
@@ -545,12 +820,6 @@ export function LeaveBalancesPage() {
 
 // ── TM-D9: hak cuti karyawan keluar ────────────────────────────────────────────
 
-const EXIT_STATUS_VARIANT: Record<LeaveExitStatus, "warning" | "success" | "muted"> = {
-  OPEN: "warning",
-  PAID: "success",
-  CANCELLED: "muted",
-};
-
 const DIVISOR_LABEL: Record<ExitSettlement["formula"], string> = {
   SIX_DAY: "pola 6 hari",
   FIVE_DAY: "pola 5 hari",
@@ -581,7 +850,7 @@ function ExitSettlementsTab({ companyId }: { companyId: string | undefined }) {
     <>
       <div className="bg-card overflow-x-auto rounded-xl border">
         <table className="w-full text-sm">
-          <thead className="text-muted-foreground border-b text-xs">
+          <thead className="bg-muted/40 text-muted-foreground border-b text-xs">
             <tr>
               <th className="px-3 py-2 text-left font-medium">Karyawan</th>
               <th className="px-3 py-2 text-left font-medium">Keluar</th>
@@ -669,9 +938,7 @@ function ExitSettlementsTab({ companyId }: { companyId: string | undefined }) {
                   </>
                 ) : null}
                 <td className="px-3 py-2">
-                  <Badge variant={EXIT_STATUS_VARIANT[r.status]}>
-                    {LEAVE_EXIT_STATUS_LABELS[r.status]}
-                  </Badge>
+                  <LeaveExitStatusBadge status={r.status} />
                   {r.status === "PAID" && (r.decidedAt || r.note) ? (
                     <p className="text-muted-foreground mt-0.5 max-w-48 text-[11px]">
                       {r.decidedAt ? formatDate(r.decidedAt) : ""}

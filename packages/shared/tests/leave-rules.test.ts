@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  annualShortfall,
   isLeaveYearExpired,
   leaveBalanceLastDay,
   leaveCompensation,
   leaveResubmitDeadline,
+  leaveShortfallMessage,
 } from "../src/index.ts";
 
 // TM-D9 (grill pemilik projek 2026-10-21): hangus 31 Desember, ajukan ulang ≤ 6 bulan, uang pengganti.
@@ -35,5 +37,38 @@ describe("uang penggantian hak cuti", () => {
     expect(leaveCompensation(8, 5_700_000, 1_500_000, "FIVE_DAY")).toBe(2_742_857);
     expect(leaveCompensation(8, 5_700_000, 1_500_000, "SIX_DAY")).toBe(2_304_000);
     expect(leaveCompensation(-2, 5_700_000, 1_500_000, "SIX_DAY")).toBe(0);
+  });
+});
+
+// TM-D50: hutang cuti baru tidak dibolehkan.
+describe("saldo cuti tidak cukup", () => {
+  test("kekurangan = pemotongan − saldo positif; hutang dihitung 0", () => {
+    expect(annualShortfall(3, 5)).toBe(0);
+    expect(annualShortfall(3, 3)).toBe(0);
+    expect(annualShortfall(3, 1)).toBe(2);
+    expect(annualShortfall(2, -2)).toBe(2);
+    expect(annualShortfall(0, -2)).toBe(0);
+  });
+
+  test("pesan cuti tahunan & kelebihan izin; saldo minus ditulis (hutang)", () => {
+    expect(
+      leaveShortfallMessage({ category: "ANNUAL", year: 2098, available: 1, required: 3 }),
+    ).toBe(
+      "Saldo cuti tahunan 2098 tidak cukup: sisa 1 hari, dibutuhkan 3 hari. Kurangi jumlah hari atau pilih jenis lain.",
+    );
+    expect(
+      leaveShortfallMessage({ category: "ANNUAL", year: 2098, available: -2, required: 1 }),
+    ).toContain("sisa -2 hari (hutang)");
+    expect(
+      leaveShortfallMessage({
+        category: "PERMIT",
+        year: 2098,
+        available: 0,
+        required: 2,
+        maxDaysPerRequest: 1,
+      }),
+    ).toBe(
+      "Izin melebihi jatah 1 hari; kelebihan 2 hari memotong cuti tahunan, tetapi sisa saldo 2098 hanya 0 hari.",
+    );
   });
 });

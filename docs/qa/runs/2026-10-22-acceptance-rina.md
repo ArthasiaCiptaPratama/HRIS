@@ -66,7 +66,8 @@ Rekap bulanan HR:
 1. **Data sisa test integrasi tampil di layar HR (P2, data uji):**
    - Penyebab: `attendance.test.ts` dan `mobile-punch.test.ts` tidak menghapus `overtime_requests` maupun approval punch/lembur milik karyawan uji (approval hanya dihapus per id hari).
    - Akibat: 15 usulan lembur dan 229 approval yatim muncul sebagai baris "—" di Rekap Lembur HR.
-   - Penanganan: `db:seed:acceptance` sekarang membersihkan baris yatim. **Perbaikan cleanup di kedua test belum dilakukan**; `mobile-punch.test.ts` milik develop.
+   - Penanganan awal: `db:seed:acceptance` sempat menghapus baris yatim se-DB. **Sejak 3 Des 2026 seed tidak lagi membersihkan baris yatim**: seed hanya menghapus data karyawan & akun skenarionya sendiri (lihat lingkup reset di rencana uji).
+   - Akibatnya baris "—" sisa test tetap tampil di Rekap Lembur HR. **Tindak lanjut (belum dilakukan):** perbaiki cleanup di `attendance.test.ts` dan `mobile-punch.test.ts` (milik develop) supaya test menghapus usulan lembur & approval karyawan ujinya sendiri.
 2. **Lembur rutin hanya terhitung setelah hari absen disetujui (perilaku, bukan bug).** Rekap menampilkan "Lembur rutin (hari disetujui) 0 menit" sampai absen harian Joko disetujui Atasan & HR. Sekuens acceptance sudah memuat langkah ini (3.5, 4.3).
 3. **JT: menit lebih kecil ikut dibulatkan ke atas (P2, aturan TM-D6, perlu keputusan pemilik projek):**
    - Contoh: datang 06.55 dan pulang 15.02 → 60 mnt lembur rutin + 7 mnt → dibulatkan ke 90 → usulan tambahan **30 menit** setiap hari.

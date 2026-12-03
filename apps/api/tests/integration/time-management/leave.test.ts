@@ -820,6 +820,10 @@ describe("TM-D9 aturan cuti tahunan baru", () => {
         labels: ["NO_ATTENDANCE"],
       },
     });
+    // TM-D50: saldo emp.b 2098 = 0 (lihat pelunasan) → beri 1 hari supaya pengajuan tidak ditolak.
+    await prisma.leaveLedger.create({
+      data: { employeeId: emp.b, companyId, year: 2098, kind: "ADJUST", days: 1, note: "uji" },
+    });
     const created = await data<{ id: string }>(
       await call("POST", "/leave-requests", h.b, {
         leaveTypeId: types.CUTI_TAHUNAN,

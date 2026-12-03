@@ -26,6 +26,7 @@ import { assertOwnedPath, type StorageAdmin } from "../../core/storage.ts";
 import type { Prisma } from "../../generated/prisma/client.ts";
 import {
   type ApprovalView,
+  afterCommitQueue,
   cancelApprovalRequest,
   createApprovalRequest,
   getApprovalViews,
@@ -43,6 +44,7 @@ import {
   toIso,
 } from "./calendar.service.ts";
 import * as directory from "./directory.ts";
+import { leaveReportHooks } from "./leave-report-hooks.ts";
 import { isoAddDays } from "./roster-engine.ts";
 import { dateLabel, notifyEmployees } from "./time-notify.service.ts";
 
@@ -286,6 +288,10 @@ async function alphaCandidates(actor: Actor, companyId: string, month: string) {
   const people = new Map(employees.map((e) => [e.id, e]));
   const { from, to } = monthRange(month);
   const all = await cells([...people.keys()], from, to);
+  // TM-D38/D41: hari lapor cepat diputus otomatis lebih awal saat tutup (menjadi cuti), bukan Alpha.
+  const reported =
+    (await leaveReportHooks()?.excludedDates({ employeeIds: [...people.keys()], from, to })) ??
+    new Set<string>();
   return all
     .filter(
       (c) =>
@@ -294,6 +300,7 @@ async function alphaCandidates(actor: Actor, companyId: string, month: string) {
         c.status === "PENDING" ||
         c.status === "REJECTED",
     )
+    .filter((c) => !reported.has(`${c.employeeId}|${c.date}`))
     .map((c) => ({ ...c, employee: people.get(c.employeeId) as directory.DirectoryEmployee }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -313,6 +320,9 @@ export async function previewClose(ctx: RequestContext, input: PeriodCloseInput)
   });
   const candidates = await alphaCandidates(ctx.actor, input.companyId, input.month);
   const by = (fn: (c: (typeof candidates)[number]) => boolean) => candidates.filter(fn).length;
+  const { from, to } = monthRange(input.month);
+  const reports = (await leaveReportHooks()?.previewBeforeClose(input.companyId, from, to)) ?? [];
+  const reportPeople = await directory.employeesByIds(reports.map((r) => r.employeeId));
   return {
     status: period?.status ?? "OPEN",
     alpha: candidates.length,
@@ -330,6 +340,25 @@ export async function previewClose(ctx: RequestContext, input: PeriodCloseInput)
       date: c.date,
       status: c.status,
     })),
+    // TM-D41: laporan "Saya tidak masuk" yang diputus otomatis lebih awal saat periode ditutup.
+    quickReports: {
+      reports: reports.length,
+      days: reports.reduce((total, r) => total + r.dates.length, 0),
+      sample: reports.slice(0, 200).map((r) => {
+        const person = reportPeople.get(r.employeeId);
+        return {
+          reportId: r.reportId,
+          employee: {
+            id: r.employeeId,
+            fullName: person?.fullName ?? "—",
+            employeeNumber: person?.employeeNumber ?? null,
+          },
+          dates: r.dates,
+          typeName: r.typeName,
+          source: r.source,
+        };
+      }),
+    },
   };
 }
 
@@ -346,8 +375,20 @@ export async function closePeriod(ctx: RequestContext, input: PeriodCloseInput, 
     );
   }
   const candidates = await alphaCandidates(ctx.actor, input.companyId, input.month);
+  const { from, to } = monthRange(input.month);
+  const queue = afterCommitQueue();
+  let quickReports = 0;
   await db().$transaction(
     async (tx) => {
+      // TM-D41: hasil otomatis hari ke-7 lapor cepat diterapkan lebih awal (sebelum hari menjadi Alpha).
+      quickReports =
+        (await leaveReportHooks()?.applyBeforeClose(tx, {
+          companyId: input.companyId,
+          from,
+          to,
+          now,
+          afterCommit: queue.afterCommit,
+        })) ?? 0;
       for (const c of candidates) {
         const workDate = toDate(c.date);
         const day = await tx.attendanceDay.findUnique({
@@ -394,7 +435,12 @@ export async function closePeriod(ctx: RequestContext, input: PeriodCloseInput, 
     },
     { timeout: 120_000 },
   );
-  await audit(ctx, "attendance.period.close", null, { ...input, alpha: candidates.length });
+  await queue.run();
+  await audit(ctx, "attendance.period.close", null, {
+    ...input,
+    alpha: candidates.length,
+    ...(quickReports > 0 ? { quickReports } : {}),
+  });
   return { month: input.month, alpha: candidates.length };
 }
 

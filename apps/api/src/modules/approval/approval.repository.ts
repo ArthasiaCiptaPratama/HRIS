@@ -21,8 +21,10 @@ export async function countPendingByRequester(tx: ApprovalTx, employeeIds: strin
 }
 
 // Audit PM T4: langkah MANAGER yang masih menunggu (permintaan PENDING) — dipindah saat atasan berubah.
+// TM-D54: rantai berjenjang tidak pernah dialihkan/dilepas (approver snapshot per langkah).
 const pendingManagerStep = {
   status: "PENDING",
+  mode: { not: "TIERED" },
   steps: { some: { kind: "MANAGER", decision: "PENDING" } },
 } satisfies Prisma.ApprovalRequestWhereInput;
 
@@ -54,7 +56,9 @@ export async function clearPendingManager(tx: ApprovalTx, managerEmployeeId: str
   return count;
 }
 
-const withSteps = { steps: { orderBy: { kind: "asc" } } } satisfies Prisma.ApprovalRequestInclude;
+const withSteps = {
+  steps: { orderBy: [{ kind: "asc" }, { level: "asc" }] },
+} satisfies Prisma.ApprovalRequestInclude;
 export type ApprovalRow = Prisma.ApprovalRequestGetPayload<{ include: typeof withSteps }>;
 
 // Timeout eksplisit: handler keputusan (mis. ROSTER_EDIT) membangkitkan ulang roster seluruh crew di
@@ -63,13 +67,29 @@ export async function withTransaction<T>(run: (tx: ApprovalTx) => Promise<T>): P
   return getPrisma().$transaction(run, { timeout: 30_000 });
 }
 
+/** Langkah baru: level 0 & tanpa approver = jalur lama; level 1–3 + approver = tingkat TIERED. */
+export interface StepSeed {
+  kind: "MANAGER" | "HR";
+  level?: number;
+  approverEmployeeId?: string | null;
+}
+
 export async function createRequest(
   tx: ApprovalTx,
   data: Omit<Prisma.ApprovalRequestUncheckedCreateInput, "steps">,
-  stepKinds: ("MANAGER" | "HR")[],
+  steps: StepSeed[],
 ) {
   return tx.approvalRequest.create({
-    data: { ...data, steps: { create: stepKinds.map((kind) => ({ kind })) } },
+    data: {
+      ...data,
+      steps: {
+        create: steps.map((step) => ({
+          kind: step.kind,
+          level: step.level ?? 0,
+          approverEmployeeId: step.approverEmployeeId ?? null,
+        })),
+      },
+    },
     include: withSteps,
   });
 }
@@ -155,4 +175,64 @@ export async function pendingRequestsForSubjects(
     select: { id: true, subjectId: true },
     orderBy: { id: "asc" },
   });
+}
+
+// TM-D48: approver rantai (langkah MANAGER mode TIERED), keputusan & status apa pun — untuk visibilitas.
+const chainStepOf = (employeeId: string) =>
+  ({
+    mode: "TIERED",
+    steps: { some: { kind: "MANAGER", approverEmployeeId: employeeId } },
+  }) satisfies Prisma.ApprovalRequestWhereInput;
+
+export async function countChainRequests(
+  subjectType: ApprovalSubjectType,
+  subjectId: string,
+  employeeId: string,
+) {
+  return getPrisma().approvalRequest.count({
+    where: { subjectType, subjectId, ...chainStepOf(employeeId) },
+  });
+}
+
+export async function chainRequestSubjects(
+  subjectType: ApprovalSubjectType,
+  subjectIds: string[],
+  employeeId: string,
+) {
+  if (subjectIds.length === 0) return [];
+  const rows = await getPrisma().approvalRequest.findMany({
+    where: { subjectType, subjectId: { in: subjectIds }, ...chainStepOf(employeeId) },
+    select: { subjectId: true },
+  });
+  return rows.map((row) => row.subjectId);
+}
+
+/** TM-D48: semua subjek (satu jenis) yang approver rantainya mencakup karyawan ini. */
+export async function chainSubjectsOf(subjectType: ApprovalSubjectType, employeeId: string) {
+  const rows = await getPrisma().approvalRequest.findMany({
+    where: { subjectType, ...chainStepOf(employeeId) },
+    select: { subjectId: true },
+  });
+  return rows.map((row) => row.subjectId);
+}
+
+/** TM-D43: akun yang memutus langkah REJECTED (null = belum ditolak / ditolak tanpa akun). */
+export async function rejecterOf(subjectType: ApprovalSubjectType, subjectId: string) {
+  const row = await getPrisma().approvalRequest.findUnique({
+    where: { subjectType_subjectId: { subjectType, subjectId } },
+    select: {
+      status: true,
+      steps: {
+        where: { decision: "REJECTED" },
+        select: { decidedByAccountId: true, decidedAt: true },
+        orderBy: { decidedAt: "asc" },
+        take: 1,
+      },
+    },
+  });
+  if (row?.status !== "REJECTED") return null;
+  const step = row.steps[0];
+  return step?.decidedByAccountId && step.decidedAt
+    ? { accountId: step.decidedByAccountId, decidedAt: step.decidedAt }
+    : null;
 }

@@ -113,3 +113,18 @@ export async function countOtherHolders(tx: EmployeeTx, postId: string, exceptId
     },
   });
 }
+
+/** TM-D51: tautan atasan (`managerId`, sudah termasuk override manual) untuk rantai approval. */
+export function findManagerLinks(ids: string[], tx?: EmployeeTx) {
+  return (tx ?? getPrisma()).employee.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, managerId: true },
+  });
+}
+
+export function findRequesterLink(id: string, tx?: EmployeeTx) {
+  return (tx ?? getPrisma()).employee.findUnique({
+    where: { id },
+    select: { id: true, positionId: true, managerId: true },
+  });
+}
