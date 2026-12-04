@@ -6,6 +6,7 @@ import {
   detectSheet,
   type ImportFieldKey,
   normalizeImportRow,
+  profileKeys,
   suggestMapping,
 } from "../src/import/index.ts";
 import {
@@ -26,6 +27,8 @@ function dummy(header: string, row: number): string {
   if (/no\.? hp/.test(h)) return "081200000301";
   if (/^(foto|ktp|npwp 2|kartu keluarga|ijazah|buku rekening|sertifikasi|sim [ac])/.test(h))
     return `https://drive.google.test/${row}`;
+  // Isi asli: "Sudah Memiliki Anak?" dijawab Sudah/Belum, penyaring lain Ya/Tidak.
+  if (/^sudah memiliki anak\?$/.test(h)) return row % 2 ? "Sudah" : "Belum";
   if (/\?$/.test(header)) return row % 2 ? "Ya" : "Tidak";
   return `Isi dummy ${row}`;
 }
@@ -230,5 +233,66 @@ describe("IMP-D7 Form ACP", () => {
     expect(result.row.personal.emergencyContact2Address).toBeUndefined();
     expect(result.row.emergencyContactRelationship).toBeUndefined();
     expect(result.row.personal.emergencyContact2Relationship).toBeUndefined();
+  });
+
+  test("profil lama Form Kandidat (24 Nov) tidak mematikan kolom pasangan yang kini dikenali", () => {
+    const { detected, suggestions } = fixture(FORM_ACP_KANDIDAT_HEADERS);
+    const keys = profileKeys(detected.headers);
+    const keyOf = (starts: string) => {
+      const i = detected.headers.findIndex((h) => h.startsWith(starts));
+      if (i < 0) throw new Error(starts);
+      return { i, key: keys[i] as string };
+    };
+    // Kunci & nilai persis profil staging (hanya judul kolom, tanpa data).
+    const pekerjaan = keyOf("Pekerjaan");
+    const alamatKerja = keyOf("Alamat Kerja");
+    const tempat2 = keyOf("Tempat Lahir 2");
+    const tanggal2 = keyOf("Tanggal Lahir 2");
+    const anak = keyOf("Sudah Memiliki Anak?");
+    const suku = keyOf("Suku");
+    const saved: Record<string, ImportFieldKey | null> = {
+      [pekerjaan.key]: null,
+      [alamatKerja.key]: null,
+      [tempat2.key]: null,
+      [tanggal2.key]: null,
+      [anak.key]: null,
+      // "Diabaikan" manual pada kolom yang tidak dikenali kelompok Form tetap dihormati.
+      [suku.key]: null,
+    };
+    const { mapping, profileColumns } = applySavedMappingWithProfile(
+      detected.headers,
+      saved,
+      suggestions.map((s) => s.field),
+      suggestions,
+    );
+    expect(mapping[pekerjaan.i]).toBe("spouseOccupation");
+    expect(mapping[alamatKerja.i]).toBe("spouseWorkAddress");
+    expect(mapping[tempat2.i]).toBe("spouseBirthPlace");
+    expect(mapping[tanggal2.i]).toBe("spouseBirthDate");
+    expect(mapping[anak.i]).toBeNull();
+    expect(suggestions[anak.i]?.formMeta).toBe(true);
+    expect(mapping[suku.i]).toBeNull();
+    expect(profileColumns.has(suku.i)).toBe(true);
+    expect(profileColumns.has(pekerjaan.i)).toBe(false);
+  });
+
+  test("penyaring dua pilihan Sudah/Belum dikenali hanya pada ekspor Form", () => {
+    const form = detectSheet([
+      ["Timestamp", "NIP", "Nama Lengkap", "Sudah Memiliki Anak?"],
+      ["2026-12-01 08:00:00", "ACP-1", "Dummy Satu", "Sudah"],
+      ["2026-12-01 09:00:00", "ACP-2", "Dummy Dua", "Belum"],
+    ]);
+    const plain = detectSheet([
+      ["NIP", "Nama Lengkap", "Sudah Memiliki Anak?"],
+      ["ACP-1", "Dummy Satu", "Sudah"],
+      ["ACP-2", "Dummy Dua", "Belum"],
+    ]);
+    if (!form || !plain) throw new Error("tidak terdeteksi");
+    expect(suggestMapping(form).find((s) => s.header === "Sudah Memiliki Anak?")?.formMeta).toBe(
+      true,
+    );
+    expect(
+      suggestMapping(plain).find((s) => s.header === "Sudah Memiliki Anak?")?.formMeta,
+    ).toBeFalsy();
   });
 });
