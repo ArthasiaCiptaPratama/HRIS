@@ -1,4 +1,4 @@
-import { MONTHS } from "@/components/ui/calendar";
+import { MONTHS } from "@/lib/calendar-dates";
 
 // Nominal API = string desimal "1234567.89". Format tanpa melewati `number` (PROMPT §4) supaya
 // tepat sampai batas Decimal(15,2); tampil seperti uang lain di app (PROMPT §7): "Rp 1.234.567".

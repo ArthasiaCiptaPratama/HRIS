@@ -1,5 +1,7 @@
 # Codemap — `payroll`
 
+**2026-12-04 — Peringatan panjang rekening di pratinjau slip:** `PAYSLIP_IMPORT_ISSUE_CODES` menambah `ACCOUNT_LENGTH`; `payroll.service.ts` memakai helper shared `payslipAccountLengthWarning` hanya saat rekening sistem ada dan tidak ada peringatan rekening lain. `import-preview.tsx` memasukkan kode sebagai masalah profil.
+
 > Detail modul `payroll`, dipindah utuh dari `CODEMAP.md` §2/§3/§6 pada 2026-10-13. Struktur standar modul: [CODEMAP §4](../CODEMAP.md#4-struktur-standar-modul-appsapisrcmodulesmodul) · peta modul: [CODEMAP §5](../CODEMAP.md#5-peta-modul). Fitur pemakai: [payroll](../features/payroll/README.md).
 
 ## Tabel & rincian

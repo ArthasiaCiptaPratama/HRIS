@@ -31,6 +31,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { AccountLengthHint } from "@/components/account-length-hint";
 import { BrandLogo } from "@/components/brand-logo";
 import { FormSelect } from "@/components/form-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -853,6 +854,7 @@ function BankStep({
             disabled={locked}
             onChange={(e) => setV({ ...v, accountNumber: e.target.value })}
           />
+          <AccountLengthHint bankName={v.bankName} accountNumber={v.accountNumber} />
         </Field>
         <Field id="b-holder" label="Nama pemilik rekening">
           <Input
