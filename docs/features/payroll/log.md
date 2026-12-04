@@ -1,5 +1,11 @@
 # Log — Payroll
 
+### 2026-12-04 — Peringatan panjang rekening di pratinjau slip (Oatse, via Codex luna-high)
+- **Dikerjakan:** shared menambah `ACCOUNT_LENGTH` dan helper tanpa nomor rekening; API mengecek rekening sistem bila tak ada warning rekening lain; UI mengelompokkan kode sebagai perbaikan profil.
+- **Keputusan:** panjang rekening tetap peringatan dan hanya bank dikenal yang dicek.
+- **Verifikasi (tree utama):** helper shared diuji (BRI 14 digit, warning lain, bank tak dikenal); test integrasi `payroll/payslips.test.ts` ditambah kasus BRI 14 digit → `ACCOUNT_LENGTH` (15 test ✔, DB lokal); typecheck/biome/boundaries ✔; web payroll ✔.
+- **Berikutnya:** RELEASE #133 kandidat gel. 49.
+
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```

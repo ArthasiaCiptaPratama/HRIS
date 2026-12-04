@@ -1,6 +1,7 @@
 // D-042: satu baris mentah (field → nilai sel) → baris bertipe + masalah per field (TANPA nilai).
 // Dijalankan di web (pratinjau) dan di api (validasi ulang, sumber kebenaran).
 
+import { ACCOUNT_LENGTH_UNUSUAL_MESSAGE, accountLengthWarning } from "../bank-account.ts";
 import type { EducationLevel, EmploymentCategory, Gender, PtkpStatus } from "../employee.ts";
 import { DRIVING_LICENSE_TYPES, type DrivingLicenseType } from "../personal-fields.ts";
 import {
@@ -196,6 +197,9 @@ const WARNING_CODES = new Set([
   "INVALID_DRIVE_LINK",
   "TOO_MANY_FILES",
   "HOMEBASE_DATE_IGNORED",
+  "READ_AS_NUMBER",
+  "READ_AS_NUMBER_16",
+  "ACCOUNT_LENGTH_UNUSUAL",
 ]);
 
 /**
@@ -212,6 +216,8 @@ export function normalizeImportRow(raw: RawImportRow): {
   issues: ImportRowIssue[];
 } {
   const issues: ImportRowIssue[] = [];
+  const warn = (field: ImportFieldKey, code: string) =>
+    issues.push({ field, code, severity: "WARNING" });
   const take = <T>(field: ImportFieldKey, result: Normalized<T>): T | undefined => {
     if (result === undefined) return undefined;
     if ("issue" in result) {
@@ -303,6 +309,10 @@ export function normalizeImportRow(raw: RawImportRow): {
   if (offering) row.contract.offeringNumber = offering;
 
   const p = row.personal;
+  const numericWarning = (field: ImportFieldKey, value: unknown, sixteenDigits = false) => {
+    if (typeof value === "number")
+      warn(field, sixteenDigits ? "READ_AS_NUMBER_16" : "READ_AS_NUMBER");
+  };
   const setP = <K extends keyof NormalizedImportRow["personal"]>(
     key: K,
     value: NormalizedImportRow["personal"][K] | undefined,
@@ -316,6 +326,11 @@ export function normalizeImportRow(raw: RawImportRow): {
   setP("maritalStatus", take("maritalStatus", parseMaritalStatus(raw.maritalStatus)));
   if (!p.maritalStatus && p.ptkpStatus) p.maritalStatus = maritalFromPtkp(p.ptkpStatus);
   setP("religion", take("religion", parseReligion(raw.religion)));
+  numericWarning("ktpNumber", raw.ktpNumber, true);
+  numericWarning("npwpNumber", raw.npwpNumber, true);
+  numericWarning("kkNumber", raw.kkNumber, true);
+  numericWarning("bpjsEmploymentNumber", raw.bpjsEmploymentNumber);
+  numericWarning("bpjsHealthNumber", raw.bpjsHealthNumber);
   // D-063: NIK KTP tidak valid tidak menggagalkan baris — NIK tidak disimpan + peringatan.
   const ktp = parseNik16(raw.ktpNumber);
   if (ktp && "issue" in ktp)
@@ -349,8 +364,11 @@ export function normalizeImportRow(raw: RawImportRow): {
 
   const bankName = take("bankName", parseBankName(raw.bankName));
   if (bankName) row.bank.bankName = bankName;
+  numericWarning("bankAccountNumber", raw.bankAccountNumber);
   const account = take("bankAccountNumber", parseAccountNumber(raw.bankAccountNumber));
   if (account) row.bank.accountNumber = account;
+  const lengthWarning = accountLengthWarning(bankName, row.bank.accountNumber);
+  if (lengthWarning) warn("bankAccountNumber", "ACCOUNT_LENGTH_UNUSUAL");
   const holder = take("bankAccountHolder", parseText(raw.bankAccountHolder, 150));
   if (holder) row.bank.accountHolder = holder;
   if (row.bank.accountNumber && !row.bank.bankName) {
@@ -361,8 +379,6 @@ export function normalizeImportRow(raw: RawImportRow): {
   if (education) row.education = education;
 
   // ── D-059: bagian berulang Formulir Data Karyawan ──────────────────────────────────────────
-  const warn = (field: ImportFieldKey, code: string) =>
-    issues.push({ field, code, severity: "WARNING" });
   const text = (key: ImportFieldKey, max: number) => take(key, parseOptionalText(raw[key], max));
   const age = (key: ImportFieldKey) => {
     const t = cleanText(raw[key]);
@@ -598,6 +614,11 @@ export const IMPORT_ISSUE_MESSAGES: Record<string, string> = {
     "NIP hanya boleh berisi huruf, angka, titik (.), garis miring (/), dan tanda hubung (-)",
   INVALID_ACCOUNT_NUMBER: "No. rekening harus 6–20 angka",
   BANK_NAME_REQUIRED: "Nama bank wajib bila nomor rekening diisi",
+  READ_AS_NUMBER:
+    "Terbaca sebagai angka di Excel; angka 0 di depan mungkin hilang. Ubah kolom ke Teks lalu unggah ulang.",
+  READ_AS_NUMBER_16:
+    "Terbaca sebagai angka di Excel; Excel hanya menyimpan 15 digit, jadi digit terakhir mungkin sudah berubah. Ubah kolom ke Teks, ketik ulang nomornya, lalu unggah ulang.",
+  ACCOUNT_LENGTH_UNUSUAL: ACCOUNT_LENGTH_UNUSUAL_MESSAGE,
   TOO_LONG: "Isinya terlalu panjang; persingkat",
   EXIT_DATE_REQUIRED: "Tanggal keluar wajib untuk karyawan resign",
   DUPLICATE_IN_FILE: "NIP yang sama dipakai lebih dari satu baris di file",

@@ -224,6 +224,26 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
     expect(supabaseMock.storageUpload).toHaveBeenCalled();
   });
 
+  it("hint panjang rekening mengikuti bank dan jumlah digit", async () => {
+    mockFetch(me("EMPLOYEE", false, "e1"));
+    renderAt("/ess");
+    await screen.findByText("••••2233", {}, { timeout: 15_000 });
+    const bank = screen
+      .getByRole("heading", { name: /Rekening bank/ })
+      .closest("section") as HTMLElement;
+    await userEvent.click(within(bank).getByRole("button", { name: /Ajukan perubahan/ }));
+    const dialog = await screen.findByRole("dialog", { name: /rekening bank/i });
+    const account = within(dialog).getByLabelText("Nomor rekening");
+    await userEvent.type(account, "12345678901234");
+    expect(
+      await within(dialog).findByText(/No\. rekening BRI biasanya 15 angka; tertulis 14 angka/),
+    ).toBeInTheDocument();
+    await userEvent.type(account, "5");
+    expect(
+      within(dialog).queryByText(/No\. rekening BRI biasanya 15 angka/),
+    ).not.toBeInTheDocument();
+  });
+
   it("riwayat pengajuan: batalkan yang menunggu", async () => {
     const calls = mockFetch(me("EMPLOYEE", false, "e1"));
     // Portal (ESS-D17): riwayat ubah data ada di Pengajuan › Ubah data; web /ess tetap tab.

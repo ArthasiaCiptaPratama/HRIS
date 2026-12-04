@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   buildRawRows,
   type GridCell,
@@ -64,6 +66,47 @@ const xmlOf = (bytes: Uint8Array) => {
 };
 
 describe("template import HRIS", () => {
+  it("template publik memformat kolom dan contoh rekening sebagai Teks", async () => {
+    const bytes = readFileSync(
+      path.join(process.cwd(), "public/template/Template-import-karyawan.xlsx"),
+    );
+    const files = unzipSync(bytes);
+    const sheet = strFromU8(files["xl/worksheets/sheet1.xml"] as Uint8Array);
+    const styles = strFromU8(files["xl/styles.xml"] as Uint8Array);
+    const document = new DOMParser().parseFromString(sheet, "application/xml");
+    expect(styles).toContain('<xf numFmtId="49" applyNumberFormat="1"/>');
+    expect(sheet).toContain('<col min="37" max="37" width="16" style="3"');
+    expect(sheet).toMatch(/<c r="AK\d+" t="inlineStr" s="3">/);
+    expect(sheet).toContain("Kolom nomor (KTP, KK, NPWP, BPJS, HP, rekening) berformat Teks");
+    const headerCells = [...(document.querySelector('row[r="5"]')?.querySelectorAll("c") ?? [])];
+    const headerColumn = (name: string) =>
+      headerCells
+        .find((cell) => cell.textContent?.trim() === name)
+        ?.getAttribute("r")
+        ?.replace(/\d+$/, "");
+    const ktpAddressColumn = headerColumn("ALAMAT KTP");
+    const domicileColumn = headerColumn("ALAMAT DOMISILI");
+    expect(ktpAddressColumn).toBeDefined();
+    expect(domicileColumn).toBeDefined();
+    const domicileFormula = [...document.querySelectorAll("c")].find((cell) => {
+      const ref = cell.getAttribute("r") ?? "";
+      const row = Number(ref.replace(/^[A-Z]+/, ""));
+      return ref.startsWith(domicileColumn ?? "") && row >= 6 && cell.querySelector("f");
+    });
+    const rowNumber = domicileFormula?.getAttribute("r")?.replace(/^[A-Z]+/, "");
+    expect(domicileFormula?.querySelector("f")?.textContent).toBe(
+      `${ktpAddressColumn}${rowNumber}`,
+    );
+    const workbook = await readXlsxFile(Buffer.from(bytes));
+    const selected = pickSheet(
+      workbook.map((item) => ({
+        name: item.sheet,
+        grid: item.data.map((row) => row.map((cell) => (cell ?? null) as GridCell)),
+      })),
+    );
+    expect(selected?.detected.headerRowIndex).toBe(4);
+    expect(selected?.detected.headers[0]).toBe("Keterangan");
+  });
   it("menghasilkan bytes yang sama tanpa mengubah data pemanggil", () => {
     const snapshot = structuredClone(input);
     vi.useFakeTimers();

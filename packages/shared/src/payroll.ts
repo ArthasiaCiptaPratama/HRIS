@@ -297,6 +297,7 @@ export const PAYSLIP_IMPORT_ISSUE_CODES = [
   "ACCOUNT_LEADING_ZERO",
   "ACCOUNT_DIFFERENT",
   "ACCOUNT_MISSING",
+  "ACCOUNT_LENGTH",
 ] as const;
 export type PayslipImportIssueCode = (typeof PAYSLIP_IMPORT_ISSUE_CODES)[number];
 /** Nomor rekening sama bila angka 0 di depan diabaikan (mis. hilang saat data HRIS diimpor sebagai angka). */
