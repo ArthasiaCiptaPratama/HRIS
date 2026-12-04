@@ -4,6 +4,19 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
 
+### 2026-12-04 — Kalender tidak ikut termuat di Beranda portal; flake web lanjutan (Oatse)
+- **Dikerjakan:** lanjutan serah-terima yang sama (§Lanjutan, persetujuan supervisor-3a). Uji 8 berkas dengan CPU
+  dibatasi (`taskset -c 0,1`, `--maxWorkers=4`) → 9/9 run gagal: discipline:207 & assets (EMPLOYEE dialihkan ke
+  `/absen`, "Memuat halaman…" > 15 dtk), payroll/flow:227, dan `beforeAll` data-changes (d36a975) habis 10 dtk.
+  Akar: `payroll/format.ts` (dipakai Beranda portal) mengambil `MONTHS` dari `components/ui/calendar.tsx` → seluruh
+  react-day-picker + barrel `react-day-picker/locale` (±200 locale) ikut termuat (muat dingin ±4,8 dtk tanpa beban).
+  Helper tanggal pindah ke `lib/calendar-dates.ts`; kalender memakai `react-day-picker/locale/id`; test data-changes &
+  payroll/flow memuat chunk lazy lewat top-level await (fase impor, tanpa batas waktu) menggantikan `beforeAll`.
+- **Keputusan:** tidak ada baru.
+- **Verifikasi:** muat dingin Beranda portal ±4,8 → ±0,9 dtk, halaman Slip ±7,7 → ±2,3 dtk; 8 berkas CPU dibatasi
+  sesudah fix 1/20 run gagal (assets "Master Data › Aset & APD" di run 1 — halaman lazy lain ditunggu 1 dtk, di luar cakupan; tiga target 0/20); beban standar `--maxWorkers=4` 0/20; `tsc` web + `biome ci` ✔.
+- **Berikutnya:** RELEASE #132 ikut gelombang berikut.
+
 ### 2026-12-04 — Flake test /ess data-changes ditutup (Oatse)
 - **Dikerjakan:** serah-terima supervisor-3a (`.handoff/2026-12-04-1000-…-flake-ess-data-changes.md`). Akar masalah:
   sejak 88142bb `DataChangeDialog` lazy, klik "Ajukan perubahan" pertama memuat chunk dialog (FormScreen, DatePicker,

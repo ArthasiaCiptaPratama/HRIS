@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
 import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
@@ -153,11 +153,10 @@ function mockFetch(role: unknown) {
   return calls;
 }
 
-// Dialog ubah data di /ess dimuat lazy. Modulnya dimuat di sini dulu supaya klik "Ajukan perubahan" tidak
-// bergantung pada lama muat chunk saat mesin sibuk (flake CI 47059666938: findByRole dialog habis 1 dtk).
-beforeAll(async () => {
-  await import("@/features/data-changes/components/change-dialog");
-});
+// Dialog ubah data di /ess dimuat lazy. Modulnya dimuat saat berkas diimpor (top-level await, tanpa batas waktu
+// hook) supaya klik "Ajukan perubahan" tidak bergantung pada lama muat chunk saat mesin sibuk (flake CI
+// 47059666938: findByRole dialog habis 1 dtk; beforeAll 10 dtk pun habis saat CPU dibatasi).
+await import("@/features/data-changes/components/change-dialog");
 
 beforeEach(() => {
   authState.session = { access_token: "t", user: { id: "u" } };
