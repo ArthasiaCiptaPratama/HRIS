@@ -354,6 +354,8 @@ async function clearActivity(employeeIds: string[], accountIds: string[]) {
   await prisma.leaveReport.deleteMany({ where: { employeeId: { in: employeeIds } } });
   await prisma.approvalRequest.deleteMany({ where: { requesterEmployeeId: { in: employeeIds } } });
   await prisma.leaveLedger.deleteMany({ where: { employeeId: { in: employeeIds } } });
+  // TM-D79: draf tanpa FK ke karyawan → dihapus eksplisit per karyawan seed.
+  await prisma.leaveRequestDraft.deleteMany({ where: { employeeId: { in: employeeIds } } });
   await prisma.leaveRequest.deleteMany({ where: { employeeId: { in: employeeIds } } }); // nudges cascade
   await prisma.attendanceDay.deleteMany({ where: { employeeId: { in: employeeIds } } }); // punches cascade
   await prisma.rosterDay.deleteMany({ where: { employeeId: { in: employeeIds } } });

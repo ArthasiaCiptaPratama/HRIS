@@ -18,6 +18,7 @@ import { disconnectPrisma, getPrisma } from "../src/core/db.ts";
 import { createSupabaseAdmin } from "../src/core/supabase-admin.ts";
 import { extendAllRosters, readTimeSettings } from "../src/modules/attendance/index.ts";
 import { provisionAccount } from "../src/modules/iam/index.ts";
+import { DEFAULT_TYPES } from "../src/modules/leave/leave.service.ts";
 import { hostOf, isRemoteUrl } from "./db-target.ts";
 
 const out = (line: string) => process.stdout.write(`${line}\n`);
@@ -75,53 +76,21 @@ async function seedCalendar(year: number) {
 }
 
 /**
- * TM-D65–D67 (lokal saja): samakan konfigurasi jenis cuti bawaan dengan aturan baru — semua jenis bawaan
- * wajib lampiran, Sakit & Izin keluar kota wajib foto lokasi, Izin keluar kota ada (jatah 0 = seluruh
- * harinya memotong cuti tahunan). Staging/produksi diatur SA lewat Master Cuti (tanpa migrasi data).
+ * TM-D65–D67, TM-D75 (lokal saja): samakan jenis cuti bawaan dengan `DEFAULT_TYPES` — semua wajib lampiran
+ * & foto lokasi, teks keterangan terbaru, Izin keluar kota ada (jatah 0 = seluruh harinya memotong cuti
+ * tahunan). Staging/produksi diatur SA lewat Master Cuti (tanpa migrasi data).
  */
 async function seedLeaveTypes() {
   const prisma = getPrisma();
-  const codes = [
-    "CUTI_TAHUNAN",
-    "SAKIT",
-    "IZIN_MENIKAH",
-    "IZIN_ANAK_MENIKAH",
-    "IZIN_KHITAN_BAPTIS",
-    "IZIN_ISTRI_LAHIR",
-    "IZIN_DUKA",
-    "IZIN_DUKA_SERUMAH",
-    "IZIN_LAIN",
-  ];
-  const docs = await prisma.leaveType.updateMany({
-    where: { code: { in: codes } },
-    data: { documentRequiredAfterDays: 0 },
-  });
-  await prisma.leaveType.updateMany({
-    where: { code: "CUTI_TAHUNAN" },
-    data: { documentLabel: "Dokumen pendukung (tiket, undangan, surat)" },
-  });
-  await prisma.leaveType.updateMany({
-    where: { code: "SAKIT" },
-    data: { requiresLocationPhoto: true },
-  });
-  await prisma.leaveType.upsert({
-    where: { code: "IZIN_KELUAR_KOTA" },
-    create: {
-      code: "IZIN_KELUAR_KOTA",
-      name: "Izin keluar kota",
-      category: "PERMIT",
-      maxDaysPerRequest: 0,
-      documentRequiredAfterDays: 0,
-      requiresLocationPhoto: true,
-      description:
-        "Bepergian ke luar kota di luar dinas. Seluruh harinya memotong saldo cuti tahunan; wajib foto lokasi.",
-      documentLabel: "Dokumen pendukung (tiket, undangan, surat)",
-      sortOrder: 30,
-    },
-    update: { maxDaysPerRequest: 0, documentRequiredAfterDays: 0, requiresLocationPhoto: true },
-  });
+  for (const { code, ...rest } of DEFAULT_TYPES) {
+    await prisma.leaveType.upsert({
+      where: { code },
+      create: { code, ...rest },
+      update: rest,
+    });
+  }
   out(
-    `  Jenis cuti (TM-D65–D67): ${docs.count} jenis bawaan wajib lampiran; Izin keluar kota siap`,
+    `  Jenis cuti (TM-D65–D67, TM-D75): ${DEFAULT_TYPES.length} jenis bawaan wajib lampiran & foto lokasi`,
   );
 }
 

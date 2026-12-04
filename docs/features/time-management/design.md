@@ -150,6 +150,15 @@ Dari HP/web: jenis, rentang tanggal, alasan, lampiran (dokumen sesuai jenis). Ap
 - **Master Cuti:** saklar "Wajib foto lokasi" per jenis; jenis jatah 0 menampilkan label "semua hari memotong cuti tahunan" (Izin keluar kota).
 - **Aturan waktu:** dikirim di dalam masa cuti tanpa foto → 422 `LOCATION_PHOTO_REQUIRED`; setelah masa lewat tetap boleh, status "Tidak ada", HR PT diberi tahu H+1.
 
+### 7.6 Pemilih jenis dua langkah, draf, Ajukan mirip ini, semua jenis wajib foto (TM-D75–D86)
+- **Semua jenis wajib foto (TM-D75/D76):** 10 jenis bawaan (termasuk Cuti tahunan) bawaan `requiresLocationPhoto = true`; aturan waktu TM-D68/D69 tidak berubah, jadi cuti jauh hari lolos tanpa foto dan hanya mendapat pengingat. Saklar server tetap bawaan mati. Staging/produksi: SA menyalakan per jenis di Master Cuti (tanpa migrasi data). Keputusan otomatis hari ke-7 tetap `locationPhotoRequired = false` (TM-D80).
+- **Pemilih dua langkah (TM-D77):** kelompok = `category` (tanpa kolom baru). HP: kartu awal "Hari ini saya tidak masuk" / "Rencanakan cuti / izin" → Langkah 1 kelompok (+ "Terakhir dipakai", maks 3) → Langkah 2 jenis (cari bila > 6; kelompok 1 jenis dilewati) → "Sebelum mulai" (lampiran, foto bila wajib & saklar menyala) → form, tombol "Kirim ke Atasan & HR". Desktop: dialog dua kolom (>= 768px). Ajukan ulang: jenis terkunci + "Ganti jenis". Tautan "Sedang sakit hari ini? Pakai Lapor cepat" untuk Sakit mulai hari ini. Dialog lapor cepat/lengkapi memakai daftar radio ringkas.
+- **Idempotency-Key (TM-D77):** web membuat UUID per dialog, dipakai ulang saat retry, diganti setelah sukses atau isi berubah (kunci sama + isi berubah = pengajuan lama dikembalikan server).
+- **Draf (TM-D79/D81/D82/D84):** tabel `leave.leave_request_drafts` (jenis, tanggal, alasan, lampiran; tanpa foto lokasi). Autosave web: antrean tunggal, debounce 2 detik, PUT mengganti seluruh isi. Maks 10 per karyawan. `expiresAt = min(sekarang + 30 hari, mulai + 7 hari)`; kedaluwarsa dianggap tidak ada, purge harian di `leave-daily`; lampiran hanya dihapus bila tak dipakai yang lain. Kirim draf memanggil `createLeaveRequest` lalu menghapus draf (tidak satu transaksi; ulangan mengembalikan pengajuan yang sama). Akses: pemilik + SA (SA tidak boleh kirim); orang lain 404.
+- **"Ajukan mirip ini" (TM-D83):** dari riwayat; jenis + alasan terisi, tanggal/lampiran/foto tidak ikut. Tanpa tabel templat.
+- **Endpoint:** `GET/POST /leave-drafts`, `PUT/DELETE /leave-drafts/{id}`, `POST /leave-drafts/{id}/submit` (operationId `listLeaveDrafts`, `createLeaveDraft`, `updateLeaveDraft`, `deleteLeaveDraft`, `submitLeaveDraft`; kabari tim mobile, TM-D57).
+- **Belum ada:** sorotan per field pada galat draf; UI untuk SA.
+
 ## 8. Tutup periode & surat pernyataan (D-071)
 
 1. HR ber-grant `payroll.period.prepare` (atau SA) membuka layar **Tutup Periode** (bulan): ringkasan hari menunggu, ditolak, tanpa absen, cuti/izin/sakit.

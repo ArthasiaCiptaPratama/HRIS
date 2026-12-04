@@ -2,6 +2,7 @@ import {
   LEAVE_LOCATION_STATUSES,
   type LeaveAdjustInput,
   type LeaveBalanceImportInput,
+  type LeaveDraftInput,
   type LeaveLocationPhotoInput,
   type LeavePreviewInput,
   type LeaveRequestInput,
@@ -9,6 +10,7 @@ import {
   type LeaveYearInput,
 } from "@hris/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import { z } from "zod";
 import { api } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
@@ -193,6 +195,7 @@ export const leaveKeys = {
   mine: ["leave", "me"] as const,
   requests: (params: object) => ["leave", "requests", params] as const,
   request: (id: string) => ["leave", "request", id] as const,
+  drafts: ["leave", "drafts"] as const,
   balances: (companyId: string, year: number, q: string) =>
     ["leave", "balances", companyId, year, q] as const,
   ledger: (employeeId: string, year: number) => ["leave", "ledger", employeeId, year] as const,
@@ -330,6 +333,31 @@ export async function uploadedFix(photo: CapturedLocationPhoto): Promise<LeaveLo
   return { ...photo.fix, photoPath: await uploadLocationPhoto(photo.blob) };
 }
 
+/** Kunci idempotensi (cocok ^[A-Za-z0-9_-]{8,64}$); UUID bila tersedia. */
+export function newIdempotencyKey(): string {
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`
+  );
+}
+
+/**
+ * Satu kunci per percobaan kirim: sama saat retry, baru saat `signature` (isi form) berubah atau
+ * setelah `renew()` (kirim sukses) — server tidak membandingkan isi, jadi kunci lama + isi baru salah.
+ */
+export function useIdempotencyKey(signature: string) {
+  const state = useRef({ signature, key: newIdempotencyKey() });
+  if (state.current.signature !== signature) {
+    state.current = { signature, key: newIdempotencyKey() };
+  }
+  return {
+    key: () => state.current.key,
+    renew: () => {
+      state.current = { signature, key: newIdempotencyKey() };
+    },
+  };
+}
+
 /** Pengajuan cuti; `resubmitOfId` (TM-D9) = pengajuan ulang dari pengajuan DITOLAK milik sendiri. */
 export function useLeaveActions() {
   const refresh = useRefresh();
@@ -337,14 +365,17 @@ export function useLeaveActions() {
     mutationFn: async ({
       file,
       locationPhoto,
+      idempotencyKey,
       ...input
     }: Omit<LeaveRequestInput, "attachmentPath" | "locationPhoto"> & {
+      idempotencyKey?: string | undefined;
       file?: File | null;
       locationPhoto?: CapturedLocationPhoto | null | undefined;
     }) => {
       const attachmentPath = file ? await uploadAttachment(file) : undefined;
       return api("/leave-requests", {
         method: "POST",
+        ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
         body: {
           ...input,
           attachmentPath,
@@ -560,4 +591,75 @@ export function useSetLocationPhoto() {
       }),
     onSuccess: refresh,
   });
+}
+
+// TM-D79/D81/D82/D84: draf pengajuan (server). Foto lokasi TIDAK pernah ada di draf.
+
+export const leaveDraftSchema = z.object({
+  id: z.string(),
+  leaveTypeId: z.string().nullable(),
+  startDate: z.string().nullable(),
+  endDate: z.string().nullable(),
+  reason: z.string().nullable(),
+  /** Hanya path (tanpa URL pratinjau). */
+  attachmentPath: z.string().nullable(),
+  resubmitOfId: z.string().nullable(),
+  expiresAt: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type LeaveDraft = z.infer<typeof leaveDraftSchema>;
+
+export function useLeaveDrafts() {
+  return useQuery({
+    queryKey: leaveKeys.drafts,
+    queryFn: ({ signal }) =>
+      api("/leave-drafts", { schema: many(leaveDraftSchema), signal }).then((r) => r.data),
+    retry: false,
+  });
+}
+
+/** PUT mengganti SELURUH isi draf: selalu kirim semua field. */
+export function useLeaveDraftActions() {
+  const queryClient = useQueryClient();
+  const refresh = useRefresh();
+  const drafts = () => void queryClient.invalidateQueries({ queryKey: leaveKeys.drafts });
+  const create = useMutation({
+    mutationFn: (body: LeaveDraftInput) =>
+      api("/leave-drafts", { method: "POST", body, schema: one(leaveDraftSchema) }).then(
+        (r) => r.data,
+      ),
+    onSuccess: drafts,
+  });
+  const update = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: LeaveDraftInput }) =>
+      api(`/leave-drafts/${id}`, { method: "PUT", body, schema: one(leaveDraftSchema) }).then(
+        (r) => r.data,
+      ),
+    onSuccess: drafts,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      api(`/leave-drafts/${id}`, { method: "DELETE", schema: one(z.object({ id: z.string() })) }),
+    onSuccess: drafts,
+  });
+  const submit = useMutation({
+    mutationFn: async ({
+      id,
+      locationPhoto,
+      idempotencyKey,
+    }: {
+      id: string;
+      locationPhoto?: CapturedLocationPhoto | null | undefined;
+      idempotencyKey?: string | undefined;
+    }) =>
+      api(`/leave-drafts/${id}/submit`, {
+        method: "POST",
+        ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
+        body: locationPhoto ? { locationPhoto: await uploadedFix(locationPhoto) } : {},
+        schema: one(leaveRequestSchema),
+      }).then((r) => r.data),
+    onSuccess: refresh,
+  });
+  return { create, update, remove, submit };
 }

@@ -144,17 +144,18 @@ export async function audit(
 /**
  * Jenis bawaan: kode yang belum ada dibuat saat pertama dipakai (`createMany` skipDuplicates), jenis yang
  * sudah ada tidak diubah (SA mengatur lewat Master Cuti). TM-D65: semua jenis wajib lampiran
- * (`documentRequiredAfterDays: 0`); TM-D66: Sakit & Izin keluar kota wajib foto lokasi; TM-D67: Izin
+ * (`documentRequiredAfterDays: 0`); TM-D66/TM-D75: semua jenis bawaan wajib foto lokasi; TM-D67: Izin
  * keluar kota (jatah 0 → seluruh harinya memotong cuti tahunan) dibuat otomatis & aktif saat rilis.
  */
-const DEFAULT_TYPES = [
+export const DEFAULT_TYPES = [
   {
     code: "CUTI_TAHUNAN",
     name: "Cuti tahunan",
     category: "ANNUAL",
     documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
     description:
-      "Cuti tahunan dari saldo cuti Anda. Hari OFF jadwal dan tanggal merah tidak dihitung.",
+      "Cuti tahunan dari saldo cuti Anda. Hari OFF jadwal dan tanggal merah tidak dihitung. Wajib foto lokasi selama cuti.",
     documentLabel: "Dokumen pendukung (tiket, undangan, surat)",
     sortOrder: 0,
   },
@@ -175,7 +176,8 @@ const DEFAULT_TYPES = [
     category: "PERMIT",
     maxDaysPerRequest: 3,
     documentRequiredAfterDays: 0,
-    description: "Pernikahan karyawan sendiri.",
+    requiresLocationPhoto: true,
+    description: "Pernikahan karyawan sendiri. Wajib foto lokasi selama izin.",
     documentLabel: "Undangan pernikahan / buku nikah",
     sortOrder: 20,
   },
@@ -185,7 +187,8 @@ const DEFAULT_TYPES = [
     category: "PERMIT",
     maxDaysPerRequest: 2,
     documentRequiredAfterDays: 0,
-    description: "Menikahkan anak kandung.",
+    requiresLocationPhoto: true,
+    description: "Menikahkan anak kandung. Wajib foto lokasi selama izin.",
     documentLabel: "Undangan pernikahan anak",
     sortOrder: 21,
   },
@@ -195,7 +198,8 @@ const DEFAULT_TYPES = [
     category: "PERMIT",
     maxDaysPerRequest: 2,
     documentRequiredAfterDays: 0,
-    description: "Khitanan atau pembaptisan anak.",
+    requiresLocationPhoto: true,
+    description: "Khitanan atau pembaptisan anak. Wajib foto lokasi selama izin.",
     documentLabel: "Undangan / surat keterangan acara",
     sortOrder: 22,
   },
@@ -205,7 +209,8 @@ const DEFAULT_TYPES = [
     category: "PERMIT",
     maxDaysPerRequest: 2,
     documentRequiredAfterDays: 0,
-    description: "Istri melahirkan atau keguguran kandungan.",
+    requiresLocationPhoto: true,
+    description: "Istri melahirkan atau keguguran kandungan. Wajib foto lokasi selama izin.",
     documentLabel: "Surat keterangan kelahiran / dokter / bidan",
     sortOrder: 23,
   },
@@ -215,7 +220,9 @@ const DEFAULT_TYPES = [
     category: "PERMIT",
     maxDaysPerRequest: 2,
     documentRequiredAfterDays: 0,
-    description: "Suami/istri, orang tua/mertua, atau anak/menantu meninggal dunia.",
+    requiresLocationPhoto: true,
+    description:
+      "Suami/istri, orang tua/mertua, atau anak/menantu meninggal dunia. Wajib foto lokasi selama izin.",
     documentLabel: "Surat keterangan kematian",
     sortOrder: 24,
   },
@@ -225,7 +232,9 @@ const DEFAULT_TYPES = [
     category: "PERMIT",
     maxDaysPerRequest: 1,
     documentRequiredAfterDays: 0,
-    description: "Anggota keluarga dalam satu rumah meninggal dunia.",
+    requiresLocationPhoto: true,
+    description:
+      "Anggota keluarga dalam satu rumah meninggal dunia. Wajib foto lokasi selama izin.",
     documentLabel: "Surat keterangan kematian",
     sortOrder: 25,
   },
@@ -237,7 +246,7 @@ const DEFAULT_TYPES = [
     documentRequiredAfterDays: 0,
     requiresLocationPhoto: true,
     description:
-      "Bepergian ke luar kota di luar dinas. Seluruh harinya memotong saldo cuti tahunan; wajib foto lokasi.",
+      "Bepergian ke luar kota di luar dinas. Seluruh harinya memotong saldo cuti tahunan. Wajib foto lokasi selama izin.",
     documentLabel: "Dokumen pendukung (tiket, undangan, surat)",
     sortOrder: 30,
   },
@@ -246,7 +255,9 @@ const DEFAULT_TYPES = [
     name: "Izin lainnya",
     category: "PERMIT",
     documentRequiredAfterDays: 0,
-    description: "Keperluan lain di luar jenis di atas — jelaskan di kolom alasan.",
+    requiresLocationPhoto: true,
+    description:
+      "Keperluan lain di luar jenis di atas — jelaskan di kolom alasan. Wajib foto lokasi selama izin.",
     documentLabel: "Dokumen pendukung",
     sortOrder: 90,
   },

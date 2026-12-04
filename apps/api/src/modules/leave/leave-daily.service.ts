@@ -12,6 +12,7 @@ import {
   toDate,
   toIso,
 } from "./leave.service.ts";
+import { purgeExpiredLeaveDrafts } from "./leave-draft.service.ts";
 import { syncExitSettlements } from "./leave-exit.service.ts";
 import { type QuickReportDailyResult, runQuickReportDaily } from "./leave-report.service.ts";
 
@@ -33,6 +34,8 @@ export interface LeaveDailyResult {
   expire?: { expired: number };
   settle?: { settled: number; remainingDebt: number };
   exits: { created: number; cancelled: number };
+  /** TM-D82: draf pengajuan kedaluwarsa yang dihapus (+ file lampirannya). */
+  drafts: { purged: number };
 }
 
 export async function runLeaveDaily(now = new Date()): Promise<LeaveDailyResult> {
@@ -60,6 +63,7 @@ export async function runLeaveDaily(now = new Date()): Promise<LeaveDailyResult>
   if (monthDay >= "01-31" && !master.settledAt) result.settle = await settleDebts(year);
   result.exits = await syncExitSettlements();
   result.reports = await runQuickReportDaily(now);
+  result.drafts = await purgeExpiredLeaveDrafts({ now });
   return result as LeaveDailyResult;
 }
 

@@ -68,6 +68,12 @@ export const APP_OPERATION_IDS: Record<string, string> = {
   "GET /api/v1/leave-requests/{id}/location-photo": "getLeaveRequestLocationPhoto",
   "PUT /api/v1/leave-reports/{id}/location-photo": "setLeaveReportLocationPhoto",
   "GET /api/v1/leave-reports/{id}/location-photo": "getLeaveReportLocationPhoto",
+  // TM-D79/D81–D84: draf pengajuan cuti (pemilik + SA; orang lain 404).
+  "GET /api/v1/leave-drafts": "listLeaveDrafts",
+  "POST /api/v1/leave-drafts": "createLeaveDraft",
+  "PUT /api/v1/leave-drafts/{id}": "updateLeaveDraft",
+  "DELETE /api/v1/leave-drafts/{id}": "deleteLeaveDraft",
+  "POST /api/v1/leave-drafts/{id}/submit": "submitLeaveDraft",
   "GET /api/v1/overtime": "listOvertime",
   // TM-D17: perintah lembur (SPL) — karyawan melihat miliknya; atasan membuat/membatalkan dari app.
   "GET /api/v1/overtime-orders": "listOvertimeOrders",

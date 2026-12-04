@@ -103,10 +103,16 @@ export function useLeaveReports(params: { companyId?: string | undefined }, enab
 export function useLeaveReportActions() {
   const refresh = useRefresh();
   const create = useMutation({
-    mutationFn: (input: LeaveReportInput) =>
-      api("/leave-reports", { method: "POST", body: input, schema: one(leaveReportSchema) }).then(
-        (r) => r.data,
-      ),
+    mutationFn: ({
+      idempotencyKey,
+      ...input
+    }: LeaveReportInput & { idempotencyKey?: string | undefined }) =>
+      api("/leave-reports", {
+        method: "POST",
+        ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
+        body: input,
+        schema: one(leaveReportSchema),
+      }).then((r) => r.data),
     onSuccess: refresh,
   });
   const complete = useMutation({

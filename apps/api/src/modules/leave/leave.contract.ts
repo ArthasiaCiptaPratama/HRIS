@@ -20,6 +20,7 @@ import type {
 } from "./leave.service.ts";
 import type * as daily from "./leave-daily.service.ts";
 import type { LeaveDailyResult } from "./leave-daily.service.ts";
+import type { LeaveDraftDto } from "./leave-draft.service.ts";
 import type { BalanceSummary } from "./leave-engine.ts";
 import type * as exits from "./leave-exit.service.ts";
 import type { ExitSettlementView } from "./leave-exit.service.ts";
@@ -364,6 +365,7 @@ const leaveDailyResultSchema = z
     expire: z.object({ expired: z.number().int() }).optional(),
     settle: z.object({ settled: z.number().int(), remainingDebt: z.number().int() }).optional(),
     exits: z.object({ created: z.number().int(), cancelled: z.number().int() }),
+    drafts: z.object({ purged: z.number().int() }),
   })
   .openapi("LeaveDailyResult");
 assertExact<z.infer<typeof leaveDailyResultSchema>, LeaveDailyResult>(true);
@@ -412,3 +414,23 @@ export const leaveLocationPhotoSchema = z
   })
   .openapi("LeaveLocationPhoto");
 assertExact<z.infer<typeof leaveLocationPhotoSchema>, LeaveLocationPhotoView>(true);
+
+/** TM-D81: draf pengajuan (setengah jadi; tanpa foto lokasi). */
+export const leaveDraftSchema = z
+  .object({
+    id: z.uuid(),
+    employeeId: z.uuid(),
+    leaveTypeId: z.uuid().nullable(),
+    startDate: z.iso.date().nullable(),
+    endDate: z.iso.date().nullable(),
+    reason: z.string().nullable(),
+    attachmentPath: z.string().nullable(),
+    resubmitOfId: z.uuid().nullable(),
+    expiresAt: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .openapi("LeaveDraft");
+assertExact<z.infer<typeof leaveDraftSchema>, LeaveDraftDto>(true);
+
+export const leaveDeletedSchema = z.object({ id: z.uuid() }).openapi("LeaveDeleted");

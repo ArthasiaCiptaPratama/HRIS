@@ -124,3 +124,17 @@ export const canViewLeaveReportLocationPhoto = (
   target: Pick<LeaveTarget, "employeeId" | "companyId">,
   inChain: boolean,
 ): boolean => canViewLeaveReport(actor, target, inChain);
+
+/**
+ * TM-D84: draf pengajuan cuti — pemilik (akun terhubung karyawan itu) atau SA; HR/atasan/rekan
+ * tidak (service membalas 404 agar keberadaan tidak bocor). IAM-D3 berlaku juga untuk SA. Akses SA
+ * ke milik orang lain diaudit oleh service.
+ */
+export function canManageOwnLeaveDraft(actor: Actor, ownerEmployeeId: string): boolean {
+  if (isHiddenEmployee(actor, ownerEmployeeId)) return false;
+  return isSa(actor) || canRequestLeave(actor, ownerEmployeeId);
+}
+
+/** TM-D84: mengirim draf menjadi pengajuan hanya oleh pemiliknya (SA tidak mengajukan atas nama orang). */
+export const canSubmitLeaveDraft = (actor: Actor, ownerEmployeeId: string) =>
+  !isHiddenEmployee(actor, ownerEmployeeId) && canRequestLeave(actor, ownerEmployeeId);

@@ -290,8 +290,7 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Foto lokasi cuti"
     renderAt("/time/cuti");
     await user.click(await screen.findByRole("button", { name: "Lengkapi" }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /Sakit/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Sakit/ }));
     await user.type(within(dialog).getByLabelText("Alasan"), "Demam tinggi");
     // Lampiran dan foto lokasi sama-sama opsional di sini (pratinjau: lampiran tidak wajib).
     expect(await within(dialog).findAllByText("(opsional)")).toHaveLength(2);
@@ -305,8 +304,7 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Foto lokasi cuti"
     renderAt("/time/cuti");
     await user.click(await screen.findByRole("button", { name: "Lengkapi" }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /Sakit/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Sakit/ }));
     await user.type(within(dialog).getByLabelText("Alasan"), "Demam tinggi");
     const send = within(dialog).getByRole("button", { name: "Kirim" });
     await waitFor(() => expect(within(dialog).getByText("* wajib")).toBeInTheDocument());
@@ -349,8 +347,7 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Foto lokasi cuti"
     renderAt("/time/cuti");
     await user.click(await screen.findByRole("button", { name: "Lengkapi" }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /Sakit/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Sakit/ }));
     await user.click(await within(dialog).findByRole("button", { name: "Ambil foto lokasi" }));
     expect(await within(dialog).findByText(/akurasi ±8 m/)).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Ganti kamera/ })).toBeNull();
@@ -376,8 +373,7 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Foto lokasi cuti"
     renderAt("/time/cuti");
     await user.click(await screen.findByRole("button", { name: "Lengkapi" }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /Sakit/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Sakit/ }));
     await user.type(within(dialog).getByLabelText("Alasan"), "Demam tinggi");
     const send = within(dialog).getByRole("button", { name: "Kirim" });
     await waitFor(() => expect(send).toBeEnabled());
@@ -431,8 +427,9 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Foto lokasi cuti"
     await screen.findByText("Pengajuan saya").catch(() => undefined);
     await user.click(await screen.findByRole("button", { name: /Ajukan$/ }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /Izin keluar kota/ }));
+    // Pemilih dua langkah (TM-D77): kelompok Izin berisi satu jenis → langsung "Sebelum mulai".
+    await user.click(within(dialog).getByRole("button", { name: /Izin/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Lanjut isi" }));
     expect(await within(dialog).findByText(/Semua hari memotong cuti tahunan/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Ambil fotonya pada hari cuti/)).toBeInTheDocument();
   });

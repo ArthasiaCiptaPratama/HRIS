@@ -8,7 +8,7 @@ import { deleteAttendanceData } from "../../helpers/attendance.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
-import { leaveDocUploader } from "../../helpers/leave-doc.ts";
+import { leaveDocUploader, withoutPhotoDemand } from "../../helpers/leave-doc.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // Time Management Tahap E — cuti, izin, sakit (D-072). Tahun 2097/2098 dipakai supaya tidak bentrok
@@ -455,12 +455,15 @@ describe("pekerjaan cuti", () => {
     expect(
       (await call("POST", "/leave-jobs", h.hr, { job: "collective", value: "2098-05-04" })).status,
     ).toBe(403);
-    for (let i = 0; i < 2; i++) {
-      expect(
-        (await call("POST", "/leave-jobs", h.sa, { job: "collective", value: "2098-05-04" }))
-          .status,
-      ).toBe(200);
-    }
+    // TM-D75: cuti bersama hanya buku besar — tidak meminta foto lokasi walau Cuti tahunan wajib foto.
+    await withoutPhotoDemand([emp.b], new Date("2098-05-05T03:00:00Z"), async () => {
+      for (let i = 0; i < 2; i++) {
+        expect(
+          (await call("POST", "/leave-jobs", h.sa, { job: "collective", value: "2098-05-04" }))
+            .status,
+        ).toBe(200);
+      }
+    });
     const entries = await prisma.leaveLedger.findMany({
       where: { employeeId: emp.b, kind: "COLLECTIVE" },
     });
@@ -913,7 +916,11 @@ describe("TM-D9 aturan cuti tahunan baru", () => {
     };
     const list = async (who: Record<string, string>) =>
       data<Row[]>(await call("GET", `/leave-exit-settlements?companyId=${companyId}`, who));
-    const withCost = await list(hrCost);
+    // TM-D75: hak keluar (syncExitSettlements → computeExit) tidak membuat pengajuan / meminta foto.
+    let withCost: Row[] = [];
+    await withoutPhotoDemand([ex1, ex2], new Date("2098-10-01T03:00:00Z"), async () => {
+      withCost = await list(hrCost);
+    });
     expect(exitSettlementSchema.array().safeParse(withCost).error).toBeUndefined();
     const r1 = withCost.find((r) => r.employee.id === ex1) as Row;
     // 8 hari × 7,2 jt ÷ 21.

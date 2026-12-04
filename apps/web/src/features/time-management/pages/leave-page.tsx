@@ -13,16 +13,16 @@ import {
   Bell,
   CalendarPlus,
   Camera,
+  Copy,
   FileText,
   Inbox,
   Paperclip,
   RotateCcw,
   UserX,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
-import { FormSelect } from "@/components/form-select";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -52,7 +52,21 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useTimezone } from "../api";
 import { ApprovalSteps, addDays, todayIn, workDateLabel } from "../components/display";
+import {
+  CloseConfirmPanel,
+  type DraftBody,
+  DraftStatus,
+  draftErrorMessage,
+  LeaveDraftSection,
+  useDraftSync,
+} from "../components/leave-drafts";
 import { LeaveConsequenceBadge, LeaveStatusBadge } from "../components/leave-status";
+import {
+  CompactTypePicker,
+  LeaveTypePicker,
+  recentLeaveTypes,
+  TypeChips,
+} from "../components/leave-type-picker";
 import {
   inLeavePeriod,
   LocationPhotoField,
@@ -64,9 +78,14 @@ import {
 import {
   type BalanceSummary,
   type CapturedLocationPhoto,
+  type LeaveDraft,
   type LeaveRequest,
   type LocationPhotoTarget,
+  uploadAttachment,
+  useIdempotencyKey,
   useLeaveActions,
+  useLeaveDraftActions,
+  useLeaveDrafts,
   useLeavePreview,
   useLeaveTypes,
   useMyLeave,
@@ -134,8 +153,55 @@ function BalanceCard({
   );
 }
 
+const DESKTOP_QUERY = "(min-width: 768px)";
+const desktopNow = () =>
+  typeof matchMedia === "function" ? matchMedia(DESKTOP_QUERY).matches : true;
+/** Desktop = dialog dua kolom & tombol di header; HP = kartu besar & pemilih per langkah. */
+function useIsDesktop() {
+  return useSyncExternalStore(
+    (cb) => {
+      if (typeof matchMedia !== "function") return () => undefined;
+      const mq = matchMedia(DESKTOP_QUERY);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    desktopNow,
+    () => true,
+  );
+}
+
+function StartCard({
+  icon: Icon,
+  title,
+  hint,
+  onClick,
+  disabled,
+}: {
+  icon: typeof UserX;
+  title: string;
+  hint: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="bg-card hover:bg-muted/50 focus-visible:ring-ring flex min-h-20 w-full items-center gap-3 rounded-xl border p-4 text-left outline-none focus-visible:ring-2 disabled:opacity-50"
+    >
+      <Icon className="text-primary size-7 shrink-0" aria-hidden />
+      <span>
+        <span className="block text-base font-semibold">{title}</span>
+        <span className="text-muted-foreground block text-base">{hint}</span>
+      </span>
+    </button>
+  );
+}
+
 export function LeavePage() {
   const mine = useMyLeave();
+  const desktop = useIsDesktop();
   const { cancel } = useLeaveActions();
   // TM-D38: laporan "Saya tidak masuk"; gagal memuat tidak boleh merusak halaman cuti.
   const reportsQuery = useMyLeaveReports();
@@ -149,8 +215,24 @@ export function LeavePage() {
     retake: boolean;
   } | null>(null);
   const today = todayIn(useTimezone());
-  // null = tertutup; { resubmit } = form pengajuan ulang dari pengajuan yang ditolak.
-  const [dialog, setDialog] = useState<{ resubmit?: LeaveRequest } | null>(null);
+  // null = tertutup; { resubmit } = pengajuan ulang dari yang ditolak; { draft } = lanjutkan draf;
+  // { similar } = "Ajukan mirip ini" (jenis + alasan dari pengajuan lama, tanggal kosong).
+  const [dialog, setDialog] = useState<{
+    resubmit?: LeaveRequest | undefined;
+    draft?: LeaveDraft | undefined;
+    similar?: LeaveRequest | undefined;
+  } | null>(null);
+  // TM-D81: draf; gagal memuat tidak boleh merusak halaman (bagian disembunyikan).
+  const draftsQuery = useLeaveDrafts();
+  const leaveTypes = useLeaveTypes();
+  const draftSection = (
+    <LeaveDraftSection
+      drafts={draftsQuery.data ?? []}
+      types={leaveTypes.data ?? []}
+      today={today}
+      onResume={(draft) => setDialog({ draft })}
+    />
+  );
   const awaiting = (reportsQuery.data?.reports ?? []).filter((r) => r.status === "AWAITING_REASON");
   const data = mine.data;
   const carry = data?.balances.find((b) => b.year === data.year - 1);
@@ -165,18 +247,20 @@ export function LeavePage() {
         title="Cuti, Izin & Sakit"
         description="Hanya hari kerja jadwal yang dihitung. Cuti tahunan memotong saldo; izin dan sakit tidak. Persetujuan oleh Atasan dan HR."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setReportDialog(true)}
-              disabled={!data || !reportsQuery.data}
-            >
-              <UserX /> Saya tidak masuk
-            </Button>
-            <Button variant="brand" onClick={() => setDialog({})} disabled={!data}>
-              <CalendarPlus /> Ajukan
-            </Button>
-          </div>
+          desktop ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setReportDialog(true)}
+                disabled={!data || !reportsQuery.data}
+              >
+                <UserX /> Saya tidak masuk
+              </Button>
+              <Button variant="brand" onClick={() => setDialog({})} disabled={!data}>
+                <CalendarPlus /> Ajukan
+              </Button>
+            </div>
+          ) : undefined
         }
       />
       {mine.isPending ? (
@@ -185,6 +269,24 @@ export function LeavePage() {
         <EmptyState icon={Inbox} title="Gagal memuat" description={errorMessage(mine.error)} />
       ) : (
         <div className="space-y-6">
+          {desktop ? null : (
+            <div className="space-y-3">
+              <StartCard
+                icon={UserX}
+                title="Hari ini saya tidak masuk"
+                hint="Lapor sekarang, lengkapi alasan & berkas nanti (maks 7 hari)."
+                onClick={() => setReportDialog(true)}
+                disabled={!reportsQuery.data}
+              />
+              <StartCard
+                icon={CalendarPlus}
+                title="Rencanakan cuti / izin"
+                hint="Pilih jenis, tanggal, dan kirim ke Atasan & HR."
+                onClick={() => setDialog({})}
+              />
+              {draftSection}
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             {current ? (
               <BalanceCard
@@ -213,6 +315,7 @@ export function LeavePage() {
             ) : null}
           </div>
 
+          {desktop ? draftSection : null}
           <section>
             <h2 className="mb-2 text-sm font-semibold">Pengajuan saya</h2>
             {data.requests.length === 0 && awaiting.length === 0 ? (
@@ -262,6 +365,7 @@ export function LeavePage() {
                         : undefined
                     }
                     onResubmit={r.canResubmit ? () => setDialog({ resubmit: r }) : undefined}
+                    onSimilar={() => setDialog({ similar: r })}
                   >
                     {r.canNudge ? <NudgeButton requestId={r.id} /> : null}
                     {r.locationPhoto.applicable &&
@@ -270,6 +374,7 @@ export function LeavePage() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className="min-h-12 md:min-h-8"
                         onClick={() =>
                           setSending({
                             target: { kind: "request", id: r.id },
@@ -318,7 +423,18 @@ export function LeavePage() {
           ) : null}
         </div>
       )}
-      {dialog ? <RequestDialog resubmit={dialog.resubmit} onClose={() => setDialog(null)} /> : null}
+      {dialog ? (
+        <RequestDialog
+          resubmit={dialog.resubmit}
+          draft={dialog.draft}
+          similar={dialog.similar}
+          onClose={() => setDialog(null)}
+          onQuickReport={() => {
+            setDialog(null);
+            setReportDialog(true);
+          }}
+        />
+      ) : null}
       {reportDialog && reportsQuery.data ? (
         <ReportDialog quota={reportsQuery.data.quota} onClose={() => setReportDialog(false)} />
       ) : null}
@@ -341,9 +457,12 @@ export function RequestCard({
   request,
   onCancel,
   onResubmit,
+  onSimilar,
   children,
 }: {
   request: LeaveRequest;
+  /** TM-D84: "Ajukan mirip ini" (pengajuan milik sendiri; jenis + alasan ikut, tanggal kosong). */
+  onSimilar?: (() => void) | undefined;
   onCancel?: (() => void) | undefined;
   /** TM-D9: tampilkan tombol "Ajukan ulang" (pengajuan ditolak, masih dalam batas). */
   onResubmit?: (() => void) | undefined;
@@ -400,7 +519,7 @@ export function RequestCard({
       <ApprovalSteps approval={request.approval} />
       {children}
       {onCancel ? (
-        <Button size="sm" variant="ghost" onClick={onCancel}>
+        <Button size="sm" variant="ghost" className="min-h-12 md:min-h-8" onClick={onCancel}>
           Batalkan pengajuan
         </Button>
       ) : null}
@@ -416,6 +535,11 @@ export function RequestCard({
           ) : null}
         </div>
       ) : null}
+      {onSimilar ? (
+        <Button size="sm" variant="ghost" className="min-h-12 md:min-h-8" onClick={onSimilar}>
+          <Copy /> Ajukan mirip ini
+        </Button>
+      ) : null}
     </li>
   );
 }
@@ -430,6 +554,7 @@ function NudgeButton({ requestId }: { requestId: string }) {
       <Button
         size="sm"
         variant="outline"
+        className="min-h-12 md:min-h-8"
         disabled={nudge.isPending || exhausted}
         onClick={() =>
           nudge.mutate(requestId, {
@@ -504,7 +629,7 @@ function ReportCard({
           </Button>
         ) : null}
         {onSendPhoto ? (
-          <Button size="sm" variant="outline" onClick={onSendPhoto}>
+          <Button size="sm" variant="outline" className="min-h-12 md:min-h-8" onClick={onSendPhoto}>
             <Camera />{" "}
             {report.locationPhoto.status === "PRESENT"
               ? "Ambil ulang foto lokasi"
@@ -536,14 +661,20 @@ function ReportDialog({
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
   const [typeId, setTypeId] = useState("");
+  const idem = useIdempotencyKey(`${startDate}|${endDate}|${typeId}`);
   const left = Math.max(0, quota.limit - quota.used);
-  const active = (types.data ?? []).filter((t) => t.isActive);
   const tooEarly = startDate < earliest;
   const tooLong = endDate > addDays(startDate, QUICK_REPORT_MAX_DAYS - 1);
   const valid = left > 0 && !tooEarly && !tooLong && endDate >= startDate;
   const submit = async () => {
     try {
-      await create.mutateAsync({ startDate, endDate, ...(typeId ? { leaveTypeId: typeId } : {}) });
+      await create.mutateAsync({
+        startDate,
+        endDate,
+        ...(typeId ? { leaveTypeId: typeId } : {}),
+        idempotencyKey: idem.key(),
+      });
+      idem.renew();
       toast.success("Laporan terkirim. Lengkapi alasan agar diproses Atasan & HR.");
       onClose();
     } catch (e) {
@@ -600,15 +731,12 @@ function ReportDialog({
           ) : null}
           <div className="space-y-1.5">
             <Label>Jenis (opsional)</Label>
-            <FormSelect
+            <CompactTypePicker
+              types={types.data ?? []}
+              loading={types.isPending}
               value={typeId}
               onChange={setTypeId}
-              placeholder="Pilih nanti"
-              noneLabel="Pilih nanti"
-              options={active.map((t) => ({
-                value: t.id,
-                label: `${t.name} (${LEAVE_CATEGORY_LABELS[t.category as LeaveCategory]})`,
-              }))}
+              allowNone
             />
             <p className="text-muted-foreground text-xs">
               Hanya draf; jenis final dipilih saat melengkapi.
@@ -691,14 +819,11 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
         <div className="space-y-3">
           <div className="space-y-1.5">
             <Label>Jenis</Label>
-            <FormSelect
+            <CompactTypePicker
+              types={types.data ?? []}
+              loading={types.isPending}
               value={typeId}
               onChange={setTypeId}
-              placeholder="Pilih jenis"
-              options={active.map((t) => ({
-                value: t.id,
-                label: `${t.name} (${LEAVE_CATEGORY_LABELS[t.category as LeaveCategory]})`,
-              }))}
             />
             {type?.documentLabel ? (
               <p className="text-muted-foreground text-xs">
@@ -812,50 +937,189 @@ export function RequestDetailSheet({
 
 function RequestDialog({
   onClose,
-  resubmit,
+  resubmit: resubmitProp,
+  draft,
+  similar,
+  onQuickReport,
 }: {
   onClose: () => void;
+  /** TM-D81: lanjutkan draf (isi dibaca dari server; dikirim lewat submit draf). */
+  draft?: LeaveDraft | undefined;
+  /** TM-D84: "Ajukan mirip ini" — jenis + alasan terisi, tanggal kosong; lampiran/foto tidak ikut. */
+  similar?: LeaveRequest | undefined;
+  /** Tautan "Pakai Lapor cepat" untuk sakit yang mulai hari ini. */
+  onQuickReport?: (() => void) | undefined;
   /** TM-D9: pengajuan ditolak yang diajukan ulang — jenis & alasan terisi, mulai minimal besok. */
   resubmit?: LeaveRequest | undefined;
 }) {
   const types = useLeaveTypes();
+  const mine = useMyLeave();
+  const desktop = useIsDesktop();
   const preview = useLeavePreview();
   const { create } = useLeaveActions();
+  const { submit: submitDraft } = useLeaveDraftActions();
   const tomorrow = addDays(todayIn(), 1);
-  const [typeId, setTypeId] = useState(resubmit?.type.id ?? "");
-  const [startDate, setStartDate] = useState(tomorrow);
-  const [endDate, setEndDate] = useState(tomorrow);
-  const [reason, setReason] = useState(resubmit?.reason ?? "");
+  // Pengajuan ulang: dari pengajuan ditolak langsung, atau draf yang membawa `resubmitOfId`.
+  const resubmitOfId = resubmitProp?.id ?? draft?.resubmitOfId ?? null;
+  const resubmit =
+    resubmitProp ??
+    (draft?.resubmitOfId
+      ? mine.data?.requests.find((r) => r.id === draft.resubmitOfId)
+      : undefined);
+  const [typeId, setTypeId] = useState(
+    draft?.leaveTypeId ?? resubmitProp?.type.id ?? similar?.type.id ?? "",
+  );
+  const [startDate, setStartDate] = useState(draft?.startDate ?? tomorrow);
+  const [endDate, setEndDate] = useState(draft?.endDate ?? draft?.startDate ?? tomorrow);
+  const [reason, setReason] = useState(
+    draft?.reason ?? resubmitProp?.reason ?? similar?.reason ?? "",
+  );
   const [file, setFile] = useState<File | null>(null);
+  // Lampiran yang sudah tersimpan di draf (hanya path; tanpa pratinjau).
+  const [savedPath, setSavedPath] = useState<string | null>(draft?.attachmentPath ?? null);
   const [photo, setPhoto] = useState<CapturedLocationPhoto | null>(null);
+  const hint = similar ? `Sebelumnya ${similar.days} hari.` : null;
+  const [panel, setPanel] = useState<"form" | "close">("form");
+  const [closing, setClosing] = useState(false);
+  const closeAnyway = useRef(false);
+  const uploaded = useRef<{ file: File; path: string } | null>(null);
   const active = (types.data ?? []).filter((t) => t.isActive);
   const type = active.find((t) => t.id === typeId);
+  // Jenis di draf/pengajuan lama sudah tidak aktif: mulai lagi dari pemilih jenis.
+  const typeGone = Boolean(typeId) && !types.isPending && !type;
   const p = preview.data;
   const rule = useLocationRule(Boolean(type?.requiresLocationPhoto), startDate, endDate);
+  const idem = useIdempotencyKey(
+    [typeId, startDate, endDate, reason, file?.name, file?.size, photo ? "p" : "", draft?.id].join(
+      "|",
+    ),
+  );
+  const picking = !typeId || typeGone;
+  const myData = mine.data;
+  const annualLeft = myData?.balances.find((b) => b.year === myData.year)?.balance ?? null;
 
+  // Isi draf untuk disimpan; lampiran baru diunggah sekali (per berkas) tepat sebelum simpan.
+  const getBody = async (): Promise<DraftBody> => {
+    let attachmentPath = savedPath;
+    if (file) {
+      if (uploaded.current?.file !== file)
+        uploaded.current = { file, path: await uploadAttachment(file) };
+      attachmentPath = uploaded.current.path;
+    }
+    return {
+      leaveTypeId: type ? typeId : null,
+      startDate,
+      endDate,
+      reason: reason.trim() ? reason : null,
+      attachmentPath,
+      resubmitOfId,
+    };
+  };
+  const sync = useDraftSync(draft ?? null, getBody);
+  const sig = JSON.stringify([
+    typeId,
+    startDate,
+    endDate,
+    reason,
+    file?.name,
+    file?.size,
+    savedPath,
+  ]);
+  const lastSig = useRef(sig);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hanya isi form (`sig`) yang memicu simpan otomatis
+  useEffect(() => {
+    if (sig === lastSig.current) return;
+    lastSig.current = sig;
+    sync.markDirty();
+  }, [sig]);
+  const hasData =
+    reason.trim() !== "" ||
+    file !== null ||
+    savedPath !== null ||
+    startDate !== tomorrow ||
+    endDate !== tomorrow;
+
+  // Draf ada: tutup = simpan diam-diam. Belum ada tapi sudah terisi: tanya dulu. Simpan gagal: tutup
+  // kedua kali membuang perubahan terakhir (agar dialog tidak menjebak).
+  const requestClose = async () => {
+    if (sync.id) {
+      try {
+        await sync.flush();
+        onClose();
+      } catch {
+        if (closeAnyway.current) onClose();
+        else {
+          closeAnyway.current = true;
+          toast.error("Draf belum tersimpan. Tutup lagi untuk membuang perubahan terakhir.");
+        }
+      }
+    } else if (hasData) setPanel("close");
+    else onClose();
+  };
+  const saveAndClose = async () => {
+    setClosing(true);
+    try {
+      await sync.saveNow();
+      toast.success("Draf disimpan.");
+      onClose();
+    } catch (e) {
+      toast.error(draftErrorMessage(e));
+      setPanel("form");
+    } finally {
+      setClosing(false);
+    }
+  };
+  const saveDraft = async () => {
+    try {
+      await sync.saveNow();
+      toast.success("Draf disimpan.");
+    } catch (e) {
+      toast.error(draftErrorMessage(e));
+    }
+  };
   // Pratinjau ulang setiap kali jenis/rentang berubah.
   useEffect(() => {
-    if (!typeId || !startDate || !endDate || endDate < startDate) return;
-    preview.mutate({ leaveTypeId: typeId, startDate, endDate });
-  }, [typeId, startDate, endDate, preview.mutate]);
+    if (!type || !startDate || !endDate || endDate < startDate) return;
+    preview.mutate({ leaveTypeId: type.id, startDate, endDate });
+  }, [type, startDate, endDate, preview.mutate]);
 
   const submit = async () => {
     try {
-      await create.mutateAsync({
-        leaveTypeId: typeId,
-        startDate,
-        endDate,
-        reason,
-        file,
-        locationPhoto: rule.phase === "DURING" ? photo : null,
-        ...(resubmit ? { resubmitOfId: resubmit.id } : {}),
-      });
+      if (sync.id) {
+        // Draf dikirim dari isi server: simpan dulu; gagal = tidak ada pengiriman.
+        try {
+          await sync.saveNow();
+        } catch (e) {
+          toast.error(`Pengajuan belum dikirim: ${draftErrorMessage(e)}`);
+          return;
+        }
+        await submitDraft.mutateAsync({
+          id: sync.id,
+          locationPhoto: rule.phase === "DURING" ? photo : null,
+          idempotencyKey: idem.key(),
+        });
+      } else {
+        await create.mutateAsync({
+          leaveTypeId: typeId,
+          startDate,
+          endDate,
+          reason,
+          file,
+          locationPhoto: rule.phase === "DURING" ? photo : null,
+          ...(resubmitOfId ? { resubmitOfId } : {}),
+          idempotencyKey: idem.key(),
+        });
+      }
+      sync.cancel();
+      idem.renew();
       toast.success(
-        resubmit ? "Pengajuan ulang dikirim ke Atasan & HR." : "Pengajuan dikirim ke Atasan & HR.",
+        resubmitOfId
+          ? "Pengajuan ulang dikirim ke Atasan & HR."
+          : "Pengajuan dikirim ke Atasan & HR.",
       );
       onClose();
     } catch (e) {
-      toast.error(locationErrorMessage(e));
+      toast.error(draftErrorMessage(e));
     }
   };
   // Izin boleh melebihi batas (kelebihan memotong cuti tahunan); batas hanya mengikat untuk sakit.
@@ -863,209 +1127,308 @@ function RequestDialog({
     type?.category === "SICK" && type.maxDaysPerRequest && p && p.days > type.maxDaysPerRequest,
   );
   // TM-D9: pengajuan ulang hanya untuk tanggal ke depan (besok atau setelahnya).
-  const startTooEarly = Boolean(resubmit) && startDate < tomorrow;
+  const startTooEarly = Boolean(resubmitOfId) && startDate < tomorrow;
+  // Draf lama: tanggal mulai yang sudah lewat harus dipilih ulang.
+  const startPast = Boolean(draft) && startDate < todayIn();
   const expired = p?.expiredYear ?? null;
   // TM-D50: saldo cuti tahunan tidak cukup → tidak bisa dikirim (tanpa hutang baru).
   const shortfall = p?.shortfallDays ?? 0;
   const chargeYear = p?.charges[0]?.year;
   const available = p?.balances.find((b) => b.year === chargeYear)?.balance ?? 0;
+  const busy = create.isPending || submitDraft.isPending || sync.status === "saving";
   const valid =
     Boolean(type && p && p.days > 0 && p.conflicts.length === 0 && !tooMany) &&
     expired === null &&
     shortfall === 0 &&
     !startTooEarly &&
+    !startPast &&
     reason.trim().length >= 3 &&
-    (!p?.documentRequired || file !== null) &&
+    (!p?.documentRequired || file !== null || savedPath !== null) &&
     (!rule.required || photo !== null);
 
   return (
-    <Dialog open onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>
-            {resubmit ? "Ajukan ulang pengajuan yang ditolak" : "Ajukan cuti, izin, atau sakit"}
-          </DialogTitle>
-          <DialogDescription>
-            {resubmit
-              ? `Pengajuan ${dateRange(resubmit.startDate, resubmit.endDate)} ditolak. Pilih tanggal baru mulai besok; pengajuan ulang diputuskan lagi oleh Atasan & HR.`
-              : "Hari OFF jadwal dan tanggal merah tidak dihitung."}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label>Jenis</Label>
-            <FormSelect
-              value={typeId}
-              onChange={setTypeId}
-              placeholder="Pilih jenis"
-              options={active.map((t) => ({
-                value: t.id,
-                label: `${t.name} (${LEAVE_CATEGORY_LABELS[t.category as LeaveCategory]})`,
-              }))}
-            />
-            {type?.description || type?.documentLabel ? (
-              <div className="bg-muted/50 space-y-0.5 rounded-md px-2.5 py-2 text-xs">
-                {type.description ? <p>{type.description}</p> : null}
-                {type.documentLabel ? (
-                  <p className="text-muted-foreground">
-                    Berkas: <span className="text-foreground">{type.documentLabel}</span> —{" "}
-                    {documentRule(type.documentRequiredAfterDays)}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-            {type?.category === "PERMIT" && type.maxDaysPerRequest === 0 ? (
-              <p className="text-muted-foreground text-xs">
-                Semua hari memotong cuti tahunan (tidak ada jatah sendiri).
-              </p>
-            ) : type?.maxDaysPerRequest ? (
-              <p className="text-muted-foreground text-xs">
-                {type.category === "PERMIT"
-                  ? `Jatah ${type.maxDaysPerRequest} hari per pengajuan; kelebihannya memotong cuti tahunan.`
-                  : `Maksimal ${type.maxDaysPerRequest} hari per pengajuan.`}
-              </p>
-            ) : null}
-          </div>
-          <DateRangePicker
-            idPrefix="lv"
-            fromLabel="Mulai"
-            toLabel="Selesai"
-            invalid={startTooEarly}
-            value={{ from: startDate, to: endDate }}
-            onChange={(r) => {
-              setStartDate(r.from);
-              setEndDate(r.to < r.from ? r.from : r.to);
-            }}
+    <Dialog open onOpenChange={(value) => !value && void requestClose()}>
+      <DialogContent
+        className={cn(
+          "max-h-[90dvh] overflow-y-auto",
+          picking && desktop ? "sm:max-w-3xl" : "sm:max-w-md",
+        )}
+      >
+        {panel === "close" ? (
+          <CloseConfirmPanel
+            busy={closing}
+            onSave={() => void saveAndClose()}
+            onDiscard={onClose}
+            onBack={() => setPanel("form")}
           />
-          {startTooEarly ? (
-            <p className="text-destructive text-xs">
-              Pengajuan ulang hanya untuk tanggal ke depan — mulai paling cepat{" "}
-              {formatDate(tomorrow)}.
-            </p>
-          ) : null}
-          {preview.isPending ? <Skeleton className="h-14" /> : null}
-          {preview.isError ? (
-            <p className="text-destructive text-sm">{errorMessage(preview.error)}</p>
-          ) : null}
-          {p && type ? (
-            <div className="bg-muted/50 space-y-1 rounded-lg p-3 text-sm">
-              <p>
-                <b>{p.days}</b> hari kerja terhitung
-                {p.dates.length ? `: ${p.dates.map((d) => d.slice(8)).join(", ")}` : ""}
-              </p>
-              {type.category === "ANNUAL" ? (
-                <p className="text-muted-foreground text-xs">
-                  Dipotong dari{" "}
-                  {p.charges.map((c) => `${c.days} hari saldo ${c.year}`).join(" + ") || "—"}.
-                </p>
-              ) : p.annualDays > 0 ? (
-                <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                  <AlertTriangle />
-                  <AlertDescription className="text-current">
-                    {type.maxDaysPerRequest === 0 ? (
-                      <>
-                        Semua hari {type.name} memotong cuti tahunan: <b>{p.annualDays} hari</b> (
-                        {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}).
-                      </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                {resubmitOfId
+                  ? "Ajukan ulang pengajuan yang ditolak"
+                  : picking
+                    ? "Rencanakan cuti / izin"
+                    : "Ajukan cuti, izin, atau sakit"}
+              </DialogTitle>
+              <DialogDescription>
+                {resubmitOfId
+                  ? `${resubmit ? `Pengajuan ${dateRange(resubmit.startDate, resubmit.endDate)} ditolak. ` : ""}Pilih tanggal baru mulai besok; pengajuan ulang diputuskan lagi oleh Atasan & HR.`
+                  : picking
+                    ? "Pilih jenis, tanggal, dan kirim ke Atasan & HR."
+                    : "Hari OFF jadwal dan tanggal merah tidak dihitung."}
+              </DialogDescription>
+            </DialogHeader>
+            {picking ? (
+              <>
+                {typeGone ? (
+                  <Alert variant="destructive">
+                    <AlertDescription className="text-destructive/90">
+                      Jenis tidak aktif lagi, pilih jenis lain.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                <LeaveTypePicker
+                  types={types.data ?? []}
+                  loading={types.isPending}
+                  annualLeft={annualLeft}
+                  recent={recentLeaveTypes(myData?.requests ?? [], active)}
+                  layout={desktop ? "split" : "steps"}
+                  onConfirm={(t) => setTypeId(t.id)}
+                />
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => void requestClose()}>
+                    {sync.id ? "Tutup" : "Batal"}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  {sync.id ? <DraftStatus status={sync.status} savedAt={sync.savedAt} /> : null}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label>Jenis</Label>
+                      <Button variant="outline" size="sm" onClick={() => setTypeId("")}>
+                        Ganti jenis
+                      </Button>
+                    </div>
+                    {type ? (
+                      <div className="bg-muted/50 space-y-1 rounded-md px-2.5 py-2">
+                        <p className="font-medium">
+                          {type.name}{" "}
+                          <span className="text-muted-foreground text-xs font-normal">
+                            ({LEAVE_CATEGORY_LABELS[type.category as LeaveCategory]})
+                          </span>
+                        </p>
+                        <TypeChips type={type} photoOn={rule.switchOn} />
+                      </div>
                     ) : (
-                      <>
-                        <b>{p.days - p.annualDays}</b> hari {type.name} +{" "}
-                        <b>{p.annualDays} hari memotong cuti tahunan</b> (
-                        {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}) karena melebihi jatah{" "}
-                        {type.maxDaysPerRequest} hari.
-                      </>
+                      <Skeleton className="h-12" />
                     )}
-                  </AlertDescription>
-                </Alert>
-              ) : (
-                <p className="text-muted-foreground text-xs">Tidak memotong saldo cuti tahunan.</p>
-              )}
-              {shortfall > 0 && expired === null ? (
-                <Alert variant="destructive">
-                  <AlertDescription className="text-destructive/90">
-                    Saldo cuti tahunan {chargeYear} tidak cukup: sisa {available} hari
-                    {available < 0 ? " (hutang)" : ""}, dibutuhkan{" "}
-                    {p.charges.reduce((n, c) => n + c.days, 0)} hari. Kurangi jumlah hari atau pilih
-                    jenis lain.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {expired !== null ? (
-                <Alert variant="destructive">
-                  <AlertDescription className="text-destructive/90">
-                    Saldo cuti {expired} sudah hangus (berlaku s.d.{" "}
-                    {formatDate(leaveBalanceLastDay(expired))}). Cuti tahunan untuk tanggal ini
-                    tidak dapat diajukan.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {p.days === 0 ? (
-                <Alert variant="destructive">
-                  <AlertDescription className="text-destructive/90">
-                    Tidak ada hari kerja jadwal di rentang ini.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {tooMany ? (
-                <Alert variant="destructive">
-                  <AlertDescription className="text-destructive/90">
-                    Melebihi kuota jenis ini.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {p.conflicts.length ? (
-                <Alert variant="destructive">
-                  <AlertDescription className="text-destructive/90">
-                    Sudah ada absen pada: {p.conflicts.join(", ")}.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="space-y-1.5">
-            <Label htmlFor="lv-reason">Alasan</Label>
-            <Textarea
-              id="lv-reason"
-              rows={3}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="lv-file">
-              Lampiran{type?.documentLabel ? ` — ${type.documentLabel}` : ""}{" "}
-              {p?.documentRequired ? (
-                <span className="text-destructive">* wajib</span>
-              ) : (
-                <span className="text-muted-foreground font-normal">(opsional)</span>
-              )}
-            </Label>
-            <Input
-              id="lv-file"
-              type="file"
-              accept={LEAVE_ATTACHMENT_TYPES.join(",")}
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-            {file ? (
-              <p className="text-muted-foreground flex items-center gap-1 text-xs">
-                <Paperclip className="size-3" /> {file.name}
-              </p>
-            ) : null}
-          </div>
-          <LocationPhotoField rule={rule} value={photo} onChange={setPhoto} />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Batal
-          </Button>
-          <Button
-            variant="brand"
-            disabled={!valid || create.isPending}
-            onClick={() => void submit()}
-          >
-            {create.isPending ? "Mengirim…" : "Kirim"}
-          </Button>
-        </DialogFooter>
+                    {type?.category === "SICK" && startDate === todayIn() && onQuickReport ? (
+                      <button
+                        type="button"
+                        onClick={onQuickReport}
+                        className="text-primary focus-visible:ring-ring min-h-12 text-left text-base underline outline-none focus-visible:ring-2 md:min-h-0 md:text-sm"
+                      >
+                        Sedang sakit hari ini? Pakai Lapor cepat
+                      </button>
+                    ) : null}
+                    {type?.description || type?.documentLabel ? (
+                      <div className="bg-muted/50 space-y-0.5 rounded-md px-2.5 py-2 text-xs">
+                        {type.description ? <p>{type.description}</p> : null}
+                        {type.documentLabel ? (
+                          <p className="text-muted-foreground">
+                            Berkas: <span className="text-foreground">{type.documentLabel}</span> —{" "}
+                            {documentRule(type.documentRequiredAfterDays)}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {type?.category === "PERMIT" && type.maxDaysPerRequest === 0 ? (
+                      <p className="text-muted-foreground text-xs">
+                        Semua hari memotong cuti tahunan (tidak ada jatah sendiri).
+                      </p>
+                    ) : type?.maxDaysPerRequest ? (
+                      <p className="text-muted-foreground text-xs">
+                        {type.category === "PERMIT"
+                          ? `Jatah ${type.maxDaysPerRequest} hari per pengajuan; kelebihannya memotong cuti tahunan.`
+                          : `Maksimal ${type.maxDaysPerRequest} hari per pengajuan.`}
+                      </p>
+                    ) : null}
+                  </div>
+                  <DateRangePicker
+                    idPrefix="lv"
+                    fromLabel="Mulai"
+                    toLabel="Selesai"
+                    invalid={startTooEarly || startPast}
+                    value={{ from: startDate, to: endDate }}
+                    onChange={(r) => {
+                      setStartDate(r.from);
+                      setEndDate(r.to < r.from ? r.from : r.to);
+                    }}
+                  />
+                  {startPast ? (
+                    <p className="text-destructive text-sm md:text-xs">
+                      Tanggal sudah lewat, pilih ulang.
+                    </p>
+                  ) : null}
+                  {hint ? <p className="text-muted-foreground text-sm md:text-xs">{hint}</p> : null}
+                  {startTooEarly ? (
+                    <p className="text-destructive text-xs">
+                      Pengajuan ulang hanya untuk tanggal ke depan — mulai paling cepat{" "}
+                      {formatDate(tomorrow)}.
+                    </p>
+                  ) : null}
+                  {preview.isPending ? <Skeleton className="h-14" /> : null}
+                  {preview.isError ? (
+                    <p className="text-destructive text-sm">{errorMessage(preview.error)}</p>
+                  ) : null}
+                  {p && type ? (
+                    <div className="bg-muted/50 space-y-1 rounded-lg p-3 text-sm">
+                      <p>
+                        <b>{p.days}</b> hari kerja terhitung
+                        {p.dates.length ? `: ${p.dates.map((d) => d.slice(8)).join(", ")}` : ""}
+                      </p>
+                      {type.category === "ANNUAL" ? (
+                        <p className="text-muted-foreground text-xs">
+                          Dipotong dari{" "}
+                          {p.charges.map((c) => `${c.days} hari saldo ${c.year}`).join(" + ") ||
+                            "—"}
+                          .
+                        </p>
+                      ) : p.annualDays > 0 ? (
+                        <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                          <AlertTriangle />
+                          <AlertDescription className="text-current">
+                            {type.maxDaysPerRequest === 0 ? (
+                              <>
+                                Semua hari {type.name} memotong cuti tahunan:{" "}
+                                <b>{p.annualDays} hari</b> (
+                                {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}).
+                              </>
+                            ) : (
+                              <>
+                                <b>{p.days - p.annualDays}</b> hari {type.name} +{" "}
+                                <b>{p.annualDays} hari memotong cuti tahunan</b> (
+                                {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}) karena
+                                melebihi jatah {type.maxDaysPerRequest} hari.
+                              </>
+                            )}
+                          </AlertDescription>
+                        </Alert>
+                      ) : (
+                        <p className="text-muted-foreground text-xs">
+                          Tidak memotong saldo cuti tahunan.
+                        </p>
+                      )}
+                      {shortfall > 0 && expired === null ? (
+                        <Alert variant="destructive">
+                          <AlertDescription className="text-destructive/90">
+                            Saldo cuti tahunan {chargeYear} tidak cukup: sisa {available} hari
+                            {available < 0 ? " (hutang)" : ""}, dibutuhkan{" "}
+                            {p.charges.reduce((n, c) => n + c.days, 0)} hari. Kurangi jumlah hari
+                            atau pilih jenis lain.
+                          </AlertDescription>
+                        </Alert>
+                      ) : null}
+                      {expired !== null ? (
+                        <Alert variant="destructive">
+                          <AlertDescription className="text-destructive/90">
+                            Saldo cuti {expired} sudah hangus (berlaku s.d.{" "}
+                            {formatDate(leaveBalanceLastDay(expired))}). Cuti tahunan untuk tanggal
+                            ini tidak dapat diajukan.
+                          </AlertDescription>
+                        </Alert>
+                      ) : null}
+                      {p.days === 0 ? (
+                        <Alert variant="destructive">
+                          <AlertDescription className="text-destructive/90">
+                            Tidak ada hari kerja jadwal di rentang ini.
+                          </AlertDescription>
+                        </Alert>
+                      ) : null}
+                      {tooMany ? (
+                        <Alert variant="destructive">
+                          <AlertDescription className="text-destructive/90">
+                            Melebihi kuota jenis ini.
+                          </AlertDescription>
+                        </Alert>
+                      ) : null}
+                      {p.conflicts.length ? (
+                        <Alert variant="destructive">
+                          <AlertDescription className="text-destructive/90">
+                            Sudah ada absen pada: {p.conflicts.join(", ")}.
+                          </AlertDescription>
+                        </Alert>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="lv-reason">Alasan</Label>
+                    <Textarea
+                      id="lv-reason"
+                      rows={3}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="lv-file">
+                      Lampiran{type?.documentLabel ? ` — ${type.documentLabel}` : ""}{" "}
+                      {p?.documentRequired ? (
+                        <span className="text-destructive">* wajib</span>
+                      ) : (
+                        <span className="text-muted-foreground font-normal">(opsional)</span>
+                      )}
+                    </Label>
+                    <Input
+                      id="lv-file"
+                      type="file"
+                      accept={LEAVE_ATTACHMENT_TYPES.join(",")}
+                      onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                    />
+                    {file ? (
+                      <p className="text-muted-foreground flex items-center gap-1 text-xs">
+                        <Paperclip className="size-3" /> {file.name}
+                      </p>
+                    ) : savedPath ? (
+                      <div className="flex flex-wrap items-center gap-2 text-sm md:text-xs">
+                        <span className="text-muted-foreground flex items-center gap-1">
+                          <Paperclip className="size-3" /> Lampiran tersimpan. Pilih berkas lain
+                          untuk mengganti.
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="min-h-12 md:min-h-8"
+                          onClick={() => setSavedPath(null)}
+                        >
+                          Hapus lampiran
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                  <LocationPhotoField rule={rule} value={photo} onChange={setPhoto} />
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => void requestClose()}>
+                    {sync.id ? "Tutup" : "Batal"}
+                  </Button>
+                  <Button variant="outline" disabled={busy} onClick={() => void saveDraft()}>
+                    Simpan draf
+                  </Button>
+                  <Button variant="brand" disabled={!valid || busy} onClick={() => void submit()}>
+                    {create.isPending || submitDraft.isPending
+                      ? "Mengirim…"
+                      : "Kirim ke Atasan & HR"}
+                  </Button>
+                </DialogFooter>
+              </>
+            )}
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

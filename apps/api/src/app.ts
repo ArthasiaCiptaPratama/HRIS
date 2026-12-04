@@ -276,7 +276,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     cors({
       origin: deps.corsOrigins,
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowHeaders: ["Authorization", "Content-Type", "X-Request-Id"],
+      allowHeaders: ["Authorization", "Content-Type", "X-Request-Id", "Idempotency-Key"],
       exposeHeaders: ["X-Request-Id"],
       maxAge: 600,
     }),

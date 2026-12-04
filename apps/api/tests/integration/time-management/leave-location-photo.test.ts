@@ -11,7 +11,11 @@ import { deleteAttendanceData, patchAttendanceSettings } from "../../helpers/att
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { createTestCompany } from "../../helpers/company.ts";
-import { leaveDocUploader, locationPhotoUploader } from "../../helpers/leave-doc.ts";
+import {
+  leaveDocUploader,
+  locationPhotoUploader,
+  requireLocationPhoto,
+} from "../../helpers/leave-doc.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // TM-D65–D73 + TM-OD4 b + TM-D74: lampiran wajib, foto lokasi cuti (kamera + GPS + waktu server), saklar
@@ -42,7 +46,7 @@ const addDays = (iso: string, n: number) =>
   new Date(D(iso).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 const DAY = 86_400_000;
 
-const EMPLOYEES = ["a", "b", "c", "d", "e", "f"] as const;
+const EMPLOYEES = ["a", "b", "c", "d", "e", "f", "g", "h", "i"] as const;
 type Emp = (typeof EMPLOYEES)[number];
 type Who = Emp | "boss" | "hr" | "sa";
 const ids = {
@@ -523,6 +527,81 @@ describe("cron pengingat & notifikasi HR (TM-D69)", () => {
     await setSwitch(false);
     expect(await runLeaveLocationDaily(at(2), [emp.d])).toMatchObject({ skipped: true });
     await setSwitch(true);
+  });
+});
+
+describe("TM-D75: semua jenis bawaan wajib foto lokasi (Cuti tahunan & izin)", () => {
+  const def = { annual: "", marry: "" };
+  let restoreTypes: () => Promise<void> = async () => {};
+  let restoreSwitch: () => Promise<void> = async () => {};
+
+  // Baris bawaan bersama: hanya kolom requiresLocationPhoto diubah, dipulihkan persis di afterAll.
+  beforeAll(async () => {
+    for (const row of await data<{ id: string; code: string }[]>(
+      await call("GET", "/leave-types", h.a),
+    )) {
+      if (row.code === "CUTI_TAHUNAN") def.annual = row.id;
+      if (row.code === "IZIN_MENIKAH") def.marry = row.id;
+    }
+    restoreTypes = await requireLocationPhoto(["CUTI_TAHUNAN", "IZIN_MENIKAH"]);
+    restoreSwitch = await setSwitch(true);
+  });
+  afterAll(async () => {
+    await restoreSwitch();
+    await restoreTypes();
+  });
+
+  const snapshot = async (id: string) =>
+    (await prisma.leaveRequest.findUniqueOrThrow({ where: { id } })).locationPhotoRequired;
+
+  for (const [label, who, key] of [
+    ["Cuti tahunan", "g", "annual"],
+    ["Izin menikah", "h", "marry"],
+  ] as const) {
+    test(`${label}: di dalam masa cuti tanpa foto → 422; dengan foto → 200 Ada`, async () => {
+      await expect422(await submit(who, def[key], today), "LOCATION_PHOTO_REQUIRED");
+      const res = await submit(who, def[key], today, today, {
+        locationPhoto: await photoBody(who),
+      });
+      expect(res.status).toBe(200);
+      const created = await data<RequestDto>(res);
+      expect(created.locationPhoto).toMatchObject({ required: true, status: "PRESENT" });
+      expect(await snapshot(created.id)).toBe(true);
+    });
+
+    test(`${label}: diajukan jauh hari tanpa foto → 200 Belum; pengingat hari pertama & terakhir`, async () => {
+      const res = await submit(who, def[key], addDays(today, 5), addDays(today, 6));
+      expect(res.status).toBe(200);
+      const created = await data<RequestDto>(res);
+      expect(created.locationPhoto).toMatchObject({ required: true, status: "PENDING" });
+      expect(await snapshot(created.id)).toBe(true);
+      const at = (days: number) => new Date(Date.now() + days * DAY);
+      expect(await runLeaveLocationDaily(at(5), [emp[who]])).toMatchObject({ remindedFirst: 1 });
+      expect(await runLeaveLocationDaily(at(6), [emp[who]])).toMatchObject({ remindedLast: 1 });
+      expect(await notices("leave.location_reminder", who)).toBe(2);
+    });
+  }
+
+  test("saklar server MATI: Cuti tahunan hari ini tanpa foto → 200, tidak wajib, cron dilewati (TM-D73)", async () => {
+    const restore = await setSwitch(false);
+    try {
+      const res = await submit("i", def.annual, today);
+      expect(res.status).toBe(200);
+      const created = await data<RequestDto>(res);
+      expect(created.locationPhoto).toMatchObject({ required: false, status: "PENDING" });
+      expect(await snapshot(created.id)).toBe(false);
+      expect(await runLeaveLocationDaily(new Date(), [emp.i])).toMatchObject({ skipped: true });
+    } finally {
+      await restore();
+    }
+    // Saklar menyala lagi: pengajuan lama tetap tidak wajib → tidak ada pengingat / notifikasi HR.
+    const later = new Date(Date.now() + DAY);
+    expect(await runLeaveLocationDaily(later, [emp.i])).toMatchObject({
+      remindedFirst: 0,
+      remindedLast: 0,
+      hrNotified: 0,
+    });
+    expect(await notices("leave.location_reminder", "i")).toBe(0);
   });
 });
 

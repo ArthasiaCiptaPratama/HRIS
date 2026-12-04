@@ -722,6 +722,32 @@ export const leaveRequestInputSchema = z
   });
 export type LeaveRequestInput = z.infer<typeof leaveRequestInputSchema>;
 
+// ── Draf pengajuan cuti (TM-D79, TM-D81–D84) ─────────────────────────
+/** TM-D82: maks draf per karyawan; kedaluwarsa = min(diubah + 30 hari, mulai + 7 hari). */
+export const LEAVE_DRAFT_MAX = 10;
+export const LEAVE_DRAFT_TTL_DAYS = 30;
+export const LEAVE_DRAFT_AFTER_START_DAYS = 7;
+/** Kode `details[].reason` (422) / pesan web. */
+export const LEAVE_DRAFT_LIMIT = "LEAVE_DRAFT_LIMIT";
+export const LEAVE_DRAFT_INCOMPLETE = "LEAVE_DRAFT_INCOMPLETE";
+
+/** TM-D81: draf boleh setengah jadi; foto lokasi TIDAK PERNAH disimpan di draf. */
+export const leaveDraftInputSchema = z
+  .object({
+    leaveTypeId: z.uuid().nullish(),
+    startDate: isoDate.nullish(),
+    endDate: isoDate.nullish(),
+    reason: z.string().trim().max(500).nullish(),
+    attachmentPath: z.string().min(10).max(300).nullish(),
+    resubmitOfId: z.uuid().nullish(),
+  })
+  .strict()
+  .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, {
+    message: "Tanggal selesai tidak boleh sebelum tanggal mulai.",
+    path: ["endDate"],
+  });
+export type LeaveDraftInput = z.infer<typeof leaveDraftInputSchema>;
+
 // ── Lapor cepat "Saya tidak masuk" (TM-D38–D45, TM-D55–D56) ─────────────────────
 /** TM-D39: lapor paling lambat sekian hari setelah hari absen pertama. */
 export const QUICK_REPORT_WINDOW_DAYS = 7;

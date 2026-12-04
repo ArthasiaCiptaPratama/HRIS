@@ -11,7 +11,13 @@ vi.mock("@/lib/supabase", async () => ({
 
 // TM-D38–D45 — lapor cepat "Saya tidak masuk", lonceng, konsekuensi penolakan, kuota.
 
-type Call = { method: string; path: string; search: string; body: unknown };
+type Call = {
+  method: string;
+  path: string;
+  search: string;
+  body: unknown;
+  headers: Headers;
+};
 
 const annual = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -100,7 +106,7 @@ function mockFetch(role: ReturnType<typeof me>, opts: Opts = {}): Call[] {
       const path = url.pathname.replace("/api/v1", "");
       const method = init?.method ?? "GET";
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      calls.push({ method, path, search: url.search, body });
+      calls.push({ method, path, search: url.search, body, headers: new Headers(init?.headers) });
       const json = (status: number, payload: unknown) =>
         new Response(JSON.stringify(payload), {
           status,
@@ -237,6 +243,8 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Lapor cepat (kary
       endDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     expect(sent?.body).not.toHaveProperty("leaveTypeId");
+    expect(sent?.body).not.toHaveProperty("idempotencyKey");
+    expect(sent?.headers.get("Idempotency-Key")).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
   });
 
   it("kuota habis: peringatan tampil dan Kirim laporan nonaktif", async () => {
@@ -279,8 +287,7 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Lapor cepat (kary
     const dialog = await screen.findByRole("dialog");
     const send = within(dialog).getByRole("button", { name: "Kirim" });
     expect(send).toBeDisabled();
-    await user.click(within(dialog).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /Cuti Tahunan/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Cuti Tahunan/ }));
     await user.type(within(dialog).getByLabelText("Alasan"), "Demam tinggi");
     await waitFor(() => expect(send).toBeEnabled());
     await user.click(send);

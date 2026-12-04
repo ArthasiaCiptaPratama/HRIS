@@ -471,3 +471,46 @@ export const updateExitSettlement = (
 export async function withTransaction<T>(run: (tx: LeaveTx) => Promise<T>): Promise<T> {
   return getPrisma().$transaction(run, { timeout: 30_000 });
 }
+
+// ── Draf pengajuan (TM-D79, TM-D81–D84) ─────────────────────────────
+/** Kunci per karyawan: batas 10 draf tidak tertembus permintaan serentak. */
+export const lockEmployeeDrafts = (tx: LeaveTx, employeeId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`leave-draft:${employeeId}`}))`;
+export const listDrafts = (employeeId: string, now: Date) =>
+  getPrisma().leaveRequestDraft.findMany({
+    where: { employeeId, expiresAt: { gt: now } },
+    orderBy: { updatedAt: "desc" },
+  });
+export const findDraft = (id: string, now: Date) =>
+  getPrisma().leaveRequestDraft.findFirst({ where: { id, expiresAt: { gt: now } } });
+export const countDrafts = (tx: LeaveTx, employeeId: string, now: Date) =>
+  tx.leaveRequestDraft.count({ where: { employeeId, expiresAt: { gt: now } } });
+export const createDraft = (tx: LeaveTx, data: Prisma.LeaveRequestDraftUncheckedCreateInput) =>
+  tx.leaveRequestDraft.create({ data });
+export const updateDraft = (id: string, data: Prisma.LeaveRequestDraftUncheckedUpdateInput) =>
+  getPrisma().leaveRequestDraft.update({ where: { id }, data });
+export const deleteDraft = (id: string, employeeId: string) =>
+  getPrisma().leaveRequestDraft.deleteMany({ where: { id, employeeId } });
+export const expiredDrafts = (now: Date, employeeIds?: string[]) =>
+  getPrisma().leaveRequestDraft.findMany({
+    where: { expiresAt: { lte: now }, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) },
+    select: { id: true, attachmentPath: true },
+    take: 1000,
+  });
+export const deleteDrafts = (ids: string[]) =>
+  getPrisma().leaveRequestDraft.deleteMany({ where: { id: { in: ids } } });
+/** Path lampiran yang masih dipakai pengajuan atau draf lain (selain `exceptDraftIds`) — file jangan dihapus. */
+export async function attachmentPathsInUse(paths: string[], exceptDraftIds: string[]) {
+  if (paths.length === 0) return new Set<string>();
+  const [requests, drafts] = await Promise.all([
+    getPrisma().leaveRequest.findMany({
+      where: { attachmentPath: { in: paths } },
+      select: { attachmentPath: true },
+    }),
+    getPrisma().leaveRequestDraft.findMany({
+      where: { attachmentPath: { in: paths }, id: { notIn: exceptDraftIds } },
+      select: { attachmentPath: true },
+    }),
+  ]);
+  return new Set([...requests, ...drafts].map((r) => r.attachmentPath as string));
+}

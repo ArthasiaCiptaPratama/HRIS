@@ -149,6 +149,24 @@ describe("kontrak OpenAPI untuk app mobile", () => {
     expect(schemas.LeaveLocationPhoto?.properties).toHaveProperty("mapUrl");
   });
 
+  test("TM-D79/D81–D84: draf cuti memakai nama app; draf tanpa foto lokasi", async () => {
+    const doc = (await spec()) as unknown as Doc;
+    const names = {
+      "GET /api/v1/leave-drafts": "listLeaveDrafts",
+      "POST /api/v1/leave-drafts": "createLeaveDraft",
+      "PUT /api/v1/leave-drafts/{id}": "updateLeaveDraft",
+      "DELETE /api/v1/leave-drafts/{id}": "deleteLeaveDraft",
+      "POST /api/v1/leave-drafts/{id}/submit": "submitLeaveDraft",
+    };
+    for (const [key, name] of Object.entries(names)) {
+      const [method, path] = key.split(" ") as [string, string];
+      expect(doc.paths[path]?.[method.toLowerCase()]?.operationId).toBe(name);
+    }
+    const schemas = doc.components.schemas as Record<string, { properties?: object }>;
+    expect(schemas.LeaveDraft?.properties).not.toHaveProperty("locationPhoto");
+    expect(schemas.LeaveTemplate).toBeUndefined();
+  });
+
   test("LeaveRequest.type = skema bernama LeaveRequestType (bukan objek inline yang bentrok nama di codegen)", async () => {
     const doc = (await spec()) as unknown as Doc;
     const schemas = doc.components.schemas as Record<

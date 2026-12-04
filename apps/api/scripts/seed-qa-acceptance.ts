@@ -98,6 +98,8 @@ async function reset(employeeIds: string[], accountIds: string[]) {
   await del("tukar shift", () => prisma.rosterChangeRequest.deleteMany({ where }));
   await del("hari absen", () => prisma.attendanceDay.deleteMany({ where }));
   await del("ledger cuti", () => prisma.leaveLedger.deleteMany({ where }));
+  // TM-D79: draf tanpa FK ke karyawan → dihapus eksplisit per karyawan seed.
+  await del("draf cuti", () => prisma.leaveRequestDraft.deleteMany({ where }));
   await del("cuti", () => prisma.leaveRequest.deleteMany({ where }));
   await del("roster", () => prisma.rosterDay.deleteMany({ where }));
   await del("crew member", () => prisma.crewMember.deleteMany({ where }));

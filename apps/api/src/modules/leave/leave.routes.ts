@@ -3,6 +3,7 @@ import {
   leaveAdjustInputSchema,
   leaveAttachmentUploadSchema,
   leaveBalanceImportSchema,
+  leaveDraftInputSchema,
   leaveLocationPhotoInputSchema,
   leaveLocationPhotoUploadSchema,
   leavePreviewInputSchema,
@@ -24,6 +25,8 @@ import {
   leaveAttachmentUploadResultSchema,
   leaveBalanceImportResultSchema,
   leaveBalanceSchema,
+  leaveDeletedSchema,
+  leaveDraftSchema,
   leaveExitSettlementSchema,
   leaveJobResultSchema,
   leaveLedgerSchema,
@@ -45,6 +48,7 @@ import {
 } from "./leave.contract.ts";
 import * as service from "./leave.service.ts";
 import * as daily from "./leave-daily.service.ts";
+import * as drafts from "./leave-draft.service.ts";
 import * as exits from "./leave-exit.service.ts";
 import * as locations from "./leave-location.service.ts";
 import { configureLeaveLocation } from "./leave-location.ts";
@@ -84,7 +88,7 @@ const param = (c: Context) => c.req.param("id") as string;
 
 /** MOB-D7 #1: body & respons bertipe di OpenAPI (codegen app mobile). Validasi body tetap `strict`. */
 const route = (
-  method: "get" | "post" | "put",
+  method: "get" | "post" | "put" | "delete",
   path: string,
   summary: string,
   spec: {
@@ -121,6 +125,17 @@ const route = (
 type Handler = (c: Context) => Promise<unknown>;
 const yearQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100) });
 const exitPaidInput = z.object({ note: z.string().trim().max(300).optional() });
+const ownerQuery = z.object({
+  employeeId: z
+    .uuid()
+    .optional()
+    .openapi({ description: "Hanya SA: milik karyawan lain (diaudit)" }),
+});
+const ownerOfQuery = (c: Context) =>
+  strict(ownerQuery, { employeeId: c.req.query("employeeId") || undefined }).employeeId;
+const draftSubmitInput = z
+  .object({ locationPhoto: leaveLocationPhotoInputSchema.optional() })
+  .strict();
 const leaveJobInput = z.object({
   job: z.enum(["grant", "settle", "expire", "collective", "daily"]),
   value: z.string().max(10).default(""),
@@ -469,6 +484,59 @@ const ROUTES: [ReturnType<typeof route>, Handler][] = [
       return exits.markExitSettlementPaid(ctxOf(c), param(c), input.note);
     },
   ],
+  // TM-D79/D81–D84: draf pengajuan (pemilik + SA diaudit; orang lain 404).
+  [
+    route("get", "/leave-drafts", "Draf pengajuan cuti milik sendiri (SA: ?employeeId=)", {
+      query: ownerQuery,
+      response: z.array(leaveDraftSchema),
+    }),
+    (c) => drafts.listLeaveDrafts(ctxOf(c), ownerOfQuery(c)),
+  ],
+  [
+    route("post", "/leave-drafts", "Simpan draf pengajuan cuti (maks 10; tanpa foto lokasi)", {
+      body: leaveDraftInputSchema,
+      response: leaveDraftSchema,
+    }),
+    async (c) => drafts.createLeaveDraft(ctxOf(c), strict(leaveDraftInputSchema, await body(c))),
+  ],
+  [
+    route("put", "/leave-drafts/{id}", "Ubah draf pengajuan cuti (isi diganti seluruhnya)", {
+      params: idParam,
+      body: leaveDraftInputSchema,
+      response: leaveDraftSchema,
+    }),
+    async (c) =>
+      drafts.updateLeaveDraft(ctxOf(c), param(c), strict(leaveDraftInputSchema, await body(c))),
+  ],
+  [
+    route("delete", "/leave-drafts/{id}", "Hapus draf pengajuan cuti (+ lampirannya)", {
+      params: idParam,
+      response: leaveDeletedSchema,
+    }),
+    (c) => drafts.deleteLeaveDraft(ctxOf(c), param(c)),
+  ],
+  [
+    route(
+      "post",
+      "/leave-drafts/{id}/submit",
+      "Kirim draf menjadi pengajuan (aturan pengajuan biasa; hanya pemilik). Header opsional: Idempotency-Key",
+      {
+        params: idParam,
+        body: draftSubmitInput,
+        headers: idempotencyHeaders(
+          "Opsional; bawaan draft-<id>. Ulangan setelah terkirim → pengajuan yang sama (200).",
+        ),
+        response: leaveRequestSchema,
+      },
+    ),
+    async (c) =>
+      drafts.submitLeaveDraft(
+        ctxOf(c),
+        param(c),
+        strict(draftSubmitInput, await body(c)),
+        idempotencyKeyOf(c),
+      ),
+  ],
   [
     route(
       "post",
@@ -496,6 +564,10 @@ export function registerLeaveRoutes(app: OpenAPIHono, deps: LeaveRouteDeps): voi
     storagePathPrefix: deps.storagePathPrefix ?? "",
   });
   configureLeaveLocation({
+    storage: deps.storage,
+    storagePathPrefix: deps.storagePathPrefix ?? "",
+  });
+  drafts.configureLeaveDraft({
     storage: deps.storage,
     storagePathPrefix: deps.storagePathPrefix ?? "",
   });
