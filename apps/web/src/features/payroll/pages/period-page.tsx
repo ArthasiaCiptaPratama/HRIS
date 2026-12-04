@@ -52,6 +52,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCompanyScope } from "@/features/employee/api";
+import {
+  EmployeeDetailSheet,
+  useEmployeeSheet,
+} from "@/features/employee/components/employee-detail-sheet";
 import { ImportFileError, parseImportFile } from "@/features/employee/import/parse-file";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
@@ -74,7 +78,7 @@ import {
   isZeroMoney,
   sumMoney,
 } from "../format";
-import { mapPayslipWorkbook } from "../import";
+import { type FileRowPerson, mapPayslipWorkbook } from "../import";
 import { ImportPreview } from "../import-preview";
 import { PAYROLL_PAGE_SIZES, usePageSize } from "../page-size";
 import type { AdminPayslip, ImportResult, PayslipPeriod } from "../schemas";
@@ -263,9 +267,13 @@ function PeriodContent({ id }: { id: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [parsing, setParsing] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [upload, setUpload] = useState<{ input: PayslipImportInput; result: ImportResult } | null>(
-    null,
-  );
+  const [upload, setUpload] = useState<{
+    input: PayslipImportInput;
+    result: ImportResult;
+    /** PAY-D38: siapa di tiap baris file + bulan file (hanya di peramban). */
+    people: Map<string, FileRowPerson>;
+    fileMonth: string | null;
+  } | null>(null);
   const [reason, setReason] = useState("");
   const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<{ slip: AdminPayslip; tab: "detail" | "history" } | null>(
@@ -277,6 +285,8 @@ function PeriodContent({ id }: { id: string }) {
   const busy =
     parsing || preview.isPending || commit.isPending || publish.isPending || remove.isPending;
   const company = companies.find((c) => c.id === p?.companyId);
+  // PAY-D38: "Buka profil" di peringatan rekening memakai panel profil bersama (?pegawai=).
+  const employeeSheet = useEmployeeSheet();
   const month = p?.periodStart.slice(0, 7) ?? "";
 
   const readFile = async (file: File) => {
@@ -294,7 +304,12 @@ function PeriodContent({ id }: { id: string }) {
             changes: [],
           }
         : await preview.mutateAsync({ id, body: mapped.input });
-      setUpload({ input: mapped.input, result });
+      setUpload({
+        input: mapped.input,
+        result,
+        people: mapped.people,
+        fileMonth: mapped.fileMonth,
+      });
     } catch (error) {
       toast.error(error instanceof ImportFileError ? error.message : errorMessage(error));
     } finally {
@@ -502,6 +517,10 @@ function PeriodContent({ id }: { id: string }) {
   const preview_ = upload ? (
     <ImportPreview
       result={upload.result}
+      people={upload.people}
+      fileMonth={upload.fileMonth}
+      periodMonth={month}
+      onOpenEmployee={employeeSheet.open}
       published={published}
       reason={reason}
       onReasonChange={setReason}
@@ -658,6 +677,7 @@ function PeriodContent({ id }: { id: string }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <EmployeeDetailSheet />
     </div>
   );
 }

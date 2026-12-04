@@ -5,7 +5,7 @@ import {
 } from "@hris/shared";
 import { describe, expect, it } from "vitest";
 import type { ParsedWorkbook } from "@/features/employee/import/parse-file";
-import { mapPayslipWorkbook } from "@/features/payroll/import";
+import { detectMonth, mapPayslipWorkbook } from "@/features/payroll/import";
 
 import { reportWorkbook } from "./report-fixture";
 
@@ -155,12 +155,14 @@ describe("pemetaan laporan payroll finance", () => {
       top[index] = null;
       if (index === 4) sub[index] = null;
     }
-    expect(mapPayslipWorkbook(book).issues).toContainEqual({
-      sheet: "Laporan",
-      row: 3,
-      column,
-      message: "Kolom wajib tidak ditemukan.",
-    });
+    expect(mapPayslipWorkbook(book).issues).toContainEqual(
+      expect.objectContaining({
+        sheet: "Laporan",
+        row: 3,
+        column,
+        message: "Kolom wajib tidak ditemukan.",
+      }),
+    );
   });
   it("memakai alias kolom, nilai null untuk komponen absen, dan rekening di luar safe integer", () => {
     const book = reportWorkbook();
@@ -206,12 +208,14 @@ describe("pemetaan laporan payroll finance", () => {
     sheet.grid.unshift(...Array.from({ length: 12 }, () => []));
     expect(mapPayslipWorkbook(book).input.slip[0]?.rowNumber).toBe(17);
     sheet.grid.unshift([]);
-    expect(mapPayslipWorkbook(book).issues).toContainEqual({
-      sheet: "Slip",
-      row: 1,
-      column: "Sheet",
-      message: "Sheet wajib tidak ditemukan.",
-    });
+    expect(mapPayslipWorkbook(book).issues).toContainEqual(
+      expect.objectContaining({
+        sheet: "Slip",
+        row: 1,
+        column: "Sheet",
+        message: "Sheet wajib tidak ditemukan.",
+      }),
+    );
   });
   it("menandai tipe angka tidak valid dan NIP panjang; teks angka diteruskan ke API", () => {
     const book = reportWorkbook();
@@ -223,13 +227,18 @@ describe("pemetaan laporan payroll finance", () => {
     const mapped = mapPayslipWorkbook(book);
     expect(mapped.issues).toEqual(
       expect.arrayContaining([
-        { sheet: "Laporan", row: 5, column: "GP", message: "Sel harus berisi angka atau kosong." },
-        {
+        expect.objectContaining({
+          sheet: "Laporan",
+          row: 5,
+          column: "GP",
+          message: "Sel harus berisi angka atau kosong.",
+        }),
+        expect.objectContaining({
           sheet: "Laporan",
           row: 5,
           column: "Upah Gross",
           message: "Sel harus berisi angka atau kosong.",
-        },
+        }),
       ]),
     );
     expect(mapped.input.slip[0]?.values.PPH21).toBe("#REF!");
@@ -237,5 +246,59 @@ describe("pemetaan laporan payroll finance", () => {
     expect(mapPayslipWorkbook(book).issues).toContainEqual(
       expect.objectContaining({ row: 5, column: "NIP" }),
     );
+  });
+});
+
+describe("PAY-D38: siapa di tiap baris dan bulan file", () => {
+  it("laporan: nama dari kolom Nama Karyawan per baris Excel; bulan dari judul sel atas", () => {
+    const mapped = mapPayslipWorkbook(reportWorkbook());
+    expect(mapped.fileMonth).toBe("2026-11");
+    const first = mapped.input.slip[0];
+    expect(mapped.people.get(`Laporan-${first?.rowNumber}`)).toEqual({
+      employeeNumber: first?.employeeNumber,
+      name: expect.any(String),
+    });
+    // Nama dari file tidak ikut dikirim ke API.
+    expect(JSON.stringify(mapped.input)).not.toContain(
+      mapped.people.get(`Laporan-${first?.rowNumber}`)?.name ?? "—",
+    );
+  });
+  it("tabel massal: nama dari kolom Nama per sheet; bulan dari nama file bila ada", () => {
+    const book = {
+      fileName: "Slip-Gaji_ACP_Oktober_2026.xlsx",
+      sha256: "",
+      sheets: [
+        {
+          name: "Slip",
+          grid: [
+            ["NIP", "Nama", ...PAYSLIP_COMPONENTS.map((c) => c.label)],
+            ["001", "Ani", 1],
+          ],
+        },
+        {
+          name: "Kompensasi",
+          grid: [
+            ["NIP", "Nama", ...COMPENSATION_COMPONENTS.map((c) => c.label)],
+            ["001", "Ani"],
+          ],
+        },
+      ],
+    };
+    const mapped = mapPayslipWorkbook(book);
+    expect(mapped.people.get("Slip-2")).toEqual({ employeeNumber: "001", name: "Ani" });
+    expect(mapped.people.get("Kompensasi-2")).toEqual({ employeeNumber: "001", name: "Ani" });
+    expect(mapped.fileMonth).toBe("2026-10");
+    expect(mapPayslipWorkbook({ ...book, fileName: "slip.xlsx" }).fileMonth).toBeNull();
+  });
+  it.each([
+    [["Upah November 2026.xlsx"], "2026-11"],
+    [["PERIODE DESEMBER 2026"], "2026-12"],
+    [["gaji_mei-2027"], "2027-05"],
+    [["Payroll Sept 2026"], "2026-09"],
+    [["Judul tanpa bulan", "Upah Juni 2026.xlsx"], "2026-06"],
+    [["Desain 2026", "rekap.xlsx"], null],
+    [["Nomor 12345"], null],
+  ])("detectMonth(%j) = %s", (texts, month) => {
+    expect(detectMonth(texts)).toBe(month);
   });
 });

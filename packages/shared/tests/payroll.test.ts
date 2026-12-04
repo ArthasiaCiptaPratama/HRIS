@@ -12,6 +12,7 @@ import {
   payslipPeriodInputSchema,
   payslipVisibleSections,
   reportMoneySchema,
+  sameAccountIgnoringLeadingZeros,
   toCents,
 } from "../src/index.ts";
 
@@ -190,5 +191,16 @@ describe("bagian tampil bila ada isi (PAY-D32)", () => {
     expect(
       payslipVisibleSections(items({ BPJS_JKM_COMPANY: "1.00", ATTENDANCE_DEDUCTION: "0.01" })),
     ).toEqual({ benefits: true, compensation: true });
+  });
+});
+
+describe("PAY-D38: rekening sama bila nol di depan diabaikan", () => {
+  it("nol depan hilang di salah satu sisi = sama; beda angka / identik / kosong = bukan", () => {
+    expect(sameAccountIgnoringLeadingZeros("0123456789012", "123456789012")).toBe(true);
+    expect(sameAccountIgnoringLeadingZeros("123456789012", "00123456789012")).toBe(true);
+    expect(sameAccountIgnoringLeadingZeros("0123456789012", "0123456789012")).toBe(false);
+    expect(sameAccountIgnoringLeadingZeros("0123456789012", "123456789013")).toBe(false);
+    expect(sameAccountIgnoringLeadingZeros("000", "0")).toBe(false);
+    expect(sameAccountIgnoringLeadingZeros("", "")).toBe(false);
   });
 });
