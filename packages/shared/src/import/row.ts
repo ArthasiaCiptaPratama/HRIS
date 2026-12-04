@@ -54,6 +54,16 @@ import {
 
 export type RawImportRow = Partial<Record<ImportFieldKey, unknown>>;
 
+function digitsOnly(value: unknown): boolean {
+  const text = cleanText(value);
+  return text !== undefined && /^\d+$/.test(text);
+}
+
+function zeroOnly(value: unknown): boolean {
+  const text = cleanText(value);
+  return text !== undefined && /^0+$/.test(text);
+}
+
 export interface ImportRowIssue {
   field: ImportFieldKey | null;
   code: string;
@@ -80,6 +90,8 @@ export interface NormalizedImportRow {
   workEmail?: string;
   /** D-059: email pribadi (unik). */
   personalEmail?: string;
+  /** Email pribadi turunan dari Email Address Form; digunakan untuk perlindungan duplikasi. */
+  personalEmailFromForm?: boolean;
   phoneNumber?: string;
   emergencyPhone?: string;
   emergencyContactName?: string;
@@ -259,16 +271,32 @@ export function normalizeImportRow(raw: RawImportRow): {
     });
   set("gradeName", take("gradeName", parseText(raw.gradeName, 50)));
   set("workEmail", take("workEmail", parseEmail(raw.workEmail)));
-  set("personalEmail", take("personalEmail", parseEmail(raw.personalEmail)));
+  const personalEmail = take("personalEmail", parseEmail(raw.personalEmail));
+  if (personalEmail !== undefined) row.personalEmail = personalEmail;
+  else if (cleanText(raw.personalEmail) === undefined) {
+    const formEmail = parseEmail(raw.formAccountEmail);
+    if (formEmail && !("issue" in formEmail)) {
+      row.personalEmail = formEmail.value;
+      row.personalEmailFromForm = true;
+    }
+  }
   set("phoneNumber", take("phoneNumber", parsePhone(raw.phoneNumber)));
   set("emergencyPhone", take("emergencyPhone", parsePhone(raw.emergencyPhone)));
   set(
     "emergencyContactName",
-    take("emergencyContactName", parseText(raw.emergencyContactName, 150)),
+    take(
+      "emergencyContactName",
+      digitsOnly(raw.emergencyContactName) ? undefined : parseText(raw.emergencyContactName, 150),
+    ),
   );
   set(
     "emergencyContactRelationship",
-    take("emergencyContactRelationship", parseRelationText(raw.emergencyContactRelationship, 50)),
+    take(
+      "emergencyContactRelationship",
+      zeroOnly(raw.emergencyContactRelationship)
+        ? undefined
+        : parseRelationText(raw.emergencyContactRelationship, 50),
+    ),
   );
   set("gender", take("gender", parseGender(raw.gender)));
 
@@ -380,6 +408,8 @@ export function normalizeImportRow(raw: RawImportRow): {
 
   // ── D-059: bagian berulang Formulir Data Karyawan ──────────────────────────────────────────
   const text = (key: ImportFieldKey, max: number) => take(key, parseOptionalText(raw[key], max));
+  const freeText = (key: ImportFieldKey, max: number) =>
+    take(key, zeroOnly(raw[key]) ? undefined : parseOptionalText(raw[key], max));
   const age = (key: ImportFieldKey) => {
     const t = cleanText(raw[key]);
     if (!t) return undefined;
@@ -410,30 +440,35 @@ export function normalizeImportRow(raw: RawImportRow): {
     keys: Partial<Record<keyof Omit<ImportFamilyMember, "relationship">, ImportFieldKey>>,
   ) => {
     const nameKey = keys.name as ImportFieldKey;
-    const name = text(nameKey, 150);
+    const parsedName = text(nameKey, 150);
+    const name = parsedName && digitsOnly(parsedName) ? undefined : parsedName;
     const entry: Partial<ImportFamilyMember> = {};
     if (keys.gender) {
       const g = cleanText(raw[keys.gender]) ? parseGender(raw[keys.gender]) : undefined;
       if (g && "value" in g) entry.gender = g.value;
     }
-    if (keys.birthPlace) entry.birthPlace = text(keys.birthPlace, 100);
+    if (keys.birthPlace) entry.birthPlace = freeText(keys.birthPlace, 100);
     if (keys.birthDate) entry.birthDate = date(keys.birthDate);
-    if (keys.education) entry.education = text(keys.education, 50);
+    if (keys.education) entry.education = freeText(keys.education, 50);
     // D-064: "Almarhum" di pekerjaan / "Sudah meninggal dunia" di usia → tanda almarhum, bukan isian.
     const deceased = [keys.occupation, keys.ageAtEntry].some((k) => k && isDeceasedText(raw[k]));
     if (deceased) entry.isDeceased = true;
     if (keys.occupation && !isDeceasedText(raw[keys.occupation]))
-      entry.occupation = take(keys.occupation, parseOccupationText(raw[keys.occupation], 100));
+      entry.occupation = take(
+        keys.occupation,
+        zeroOnly(raw[keys.occupation]) ? undefined : parseOccupationText(raw[keys.occupation], 100),
+      );
     if (keys.ageAtEntry && !isDeceasedText(raw[keys.ageAtEntry]))
       entry.ageAtEntry = age(keys.ageAtEntry);
-    if (keys.workAddress) entry.workAddress = text(keys.workAddress, 500);
-    if (keys.relationDetail) entry.relationDetail = text(keys.relationDetail, 30);
+    if (keys.workAddress) entry.workAddress = freeText(keys.workAddress, 500);
+    if (keys.relationDetail) entry.relationDetail = freeText(keys.relationDetail, 30);
     const filled = Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined));
     if (name) family.push({ source: nameKey, relationship, name, ...filled });
     else if (Object.keys(filled).length > 0) warn(nameKey, "FAMILY_NAME_REQUIRED");
   };
   member("SPOUSE", {
     name: "spouseName",
+    gender: "spouseGender",
     occupation: "spouseOccupation",
     workAddress: "spouseWorkAddress",
     birthPlace: "spouseBirthPlace",
@@ -540,17 +575,25 @@ export function normalizeImportRow(raw: RawImportRow): {
   }
   if (attachments.length > 0) row.attachments = attachments;
 
-  setP("emergencyContactAddress", text("emergencyContactAddress", 500));
+  setP("emergencyContactAddress", freeText("emergencyContactAddress", 500));
   for (const prefix of ["domicile", "ktp"] as const)
     for (const attr of ["Village", "District", "City", "Province"] as const)
       setP(`${prefix}${attr}`, text(`${prefix}${attr}`, 100));
-  setP("emergencyContact2Name", text("emergency2Name", 150));
+  setP(
+    "emergencyContact2Name",
+    digitsOnly(raw.emergency2Name) ? undefined : text("emergency2Name", 150),
+  );
   setP(
     "emergencyContact2Relationship",
-    take("emergency2Relationship", parseRelationText(raw.emergency2Relationship, 50)),
+    take(
+      "emergency2Relationship",
+      zeroOnly(raw.emergency2Relationship)
+        ? undefined
+        : parseRelationText(raw.emergency2Relationship, 50),
+    ),
   );
   setP("emergencyContact2Phone", take("emergency2Phone", parsePhone(raw.emergency2Phone)));
-  setP("emergencyContact2Address", text("emergency2Address", 500));
+  setP("emergencyContact2Address", freeText("emergency2Address", 500));
   const simNumbers: Partial<Record<DrivingLicenseType, string>> = {};
   for (const type of DRIVING_LICENSE_TYPES) {
     const number = text(`simNumber${type}`, 30);
@@ -604,6 +647,10 @@ export const IMPORT_ISSUE_MESSAGES: Record<string, string> = {
   TOO_MANY_FILES: "Lebih dari 10 file dalam satu kolom (lampiran dilewati)",
   DUPLICATE_PERSONAL_EMAIL_IN_FILE: "Email pribadi yang sama dipakai lebih dari satu baris di file",
   PERSONAL_EMAIL_TAKEN: "Email pribadi sudah dipakai karyawan lain",
+  FORM_EMAIL_FALLBACK_DUPLICATE:
+    "Email akun Form ini dipakai di beberapa baris, jadi tidak dipakai sebagai email pribadi",
+  FORM_EMAIL_FALLBACK_TAKEN:
+    "Email akun Form ini sudah dipakai karyawan lain, jadi tidak dipakai sebagai email pribadi",
   PERSONAL_EMAIL_PROTECTED_ACCOUNT:
     "Email pribadi milik akun admin (Super Admin/HR) hanya bisa diubah Super Admin",
   UNKNOWN_PTKP: "Status pajak (PTKP) tidak dikenali. Pilih salah satu: TK/0–TK/3 atau K/0–K/3",

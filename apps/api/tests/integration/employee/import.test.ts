@@ -774,6 +774,143 @@ describe("Field Formulir Data Karyawan (D-059)", () => {
     );
     expect(same.rows[0].changes).toEqual([]);
   });
+
+  test("Email Address Form disimpan sebagai fallback jika Email Pribadi kosong", async () => {
+    const email = `fallback.${RUN.toLowerCase()}@example.test`;
+    const payload = body([row(2, baseRow("FA1", { formAccountEmail: email }))]);
+    const preview = await data(
+      await call("POST", "/employee-imports/preview", sa.headers, payload),
+    );
+    expect(preview.rows[0]).toMatchObject({ personalEmailFromForm: true, issues: [] });
+    const saved = await call("POST", "/employee-imports", sa.headers, {
+      ...payload,
+      previewHash: preview.previewHash,
+    });
+    expect(saved.status).toBe(201);
+    expect(
+      (await prisma.employee.findFirstOrThrow({ where: { employeeNumber: NUM("FA1") } }))
+        .personalEmail,
+    ).toBe(email);
+  });
+
+  test("fallback email duplikat dalam file dan email yang dimiliki karyawan lain menjadi warning kosong", async () => {
+    const duplicate = `duplicate.${RUN.toLowerCase()}@example.test`;
+    const duplicatePayload = body([
+      row(2, baseRow("FD1", { formAccountEmail: duplicate })),
+      row(3, baseRow("FD2", { formAccountEmail: duplicate })),
+      row(4, baseRow("FD3", { personalEmail: duplicate })),
+    ]);
+    const duplicatePreview = await data(
+      await call("POST", "/employee-imports/preview", sa.headers, duplicatePayload),
+    );
+    for (const item of duplicatePreview.rows.slice(0, 2))
+      expect(item).toMatchObject({
+        personalEmailFromForm: false,
+        issues: [
+          {
+            field: "personalEmail",
+            code: "FORM_EMAIL_FALLBACK_DUPLICATE",
+            severity: "WARNING",
+          },
+        ],
+      });
+    expect(duplicatePreview.rows[2].personalEmailFromForm).toBe(false);
+    const duplicateSave = await call("POST", "/employee-imports", sa.headers, {
+      ...duplicatePayload,
+      previewHash: duplicatePreview.previewHash,
+    });
+    expect(duplicateSave.status).toBe(201);
+    for (const employeeNumber of ["FD1", "FD2"])
+      expect(
+        (await prisma.employee.findFirstOrThrow({ where: { employeeNumber: NUM(employeeNumber) } }))
+          .personalEmail,
+      ).toBeNull();
+    expect(
+      (await prisma.employee.findFirstOrThrow({ where: { employeeNumber: NUM("FD3") } }))
+        .personalEmail,
+    ).toBe(duplicate);
+
+    const taken = `taken.${RUN.toLowerCase()}@example.test`;
+    await prisma.employee.create({
+      data: {
+        companyId: ids.acp,
+        employeeNumber: NUM("FT0"),
+        fullName: `Impor ${RUN} Pemilik Email`,
+        personalEmail: taken,
+        joinDate: new Date("2024-01-02T00:00:00.000Z"),
+        employmentStatusId: ids.pkwt,
+        positionId: ids.position,
+      },
+    });
+    const takenPreview = await data(
+      await call(
+        "POST",
+        "/employee-imports/preview",
+        sa.headers,
+        body([row(2, baseRow("FT1", { formAccountEmail: taken }))]),
+      ),
+    );
+    expect(takenPreview.rows[0]).toMatchObject({
+      personalEmailFromForm: false,
+      issues: [
+        {
+          field: "personalEmail",
+          code: "FORM_EMAIL_FALLBACK_TAKEN",
+          severity: "WARNING",
+        },
+      ],
+    });
+    const takenPayload = body([row(2, baseRow("FT2", { formAccountEmail: taken }))]);
+    const takenToSave = await data(
+      await call("POST", "/employee-imports/preview", sa.headers, takenPayload),
+    );
+    const takenSaved = await call("POST", "/employee-imports", sa.headers, {
+      ...takenPayload,
+      previewHash: takenToSave.previewHash,
+    });
+    expect(takenSaved.status).toBe(201);
+    expect(
+      (await prisma.employee.findFirstOrThrow({ where: { employeeNumber: NUM("FT2") } }))
+        .personalEmail,
+    ).toBeNull();
+  });
+
+  test("FILL_EMPTY tidak mengganti email yang sudah tersimpan dengan fallback Form", async () => {
+    const existingEmail = `existing.${RUN.toLowerCase()}@example.test`;
+    const existing = await prisma.employee.create({
+      data: {
+        companyId: ids.acp,
+        employeeNumber: NUM("FF1"),
+        fullName: `Impor ${RUN} Email Ada`,
+        personalEmail: existingEmail,
+        joinDate: new Date("2024-01-02T00:00:00.000Z"),
+        employmentStatusId: ids.pkwt,
+        positionId: ids.position,
+      },
+    });
+    const payload = body(
+      [
+        row(
+          2,
+          baseRow("FF1", { formAccountEmail: `fill-fallback.${RUN.toLowerCase()}@example.test` }),
+        ),
+      ],
+      { mode: "FILL_EMPTY" },
+    );
+    const preview = await data(
+      await call("POST", "/employee-imports/preview", sa.headers, payload),
+    );
+    expect(preview.rows[0].personalEmailFromForm).toBe(true);
+    expect(preview.rows[0].kept).toContain("personalEmail");
+    const saved = await call("POST", "/employee-imports", sa.headers, {
+      ...payload,
+      previewHash: preview.previewHash,
+    });
+    expect(saved.status).toBe(201);
+    expect(
+      (await prisma.employee.findUniqueOrThrow({ where: { id: existing.id } })).personalEmail,
+    ).toBe(existingEmail);
+  });
 });
 
 // D-059 lanjutan: bagian berulang Formulir Data Karyawan — keluarga, pendidikan 1–3, sertifikasi,

@@ -47,6 +47,8 @@ export interface ColumnSuggestion {
   confidence: number;
   /** Kolom turunan (NO, usia, lama kerja, …): diabaikan, dihitung sistem. */
   derived: boolean;
+  /** Metadata ekspor Google Form yang aman diabaikan saat meninjau pemetaan. */
+  formMeta?: boolean;
 }
 
 const isEmpty = (cell: GridCell) =>
@@ -125,9 +127,12 @@ export function findHeaderRow(grid: Grid, scanRows = 30): number {
  * Struktur satu sheet: header (dengan cadangan sel di atasnya bila kosong, untuk header 2 baris)
  * dan baris data (baris yang punya ≥ 2 sel berisi di kolom non-turunan).
  */
-export function detectSheet(input: Grid): DetectedSheet | null {
+export function detectSheet(
+  input: Grid,
+  options: { headerRow?: number } = {},
+): DetectedSheet | null {
   const grid = trimGrid(input);
-  const headerRowIndex = findHeaderRow(grid);
+  const headerRowIndex = options.headerRow ?? findHeaderRow(grid);
   if (headerRowIndex < 0) return null;
   const headerRow = grid[headerRowIndex] ?? [];
   const above = grid[headerRowIndex - 1] ?? [];
@@ -343,7 +348,7 @@ function formGroupMapping(titles: readonly GridCell[]): Map<number, ImportFieldK
   // D-061: judul tanpa akhiran kembar Sheet ("Tahun Masuk 2" → "Tahun Masuk").
   const raw = titles.map((h) => formTitle(String(h ?? "").replace(/[ \t]+/g, " ")));
   const norm = raw.map((h) => normalizeHeader(h));
-  const hasChildSlots = raw.some((h) => /\(anak\s*1\)/i.test(h));
+  const hasSpouse = raw.some((h) => /\bnama\s+(istri|suami)\b/i.test(h));
   const addressSeen = new Map<string, number>();
   let emergencyGroups = 0;
   let ctx: GroupContext = null;
@@ -426,21 +431,16 @@ function formGroupMapping(titles: readonly GridCell[]): Map<number, ImportFieldK
       ctx = null;
       continue;
     }
-    // D-061: "Jenis Kelamin 2" lepas dari kelompok = pertanyaan jenis kelamin Anak 1 versi baru
-    // (isinya sama dengan "Jenis Kelamin (Anak 1)" pada respons contoh) → digabung ke Anak 1.
-    if (
-      hasChildSlots &&
-      n === "jenis kelamin" &&
-      /\s\d{1,2}$/.test(String(titles[i] ?? "").trim())
-    ) {
-      set(i, "child1Gender");
-      ctx = null;
+    // IMP-D7: judul kembar jenis kelamin pada Form yang memiliki nama pasangan adalah gender pasangan.
+    if (hasSpouse && n === "jenis kelamin" && /\s\d{1,2}$/.test(String(titles[i] ?? "").trim())) {
+      set(i, "spouseGender");
       continue;
     }
     // Atribut di dalam kelompok aktif.
     let field: string | undefined;
     if (ctx?.kind === "spouse") {
       field = {
+        "jenis kelamin": "spouseGender",
         pekerjaan: "spouseOccupation",
         "alamat kerja": "spouseWorkAddress",
         "tempat lahir": "spouseBirthPlace",
@@ -478,11 +478,27 @@ function formGroupMapping(titles: readonly GridCell[]): Map<number, ImportFieldK
 export function suggestMapping(detected: DetectedSheet): ColumnSuggestion[] {
   // Ekspor Sheet respons Google Form: kolom pertama "Stempel waktu"/"Timestamp"; kolom otomatis
   // "Alamat email" = akun Google pengisi, bukan email kantor → diabaikan.
-  const formsExport = FORMS_TIMESTAMP.has(normalizeHeader(detected.headers[0]));
+  const formsExport = detected.headers.some((h) => FORMS_TIMESTAMP.has(normalizeHeader(h)));
   // Kolom berkelompok Form (D-059): hanya untuk ekspor Form / file dengan ≥ 2 kolom penanda.
   const titles = detected.titles ?? detected.headers;
   const grouped = formGroupMapping(titles);
   const useGroups = formsExport || new Set(grouped.values()).size >= 2;
+  const metaColumns = new Set<number>();
+  if (formsExport) {
+    detected.headers.forEach((header, column) => {
+      const key = normalizeHeader(formTitle(titles[column] ?? header));
+      if (FORMS_TIMESTAMP.has(key) || FORMS_ACCOUNT_EMAIL.has(key)) metaColumns.add(column);
+      const title = formTitle(titles[column] ?? header);
+      if (title.endsWith("?")) {
+        const values = profile(detected.rows.map((row) => row.cells[column] ?? null));
+        if (
+          values.count > 0 &&
+          values.ratio((v) => /^(ya|tidak|yes|no)$/i.test(String(v).trim())) >= 0.9
+        )
+          metaColumns.add(column);
+      }
+    });
+  }
   // D-061: pada ekspor Form, pencocokan memakai judul pertanyaan (tanpa deskripsi & akhiran kembar).
   const labelOf = (column: number) => {
     const header = detected.headers[column] ?? "";
@@ -495,7 +511,15 @@ export function suggestMapping(detected: DetectedSheet): ColumnSuggestion[] {
   const headerCount = new Map<string, number>();
   for (const [column] of detected.headers.entries()) {
     const h = labelOf(column);
-    if (FAMILY_HEADER.test(String(h ?? ""))) continue; // kolom keluarga diabaikan, bukan pesaing
+    const title = String(titles[column] ?? h ?? "").trim();
+    if (
+      grouped.has(column) ||
+      metaColumns.has(column) ||
+      FAMILY_HEADER.test(String(h ?? "")) ||
+      (/\s\d{1,2}$/.test(title) &&
+        attachmentFieldOfHeader(String(detected.headers[column] ?? h ?? "")) !== null)
+    )
+      continue;
     const key = normalizeHeader(h);
     headerCount.set(key, (headerCount.get(key) ?? 0) + 1);
   }
@@ -518,6 +542,16 @@ export function suggestMapping(detected: DetectedSheet): ColumnSuggestion[] {
         combined: { [groupField]: 1 } as Partial<Record<ImportFieldKey, number>>,
       };
     }
+    if (metaColumns.has(column))
+      return {
+        column,
+        header,
+        derived: false,
+        formMeta: true,
+        combined: FORMS_ACCOUNT_EMAIL.has(normalizeHeader(header))
+          ? ({ formAccountEmail: 1 } as Partial<Record<ImportFieldKey, number>>)
+          : ({} as Partial<Record<ImportFieldKey, number>>),
+      };
     // D-060: kolom tautan berjudul unggahan Form ("Foto Karyawan", "KTP", nama sertifikasi) = lampiran.
     // D-061: pada ekspor Form, judul unggahan tetap lampiran walau hanya sebagian berisi tautan (sel
     // berisi nama file → peringatan per baris, bukan "No. KK" yang error) atau masih kosong — kecuali
@@ -544,8 +578,7 @@ export function suggestMapping(detected: DetectedSheet): ColumnSuggestion[] {
         combined: { [attachmentField]: 1 } as Partial<Record<ImportFieldKey, number>>,
       };
     }
-    const formsAccountColumn = formsExport && FORMS_ACCOUNT_EMAIL.has(normalizeHeader(header));
-    if (linkColumn || familyColumn || formsAccountColumn) {
+    if (linkColumn || familyColumn) {
       return {
         column,
         header,
@@ -594,7 +627,7 @@ export function suggestMapping(detected: DetectedSheet): ColumnSuggestion[] {
       combined.ktpNumber = 1;
       combined.employeeNumber = 0;
     }
-    if ((headerCount.get(normalizeHeader(header)) ?? 0) > 1) {
+    if (!grouped.has(column) && (headerCount.get(normalizeHeader(header)) ?? 0) > 1) {
       for (const key of Object.keys(combined) as ImportFieldKey[]) {
         combined[key] = (combined[key] ?? 0) - 0.25;
       }
@@ -635,6 +668,7 @@ export function suggestMapping(detected: DetectedSheet): ColumnSuggestion[] {
       field: chosen?.field ?? null,
       confidence: chosen ? Math.round(chosen.score * 100) / 100 : 0,
       derived: col.derived,
+      formMeta: "formMeta" in col ? col.formMeta : false,
     };
   });
 }
@@ -684,12 +718,22 @@ export function applySavedMapping(
   headers: readonly GridCell[],
   saved: Record<string, ImportFieldKey | null>,
   suggested: (ImportFieldKey | null)[],
+  suggestions?: readonly ColumnSuggestion[],
 ): (ImportFieldKey | null)[] {
   const knowsAttachments = Object.values(saved).some((field) => field?.startsWith("attach"));
+  const metadataFields = new Set(
+    profileKeys(headers).flatMap((key, i) =>
+      suggestions?.[i]?.formMeta && saved[key] ? [saved[key] as ImportFieldKey] : [],
+    ),
+  );
   return profileKeys(headers).map((key, i) => {
     const suggestion = suggested[i] ?? null;
+    if (suggestions?.[i]?.formMeta) return suggestion;
     if (!(key in saved)) return suggestion;
     const field = saved[key] ?? null;
+    // Profil lama mungkin memindahkan field ke metadata Form. Jika kolom saran asli diabaikan
+    // profil, kembalikan saran itu agar sumber data sebenarnya tetap dipakai.
+    if (field === null && suggestion && metadataFields.has(suggestion)) return suggestion;
     if (field === null && !knowsAttachments && suggestion?.startsWith("attach")) return suggestion;
     // D-061: kolom yang kini berisi tautan Drive tidak dipaksa ke field data dari profil (profil disimpan
     // saat kolom unggahan masih kosong, mis. "Kartu Keluarga" → No. KK). "Abaikan" (null) tetap dihormati.
@@ -697,4 +741,29 @@ export function applySavedMapping(
       return suggestion;
     return field;
   });
+}
+
+/** Same profile application plus columns explicitly covered by the saved profile (including null). */
+export function applySavedMappingWithProfile(
+  headers: readonly GridCell[],
+  saved: Record<string, ImportFieldKey | null>,
+  suggested: (ImportFieldKey | null)[],
+  suggestions?: readonly ColumnSuggestion[],
+): { mapping: (ImportFieldKey | null)[]; profileColumns: Set<number> } {
+  const mapping = applySavedMapping(headers, saved, suggested, suggestions);
+  const knowsAttachments = Object.values(saved).some((field) => field?.startsWith("attach"));
+  const profileColumns = new Set<number>();
+  for (const [index, key] of profileKeys(headers).entries()) {
+    const value = saved[key] ?? null;
+    const legacyNullAttachment =
+      value === null && !knowsAttachments && suggested[index]?.startsWith("attach");
+    if (
+      key in saved &&
+      !suggestions?.[index]?.formMeta &&
+      !legacyNullAttachment &&
+      !(value !== null && suggested[index]?.startsWith("attach"))
+    )
+      profileColumns.add(index);
+  }
+  return { mapping, profileColumns };
 }

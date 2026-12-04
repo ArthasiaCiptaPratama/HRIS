@@ -31,7 +31,8 @@ export const CERTIFICATIONS = [
 ] as const;
 export type CertificationKey = (typeof CERTIFICATIONS)[number]["key"];
 
-type SpouseKey = `spouse${"Name" | "Occupation" | "WorkAddress" | "BirthPlace" | "BirthDate"}`;
+type SpouseKey =
+  `spouse${"Name" | "Gender" | "Occupation" | "WorkAddress" | "BirthPlace" | "BirthDate"}`;
 type ChildKey =
   `child${FamilySlot}${"Name" | "Gender" | "BirthPlace" | "BirthDate" | "Education" | "Occupation"}`;
 type ParentKey = `${"father" | "mother"}${"Name" | "Age" | "Education" | "Occupation"}`;
@@ -91,7 +92,7 @@ function buildGroupFields(): Record<GroupFieldKey, ImportFieldDef> {
   ) => {
     out[key] = { label: label ?? `${group}: ${ATTR_LABEL[attr]}`, group, section, synonyms: [] };
   };
-  for (const attr of ["Name", "Occupation", "WorkAddress", "BirthPlace", "BirthDate"])
+  for (const attr of ["Name", "Gender", "Occupation", "WorkAddress", "BirthPlace", "BirthDate"])
     add(`spouse${attr}`, "Pasangan", attr, "family");
   for (const n of FAMILY_SLOTS)
     for (const attr of ["Name", "Gender", "BirthPlace", "BirthDate", "Education", "Occupation"])

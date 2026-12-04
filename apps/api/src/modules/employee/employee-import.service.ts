@@ -360,6 +360,19 @@ export async function analyze(
       });
     return [{ sourceRow, ...result }];
   });
+  const personalEmailCounts = new Map<string, number>();
+  for (const item of normalized) {
+    const email = item.row.personalEmail?.toLowerCase();
+    if (email) personalEmailCounts.set(email, (personalEmailCounts.get(email) ?? 0) + 1);
+  }
+  for (const item of normalized) {
+    const email = item.row.personalEmail?.toLowerCase();
+    if (item.row.personalEmailFromForm && email && (personalEmailCounts.get(email) ?? 0) > 1) {
+      delete item.row.personalEmail;
+      delete item.row.personalEmailFromForm;
+      item.issues.push(issue("personalEmail", "FORM_EMAIL_FALLBACK_DUPLICATE", "WARNING"));
+    }
+  }
   const numbers = [
     ...new Set(normalized.flatMap((n) => (n.row.employeeNumber ? [n.row.employeeNumber] : []))),
   ];
@@ -540,8 +553,13 @@ export async function analyze(
       row.personalEmail &&
       personalEmailOwners.has(row.personalEmail) &&
       personalEmailOwners.get(row.personalEmail) !== existing?.id
-    )
-      plan.issues.push(issue("personalEmail", "PERSONAL_EMAIL_TAKEN"));
+    ) {
+      if (row.personalEmailFromForm) {
+        delete row.personalEmail;
+        delete row.personalEmailFromForm;
+        plan.issues.push(issue("personalEmail", "FORM_EMAIL_FALLBACK_TAKEN", "WARNING"));
+      } else plan.issues.push(issue("personalEmail", "PERSONAL_EMAIL_TAKEN"));
+    }
 
     if (existing) {
       const target = {
@@ -801,6 +819,7 @@ export async function analyze(
     companyCode: p.companyId ? (lookup.companies.get(p.companyId)?.code ?? null) : null,
     companySource: p.companySource ?? null,
     newEmployee: !p.existing,
+    personalEmailFromForm: p.row.personalEmailFromForm === true,
     employmentStatusId: p.existing ? null : (p.statusId ?? null),
     changes: p.changes,
     kept: p.kept ?? [],
