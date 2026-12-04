@@ -19,7 +19,8 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 ### Fase 4 — Employee (bagian Import)
 - [x] Import CSV/Excel (template, validasi per baris, laporan error) — desain D-042 `docs/features/import-karyawan/design.md` (Tahap 4) — selesai & teruji **lokal** 2026-09-30 (`docs/qa/runs/2026-09-30-import-karyawan.md`); ✔ staging 2026-09-30 (PR #29/#30), dengan PT 2026-10-05 (gel. 1), Form Google lengkap + lampiran Drive + Form 171 kolom 2026-10-08 (gel. 2)
   - [x] File contoh berisi data asli dipindah ke luar repo (`/mnt/winD/WORK/Magang/DATA-ASLI/`) + penjaga `.gitignore` (tambahan 2026-09-30: Tahap 0, PROMPT §3.7)
-  - [x] Template import dummy berstruktur sama: `apps/web/scripts/generate-import-template.ts` → `public/template/Template-import-karyawan.xlsx` (header 37 kolom identik file kantor, dicek openpyxl) (tambahan 2026-09-30: Tahap 0)
+  - [x] Template import dummy: `apps/web/scripts/generate-import-template.ts` → `public/template/Template-import-karyawan.xlsx` (struktur file kantor; 40 kolom setelah No. KK ditambahkan 2026-12-04, dicek lewat `read-excel-file`) (tambahan 2026-09-30: Tahap 0)
+  - [x] (tambahan 2026-12-04) Kolom nomor identitas/kontak/rekening berformat Teks; importer memperingatkan nomor sel yang terbaca sebagai angka dan panjang rekening tak biasa; tidak menambah 0 otomatis.
   - [x] Kolom baru D-041 (BPJS TK/Kes, PTKP, kota asal, kontak darurat, jenjang pendidikan) + migrasi `20260930102336_add_import_and_employee_details` (rilis; versi lokal `20260930090116` dihapus 2026-10-01); tampil di detail, kontak darurat di form (tambahan 2026-09-30)
   - [x] Mesin deteksi `@hris/shared/import` (sheet, header, pemetaan, normalizer) + test (shared 63) (tambahan 2026-09-30)
   - [x] API preview/commit + `import_jobs`/`import_job_issues`/`import_mappings` + policy & test akses (import 11 integration; tambahan 2026-09-30)

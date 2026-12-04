@@ -2,6 +2,7 @@ import { COMPENSATION_COMPONENTS, PAYSLIP_COMPONENTS } from "@hris/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pages } from "@/app/route-preload";
 import { setSelectedCompany } from "@/features/employee/company-scope";
 import { parseImportFile } from "@/features/employee/import/parse-file";
 import { authState, me, renderAt } from "../helpers";
@@ -211,6 +212,10 @@ function backend(
   );
   return calls;
 }
+// Halaman slip lazy (ikut react-day-picker): dimuat saat berkas diimpor (top-level await, tanpa batas waktu)
+// supaya langkah UI tidak bergantung pada lama muat chunk saat mesin sibuk (flake 2026-12-04, baris "Periode baru").
+await Promise.all([pages.payslipPeriods(), pages.payslipPeriod()]);
+
 beforeEach(() => {
   authState.session = { access_token: "t", user: { id: "u" } };
   setSelectedCompany(null);

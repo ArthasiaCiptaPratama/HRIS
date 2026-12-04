@@ -15,6 +15,7 @@ import {
 import { Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { UseFormReturn } from "react-hook-form";
+import { AccountLengthHint } from "@/components/account-length-hint";
 import { FormSelect } from "@/components/form-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -744,14 +745,17 @@ export function BankStep({
           value={value.bankName}
           onChange={(v) => set({ bankName: v })}
         />
-        <Text
-          id="b-number"
-          label="Nomor rekening / Account number"
-          mono
-          inputMode="numeric"
-          value={value.accountNumber}
-          onChange={(v) => set({ accountNumber: v })}
-        />
+        <div className="space-y-1">
+          <Text
+            id="b-number"
+            label="Nomor rekening / Account number"
+            mono
+            inputMode="numeric"
+            value={value.accountNumber}
+            onChange={(v) => set({ accountNumber: v })}
+          />
+          <AccountLengthHint bankName={value.bankName} accountNumber={value.accountNumber} />
+        </div>
         <Text
           id="b-holder"
           label="Nama pemilik rekening"
