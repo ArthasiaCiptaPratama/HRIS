@@ -3,6 +3,7 @@ import {
   COMPENSATION_CODES,
   importMoneySchema,
   PAYSLIP_COMPONENT_CODES,
+  PAYSLIP_IMPORT_ISSUE_CODES,
   payslipEditInputSchema,
   payslipImportInputSchema,
   payslipPeriodInputSchema,
@@ -110,6 +111,11 @@ export const importIssueSchema = z
     row: z.number().int(),
     column: z.string(),
     message: z.string(),
+    /** PAY-D38: jenis untuk pengelompokan pratinjau. */
+    code: z.enum(PAYSLIP_IMPORT_ISSUE_CODES),
+    /** Nama & id karyawan HRIS: hanya bila karyawan dalam cakupan aktor (null untuk NIP tak dikenal/tersembunyi). */
+    fullName: z.string().nullable(),
+    employeeId: z.string().uuid().nullable(),
   })
   .openapi("PayslipImportIssue");
 export const importChangeSchema = z

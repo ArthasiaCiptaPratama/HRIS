@@ -161,6 +161,23 @@ export function findPayslipEmployees(companyId: string, from: Date, to: Date) {
   });
 }
 
+/** PAY-D38: NIP di file impor yang tidak masuk daftar periode — data untuk menjelaskan penyebabnya. */
+export function findPayslipCandidatesByNumbers(numbers: string[]) {
+  if (numbers.length === 0) return Promise.resolve([]);
+  return getPrisma().employee.findMany({
+    where: { employeeNumber: { in: numbers } },
+    select: {
+      id: true,
+      employeeNumber: true,
+      fullName: true,
+      companyId: true,
+      onboardingStatus: true,
+      joinDate: true,
+      endDate: true,
+    },
+  });
+}
+
 export function findPayslipHeaders(ids: string[]) {
   return getPrisma().employee.findMany({
     where: { id: { in: ids }, onboardingStatus: "APPROVED" },
