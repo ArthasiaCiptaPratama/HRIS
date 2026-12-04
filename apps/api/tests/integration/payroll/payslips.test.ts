@@ -688,7 +688,13 @@ test("IAM-D3 hides Head Office employees in templates, previews, imports, histor
       }),
       importResultSchema,
     );
-    expect(issue.issues[0]?.message).toBe("NIP tidak termasuk daftar periode.");
+    // Q-SEC (a): karyawan tersembunyi tidak bisa dibedakan dari NIP yang tidak ada.
+    expect(issue.issues[0]).toMatchObject({
+      message: "NIP tidak ditemukan di PT yang Anda kelola. Periksa NIP atau minta Super Admin.",
+      code: "NIP_UNKNOWN",
+      fullName: null,
+      employeeId: null,
+    });
     expect(
       (
         await call("POST", `${period()}/import/commit`, restricted, {
@@ -998,7 +1004,15 @@ describe("E1d: impor laporan payroll finance (PAY-D30–D35)", () => {
       importResultSchema,
     );
     expect(bad.issues).toEqual([
-      { sheet: "Laporan", row: 6, column: "Upah Gross", message: expect.any(String) },
+      {
+        sheet: "Laporan",
+        row: 6,
+        column: "Upah Gross",
+        message: expect.any(String),
+        code: "OTHER",
+        fullName: expect.any(String),
+        employeeId: nett,
+      },
     ]);
     // Pesan tanpa angka rupiah/NIP/rekening utuh (PROMPT §3 #7); rekening hanya ••••+4 digit.
     for (const i of [...bad.issues, ...bad.warnings]) expect(i.message).not.toMatch(/\d{5}/);
@@ -1120,5 +1134,108 @@ describe("E1d: impor laporan payroll finance (PAY-D30–D35)", () => {
     // PDF slip Nett tanpa Benefits/Kompensasi tetap terbentuk (bagian kosong disembunyikan, PAY-D32).
     const pdf = await call("GET", `/payslips/${n?.id}/pdf`, sa);
     expect(pdf.status).toBe(200);
+  });
+
+  test("PAY-D38: penyebab NIP di luar periode, nama hanya dalam cakupan, tiga jenis peringatan rekening", async () => {
+    const created = await data(
+      await call("POST", base, sa, {
+        companyId: company,
+        month: "2027-05",
+        cutoffDate: "2027-05-25",
+      }),
+      adminPeriodSchema,
+      201,
+    );
+    const p = `${base}/${created.id}`;
+    const ended = await makeEmployee(company, true, { endDate: date("2027-04-15") });
+    const joined = await makeEmployee(company, true, { joinDate: date("2027-06-10") });
+    const pending = await makeEmployee();
+    await prisma.employee.update({
+      where: { id: pending },
+      data: { onboardingStatus: "SUBMITTED" },
+    });
+    const zero = await makeEmployee();
+    const differ = await makeEmployee();
+    const same = await makeEmployee();
+    const values = { BASIC_SALARY: 1000 };
+    const totals = { gross: 1000, nett: 1000, thp: 1000 };
+    const at = (id: string, n: number, accountNumber: string | null = null) =>
+      reportRow(id, values, { ...totals, accountNumber }, n);
+    const slip = [
+      { ...at(employee, 5), employeeNumber: `PAY-${RUN}-TIDAK-ADA` },
+      at(outsideEmployee, 6),
+      at(ended, 7),
+      at(joined, 8),
+      at(pending, 9),
+    ];
+    const bySa = await data(
+      await call("POST", `${p}/import/preview`, sa, reportInput(slip)),
+      importResultSchema,
+    );
+    const byRow = (r: typeof bySa) => new Map(r.issues.map((i) => [i.row, i]));
+    const sa1 = byRow(bySa);
+    expect(sa1.get(5)).toMatchObject({
+      code: "NIP_UNKNOWN",
+      message: "NIP tidak ditemukan di HRIS. Tambahkan karyawan atau periksa NIP.",
+      fullName: null,
+      employeeId: null,
+    });
+    expect(sa1.get(6)).toMatchObject({
+      code: "OTHER_COMPANY",
+      message: `Terdaftar di PT lain: Payroll other ${RUN}.`,
+      employeeId: outsideEmployee,
+    });
+    expect(sa1.get(7)).toMatchObject({ code: "ENDED_BEFORE", employeeId: ended });
+    expect(sa1.get(7)?.message).toMatch(/^Sudah keluar per 15 .+ 2027, sebelum periode ini\.$/);
+    expect(sa1.get(8)?.code).toBe("JOINED_AFTER");
+    expect(sa1.get(8)?.message).toMatch(/^Mulai bekerja 10 .+ 2027, setelah periode ini\.$/);
+    expect(sa1.get(9)).toMatchObject({
+      code: "NOT_APPROVED",
+      message: "Data karyawan belum disetujui.",
+    });
+    // Q1 (a) + Q-SEC (a): HR bercakupan terbatas tidak bisa membedakan NIP di PT luar cakupan dari NIP yang
+    // tidak ada (tanpa nama PT/karyawan); penyebab lain tetap untuk karyawan dalam cakupannya.
+    const byHr = byRow(
+      await data(
+        await call("POST", `${p}/import/preview`, hr, reportInput(slip)),
+        importResultSchema,
+      ),
+    );
+    for (const r of [5, 6])
+      expect(byHr.get(r)).toMatchObject({
+        code: "NIP_UNKNOWN",
+        message: "NIP tidak ditemukan di PT yang Anda kelola. Periksa NIP atau minta Super Admin.",
+        fullName: null,
+        employeeId: null,
+      });
+    expect(byHr.get(9)).toMatchObject({ code: "NOT_APPROVED", employeeId: pending });
+    expect(byHr.get(7)).toMatchObject({ code: "ENDED_BEFORE", employeeId: ended });
+
+    // Rekening sistem "1234567890123" (makeEmployee); missingDob tidak punya rekening.
+    const banks = await data(
+      await call(
+        "POST",
+        `${p}/import/preview`,
+        sa,
+        reportInput([
+          at(zero, 5, "01234567890123"),
+          at(differ, 6, "9999888877776666"),
+          at(missingDob, 7, "5555666677778888"),
+          at(same, 8, "1234567890123"),
+        ]),
+      ),
+      importResultSchema,
+    );
+    expect(banks.issues).toEqual([]);
+    expect(banks.warnings.map((w) => [w.row, w.code, w.employeeId])).toEqual([
+      [5, "ACCOUNT_LEADING_ZERO", zero],
+      [6, "ACCOUNT_DIFFERENT", differ],
+      [7, "ACCOUNT_MISSING", missingDob],
+    ]);
+    for (const w of banks.warnings) expect(w.message).not.toMatch(/\d{5}/);
+    // Data karyawan tidak ditulis dari file.
+    expect(
+      (await prisma.employeeBankAccount.findUnique({ where: { employeeId: zero } }))?.accountNumber,
+    ).toBe("1234567890123");
   });
 });

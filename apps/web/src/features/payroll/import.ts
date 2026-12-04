@@ -11,19 +11,49 @@ import {
 import type { ParsedWorkbook } from "@/features/employee/import/parse-file";
 import type { ImportIssue } from "./schemas";
 
-/** PAY-D7: validasi struktur lokal; validasi nominal & cakupan tetap dilakukan API, tanpa nilai di pesan. */
-export function mapPayslipWorkbook(book: ParsedWorkbook): {
+type LocalIssue = Pick<ImportIssue, "sheet" | "row" | "column" | "message">;
+const toIssue = (issue: LocalIssue): ImportIssue => ({
+  ...issue,
+  code: "OTHER",
+  fullName: null,
+  employeeId: null,
+});
+/** PAY-D38: siapa di tiap baris file, dibaca di peramban saja (nama dari file tidak dikirim ke API). */
+export interface FileRowPerson {
+  employeeNumber: string;
+  /** Isi kolom Nama / Nama Karyawan di file; null bila kosong. */
+  name: string | null;
+}
+/** Kunci baris: `${sheet}-${row}` (sama dengan isu/peringatan dari API). */
+export const rowKey = (issue: Pick<ImportIssue, "sheet" | "row">) => `${issue.sheet}-${issue.row}`;
+export interface MappedWorkbook {
   input: PayslipImportInput;
   issues: ImportIssue[];
-} {
+  people: Map<string, FileRowPerson>;
+  /** PAY-D38: bulan file "YYYY-MM" dari judul sel atas atau nama file; null = tidak terdeteksi. */
+  fileMonth: string | null;
+}
+
+/** PAY-D7: validasi struktur lokal; validasi nominal & cakupan tetap dilakukan API, tanpa nilai di pesan. */
+export function mapPayslipWorkbook(book: ParsedWorkbook): MappedWorkbook {
   for (const sheet of book.sheets) {
     const headerIndex = sheet.grid.slice(0, 15).findIndex((row) => {
       const labels = row.map(normalizeLabel);
       return labels.includes("nip") && (labels.includes("thp") || labels.includes("upah gross"));
     });
-    if (headerIndex !== -1) return mapPayrollReport(sheet.grid, headerIndex);
+    if (headerIndex !== -1) {
+      const titles = sheet.grid
+        .slice(0, headerIndex)
+        .flat()
+        .filter((c): c is string => typeof c === "string");
+      return {
+        ...mapPayrollReport(sheet.grid, headerIndex),
+        fileMonth: detectMonth([...titles, book.fileName]),
+      };
+    }
   }
-  const issues: ImportIssue[] = [];
+  const issues: LocalIssue[] = [];
+  const people = new Map<string, FileRowPerson>();
   const mapSheet = (
     name: "Slip" | "Kompensasi",
     components: readonly { code: string; label: string }[],
@@ -73,6 +103,8 @@ export function mapPayslipWorkbook(book: ParsedWorkbook): {
       );
       if (row.slice(headers.length).some((cell) => cell !== null && cell !== ""))
         issue(rowNumber, "Kolom", "Ada isi di luar kolom tabel massal.");
+      if (employeeNumber)
+        people.set(`${name}-${rowNumber}`, { employeeNumber, name: textOf(row[1]) });
       return employeeNumber && employeeNumber.length <= 50
         ? [{ rowNumber, employeeNumber, values }]
         : [];
@@ -92,9 +124,69 @@ export function mapPayslipWorkbook(book: ParsedWorkbook): {
         message: "Maksimal 5000 baris per sheet.",
       });
   }
+  const fileMonth = detectMonth([book.fileName]);
   // Jangan kirim payload yang melanggar batas input. Isu struktur tetap ditampilkan di panel lokal.
-  if (!issues.length) return { input: payslipImportInputSchema.parse(input), issues };
-  return { input, issues };
+  if (!issues.length)
+    return { input: payslipImportInputSchema.parse(input), issues: [], people, fileMonth };
+  return { input, issues: issues.map(toIssue), people, fileMonth };
+}
+
+function textOf(cell: GridCell | undefined): string | null {
+  return typeof cell === "string" ? cell.replace(/\s+/g, " ").trim() || null : null;
+}
+
+const MONTHS: Record<string, number> = {
+  januari: 1,
+  january: 1,
+  jan: 1,
+  februari: 2,
+  pebruari: 2,
+  february: 2,
+  feb: 2,
+  maret: 3,
+  march: 3,
+  mar: 3,
+  april: 4,
+  apr: 4,
+  mei: 5,
+  may: 5,
+  juni: 6,
+  june: 6,
+  jun: 6,
+  juli: 7,
+  july: 7,
+  jul: 7,
+  agustus: 8,
+  august: 8,
+  agu: 8,
+  agt: 8,
+  aug: 8,
+  september: 9,
+  sept: 9,
+  sep: 9,
+  oktober: 10,
+  october: 10,
+  okt: 10,
+  oct: 10,
+  november: 11,
+  nopember: 11,
+  nov: 11,
+  desember: 12,
+  december: 12,
+  des: 12,
+  dec: 12,
+};
+const MONTH_PATTERN = new RegExp(
+  `(?:^|[^a-z])(${Object.keys(MONTHS).join("|")})[^a-z0-9]{0,3}(20\\d{2})(?!\\d)`,
+  "i",
+);
+/** PAY-D38: "Upah November 2026" → "2026-11". Teks pertama yang cocok menang (judul sel lebih dulu dari nama file). */
+export function detectMonth(texts: string[]): string | null {
+  for (const text of texts) {
+    const match = MONTH_PATTERN.exec(text.toLowerCase().replace(/[_]+/g, " "));
+    if (match?.[1] && match[2]) return `${match[2]}-${String(MONTHS[match[1]]).padStart(2, "0")}`;
+  }
+  return null;
 }
 
 function normalizeLabel(cell: GridCell | undefined): string {
@@ -148,14 +240,9 @@ const reportColumns = [
   { key: "changeNote", label: "Keterangan Perubahan", prefixes: ["keterangan perubahan"] },
 ];
 
-function mapPayrollReport(
-  grid: Grid,
-  headerIndex: number,
-): {
-  input: PayslipImportInput;
-  issues: ImportIssue[];
-} {
-  const issues: ImportIssue[] = [];
+function mapPayrollReport(grid: Grid, headerIndex: number): Omit<MappedWorkbook, "fileMonth"> {
+  const issues: LocalIssue[] = [];
+  const people = new Map<string, FileRowPerson>();
   const issue = (row: number, column: string, message: string) =>
     issues.push({ sheet: "Laporan", row, column, message });
   const top = grid[headerIndex] ?? [];
@@ -174,6 +261,10 @@ function mapPayrollReport(
       return [column.key, { index, label: column.label }];
     }),
   );
+  // PAY-D38: kolom nama hanya untuk tampilan pratinjau (tidak dikirim ke API).
+  const nameIndex = labels.findIndex(
+    (label) => label === "nama" || label.startsWith("nama karyawan"),
+  );
   const slip: PayslipImportRow[] = [];
   for (let i = headerIndex + 2; i < grid.length; i++) {
     const row = grid[i] ?? [];
@@ -183,6 +274,7 @@ function mapPayrollReport(
     const employeeNumber =
       typeof nip === "string" || typeof nip === "number" ? String(nip).trim() : "";
     if (!employeeNumber) continue;
+    people.set(`Laporan-${i + 1}`, { employeeNumber, name: textOf(row[nameIndex]) });
     if (employeeNumber.length > 50) {
       issue(i + 1, "NIP", "NIP wajib diisi, maksimal 50 karakter.");
       continue;
@@ -224,5 +316,9 @@ function mapPayrollReport(
   }
   if (slip.length > 5000) issue(headerIndex + 1, "Baris", "Maksimal 5000 baris per sheet.");
   // Nominal dan catatan diteruskan mentah; API menangani validasi dan pembulatan laporan.
-  return { input: { format: "PAYROLL_REPORT", slip, compensation: [] }, issues };
+  return {
+    input: { format: "PAYROLL_REPORT", slip, compensation: [] },
+    issues: issues.map(toIssue),
+    people,
+  };
 }
