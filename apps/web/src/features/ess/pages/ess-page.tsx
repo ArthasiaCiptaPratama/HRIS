@@ -61,11 +61,11 @@ const PERSONAL_SHOWN = [
 
 // Dialog ubah data menarik FormScreen, DatePicker (react-day-picker), dan FilePicker: dimuat saat pertama kali dibuka
 // supaya chunk /ess tetap ringan (CI rilis gel. 45 timeout menunggu muat /ess). Setelah dibuka tetap terpasang
-// agar animasi tutup tidak berubah.
+// agar animasi tutup tidak berubah. Chunk-nya dimuat di latar begitu data siap, supaya klik pertama tidak
+// menunggu (flake CI 47059666938: dialog belum muncul 1 dtk setelah klik saat mesin sibuk).
+const loadDataChangeDialog = () => import("@/features/data-changes/components/change-dialog");
 const DataChangeDialog = lazy(() =>
-  import("@/features/data-changes/components/change-dialog").then((m) => ({
-    default: m.DataChangeDialog,
-  })),
+  loadDataChangeDialog().then((m) => ({ default: m.DataChangeDialog })),
 );
 function LazyDataChangeDialog(props: ComponentProps<typeof DataChangeDialog>) {
   const opened = useRef(false);
@@ -100,6 +100,9 @@ export function EssPage({
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "data";
   const dataReady = Boolean(mine.data);
+  useEffect(() => {
+    if (dataReady) void loadDataChangeDialog();
+  }, [dataReady]);
   useEffect(() => {
     if (!dataReady) return;
     tabsRef.current

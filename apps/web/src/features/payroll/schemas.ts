@@ -1,4 +1,9 @@
-import { COMPENSATION_CODES, PAYSLIP_COMPONENT_CODES, roleSchema } from "@hris/shared";
+import {
+  COMPENSATION_CODES,
+  PAYSLIP_COMPONENT_CODES,
+  PAYSLIP_IMPORT_ISSUE_CODES,
+  roleSchema,
+} from "@hris/shared";
 import { z } from "zod";
 
 const money = z.string().regex(/^-?\d+\.\d{2}$/);
@@ -74,6 +79,10 @@ export const importIssueSchema = z.object({
   row: z.number().int(),
   column: z.string(),
   message: z.string(),
+  /** PAY-D38: jenis untuk pengelompokan; nama & id HRIS hanya bila karyawan dalam cakupan aktor. */
+  code: z.enum(PAYSLIP_IMPORT_ISSUE_CODES).default("OTHER"),
+  fullName: z.string().nullable().default(null),
+  employeeId: z.string().nullable().default(null),
 });
 export type ImportIssue = z.infer<typeof importIssueSchema>;
 export const importChangeSchema = z.object({

@@ -153,6 +153,11 @@ function mockFetch(role: unknown) {
   return calls;
 }
 
+// Dialog ubah data di /ess dimuat lazy. Modulnya dimuat saat berkas diimpor (top-level await, tanpa batas waktu
+// hook) supaya klik "Ajukan perubahan" tidak bergantung pada lama muat chunk saat mesin sibuk (flake CI
+// 47059666938: findByRole dialog habis 1 dtk; beforeAll 10 dtk pun habis saat CPU dibatasi).
+await import("@/features/data-changes/components/change-dialog");
+
 beforeEach(() => {
   authState.session = { access_token: "t", user: { id: "u" } };
   vi.clearAllMocks();

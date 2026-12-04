@@ -281,6 +281,29 @@ export type PayslipPeriodInput = z.infer<typeof payslipPeriodInputSchema>;
 /** Format file impor (PAY-D30): tabel massal buatan sistem atau laporan payroll finance apa adanya. */
 export const PAYSLIP_IMPORT_FORMATS = ["TEMPLATE", "PAYROLL_REPORT"] as const;
 export type PayslipImportFormat = (typeof PAYSLIP_IMPORT_FORMATS)[number];
+/**
+ * PAY-D38: jenis masalah/peringatan impor untuk pengelompokan di pratinjau. Penyebab NIP di luar daftar periode
+ * dibedakan; `NOT_IN_PERIOD` = pesan generik (karyawan tersembunyi dari aktor, IAM-D3). `OTHER` = kelompok per pesan.
+ */
+export const PAYSLIP_IMPORT_ISSUE_CODES = [
+  "OTHER",
+  "NIP_UNKNOWN",
+  "NOT_IN_PERIOD",
+  "NOT_APPROVED",
+  "OTHER_COMPANY",
+  "ENDED_BEFORE",
+  "JOINED_AFTER",
+  "ROUNDING",
+  "ACCOUNT_LEADING_ZERO",
+  "ACCOUNT_DIFFERENT",
+  "ACCOUNT_MISSING",
+] as const;
+export type PayslipImportIssueCode = (typeof PAYSLIP_IMPORT_ISSUE_CODES)[number];
+/** Nomor rekening sama bila angka 0 di depan diabaikan (mis. hilang saat data HRIS diimpor sebagai angka). */
+export function sameAccountIgnoringLeadingZeros(a: string, b: string): boolean {
+  const strip = (v: string) => v.replace(/\D/g, "").replace(/^0+/, "");
+  return a !== b && strip(a) !== "" && strip(a) === strip(b);
+}
 
 /**
  * Data tambahan baris laporan payroll (PAY-D30, PAY-D34): total di file (dicek ulang sistem), skema gaji, nomor

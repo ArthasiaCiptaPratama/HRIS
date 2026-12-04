@@ -4,6 +4,30 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
 
+### 2026-12-04 — Kalender tidak ikut termuat di Beranda portal; flake web lanjutan (Oatse)
+- **Dikerjakan:** lanjutan serah-terima yang sama (§Lanjutan, persetujuan supervisor-3a). Uji 8 berkas dengan CPU
+  dibatasi (`taskset -c 0,1`, `--maxWorkers=4`) → 9/9 run gagal: discipline:207 & assets (EMPLOYEE dialihkan ke
+  `/absen`, "Memuat halaman…" > 15 dtk), payroll/flow:227, dan `beforeAll` data-changes (d36a975) habis 10 dtk.
+  Akar: `payroll/format.ts` (dipakai Beranda portal) mengambil `MONTHS` dari `components/ui/calendar.tsx` → seluruh
+  react-day-picker + barrel `react-day-picker/locale` (±200 locale) ikut termuat (muat dingin ±4,8 dtk tanpa beban).
+  Helper tanggal pindah ke `lib/calendar-dates.ts`; kalender memakai `react-day-picker/locale/id`; test data-changes &
+  payroll/flow memuat chunk lazy lewat top-level await (fase impor, tanpa batas waktu) menggantikan `beforeAll`.
+- **Keputusan:** tidak ada baru.
+- **Verifikasi:** muat dingin Beranda portal ±4,8 → ±0,9 dtk, halaman Slip ±7,7 → ±2,3 dtk; 8 berkas CPU dibatasi
+  sesudah fix 1/20 run gagal (assets "Master Data › Aset & APD" di run 1 — halaman lazy lain ditunggu 1 dtk, di luar cakupan; tiga target 0/20); beban standar `--maxWorkers=4` 0/20; `tsc` web + `biome ci` ✔.
+- **Berikutnya:** RELEASE #132 ikut gelombang berikut.
+
+### 2026-12-04 — Flake test /ess data-changes ditutup (Oatse)
+- **Dikerjakan:** serah-terima supervisor-3a (`.handoff/2026-12-04-1000-…-flake-ess-data-changes.md`). Akar masalah:
+  sejak 88142bb `DataChangeDialog` lazy, klik "Ajukan perubahan" pertama memuat chunk dialog (FormScreen, DatePicker,
+  FilePicker) > 1 dtk saat mesin sibuk, sedangkan `findByRole("dialog")` menunggu 1 dtk (CI rilis 47059666938, baris
+  179). `ess-page.tsx`: chunk dialog dimuat di latar begitu data `/ess` siap (`loadDataChangeDialog`); test
+  `data-changes` memuat modul dialog di `beforeAll` (tanpa menaikkan timeout).
+- **Keputusan:** tidak ada baru.
+- **Verifikasi:** sebelum fix 5/10 run gagal (8 berkas web, `--maxWorkers=4`, semua di baris 179); sesudah fix
+  `data-changes` saja 0/20 gagal, 8 berkas dengan beban `data-changes` 0/20 gagal (1 run gagal di berkas lain: `discipline.test.tsx:207`, `payroll/flow.test.tsx:227` — flake terpisah, di luar cakupan); `tsc` web + `biome ci` ✔.
+- **Berikutnya:** HRIS-rilis menarik commit ini di gelombang berikut (RELEASE #130).
+
 ### 2026-12-02 — ESS-Rapi R-B bagian berkas ESS (Oatse)
 - **Dikerjakan:** rencana R-B disetujui supervisor-23 atas nama pengguna (catatan: info pengingat tidak hilang;
   FormScreen desktop = dialog tengah). `components/form-screen.tsx`, `components/file-picker.tsx`; `DatePicker` + `years`
