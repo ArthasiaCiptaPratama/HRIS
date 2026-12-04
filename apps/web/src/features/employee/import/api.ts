@@ -78,6 +78,7 @@ export const previewSchema = z.object({
       companyCode: z.string().nullable(),
       companySource: z.enum(["FILE", "ROW", "DEFAULT", "EXISTING"]).nullable().default(null),
       newEmployee: z.boolean(),
+      personalEmailFromForm: z.boolean().default(false),
       employmentStatusId: z.string().nullable(),
       changes: z.array(z.string()),
       /** IMP-D2 (mode FILL_EMPTY): field yang sudah berisi & berbeda dengan file → dibiarkan. */

@@ -148,6 +148,8 @@ export const previewSchema = z
         companySource: z.enum(["FILE", "ROW", "DEFAULT", "EXISTING"]).nullable(),
         /** D-062: true = belum ada di sistem (akan dibuat); status per baris hanya untuk baris ini. */
         newEmployee: z.boolean(),
+        /** Email pribadi turunan dari Email Address Form dan lolos pemeriksaan duplikasi/kepemilikan. */
+        personalEmailFromForm: z.boolean(),
         /** D-062: status kepegawaian terpilih untuk baris baru (file / per baris / bawaan), null bila belum. */
         employmentStatusId: z.uuid().nullable(),
         changes: z.array(z.string()),

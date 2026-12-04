@@ -17,6 +17,9 @@ export function applyCellEdits<R extends { sourceRow: number; raw: object }>(
     for (const [field, value] of Object.entries(changed) as [ImportFieldKey, string][]) {
       raw[field] = value.trim() === "" ? null : value;
     }
+    // Sel Email Pribadi yang dikosongkan manual tidak boleh kembali terisi dari fallback Form.
+    if (Object.hasOwn(changed, "personalEmail") && Object.hasOwn(raw, "formAccountEmail"))
+      raw.formAccountEmail = null;
     return { ...row, raw: raw as R["raw"] };
   });
 }
