@@ -2,6 +2,10 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setSelectedCompany } from "@/features/employee/company-scope";
+import {
+  FORM_ACP_KANDIDAT_HEADERS,
+  FORM_ACP_KARYAWAN_HEADERS,
+} from "../../../packages/shared/tests/fixtures/form-acp-headers";
 import { authState, me, renderAt } from "./helpers";
 
 vi.mock("@/lib/supabase", async () => ({
@@ -169,6 +173,37 @@ function mockBackend({
 const csvFile = (name = "karyawan.csv", content = CSV) =>
   new File([content], name, { type: "text/csv" });
 
+function acpFormCsv(headers: string[]): string {
+  const cell = (header: string, row: number) => {
+    const h = header.toLowerCase().split(/\r?\n|_x000a_/i)[0] ?? "";
+    if (/timestamp|stempel waktu|cap waktu/.test(h)) return `2026-12-0${row} 08:00:00`;
+    if (/^nip/.test(h)) return `ACP-IMP-D7-${row}`;
+    if (/^nik\b/.test(h)) return `647200000000000${row}`;
+    if (/email/.test(h)) return `dummy${row}@example.test`;
+    if (/tanggal|date/.test(h)) return "14/02/1995";
+    if (/jenis kelamin 2/.test(h)) return "Laki-laki";
+    if (/jenis kelamin/.test(h)) return "Perempuan";
+    if (/no\.? hp|no telepon|nomor telepon/.test(h)) return "081200000301";
+    if (/usia/.test(h)) return "35";
+    if (/tahun/.test(h)) return "2020";
+    if (/agama/.test(h)) return "Islam";
+    if (/status perkawinan/.test(h)) return "Menikah";
+    if (/\?$/.test(h)) return "Ya";
+    if (
+      /^(foto|unggah|upload|ktp|npwp 2|kartu keluarga|ijazah|buku rekening|sertifikasi|smkp|smk3|proper|iso|sim [ac])/.test(
+        h,
+      )
+    )
+      return "";
+    return `Dummy ${row}`;
+  };
+  const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
+  return [
+    headers.map(quote).join(";"),
+    ...[1, 2, 3].map((row) => headers.map((header) => quote(cell(header, row))).join(";")),
+  ].join("\n");
+}
+
 // Paket B (IMP-D6): sel grid Pratinjau berdasarkan urutan baris tampil & judul kolom.
 const sheet = () => screen.getByRole("grid", { name: "Pratinjau baris import" });
 function cell(rowIndex: number, header: string): HTMLElement {
@@ -194,6 +229,62 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Import Data Karyawan", () => {
+  it.each([
+    ["Formulir Data Karyawan", FORM_ACP_KARYAWAN_HEADERS],
+    ["Formulir Data Kandidat", FORM_ACP_KANDIDAT_HEADERS],
+  ])(
+    "Form ACP %s dilewati otomatis saat judul dan isi sintetis diunggah",
+    async (_name, headers) => {
+      mockBackend();
+      const user = userEvent.setup();
+      renderAt("/personal/import");
+      await user.upload(
+        await screen.findByLabelText("Pilih file import"),
+        csvFile("form-acp-sintetis.csv", acpFormCsv(headers)),
+      );
+      expect(await screen.findByText(/siap disimpan/)).toBeInTheDocument();
+      const stepper = screen.getByRole("list", { name: "Langkah import" });
+      expect(within(stepper).queryByText(/Pemetaan/)).not.toBeInTheDocument();
+    },
+  );
+
+  it("menampilkan dan mengubah baris judul kolom yang ditemukan otomatis", async () => {
+    mockBackend();
+    const user = userEvent.setup();
+    renderAt("/personal/import");
+    const content = [
+      "Karyawan ACP",
+      "Ekspor sintetis",
+      "Catatan",
+      "NIP;NAMA;JABATAN;Kolom tidak dikenal",
+      "ACP-1001;Ani Contoh;Staff Uji;dummy",
+      "ACP-1002;Budi Contoh;Staff Uji;dummy",
+    ].join("\n");
+    await user.upload(
+      await screen.findByLabelText("Pilih file import"),
+      csvFile("kop.csv", content),
+    );
+    expect(await screen.findByText(/judul kolom di baris 4/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "ubah" }));
+    const headerSelect = screen.getByRole("combobox", { name: "Baris judul kolom" });
+    await user.click(headerSelect);
+    await user.click(await screen.findByRole("option", { name: "Baris 1" }));
+    await waitFor(() => expect(screen.queryByText(/judul kolom di baris/)).not.toBeInTheDocument());
+    expect(screen.getByRole("combobox", { name: "Baris judul kolom" })).toHaveTextContent(
+      "Baris 1",
+    );
+  });
+
+  it("baris judul pertama tidak menampilkan pilihan baris judul", async () => {
+    mockBackend();
+    const user = userEvent.setup();
+    renderAt("/personal/import");
+    await user.upload(await screen.findByLabelText("Pilih file import"), csvFile());
+    await user.click(await screen.findByRole("button", { name: "Ubah" }));
+    expect(screen.queryByText(/judul kolom di baris/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Baris judul kolom" })).not.toBeInTheDocument();
+  });
+
   it("D-060: tanpa perubahan data tetapi ada lampiran Drive → tetap bisa disimpan", async () => {
     const onlyAttachments = {
       ...preview,

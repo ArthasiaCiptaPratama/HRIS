@@ -1,5 +1,12 @@
 # Log — Import data karyawan
 
+### 2026-12-04 — Ekspor Form ACP otomatis melewati Pemetaan (IMP-D7)
+- **Dikerjakan:** deteksi ekspor Form di posisi Timestamp mana pun; metadata pertanyaan filter/email/Timestamp tak ditandai kuning; kolom kembar hanya bersaing dengan field yang belum dikenali sebagai kelompok/keluarga/lampiran; alias alamat domisili/KTP memakai sinonim kamus biasa; `spouseGender` tersimpan pada anggota pasangan; nama keluarga numerik dan teks keluarga/kontak darurat yang hanya berisi nol dianggap kosong; profil menandai kolom yang telah dikonfirmasi; panel Pemetaan memungkinkan memilih baris judul.
+- **Keputusan:** IMP-D7 mengganti butir D-061 “Jenis Kelamin 2 = Anak 1” menjadi gender pasangan.
+- Profil tersimpan tidak mengubah kolom metadata Form. Email Address/Alamat email dipetakan sebagai sumber fallback untuk Email pribadi; fallback valid dipakai hanya saat Email Pribadi kosong, dan fallback duplikat atau sudah digunakan dikosongkan dengan peringatan.
+- Pratinjau menandai email fallback dengan gaya muted dan hint sumber. Pengeditan manual mengalahkan fallback; mode Isi yang kosong saja tetap menjaga email yang sudah ada.
+- **Verifikasi:** shared typecheck + 560 test ✔; web 4 file terkait + 54 test dan typecheck alias sementara ✔; API integrasi `employee/import.test.ts` pada PostgreSQL lokal 50 test dan typecheck alias sementara ✔; boundaries ✔; Biome seluruh repo ✔ (47 peringatan); `git diff --check` ✔.
+
 ### 2026-12-04 — Lindungi nomor identitas dan rekening saat import (Oatse, via Codex luna-high)
 - **Dikerjakan:** shared `bank-account.ts` memusatkan alias dan panjang rekening; `normalizeImportRow` memperingatkan sel identitas/rekening numerik dan panjang rekening tak biasa; form bank menampilkan hint; template publik berformat Teks dan kini memiliki No. KK.
 - **Keputusan:** aturan panjang hanya peringatan; bank tak dikenal tidak diperiksa. Sumber panjang rekening dicatat sebagai indikasi media dan data staging, belum dikonfirmasi resmi.

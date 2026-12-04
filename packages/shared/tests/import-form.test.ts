@@ -82,7 +82,7 @@ describe("pemetaan Sheet respons Form", () => {
       return [stamp as string, `pengisi${i}@gmail.test`, ...rest];
     });
     const map = mapOf(headers, rows);
-    expect(map["Alamat email"]).toBeNull();
+    expect(map["Alamat email"]).toBe("formAccountEmail");
     expect(map["Email Pribadi"]).toBe("personalEmail");
     // File biasa (bukan ekspor Form): "Alamat Email" tetap boleh jadi email kantor.
     const office = mapOf(

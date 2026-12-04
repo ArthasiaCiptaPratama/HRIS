@@ -1,6 +1,6 @@
 import {
   applyCellEdits,
-  applySavedMapping,
+  applySavedMappingWithProfile,
   buildRawRows,
   type ColumnSuggestion,
   type DetectedSheet,
@@ -178,6 +178,7 @@ export function ImportEmployeesPage() {
   const [sheetIndex, setSheetIndex] = useState(0);
   const [detected, setDetected] = useState<DetectedSheet | null>(null);
   const [suggestions, setSuggestions] = useState<ColumnSuggestion[]>([]);
+  const [profileColumns, setProfileColumns] = useState<Set<number>>(new Set());
   const [mapping, setMapping] = useState<(ImportFieldKey | null)[]>([]);
   const [signature, setSignature] = useState("");
   const [savedProfile, setSavedProfile] = useState(false);
@@ -251,13 +252,15 @@ export function ImportEmployeesPage() {
     return out;
   }, [edits, appliedStamp]);
 
-  async function analyzeSheet(book: ParsedWorkbook, index: number | null) {
+  async function analyzeSheet(book: ParsedWorkbook, index: number | null, headerRow?: number) {
     const chosen =
       index === null
         ? pickSheet(book.sheets)
         : (() => {
             const sheet = book.sheets[index];
-            const d = sheet ? detectSheet(sheet.grid) : null;
+            const d = sheet
+              ? detectSheet(sheet.grid, headerRow === undefined ? {} : { headerRow: headerRow - 1 })
+              : null;
             return sheet && d ? { sheet, detected: d } : null;
           })();
     if (!chosen) {
@@ -274,6 +277,7 @@ export function ImportEmployeesPage() {
     }
     const auto = suggestMapping(chosen.detected);
     let next = auto.map((s) => s.field);
+    let savedProfileColumns = new Set<number>();
     const sig = await signatureOf(headerSignatureSource(chosen.detected.headers));
     let fromProfile = false;
     let savedUnits: Record<string, UnitChoice> = {};
@@ -282,7 +286,14 @@ export function ImportEmployeesPage() {
       if (saved) {
         // Kunci per kemunculan (D-059): profil lama tanpa "#n" hanya berlaku untuk kemunculan pertama.
         // D-060: profil sebelum ada field lampiran tidak mematikan kolom tautan Drive.
-        next = applySavedMapping(chosen.detected.headers, saved.mapping, next);
+        const applied = applySavedMappingWithProfile(
+          chosen.detected.headers,
+          saved.mapping,
+          next,
+          auto,
+        );
+        next = applied.mapping;
+        savedProfileColumns = applied.profileColumns;
         // D-064: pilihan unit organisasi yang pernah dibuat untuk Form ini.
         savedUnits = saved.unitChoices;
         fromProfile = true;
@@ -293,6 +304,7 @@ export function ImportEmployeesPage() {
     setSheetIndex(book.sheets.indexOf(chosen.sheet));
     setDetected(chosen.detected);
     setSuggestions(auto);
+    setProfileColumns(savedProfileColumns);
     setMapping(next);
     setSignature(sig);
     setSavedProfile(fromProfile);
@@ -544,7 +556,7 @@ export function ImportEmployeesPage() {
     setAutoPreview(false);
     const clean =
       mappingHasIdentity(mapping) &&
-      mappingReviewColumns(suggestions, mapping, detected.rows).size === 0;
+      mappingReviewColumns(suggestions, mapping, detected.rows, profileColumns).size === 0;
     setMappingSkipped(clean);
     if (clean) void runPreview();
   }, [autoPreview, step, detected]);
@@ -811,8 +823,14 @@ export function ImportEmployeesPage() {
           sheetIndex={sheetIndex}
           onSheetChange={(i) => void analyzeSheet(workbook, i)}
           headerRow={detected.headerRowIndex + 1}
+          gridRowCount={
+            workbook.sheets[sheetIndex]?.grid.length ??
+            detected.headerRowIndex + detected.rows.length + 1
+          }
+          onHeaderRowChange={(row) => void analyzeSheet(workbook, sheetIndex, row)}
           rows={detected.rows}
           suggestions={suggestions}
+          profileColumns={profileColumns}
           mapping={mapping}
           onMappingChange={setMapping}
           savedProfile={savedProfile}
