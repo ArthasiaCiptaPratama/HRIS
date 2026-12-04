@@ -37,12 +37,18 @@ import { offsetMinutes } from "../src/modules/attendance/attendance-engine.ts";
 import { readTimeSettings } from "../src/modules/attendance/calendar.service.ts";
 import { withEmployeeCompanyScope } from "../src/modules/employee/index.ts";
 import { loadActor, provisionAccount } from "../src/modules/iam/index.ts";
-import { createLeaveRequest } from "../src/modules/leave/leave.service.ts";
+import { createAttachmentUpload, createLeaveRequest } from "../src/modules/leave/leave.service.ts";
 import { hostOf, isRemoteUrl } from "./db-target.ts";
 
 const out = (line: string) => process.stdout.write(`${line}\n`);
 const prisma = getPrisma();
 const RESET_ONLY = process.argv.includes("--reset");
+
+/** TM-D65: lampiran wajib — PDF kecil buatan seed (tanpa data asli), diunggah ke Storage LOKAL. */
+const SEED_PDF = new TextEncoder().encode(
+  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+);
+
 const TAG = "(Uji QA)";
 const D = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const addDays = (iso: string, n: number) =>
@@ -80,6 +86,8 @@ async function reset(employeeIds: string[], accountIds: string[]) {
   await del("approval", () =>
     prisma.approvalRequest.deleteMany({ where: { requesterEmployeeId: { in: employeeIds } } }),
   );
+  // TM-D68: foto lokasi → FK RESTRICT ke laporan & pengajuan, dihapus lebih dulu.
+  await del("foto lokasi cuti", () => prisma.leaveLocationPhoto.deleteMany({ where }));
   await del("lapor cepat", () => prisma.leaveReport.deleteMany({ where }));
   await del("klaim lembur", () => prisma.overtimeClaim.deleteMany({ where }));
   await del("perintah lembur", () => prisma.overtimeOrder.deleteMany({ where }));
@@ -514,7 +522,15 @@ async function main() {
 
   // Cuti tahunan Rina 2 hari ke depan (menunggu Atasan & HR).
   const annual = await prisma.leaveType.findUniqueOrThrow({ where: { code: "CUTI_TAHUNAN" } });
+  const attachment = await createAttachmentUpload(rinaCtx, "application/pdf");
+  const { error: attachError } = await storage.storage
+    .from(attachment.bucket)
+    .uploadToSignedUrl(attachment.path, attachment.token, SEED_PDF, {
+      contentType: "application/pdf",
+    });
+  if (attachError) throw new Error(`Unggah lampiran gagal: ${attachError.message}`);
   await createLeaveRequest(rinaCtx, {
+    attachmentPath: attachment.path,
     leaveTypeId: annual.id,
     startDate: day(6),
     endDate: day(7),

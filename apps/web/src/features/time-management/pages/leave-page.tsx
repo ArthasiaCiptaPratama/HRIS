@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   Bell,
   CalendarPlus,
+  Camera,
   FileText,
   Inbox,
   Paperclip,
@@ -49,11 +50,22 @@ import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/errors";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useTimezone } from "../api";
 import { ApprovalSteps, addDays, todayIn, workDateLabel } from "../components/display";
 import { LeaveConsequenceBadge, LeaveStatusBadge } from "../components/leave-status";
 import {
+  inLeavePeriod,
+  LocationPhotoField,
+  LocationPhotoStatusBadge,
+  locationErrorMessage,
+  SendLocationPhotoDialog,
+  useLocationRule,
+} from "../components/location-photo";
+import {
   type BalanceSummary,
+  type CapturedLocationPhoto,
   type LeaveRequest,
+  type LocationPhotoTarget,
   useLeaveActions,
   useLeavePreview,
   useLeaveTypes,
@@ -130,6 +142,13 @@ export function LeavePage() {
   const reportActions = useLeaveReportActions();
   const [reportDialog, setReportDialog] = useState(false);
   const [completing, setCompleting] = useState<LeaveReport | null>(null);
+  // TM-D68: kirim/ganti bukti lokasi pada pengajuan/laporan yang sudah ada (selama masa cuti).
+  const [sending, setSending] = useState<{
+    target: LocationPhotoTarget;
+    title: string;
+    retake: boolean;
+  } | null>(null);
+  const today = todayIn(useTimezone());
   // null = tertutup; { resubmit } = form pengajuan ulang dari pengajuan yang ditolak.
   const [dialog, setDialog] = useState<{ resubmit?: LeaveRequest } | null>(null);
   const awaiting = (reportsQuery.data?.reports ?? []).filter((r) => r.status === "AWAITING_REASON");
@@ -206,6 +225,18 @@ export function LeavePage() {
                     report={r}
                     cancelling={reportActions.cancel.isPending}
                     onComplete={() => setCompleting(r)}
+                    onSendPhoto={
+                      r.locationPhoto.applicable &&
+                      r.status === "AWAITING_REASON" &&
+                      inLeavePeriod(today, r.startDate, r.endDate)
+                        ? () =>
+                            setSending({
+                              target: { kind: "report", id: r.id },
+                              title: `Laporan tidak masuk ${dateRange(r.startDate, r.endDate)}`,
+                              retake: r.locationPhoto.status === "PRESENT",
+                            })
+                        : undefined
+                    }
                     onCancel={
                       r.canCancel
                         ? () =>
@@ -233,6 +264,26 @@ export function LeavePage() {
                     onResubmit={r.canResubmit ? () => setDialog({ resubmit: r }) : undefined}
                   >
                     {r.canNudge ? <NudgeButton requestId={r.id} /> : null}
+                    {r.locationPhoto.applicable &&
+                    (r.status === "PENDING" || r.status === "APPROVED") &&
+                    inLeavePeriod(today, r.startDate, r.endDate) ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setSending({
+                            target: { kind: "request", id: r.id },
+                            title: `${r.type.name} ${dateRange(r.startDate, r.endDate)}`,
+                            retake: r.locationPhoto.status === "PRESENT",
+                          })
+                        }
+                      >
+                        <Camera />{" "}
+                        {r.locationPhoto.status === "PRESENT"
+                          ? "Ambil ulang foto lokasi"
+                          : "Kirim bukti lokasi"}
+                      </Button>
+                    ) : null}
                   </RequestCard>
                 ))}
               </ul>
@@ -274,6 +325,14 @@ export function LeavePage() {
       {completing ? (
         <CompleteDialog report={completing} onClose={() => setCompleting(null)} />
       ) : null}
+      {sending ? (
+        <SendLocationPhotoDialog
+          target={sending.target}
+          title={sending.title}
+          retake={sending.retake}
+          onClose={() => setSending(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -307,6 +366,7 @@ export function RequestCard({
         </div>
         <div className="flex flex-wrap items-center gap-1">
           {request.resubmittedFrom ? <Badge variant="brand">Pengajuan ulang</Badge> : null}
+          <LocationPhotoStatusBadge state={request.locationPhoto} />
           <LeaveStatusBadge status={request.status} />
         </div>
       </div>
@@ -405,11 +465,14 @@ function ReportCard({
   report,
   cancelling,
   onComplete,
+  onSendPhoto,
   onCancel,
 }: {
   report: LeaveReport;
   cancelling: boolean;
   onComplete: () => void;
+  /** TM-D68: tampil selama masa laporan berlangsung (jenis memakai foto lokasi). */
+  onSendPhoto?: (() => void) | undefined;
   onCancel?: (() => void) | undefined;
 }) {
   return (
@@ -425,7 +488,10 @@ function ReportCard({
             Dilaporkan {formatDateTime(report.reportedAt)}
           </p>
         </div>
-        <LeaveStatusBadge status={report.status} />
+        <div className="flex flex-wrap items-center gap-1">
+          <LocationPhotoStatusBadge state={report.locationPhoto} />
+          <LeaveStatusBadge status={report.status} />
+        </div>
       </div>
       <p className="text-muted-foreground text-xs">
         Lengkapi alasan sebelum {formatDate(report.dueOn)}; lewat dari itu laporan diputuskan
@@ -435,6 +501,14 @@ function ReportCard({
         {report.canComplete ? (
           <Button size="sm" variant="brand" onClick={onComplete}>
             Lengkapi
+          </Button>
+        ) : null}
+        {onSendPhoto ? (
+          <Button size="sm" variant="outline" onClick={onSendPhoto}>
+            <Camera />{" "}
+            {report.locationPhoto.status === "PRESENT"
+              ? "Ambil ulang foto lokasi"
+              : "Kirim bukti lokasi"}
           </Button>
         ) : null}
         {onCancel ? (
@@ -566,9 +640,17 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
   const [typeId, setTypeId] = useState(report.leaveType?.id ?? "");
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<CapturedLocationPhoto | null>(null);
   const active = (types.data ?? []).filter((t) => t.isActive);
   const type = active.find((t) => t.id === typeId);
   const p = preview.data;
+  const carried = report.locationPhoto.status === "PRESENT";
+  const rule = useLocationRule(
+    Boolean(type?.requiresLocationPhoto),
+    report.startDate,
+    report.endDate,
+    carried,
+  );
 
   useEffect(() => {
     if (!typeId) return;
@@ -577,17 +659,24 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
 
   const submit = async () => {
     try {
-      await complete.mutateAsync({ id: report.id, leaveTypeId: typeId, reason, file });
+      await complete.mutateAsync({
+        id: report.id,
+        leaveTypeId: typeId,
+        reason,
+        file,
+        locationPhoto: rule.phase === "DURING" ? photo : null,
+      });
       toast.success("Alasan dilengkapi. Pengajuan dikirim ke Atasan & HR.");
       onClose();
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.error(locationErrorMessage(e));
     }
   };
   const valid =
     Boolean(type) &&
     reason.trim().length >= 3 &&
     (!p?.documentRequired || file !== null) &&
+    (!rule.required || photo !== null) &&
     (p?.expiredYear ?? null) === null;
   return (
     <Dialog open onOpenChange={(value) => !value && onClose()}>
@@ -653,6 +742,7 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
           </div>
+          <LocationPhotoField rule={rule} value={photo} onChange={setPhoto} carried={carried} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -737,9 +827,11 @@ function RequestDialog({
   const [endDate, setEndDate] = useState(tomorrow);
   const [reason, setReason] = useState(resubmit?.reason ?? "");
   const [file, setFile] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<CapturedLocationPhoto | null>(null);
   const active = (types.data ?? []).filter((t) => t.isActive);
   const type = active.find((t) => t.id === typeId);
   const p = preview.data;
+  const rule = useLocationRule(Boolean(type?.requiresLocationPhoto), startDate, endDate);
 
   // Pratinjau ulang setiap kali jenis/rentang berubah.
   useEffect(() => {
@@ -755,6 +847,7 @@ function RequestDialog({
         endDate,
         reason,
         file,
+        locationPhoto: rule.phase === "DURING" ? photo : null,
         ...(resubmit ? { resubmitOfId: resubmit.id } : {}),
       });
       toast.success(
@@ -762,7 +855,7 @@ function RequestDialog({
       );
       onClose();
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.error(locationErrorMessage(e));
     }
   };
   // Izin boleh melebihi batas (kelebihan memotong cuti tahunan); batas hanya mengikat untuk sakit.
@@ -782,7 +875,8 @@ function RequestDialog({
     shortfall === 0 &&
     !startTooEarly &&
     reason.trim().length >= 3 &&
-    (!p?.documentRequired || file !== null);
+    (!p?.documentRequired || file !== null) &&
+    (!rule.required || photo !== null);
 
   return (
     <Dialog open onOpenChange={(value) => !value && onClose()}>
@@ -820,7 +914,11 @@ function RequestDialog({
                 ) : null}
               </div>
             ) : null}
-            {type?.maxDaysPerRequest ? (
+            {type?.category === "PERMIT" && type.maxDaysPerRequest === 0 ? (
+              <p className="text-muted-foreground text-xs">
+                Semua hari memotong cuti tahunan (tidak ada jatah sendiri).
+              </p>
+            ) : type?.maxDaysPerRequest ? (
               <p className="text-muted-foreground text-xs">
                 {type.category === "PERMIT"
                   ? `Jatah ${type.maxDaysPerRequest} hari per pengajuan; kelebihannya memotong cuti tahunan.`
@@ -864,10 +962,19 @@ function RequestDialog({
                 <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
                   <AlertTriangle />
                   <AlertDescription className="text-current">
-                    <b>{p.days - p.annualDays}</b> hari {type.name} +{" "}
-                    <b>{p.annualDays} hari memotong cuti tahunan</b> (
-                    {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}) karena melebihi jatah{" "}
-                    {type.maxDaysPerRequest} hari.
+                    {type.maxDaysPerRequest === 0 ? (
+                      <>
+                        Semua hari {type.name} memotong cuti tahunan: <b>{p.annualDays} hari</b> (
+                        {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}).
+                      </>
+                    ) : (
+                      <>
+                        <b>{p.days - p.annualDays}</b> hari {type.name} +{" "}
+                        <b>{p.annualDays} hari memotong cuti tahunan</b> (
+                        {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}) karena melebihi jatah{" "}
+                        {type.maxDaysPerRequest} hari.
+                      </>
+                    )}
                   </AlertDescription>
                 </Alert>
               ) : (
@@ -945,6 +1052,7 @@ function RequestDialog({
               </p>
             ) : null}
           </div>
+          <LocationPhotoField rule={rule} value={photo} onChange={setPhoto} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

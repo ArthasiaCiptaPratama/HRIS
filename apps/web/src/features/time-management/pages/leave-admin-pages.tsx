@@ -55,6 +55,7 @@ import { tmAccess } from "../access";
 import { useDecideApproval } from "../api";
 import { StepBadge, workDateLabel } from "../components/display";
 import { LeaveExitStatusBadge, LeaveStatusBadge } from "../components/leave-status";
+import { LocationPhotoView } from "../components/location-photo";
 import { RefreshButton } from "../components/refresh-button";
 import {
   type BalanceRow,
@@ -307,6 +308,10 @@ function DecisionSheet({ request, onClose }: { request: LeaveRequest; onClose: (
   const [noteFor, setNoteFor] = useState<"APPROVED" | "REJECTED" | null>(null);
   const [changing, setChanging] = useState(false);
   const detail = useLeaveRequest(showAttachment ? request.id : null);
+  // TM-D65: lampiran wajib mengikuti aturan jenisnya (Master Cuti); jenis tak dikenal → tanpa label.
+  const rule = useLeaveTypes().data?.find((t) => t.id === request.type.id);
+  const attachmentRequired =
+    rule?.documentRequiredAfterDays != null && request.days > rule.documentRequiredAfterDays;
   const approval = request.approval;
   const canAct = approval?.status === "PENDING" && (approval.canDecide || approval.canOverride);
   const overrideOnly = Boolean(approval && !approval.canDecide && approval.canOverride);
@@ -376,14 +381,26 @@ function DecisionSheet({ request, onClose }: { request: LeaveRequest; onClose: (
             </a>
           ) : (
             <span className="text-muted-foreground text-xs">
-              {detail.isPending ? "Memuat lampiran…" : "Tanpa lampiran."}
+              {detail.isPending
+                ? "Memuat lampiran…"
+                : attachmentRequired
+                  ? "Lampiran wajib, belum ada."
+                  : "Tanpa lampiran."}
             </span>
           )
         ) : (
-          <Button size="xs" variant="outline" onClick={() => setShowAttachment(true)}>
-            Lihat lampiran
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="xs" variant="outline" onClick={() => setShowAttachment(true)}>
+              Lihat lampiran
+            </Button>
+            {attachmentRequired ? (
+              <span className="text-muted-foreground text-xs">Lampiran wajib</span>
+            ) : null}
+          </div>
         )}
+        {request.locationPhoto.status === "PRESENT" ? (
+          <LocationPhotoView target={{ kind: "request", id: request.id }} />
+        ) : null}
       </RequestDetailSheet>
       {noteFor && approval ? (
         <DecisionNoteDialog
@@ -1365,11 +1382,16 @@ function TypesTab({ manage }: { manage: boolean }) {
                 {LEAVE_CATEGORY_LABELS[t.category]}
               </Badge>
               <span className="text-muted-foreground text-xs">
-                {t.maxDaysPerRequest ? `maks ${t.maxDaysPerRequest} hari` : "tanpa batas"}
+                {t.maxDaysPerRequest
+                  ? `maks ${t.maxDaysPerRequest} hari`
+                  : t.maxDaysPerRequest === 0
+                    ? "semua hari memotong cuti tahunan"
+                    : "tanpa batas"}
                 {t.documentRequiredAfterDays !== null
                   ? ` · dokumen wajib ${t.documentRequiredAfterDays === 0 ? "selalu" : `> ${t.documentRequiredAfterDays} hari`}`
                   : ""}
               </span>
+              {t.requiresLocationPhoto ? <Badge variant="brand">Wajib foto lokasi</Badge> : null}
               {!t.isActive ? <Badge variant="muted">Nonaktif</Badge> : null}
               {manage ? (
                 <Button
@@ -1403,6 +1425,7 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
     description: type?.description ?? "",
     documentLabel: type?.documentLabel ?? "",
     isActive: type?.isActive ?? true,
+    requiresLocationPhoto: type?.requiresLocationPhoto ?? false,
   });
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
   const submit = () =>
@@ -1417,6 +1440,7 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
         description: form.description.trim() || null,
         documentLabel: form.documentLabel.trim() || null,
         isActive: form.isActive,
+        requiresLocationPhoto: form.requiresLocationPhoto,
       },
       {
         onSuccess: () => {
@@ -1472,6 +1496,11 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
               value={form.maxDaysPerRequest}
               onChange={(e) => setForm({ ...form, maxDaysPerRequest: e.target.value })}
             />
+            {form.category === "PERMIT" ? (
+              <p className="text-muted-foreground text-xs">
+                Isi 0 bila semua hari memotong cuti tahunan.
+              </p>
+            ) : null}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="lt-doc">Dokumen wajib bila &gt; hari</Label>
@@ -1504,10 +1533,26 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
               onChange={(e) => setForm({ ...form, documentLabel: e.target.value })}
             />
             <p className="text-muted-foreground text-xs">
-              Wajib/opsional mengikuti "Dokumen wajib bila &gt; hari". Kosongkan kolom itu agar
-              lampiran tetap opsional.
+              Wajib/opsional mengikuti "Dokumen wajib bila &gt; hari" (0 = selalu wajib). Kosongkan
+              kolom itu agar lampiran tetap opsional.
             </p>
           </div>
+          <label className="col-span-2 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="accent-brand mt-0.5 size-4"
+              checked={form.requiresLocationPhoto}
+              onChange={(e) => setForm({ ...form, requiresLocationPhoto: e.target.checked })}
+            />
+            <span>
+              Wajib foto lokasi
+              <span className="text-muted-foreground block text-xs">
+                Karyawan memotret lokasinya (kamera + GPS) selama masa cuti. Kewajiban ditegakkan
+                server hanya bila saklar di Pengaturan Time Management menyala; selain itu foto
+                opsional.
+              </span>
+            </span>
+          </label>
           <label className="col-span-2 flex items-center gap-2 text-sm">
             <input
               type="checkbox"

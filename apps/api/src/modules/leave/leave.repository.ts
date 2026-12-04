@@ -136,10 +136,13 @@ export async function chargedDaysByRequest(requestIds: string[]): Promise<Map<st
 }
 
 // ── Pengajuan ──────────────────────────────────────────────────────────────────
+/** TM-D69: ringkasan foto lokasi untuk status (tanpa koordinat/path). */
+const photoBrief = { select: { id: true, capturedAt: true } } as const;
 const withType = {
   type: true,
   // TM-D38: laporan cepat asal pengajuan (null = pengajuan biasa).
   report: { select: { id: true, reportedAt: true } },
+  locationPhoto: photoBrief,
 } satisfies Prisma.LeaveRequestInclude;
 export type RequestRow = Prisma.LeaveRequestGetPayload<{ include: typeof withType }>;
 
@@ -244,7 +247,10 @@ export const lockRequest = (tx: LeaveTx, id: string) =>
   tx.$executeRaw`SELECT id FROM leave.leave_requests WHERE id = ${id}::uuid FOR UPDATE`;
 
 // ── Lapor cepat "Saya tidak masuk" (TM-D38–D45) ───────────────────────────────
-const withReportType = { type: true } satisfies Prisma.LeaveReportInclude;
+const withReportType = {
+  type: true,
+  locationPhoto: photoBrief,
+} satisfies Prisma.LeaveReportInclude;
 export type ReportRow = Prisma.LeaveReportGetPayload<{ include: typeof withReportType }>;
 
 /** Laporan yang masih "terbuka": menunggu alasan, atau sudah dilengkapi dan pengajuannya menunggu. */
@@ -332,6 +338,75 @@ export const openReports = (filter: {
 /** Serialisasi pembuatan laporan per karyawan (kuota & tumpang tindih dibaca ulang di transaksi). */
 export const lockEmployeeReports = (tx: LeaveTx, employeeId: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`leave-report:${employeeId}`}))`;
+
+// ── Foto lokasi (TM-D66–D73) ───────────────────────────────────────────────────
+export const findLocationPhotoOf = (
+  parent: { leaveRequestId?: string; leaveReportId?: string },
+  tx?: LeaveTx,
+) => {
+  const or: Prisma.LeaveLocationPhotoWhereInput[] = [];
+  if (parent.leaveRequestId) or.push({ leaveRequestId: parent.leaveRequestId });
+  if (parent.leaveReportId) or.push({ leaveReportId: parent.leaveReportId });
+  return or.length === 0
+    ? Promise.resolve(null)
+    : db(tx).leaveLocationPhoto.findFirst({ where: { OR: or } });
+};
+export const createLocationPhoto = (
+  tx: LeaveTx,
+  data: Prisma.LeaveLocationPhotoUncheckedCreateInput,
+) => tx.leaveLocationPhoto.create({ data });
+export const updateLocationPhoto = (
+  tx: LeaveTx,
+  id: string,
+  data: Prisma.LeaveLocationPhotoUncheckedUpdateInput,
+) => tx.leaveLocationPhoto.update({ where: { id }, data });
+/** TM-D68: foto dari lapor cepat ikut ke pengajuan hasil pelengkapan / keputusan otomatis. */
+export const carryReportPhoto = (tx: LeaveTx, reportId: string, requestId: string) =>
+  tx.leaveLocationPhoto.updateMany({
+    where: { leaveReportId: reportId, leaveRequestId: null },
+    data: { leaveRequestId: requestId },
+  });
+/** TM-D69: pengajuan wajib foto yang masih berjalan / baru lewat (cron pengingat & notifikasi HR). */
+export const locationDueRequests = (from: Date, today: Date, employeeIds?: string[]) =>
+  getPrisma().leaveRequest.findMany({
+    where: {
+      ...(employeeIds ? { employeeId: { in: employeeIds } } : {}),
+      locationPhotoRequired: true,
+      status: { in: ["PENDING", "APPROVED"] },
+      startDate: { lte: today },
+      endDate: { gte: from },
+      locationPhoto: { is: null },
+    },
+    include: withType,
+    orderBy: { startDate: "asc" },
+  });
+/** Klaim atomik satu penanda pengingat/notifikasi (idempoten: hanya bila masih kosong). */
+export const claimLocationNotice = (
+  id: string,
+  field: "locationReminderFirstSentAt" | "locationReminderLastSentAt" | "locationMissingNotifiedAt",
+  now: Date,
+  extra: Prisma.LeaveRequestUpdateManyMutationInput = {},
+) =>
+  getPrisma().leaveRequest.updateMany({
+    where: { id, [field]: null },
+    data: { ...extra, [field]: now },
+  });
+/** TM-D72: foto lokasi melewati masa simpan (retensi selfie absen). */
+export const expiredLocationPhotos = (before: Date, employeeIds?: string[]) =>
+  getPrisma().leaveLocationPhoto.findMany({
+    where: {
+      photoPurgedAt: null,
+      capturedAt: { lt: before },
+      ...(employeeIds ? { employeeId: { in: employeeIds } } : {}),
+    },
+    select: { id: true, storagePath: true },
+    take: 1000,
+  });
+export const markLocationPhotosPurged = (ids: string[], now: Date) =>
+  getPrisma().leaveLocationPhoto.updateMany({
+    where: { id: { in: ids } },
+    data: { photoPurgedAt: now },
+  });
 
 // ── Lonceng (TM-D44) ───────────────────────────────────────────────────────────
 export const nudgesSince = (tx: LeaveTx, requestId: string, since: Date) =>

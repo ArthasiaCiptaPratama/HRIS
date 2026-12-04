@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import {
   annualShortfall,
+  DEFAULT_TIME_SETTINGS,
   isLeaveYearExpired,
+  LEAVE_LOCATION_STATUS_LABELS,
   leaveBalanceLastDay,
   leaveCompensation,
+  leaveLocationPhotoInputSchema,
+  leaveRequestInputSchema,
   leaveResubmitDeadline,
   leaveShortfallMessage,
+  leaveTypeInputSchema,
+  timeSettingsSchema,
 } from "../src/index.ts";
 
 // TM-D9 (grill pemilik projek 2026-10-21): hangus 31 Desember, ajukan ulang ≤ 6 bulan, uang pengganti.
@@ -70,5 +76,71 @@ describe("saldo cuti tidak cukup", () => {
     ).toBe(
       "Izin melebihi jatah 1 hari; kelebihan 2 hari memotong cuti tahunan, tetapi sisa saldo 2098 hanya 0 hari.",
     );
+  });
+});
+
+// TM-D65–D73: lampiran wajib, Izin keluar kota (jatah 0), foto lokasi, saklar server.
+describe("foto lokasi & Izin keluar kota", () => {
+  test("izin jatah 0: pesan saldo kurang menyebut seluruh hari memotong cuti tahunan", () => {
+    expect(
+      leaveShortfallMessage({
+        category: "PERMIT",
+        year: 2098,
+        available: 1,
+        required: 3,
+        maxDaysPerRequest: 0,
+        typeName: "Izin keluar kota",
+      }),
+    ).toBe(
+      "Izin keluar kota memotong cuti tahunan untuk seluruh harinya (3 hari), tetapi sisa saldo 2098 hanya 1 hari.",
+    );
+  });
+
+  test("Master Cuti menerima jatah 0 (tidak minus); requiresLocationPhoto opsional", () => {
+    const base = {
+      code: "IZIN_KELUAR_KOTA",
+      name: "Izin keluar kota",
+      category: "PERMIT",
+      documentRequiredAfterDays: 0,
+      isActive: true,
+    };
+    expect(leaveTypeInputSchema.safeParse({ ...base, maxDaysPerRequest: 0 }).success).toBe(true);
+    expect(leaveTypeInputSchema.safeParse({ ...base, maxDaysPerRequest: -1 }).success).toBe(false);
+    expect(
+      leaveTypeInputSchema.safeParse({ ...base, maxDaysPerRequest: 0, requiresLocationPhoto: true })
+        .data?.requiresLocationPhoto,
+    ).toBe(true);
+  });
+
+  test("saklar kewajiban foto lokasi bawaan MATI; pengaturan lama tanpa kunci tetap valid", () => {
+    expect(DEFAULT_TIME_SETTINGS.leaveLocationPhotoRequired).toBe(false);
+    const { leaveLocationPhotoRequired: _omit, ...old } = DEFAULT_TIME_SETTINGS;
+    expect(timeSettingsSchema.parse(old).leaveLocationPhotoRequired).toBe(false);
+  });
+
+  test("input foto: koordinat & akurasi divalidasi; waktu tidak dikirim klien", () => {
+    const ok = {
+      photoPath: "dev/leave-location/x/abc.jpg",
+      latitude: -3.3,
+      longitude: 114.6,
+      accuracyM: 12,
+    };
+    expect(leaveLocationPhotoInputSchema.safeParse(ok).success).toBe(true);
+    expect(leaveLocationPhotoInputSchema.safeParse({ ...ok, latitude: 91 }).success).toBe(false);
+    expect(leaveLocationPhotoInputSchema.safeParse({ ...ok, accuracyM: -1 }).success).toBe(false);
+    expect(
+      leaveRequestInputSchema.safeParse({
+        leaveTypeId: crypto.randomUUID(),
+        startDate: "2098-01-01",
+        endDate: "2098-01-01",
+        reason: "Uji foto",
+        locationPhoto: ok,
+      }).success,
+    ).toBe(true);
+    expect(LEAVE_LOCATION_STATUS_LABELS).toMatchObject({
+      PENDING: "Belum",
+      PRESENT: "Ada",
+      MISSING: "Tidak ada",
+    });
   });
 });

@@ -3,6 +3,8 @@ import {
   leaveAdjustInputSchema,
   leaveAttachmentUploadSchema,
   leaveBalanceImportSchema,
+  leaveLocationPhotoInputSchema,
+  leaveLocationPhotoUploadSchema,
   leavePreviewInputSchema,
   leaveRejectConsequenceInputSchema,
   leaveReportCompleteSchema,
@@ -25,6 +27,8 @@ import {
   leaveExitSettlementSchema,
   leaveJobResultSchema,
   leaveLedgerSchema,
+  leaveLocationPhotoSchema,
+  leaveLocationPhotoUploadResultSchema,
   leaveMeSchema,
   leaveMyReportsSchema,
   leaveNudgeResultSchema,
@@ -42,6 +46,8 @@ import {
 import * as service from "./leave.service.ts";
 import * as daily from "./leave-daily.service.ts";
 import * as exits from "./leave-exit.service.ts";
+import * as locations from "./leave-location.service.ts";
+import { configureLeaveLocation } from "./leave-location.ts";
 import * as reports from "./leave-report.service.ts";
 
 // Dokumentasi body saja (validasi tetap `strict(...)`): enum bernama (MOB-D9).
@@ -174,6 +180,66 @@ const ROUTES: [ReturnType<typeof route>, Handler][] = [
         ctxOf(c),
         strict(leaveAttachmentUploadSchema, await body(c)).contentType,
       ),
+  ],
+  // TM-D66–D73: foto lokasi cuti (kamera langsung + GPS, waktu server; dilihat = diaudit).
+  [
+    route(
+      "post",
+      "/leave/location-photo-upload",
+      "URL unggah foto lokasi cuti (kamera langsung, bucket private, maks 1 MB)",
+      { body: leaveLocationPhotoUploadSchema, response: leaveLocationPhotoUploadResultSchema },
+    ),
+    async (c) =>
+      locations.createLocationPhotoUpload(
+        ctxOf(c),
+        strict(leaveLocationPhotoUploadSchema, await body(c)).contentType,
+      ),
+  ],
+  [
+    route(
+      "put",
+      "/leave-requests/{id}/location-photo",
+      "Ambil/ganti foto lokasi pengajuan sendiri selama masa cuti (TM-D68)",
+      { params: idParam, body: leaveLocationPhotoInputSchema, response: leaveRequestSchema },
+    ),
+    async (c) =>
+      locations.setRequestLocationPhoto(
+        ctxOf(c),
+        param(c),
+        strict(leaveLocationPhotoInputSchema, await body(c)),
+      ),
+  ],
+  [
+    route(
+      "get",
+      "/leave-requests/{id}/location-photo",
+      "Lihat foto lokasi + koordinat pengajuan (TM-D71: pemilik, approver, HR PT, SA; diaudit)",
+      { params: idParam, response: leaveLocationPhotoSchema },
+    ),
+    (c) => locations.viewRequestLocationPhoto(ctxOf(c), param(c)),
+  ],
+  [
+    route(
+      "put",
+      "/leave-reports/{id}/location-photo",
+      'Ambil/ganti foto lokasi lapor cepat "Menunggu alasan" (dibawa saat dilengkapi, TM-D68)',
+      { params: idParam, body: leaveLocationPhotoInputSchema, response: leaveReportSchema },
+    ),
+    async (c) =>
+      locations.setReportLocationPhoto(
+        ctxOf(c),
+        param(c),
+        strict(leaveLocationPhotoInputSchema, await body(c)),
+      ),
+  ],
+  [
+    route(
+      "get",
+      "/leave-reports/{id}/location-photo",
+      "Lihat foto lokasi + koordinat lapor cepat (TM-D71; diaudit)",
+      { params: idParam, response: leaveLocationPhotoSchema },
+    ),
+    (c) => locations.viewReportLocationPhoto(ctxOf(c), param(c)),
   ],
   [
     route(
@@ -426,6 +492,10 @@ export interface LeaveRouteDeps {
 
 export function registerLeaveRoutes(app: OpenAPIHono, deps: LeaveRouteDeps): void {
   service.configureLeave({
+    storage: deps.storage,
+    storagePathPrefix: deps.storagePathPrefix ?? "",
+  });
+  configureLeaveLocation({
     storage: deps.storage,
     storagePathPrefix: deps.storagePathPrefix ?? "",
   });

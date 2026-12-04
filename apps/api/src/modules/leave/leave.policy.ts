@@ -102,3 +102,25 @@ export function canAdjustBalance(
     !(isHr(actor) && actor.employeeId === target.employeeId)
   );
 }
+
+/** TM-D68/D70: mengambil/mengganti foto lokasi cuti — hanya karyawan pemilik pengajuan/laporan. */
+export const canSubmitLeaveLocationPhoto = (actor: Actor, employeeId: string) =>
+  canRequestLeave(actor, employeeId);
+
+/**
+ * TM-D71 (yes eksplisit pengguna 2026-12-03): melihat foto lokasi + koordinat pengajuan = sama dengan
+ * lampiran cuti — pemilik, atasan langsung/approver rantai (`chainApprover`, dihitung service), HR PT, SA;
+ * IAM-D3 berlaku. Setiap tampilan diaudit oleh service.
+ */
+export const canViewLeaveLocationPhoto = (
+  actor: Actor,
+  target: LeaveTarget,
+  chainApprover = false,
+): boolean => canViewEmployeeLeave(actor, target, chainApprover);
+
+/** TM-D71: foto lokasi lapor cepat — sama dengan yang boleh melihat laporannya. */
+export const canViewLeaveReportLocationPhoto = (
+  actor: Actor,
+  target: Pick<LeaveTarget, "employeeId" | "companyId">,
+  inChain: boolean,
+): boolean => canViewLeaveReport(actor, target, inChain);

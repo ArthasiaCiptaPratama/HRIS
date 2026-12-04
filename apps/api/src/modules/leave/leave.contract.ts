@@ -3,6 +3,7 @@ import {
   LEAVE_CATEGORIES,
   LEAVE_EXIT_STATUSES,
   LEAVE_LEDGER_KINDS,
+  LEAVE_LOCATION_STATUSES,
   LEAVE_REJECT_CONSEQUENCES,
   LEAVE_REPORT_STATUSES,
   OVERTIME_FORMULAS,
@@ -22,6 +23,8 @@ import type { LeaveDailyResult } from "./leave-daily.service.ts";
 import type { BalanceSummary } from "./leave-engine.ts";
 import type * as exits from "./leave-exit.service.ts";
 import type { ExitSettlementView } from "./leave-exit.service.ts";
+import type * as locations from "./leave-location.service.ts";
+import type { LeaveLocationPhotoView } from "./leave-location.service.ts";
 import type * as reports from "./leave-report.service.ts";
 import type { LeaveReportDto, NudgeResult } from "./leave-report.service.ts";
 
@@ -44,6 +47,22 @@ export const leaveRejectConsequenceSchema = z
   .enum(LEAVE_REJECT_CONSEQUENCES)
   .openapi("LeaveRejectConsequence");
 
+/** TM-D69: status bukti foto lokasi (PENDING = Belum, PRESENT = Ada, MISSING = Tidak ada). */
+export const leaveLocationStatusSchema = z
+  .enum(LEAVE_LOCATION_STATUSES)
+  .openapi("LeaveLocationStatus");
+/** TM-D66–D73: status foto lokasi pada pengajuan/laporan — tanpa koordinat (dibuka lewat endpoint ber-audit). */
+export const leaveLocationPhotoStateSchema = z
+  .object({
+    applicable: z.boolean().openapi({ description: "Jenis memakai foto lokasi (TM-D66)" }),
+    required: z.boolean().openapi({
+      description: "Wajib saat diajukan (saklar server menyala & jenis wajib, TM-D73)",
+    }),
+    status: leaveLocationStatusSchema,
+    capturedAt: z.iso.datetime().nullable(),
+  })
+  .openapi("LeaveLocationPhotoState");
+
 const employeeRef = z.object({
   id: z.uuid(),
   fullName: z.string(),
@@ -60,6 +79,7 @@ export const leaveTypeSchema = z
     documentRequiredAfterDays: z.number().int().nullable(),
     description: z.string().nullable(),
     documentLabel: z.string().nullable(),
+    requiresLocationPhoto: z.boolean(),
     isActive: z.boolean(),
     sortOrder: z.number().int(),
   })
@@ -177,6 +197,7 @@ export const leaveRequestSchema = z
     rejectConsequenceChangedAt: z.iso.datetime().nullable(),
     canNudge: z.boolean().openapi({ description: "TM-D44: pemilik boleh membunyikan lonceng" }),
     canSetConsequence: z.boolean(),
+    locationPhoto: leaveLocationPhotoStateSchema,
   })
   .openapi("LeaveRequest");
 assertExact<z.infer<typeof leaveRequestSchema>, LeaveRequestDto>(true);
@@ -302,6 +323,7 @@ export const leaveReportSchema = z
     leaveRequestId: z.uuid().nullable(),
     canComplete: z.boolean(),
     canCancel: z.boolean(),
+    locationPhoto: leaveLocationPhotoStateSchema,
   })
   .openapi("LeaveReport");
 assertExact<z.infer<typeof leaveReportSchema>, LeaveReportDto>(true);
@@ -358,3 +380,35 @@ export const leaveJobResultSchema = z
 assertExact<z.infer<typeof leaveJobResultSchema>, Awaited<ReturnType<typeof daily.runLeaveJob>>>(
   true,
 );
+
+export const leaveLocationPhotoUploadResultSchema = z
+  .object({
+    bucket: z.string(),
+    path: z.string(),
+    token: z.string(),
+    signedUrl: z.string(),
+    maxBytes: z.number().int(),
+  })
+  .openapi("LeaveLocationPhotoUpload");
+assertExact<
+  z.infer<typeof leaveLocationPhotoUploadResultSchema>,
+  Awaited<ReturnType<typeof locations.createLocationPhotoUpload>>
+>(true);
+
+/** TM-D70/D71: foto lokasi + koordinat (setiap pemanggilan dicatat di audit). */
+export const leaveLocationPhotoSchema = z
+  .object({
+    id: z.uuid(),
+    url: z.string().nullable(),
+    latitude: z.number(),
+    longitude: z.number(),
+    accuracyM: z.number().int(),
+    altitudeM: z.number().int().nullable(),
+    isMock: z.boolean(),
+    capturedAt: z.iso.datetime(),
+    workDate: z.iso.date(),
+    mapUrl: z.string(),
+    purged: z.boolean(),
+  })
+  .openapi("LeaveLocationPhoto");
+assertExact<z.infer<typeof leaveLocationPhotoSchema>, LeaveLocationPhotoView>(true);

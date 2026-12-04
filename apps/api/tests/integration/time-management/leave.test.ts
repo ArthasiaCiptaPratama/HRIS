@@ -8,6 +8,7 @@ import { deleteAttendanceData } from "../../helpers/attendance.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
+import { leaveDocUploader } from "../../helpers/leave-doc.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // Time Management Tahap E — cuti, izin, sakit (D-072). Tahun 2097/2098 dipakai supaya tidak bentrok
@@ -30,6 +31,8 @@ const call = (method: string, path: string, headers: Record<string, string>, bod
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 const data = async <T>(res: Response) => ((await res.json()) as { data: T }).data;
+// TM-D65: semua jenis bawaan wajib lampiran.
+const doc = leaveDocUploader(call, fake);
 const D = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
 const ids = { status: "", department: "", position: "", grade: "", employees: [] as string[] };
@@ -232,6 +235,7 @@ describe("pengajuan cuti tahunan", () => {
   test("ajukan → saldo ditahan; bentrok rentang 409; Atasan + HR setuju → terpakai & hari LEAVE", async () => {
     const res = await call("POST", "/leave-requests", h.a, {
       leaveTypeId: types.CUTI_TAHUNAN,
+      attachmentPath: await doc(h.a),
       startDate: "2098-03-30",
       endDate: "2098-04-02",
       reason: "Pulang kampung",
@@ -246,6 +250,7 @@ describe("pengajuan cuti tahunan", () => {
       (
         await call("POST", "/leave-requests", h.a, {
           leaveTypeId: types.CUTI_TAHUNAN,
+          attachmentPath: await doc(h.a),
           startDate: "2098-04-02",
           endDate: "2098-04-02",
           reason: "Dobel",
@@ -282,6 +287,7 @@ describe("pengajuan cuti tahunan", () => {
     const created = await data<{ id: string }>(
       await call("POST", "/leave-requests", h.a, {
         leaveTypeId: types.CUTI_TAHUNAN,
+        attachmentPath: await doc(h.a),
         startDate: "2098-04-06",
         endDate: "2098-04-06",
         reason: "Urusan keluarga",
@@ -388,6 +394,7 @@ describe("pengajuan dari app: Idempotency-Key (MOB-D22)", () => {
     const key = `leave-${RUN}-0001`;
     const body = {
       leaveTypeId: types.SAKIT,
+      attachmentPath: await doc(h.a),
       startDate: "2098-06-03",
       endDate: "2098-06-03",
       reason: "Demam",
@@ -424,6 +431,7 @@ describe("pengajuan dari app: dua retry bersamaan (MOB-D22)", () => {
     const headers = { ...h.a, "Idempotency-Key": `leave-${RUN}-race` };
     const body = {
       leaveTypeId: types.SAKIT,
+      attachmentPath: await doc(h.a),
       startDate: "2098-06-04",
       endDate: "2098-06-04",
       reason: "Demam",
@@ -518,6 +526,7 @@ describe("izin melebihi jatah → kelebihan memotong cuti tahunan", () => {
     const first = await data<{ id: string; days: number; annualDays: number }>(
       await call("POST", "/leave-requests", h.a, {
         leaveTypeId: permit,
+        attachmentPath: await doc(h.a),
         startDate: WORK[0],
         endDate: WORK[2],
         reason: "Urusan keluarga di luar kota",
@@ -537,6 +546,7 @@ describe("izin melebihi jatah → kelebihan memotong cuti tahunan", () => {
     const second = await data<{ id: string; annualDays: number }>(
       await call("POST", "/leave-requests", h.a, {
         leaveTypeId: permit,
+        attachmentPath: await doc(h.a),
         startDate: "2098-07-13",
         endDate: "2098-07-15",
         reason: "Urusan keluarga di luar kota",
@@ -578,7 +588,7 @@ describe("keterangan & berkas per jenis izin", () => {
     const duka = list.find((x) => x.code === "IZIN_DUKA") as T;
     expect(duka.description).toContain("meninggal");
     expect(duka.documentLabel).toBe("Surat keterangan kematian");
-    expect(duka.documentRequiredAfterDays).toBeNull(); // tetap opsional
+    expect(duka.documentRequiredAfterDays).toBe(0); // TM-D65: semua jenis bawaan wajib lampiran
 
     const custom = list.find((x) => x.code === `UJI_${RUN}`) as T;
     const body = {
@@ -670,8 +680,10 @@ describe("TM-D9 aturan cuti tahunan baru", () => {
     await prisma.rosterDay.create({
       data: { employeeId: emp.a, workDate: D("2098-04-13"), shiftId, source: "MANUAL" },
     });
+    const resubmitDoc = await doc(h.a);
     const body = (extra: Record<string, unknown>) => ({
       leaveTypeId: types.CUTI_TAHUNAN,
+      attachmentPath: resubmitDoc,
       startDate: "2098-04-13",
       endDate: "2098-04-13",
       reason: "Ajukan ulang urusan keluarga",
@@ -827,6 +839,7 @@ describe("TM-D9 aturan cuti tahunan baru", () => {
     const created = await data<{ id: string }>(
       await call("POST", "/leave-requests", h.b, {
         leaveTypeId: types.CUTI_TAHUNAN,
+        attachmentPath: await doc(h.b),
         startDate: date,
         endDate: date,
         reason: "Cuti yang telat diputus",

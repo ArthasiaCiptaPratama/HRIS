@@ -70,6 +70,16 @@ import {
   settlementDays,
   summarize,
 } from "./leave-engine.ts";
+import {
+  type LocationPhotoState,
+  locationState,
+  locationSwitchOn,
+  notifyLocationMissing,
+  phaseOf,
+  photoRequiredError,
+  preparePhoto,
+  writePhoto,
+} from "./leave-location.ts";
 import { notifyPendingApprovers } from "./leave-notify.service.ts";
 
 // Tahap E — cuti tahunan, izin, sakit (docs/features/time-management/design.md §7, D-072).
@@ -131,24 +141,31 @@ export async function audit(
 
 // ── Jenis & Master Cuti ────────────────────────────────────────────────────────
 
-/** Jenis bawaan dibuat sekali bila tabel masih kosong (SA bisa mengubah/menonaktifkan). */
-// Keterangan & berkas bawaan sama dengan migrasi `leave_type_description` (SA bisa mengubahnya).
+/**
+ * Jenis bawaan: kode yang belum ada dibuat saat pertama dipakai (`createMany` skipDuplicates), jenis yang
+ * sudah ada tidak diubah (SA mengatur lewat Master Cuti). TM-D65: semua jenis wajib lampiran
+ * (`documentRequiredAfterDays: 0`); TM-D66: Sakit & Izin keluar kota wajib foto lokasi; TM-D67: Izin
+ * keluar kota (jatah 0 → seluruh harinya memotong cuti tahunan) dibuat otomatis & aktif saat rilis.
+ */
 const DEFAULT_TYPES = [
   {
     code: "CUTI_TAHUNAN",
     name: "Cuti tahunan",
     category: "ANNUAL",
+    documentRequiredAfterDays: 0,
     description:
       "Cuti tahunan dari saldo cuti Anda. Hari OFF jadwal dan tanggal merah tidak dihitung.",
+    documentLabel: "Dokumen pendukung (tiket, undangan, surat)",
     sortOrder: 0,
   },
   {
     code: "SAKIT",
     name: "Sakit",
     category: "SICK",
-    documentRequiredAfterDays: 1,
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
     description:
-      "Tidak masuk karena sakit. Lebih dari 1 hari wajib melampirkan surat keterangan dokter.",
+      "Tidak masuk karena sakit. Wajib melampirkan surat keterangan dokter dan foto lokasi selama sakit.",
     documentLabel: "Surat keterangan dokter",
     sortOrder: 10,
   },
@@ -167,6 +184,7 @@ const DEFAULT_TYPES = [
     name: "Izin menikahkan anak",
     category: "PERMIT",
     maxDaysPerRequest: 2,
+    documentRequiredAfterDays: 0,
     description: "Menikahkan anak kandung.",
     documentLabel: "Undangan pernikahan anak",
     sortOrder: 21,
@@ -176,6 +194,7 @@ const DEFAULT_TYPES = [
     name: "Izin khitanan/baptis anak",
     category: "PERMIT",
     maxDaysPerRequest: 2,
+    documentRequiredAfterDays: 0,
     description: "Khitanan atau pembaptisan anak.",
     documentLabel: "Undangan / surat keterangan acara",
     sortOrder: 22,
@@ -185,6 +204,7 @@ const DEFAULT_TYPES = [
     name: "Izin istri melahirkan/keguguran",
     category: "PERMIT",
     maxDaysPerRequest: 2,
+    documentRequiredAfterDays: 0,
     description: "Istri melahirkan atau keguguran kandungan.",
     documentLabel: "Surat keterangan kelahiran / dokter / bidan",
     sortOrder: 23,
@@ -194,6 +214,7 @@ const DEFAULT_TYPES = [
     name: "Izin duka (keluarga inti)",
     category: "PERMIT",
     maxDaysPerRequest: 2,
+    documentRequiredAfterDays: 0,
     description: "Suami/istri, orang tua/mertua, atau anak/menantu meninggal dunia.",
     documentLabel: "Surat keterangan kematian",
     sortOrder: 24,
@@ -203,16 +224,30 @@ const DEFAULT_TYPES = [
     name: "Izin duka (anggota serumah)",
     category: "PERMIT",
     maxDaysPerRequest: 1,
+    documentRequiredAfterDays: 0,
     description: "Anggota keluarga dalam satu rumah meninggal dunia.",
     documentLabel: "Surat keterangan kematian",
     sortOrder: 25,
   },
   {
+    code: "IZIN_KELUAR_KOTA",
+    name: "Izin keluar kota",
+    category: "PERMIT",
+    maxDaysPerRequest: 0,
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
+    description:
+      "Bepergian ke luar kota di luar dinas. Seluruh harinya memotong saldo cuti tahunan; wajib foto lokasi.",
+    documentLabel: "Dokumen pendukung (tiket, undangan, surat)",
+    sortOrder: 30,
+  },
+  {
     code: "IZIN_LAIN",
     name: "Izin lainnya",
     category: "PERMIT",
+    documentRequiredAfterDays: 0,
     description: "Keperluan lain di luar jenis di atas — jelaskan di kolom alasan.",
-    documentLabel: "Dokumen pendukung (bila ada)",
+    documentLabel: "Dokumen pendukung",
     sortOrder: 90,
   },
 ] as const;
@@ -236,6 +271,8 @@ export interface LeaveTypeDto {
   /** Keterangan untuk karyawan & berkas yang diperlukan (diatur SA). */
   description: string | null;
   documentLabel: string | null;
+  /** TM-D66: wajib foto lokasi selama masa cuti. */
+  requiresLocationPhoto: boolean;
   isActive: boolean;
   sortOrder: number;
 }
@@ -248,6 +285,7 @@ const typeDto = (row: LeaveTypeDto): LeaveTypeDto => ({
   documentRequiredAfterDays: row.documentRequiredAfterDays,
   description: row.description,
   documentLabel: row.documentLabel,
+  requiresLocationPhoto: row.requiresLocationPhoto,
   isActive: row.isActive,
   sortOrder: row.sortOrder,
 });
@@ -278,6 +316,10 @@ export async function saveType(
     documentRequiredAfterDays: input.documentRequiredAfterDays,
     description: input.description?.trim() || null,
     documentLabel: input.documentLabel?.trim() || null,
+    // Klien lama tidak mengirim → nilai tersimpan dipertahankan (jenis baru: tidak wajib).
+    ...(input.requiresLocationPhoto !== undefined
+      ? { requiresLocationPhoto: input.requiresLocationPhoto }
+      : {}),
     isActive: input.isActive,
     ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
   };
@@ -394,7 +436,7 @@ export function annualChargedDates(
 
 /** TM-D50: 422 saldo cuti tahunan tidak cukup (`details[0].reason` = ANNUAL_BALANCE_INSUFFICIENT). */
 function insufficientBalance(
-  type: { category: string; maxDaysPerRequest: number | null },
+  type: { category: string; maxDaysPerRequest: number | null; name?: string },
   year: number,
   available: number,
   required: number,
@@ -406,6 +448,7 @@ function insufficientBalance(
       available,
       required,
       maxDaysPerRequest: type.maxDaysPerRequest,
+      ...(type.name ? { typeName: type.name } : {}),
     }),
     [{ reason: LEAVE_BALANCE_INSUFFICIENT, year, available, required }],
   );
@@ -537,6 +580,8 @@ export interface LeaveRequestDto {
   canNudge: boolean;
   /** TM-D43: aktor boleh memilih/mengubah konsekuensi penolakan sekarang. */
   canSetConsequence: boolean;
+  /** TM-D69: status bukti foto lokasi (tanpa koordinat; foto dibuka lewat endpoint ber-audit). */
+  locationPhoto: LocationPhotoState;
 }
 
 export const subjectOf = (category: string): "LEAVE" | "PERMIT" =>
@@ -714,6 +759,7 @@ export async function toDtos(
       rejectConsequenceChangedAt: row.rejectConsequenceChangedAt?.toISOString() ?? null,
       canNudge: row.status === "PENDING" && row.employeeId === ctx.actor.employeeId,
       canSetConsequence: consequenceRights.get(row.id) ?? false,
+      locationPhoto: locationState(row, today),
     };
   });
 }
@@ -758,6 +804,8 @@ export interface InsertLeaveInput {
   attachmentPath: string | null;
   resubmittedFromId?: string | null;
   idempotencyKey?: string | null;
+  /** TM-D73: snapshot kewajiban foto lokasi (saklar menyala & jenis wajib foto). */
+  locationPhotoRequired?: boolean;
   /** Akun pencatat tahanan saldo (null = sistem). */
   accountId: string | null;
   /**
@@ -802,6 +850,7 @@ export async function insertLeaveRequest(tx: repository.LeaveTx, input: InsertLe
     createdByEmployeeId: input.employeeId,
     resubmittedFromId: input.resubmittedFromId ?? null,
     idempotencyKey: input.idempotencyKey ?? null,
+    locationPhotoRequired: input.locationPhotoRequired ?? false,
   });
   if (holdDays > 0 && chargeYear !== null) {
     const { byYear } = allocateCharges(charged.slice(0, holdDays), chargeYear);
@@ -955,6 +1004,22 @@ async function submitLeaveRequest(
     }
   }
   await assertAttachment(employeeId, type, dates.length, input.attachmentPath);
+  // TM-D68/D73/TM-OD4 b: foto lokasi — di dalam masa cuti wajib ada sekarang (saklar menyala).
+  const now = new Date();
+  const locationRequired = type.requiresLocationPhoto && (await locationSwitchOn());
+  const phase = phaseOf(today, input.startDate, input.endDate);
+  if (input.locationPhoto && !type.requiresLocationPhoto) {
+    throw new BusinessRuleError(`${type.name} tidak memakai foto lokasi.`);
+  }
+  const photo = input.locationPhoto
+    ? await preparePhoto(
+        employeeId,
+        input.locationPhoto,
+        { start: input.startDate, end: input.endDate },
+        now,
+      )
+    : null;
+  if (locationRequired && phase === "DURING" && !photo) throw photoRequiredError(type.name);
   for (const date of [dates[0], dates[dates.length - 1]] as string[]) {
     if (await isDateClosed(employee.companyId, date)) {
       throw new BusinessRuleError("Periode absensi pada rentang ini sudah ditutup.");
@@ -986,7 +1051,16 @@ async function submitLeaveRequest(
       resubmittedFromId: resubmitOf?.id ?? null,
       idempotencyKey: idempotencyKey ?? null,
       accountId: ctx.actor.accountId,
+      locationPhotoRequired: locationRequired,
     });
+    if (photo) {
+      await writePhoto(
+        tx,
+        { employeeId, companyId: employee.companyId },
+        { leaveRequestId: created.id },
+        photo,
+      );
+    }
     if (resubmitOf) await repository.lockRequest(tx, resubmitOf.id);
     if (
       resubmitOf &&
@@ -994,15 +1068,21 @@ async function submitLeaveRequest(
     ) {
       throw new ConflictError("Pengajuan ini sudah diajukan ulang.");
     }
-    return created;
+    return photo ? ((await repository.findRequest(created.id, tx)) ?? created) : created;
   });
   await notifyNewRequest(row, employee.fullName, resubmitOf ? "Pengajuan ulang" : "Pengajuan");
+  // TM-OD4 b: diajukan setelah masa cuti tanpa foto → boleh, HR PT diberi tahu sekali.
+  if (locationRequired && phase === "AFTER" && !photo) {
+    await notifyLocationMissing(row, employee.fullName, now);
+  }
   await audit(ctx, "leave.request.create", row.id, null, {
     type: type.code,
     startDate: input.startDate,
     endDate: input.endDate,
     days: dates.length,
     annualDays: charged.length,
+    locationPhotoRequired: locationRequired,
+    locationPhoto: photo !== null,
     ...(resubmitOf ? { resubmitOfId: resubmitOf.id } : {}),
   });
   return (await toDtos(ctx, [row]))[0] as LeaveRequestDto;

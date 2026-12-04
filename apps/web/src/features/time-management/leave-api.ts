@@ -1,10 +1,12 @@
-import type {
-  LeaveAdjustInput,
-  LeaveBalanceImportInput,
-  LeavePreviewInput,
-  LeaveRequestInput,
-  LeaveTypeInput,
-  LeaveYearInput,
+import {
+  LEAVE_LOCATION_STATUSES,
+  type LeaveAdjustInput,
+  type LeaveBalanceImportInput,
+  type LeaveLocationPhotoInput,
+  type LeavePreviewInput,
+  type LeaveRequestInput,
+  type LeaveTypeInput,
+  type LeaveYearInput,
 } from "@hris/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -27,6 +29,8 @@ export const leaveTypeSchema = z.object({
   /** Keterangan untuk karyawan & berkas yang diperlukan (API lama → null). */
   description: z.string().nullable().default(null),
   documentLabel: z.string().nullable().default(null),
+  /** TM-D66: wajib foto lokasi selama masa cuti (API lama → false). */
+  requiresLocationPhoto: z.boolean().default(false),
   isActive: z.boolean(),
   sortOrder: z.number(),
 });
@@ -54,6 +58,33 @@ const summarySchema = z.object({
   balance: z.number(),
 });
 export type BalanceSummary = z.infer<typeof summarySchema>;
+
+/** TM-D66–D73: status foto lokasi (tanpa koordinat; API lama → tidak berlaku). */
+export const locationPhotoStateSchema = z
+  .object({
+    applicable: z.boolean(),
+    required: z.boolean(),
+    status: z.enum(LEAVE_LOCATION_STATUSES),
+    capturedAt: z.string().nullable(),
+  })
+  .default({ applicable: false, required: false, status: "NOT_APPLICABLE", capturedAt: null });
+export type LocationPhotoState = z.infer<typeof locationPhotoStateSchema>;
+
+/** TM-D70/D71: foto + koordinat; dimuat hanya saat diminta (setiap pemuatan diaudit server). */
+export const locationPhotoSchema = z.object({
+  id: z.string(),
+  url: z.string().nullable(),
+  latitude: z.number(),
+  longitude: z.number(),
+  accuracyM: z.number(),
+  altitudeM: z.number().nullable(),
+  isMock: z.boolean(),
+  capturedAt: z.string(),
+  workDate: z.string(),
+  mapUrl: z.string(),
+  purged: z.boolean(),
+});
+export type LocationPhoto = z.infer<typeof locationPhotoSchema>;
 
 export const leaveRequestSchema = z.object({
   id: z.string(),
@@ -103,6 +134,7 @@ export const leaveRequestSchema = z.object({
   /** TM-D44 — pemilik boleh membunyikan lonceng; TM-D43 — boleh mengubah konsekuensi. */
   canNudge: z.boolean().default(false),
   canSetConsequence: z.boolean().default(false),
+  locationPhoto: locationPhotoStateSchema,
 });
 export type LeaveRequest = z.infer<typeof leaveRequestSchema>;
 
@@ -259,18 +291,65 @@ export async function uploadAttachment(file: File) {
   return upload.path;
 }
 
+export class LocationPhotoUploadError extends Error {}
+
+/** Hasil kamera + GPS di perangkat; diunggah baru saat dikirim (tanpa sisa unggahan bila dibatalkan). */
+export interface CapturedLocationPhoto {
+  blob: Blob;
+  fix: Omit<LeaveLocationPhotoInput, "photoPath">;
+}
+
+/** TM-D70: unggah foto lokasi (JPEG hasil kamera) ke bucket privat lewat URL bertanda tangan. */
+export async function uploadLocationPhoto(blob: Blob) {
+  const { data: upload } = await api("/leave/location-photo-upload", {
+    method: "POST",
+    body: { contentType: "image/jpeg" },
+    schema: one(
+      z.object({
+        bucket: z.string(),
+        path: z.string(),
+        token: z.string(),
+        signedUrl: z.string(),
+        maxBytes: z.number(),
+      }),
+    ),
+  });
+  if (blob.size > upload.maxBytes) {
+    throw new LocationPhotoUploadError("Foto terlalu besar. Ambil ulang.");
+  }
+  const { error } = await supabase.storage
+    .from(upload.bucket)
+    .uploadToSignedUrl(upload.path, upload.token, blob, { contentType: "image/jpeg" });
+  if (error) {
+    throw new LocationPhotoUploadError("Foto gagal diunggah. Periksa koneksi lalu coba lagi.");
+  }
+  return upload.path;
+}
+
+export async function uploadedFix(photo: CapturedLocationPhoto): Promise<LeaveLocationPhotoInput> {
+  return { ...photo.fix, photoPath: await uploadLocationPhoto(photo.blob) };
+}
+
 /** Pengajuan cuti; `resubmitOfId` (TM-D9) = pengajuan ulang dari pengajuan DITOLAK milik sendiri. */
 export function useLeaveActions() {
   const refresh = useRefresh();
   const create = useMutation({
     mutationFn: async ({
       file,
+      locationPhoto,
       ...input
-    }: Omit<LeaveRequestInput, "attachmentPath"> & { file?: File | null }) => {
+    }: Omit<LeaveRequestInput, "attachmentPath" | "locationPhoto"> & {
+      file?: File | null;
+      locationPhoto?: CapturedLocationPhoto | null | undefined;
+    }) => {
       const attachmentPath = file ? await uploadAttachment(file) : undefined;
       return api("/leave-requests", {
         method: "POST",
-        body: { ...input, attachmentPath },
+        body: {
+          ...input,
+          attachmentPath,
+          ...(locationPhoto ? { locationPhoto: await uploadedFix(locationPhoto) } : {}),
+        },
         schema: one(leaveRequestSchema),
       }).then((r) => r.data);
     },
@@ -442,6 +521,43 @@ export function useMarkExitPaid() {
         body: note ? { note } : {},
         schema: one(exitSettlementSchema),
       }).then((r) => r.data),
+    onSuccess: refresh,
+  });
+}
+
+/** Foto lokasi melekat pada pengajuan (`request`) atau laporan lapor cepat (`report`). */
+export type LocationPhotoTarget = { kind: "request" | "report"; id: string };
+const photoPath = (t: LocationPhotoTarget) =>
+  `/${t.kind === "request" ? "leave-requests" : "leave-reports"}/${t.id}/location-photo`;
+
+/** TM-D71: dimuat hanya saat `enabled` (klik pengguna) — tiap pemuatan tercatat di audit server. */
+export function useLocationPhoto(target: LocationPhotoTarget, enabled: boolean) {
+  return useQuery({
+    queryKey: ["leave", "location-photo", target.kind, target.id] as const,
+    queryFn: ({ signal }) =>
+      api(photoPath(target), { schema: one(locationPhotoSchema), signal }).then((r) => r.data),
+    enabled,
+    staleTime: 4 * 60_000,
+    retry: false,
+  });
+}
+
+/** TM-D68: kirim/ganti foto lokasi (unggah → simpan); foto ulang sampai hari terakhir. */
+export function useSetLocationPhoto() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: async ({
+      target,
+      photo,
+    }: {
+      target: LocationPhotoTarget;
+      photo: CapturedLocationPhoto;
+    }) =>
+      api(photoPath(target), {
+        method: "PUT",
+        body: await uploadedFix(photo),
+        schema: z.unknown(),
+      }),
     onSuccess: refresh,
   });
 }

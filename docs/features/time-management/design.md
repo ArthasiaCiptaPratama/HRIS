@@ -142,6 +142,14 @@ Bukti visual saja (tanpa pencocokan wajah — tetap backlog). Bucket private `at
 ### 7.4 Pengajuan
 Dari HP/web: jenis, rentang tanggal, alasan, lampiran (dokumen sesuai jenis). Approval **paralel MANAGER + HR** (PLAN §5.2). Saat disetujui: hari roster dalam rentang ditandai **Cuti/Izin/Sakit** (hari absen tidak diperlukan), saldo diperbarui.
 
+### 7.5 Foto lokasi & lampiran wajib (TM-D65–D74; "7a" di rencana)
+- **Lampiran** wajib untuk semua jenis (`documentRequiredAfterDays = 0`); SA bisa melonggarkan per jenis di Master Cuti.
+- **Foto lokasi** wajib untuk jenis yang saklarnya menyala (bawaan: Sakit, Izin keluar kota), dan hanya bila saklar server "kewajiban foto lokasi" (pengaturan TM, bawaan **MATI**) menyala. Saat mati foto opsional, status tetap tampil, tanpa pengingat/notifikasi HR.
+- **Tempat ambil foto** (kamera langsung + GPS + jam server, tanpa galeri): (1) dialog Ajukan, (2) dialog Lengkapi laporan cepat, (3) tombol "Kirim bukti lokasi" pada pengajuan/laporan yang sudah ada, hanya selama masa cuti (paling lambat hari terakhir; boleh ambil ulang, foto terakhir dipakai).
+- **Panel persetujuan:** badge status Belum / Ada / Tidak ada; foto dimuat saat diminta (tiap buka tercatat audit) beserta tautan OpenStreetMap; bila foto bertanda lokasi palsu (`isMock`) ditampilkan penanda.
+- **Master Cuti:** saklar "Wajib foto lokasi" per jenis; jenis jatah 0 menampilkan label "semua hari memotong cuti tahunan" (Izin keluar kota).
+- **Aturan waktu:** dikirim di dalam masa cuti tanpa foto → 422 `LOCATION_PHOTO_REQUIRED`; setelah masa lewat tetap boleh, status "Tidak ada", HR PT diberi tahu H+1.
+
 ## 8. Tutup periode & surat pernyataan (D-071)
 
 1. HR ber-grant `payroll.period.prepare` (atau SA) membuka layar **Tutup Periode** (bulan): ringkasan hari menunggu, ditolak, tanpa absen, cuti/izin/sakit.

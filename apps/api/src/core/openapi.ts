@@ -62,6 +62,12 @@ export const APP_OPERATION_IDS: Record<string, string> = {
   "POST /api/v1/leave-reports/{id}/cancel": "cancelLeaveReport",
   "POST /api/v1/leave-requests/{id}/nudge": "nudgeLeaveRequest",
   "PUT /api/v1/leave-requests/{id}/reject-consequence": "setLeaveRejectConsequence",
+  // TM-D66–D73: foto lokasi cuti (kamera langsung + GPS); GET diaudit setiap dipanggil.
+  "POST /api/v1/leave/location-photo-upload": "createLeaveLocationPhotoUpload",
+  "PUT /api/v1/leave-requests/{id}/location-photo": "setLeaveRequestLocationPhoto",
+  "GET /api/v1/leave-requests/{id}/location-photo": "getLeaveRequestLocationPhoto",
+  "PUT /api/v1/leave-reports/{id}/location-photo": "setLeaveReportLocationPhoto",
+  "GET /api/v1/leave-reports/{id}/location-photo": "getLeaveReportLocationPhoto",
   "GET /api/v1/overtime": "listOvertime",
   // TM-D17: perintah lembur (SPL) — karyawan melihat miliknya; atasan membuat/membatalkan dari app.
   "GET /api/v1/overtime-orders": "listOvertimeOrders",

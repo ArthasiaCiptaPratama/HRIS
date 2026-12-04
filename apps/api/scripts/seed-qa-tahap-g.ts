@@ -19,7 +19,7 @@ import { createLogSender } from "../src/core/email.ts";
 import { UNCONFIGURED_DRIVE } from "../src/core/google-drive.ts";
 import { createLogger } from "../src/core/logger.ts";
 import { UNCONFIGURED_PUSH } from "../src/core/push.ts";
-import { UNCONFIGURED_STORAGE } from "../src/core/storage.ts";
+import { createSupabaseStorage } from "../src/core/storage.ts";
 import { createSupabaseAdmin } from "../src/core/supabase-admin.ts";
 import { decideApproval } from "../src/modules/approval/index.ts";
 import { readTimeSettings, settingsToday } from "../src/modules/attendance/index.ts";
@@ -27,8 +27,10 @@ import { withEmployeeCompanyScope } from "../src/modules/employee/index.ts";
 import { loadActor, provisionAccount } from "../src/modules/iam/index.ts";
 import {
   countedDates,
+  createAttachmentUpload,
   createLeaveRequest,
   ensureDefaultTypes,
+  LEAVE_ATTACHMENT_BUCKET,
 } from "../src/modules/leave/leave.service.ts";
 import {
   cancelLeaveReport,
@@ -43,6 +45,12 @@ const prisma = getPrisma();
 const RESET_ONLY = process.argv.includes("--reset");
 
 const TAG = "QA-TG";
+
+/** TM-D65: lampiran wajib — PDF kecil buatan seed (tanpa data asli), diunggah ke Storage LOKAL. */
+const SEED_PDF = new TextEncoder().encode(
+  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+);
+
 const COMPANY_CODE = TAG;
 const EMAIL_PREFIX = "qa-tg.";
 const EMAIL_DOMAIN = "@arthasia.test";
@@ -341,6 +349,8 @@ async function clearActivity(employeeIds: string[], accountIds: string[]) {
     where recipient_account_id = any(${accountIds}::uuid[])
        or target_id = any(${subjectIds}::text[])
        or split_part(dedupe_key, ':', 2) = any(${subjectIds}::text[])`;
+  // TM-D68: foto lokasi (bila QA mengambilnya) → FK RESTRICT ke laporan & pengajuan, dihapus lebih dulu.
+  await prisma.leaveLocationPhoto.deleteMany({ where: { employeeId: { in: employeeIds } } });
   await prisma.leaveReport.deleteMany({ where: { employeeId: { in: employeeIds } } });
   await prisma.approvalRequest.deleteMany({ where: { requesterEmployeeId: { in: employeeIds } } });
   await prisma.leaveLedger.deleteMany({ where: { employeeId: { in: employeeIds } } });
@@ -560,14 +570,25 @@ async function main() {
     return;
   }
   // Handler approval → leave (saldo, label hari, konsekuensi) seperti server API; tanpa email/push nyata.
+  // Storage = Supabase LOKAL (SUPABASE_URL sudah dipastikan lokal oleh assertLocal) untuk lampiran seed.
   const logger = createLogger("error");
+  const storage = createSupabaseStorage(
+    process.env.SUPABASE_URL ?? "",
+    process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
+  );
   createApp({
     logger,
     emailSender: createLogSender(logger),
     pushSender: UNCONFIGURED_PUSH,
     googleDrive: UNCONFIGURED_DRIVE,
-    storage: UNCONFIGURED_STORAGE,
+    storage,
   });
+  type SeedCtx = Parameters<typeof createAttachmentUpload>[0];
+  const attach = async (ctx: SeedCtx) => {
+    const upload = await createAttachmentUpload(ctx, "application/pdf");
+    await storage.uploadObject(LEAVE_ATTACHMENT_BUCKET, upload.path, SEED_PDF, "application/pdf");
+    return upload.path;
+  };
 
   const { quickReportsPerMonth } = await readTimeSettings();
   if (quickReportsPerMonth < 2) {
@@ -644,8 +665,15 @@ async function main() {
       at,
     );
   };
-  const complete = async (key: PersonKey, reportId: string, at: Date, reason: string) =>
-    completeLeaveReport(await ctxOf(key), reportId, { leaveTypeId: annual.id, reason }, at);
+  const complete = async (key: PersonKey, reportId: string, at: Date, reason: string) => {
+    const ctx = await ctxOf(key);
+    return completeLeaveReport(
+      ctx,
+      reportId,
+      { leaveTypeId: annual.id, reason, attachmentPath: await attach(ctx) },
+      at,
+    );
+  };
   const decideAs = async (
     key: PersonKey,
     subjectId: string,
@@ -728,6 +756,7 @@ async function main() {
   // 10. Rina — cuti tahunan biasa berjenjang (2 tingkat) menunggu L1, + Alpha kemarin (TC-TM-088).
   const rinaDays = await workdaysFrom("rina", addDays(today, 7), 2);
   const rinaReq = await createLeaveRequest(await ctxOf("rina"), {
+    attachmentPath: await attach(await ctxOf("rina")),
     leaveTypeId: annual.id,
     startDate: rinaDays[0] as string,
     endDate: rinaDays[1] as string,
@@ -757,6 +786,7 @@ async function main() {
   // 11. Joni — unit 3 tingkat: Budi (L1) → Hendra (L2) → Dewi (L3, Kantor Pusat).
   const joniDays = await workdaysFrom("joni", addDays(today, 10), 1);
   const joniReq = await createLeaveRequest(await ctxOf("joni"), {
+    attachmentPath: await attach(await ctxOf("joni")),
     leaveTypeId: annual.id,
     startDate: joniDays[0] as string,
     endDate: joniDays[0] as string,
@@ -766,6 +796,7 @@ async function main() {
   // 12. Kiki — atasan langsung Agus berakun nonaktif → L1 dilewati, mulai L2 Hendra.
   const kikiDays = await workdaysFrom("kiki", addDays(today, 10), 1);
   const kikiReq = await createLeaveRequest(await ctxOf("kiki"), {
+    attachmentPath: await attach(await ctxOf("kiki")),
     leaveTypeId: annual.id,
     startDate: kikiDays[0] as string,
     endDate: kikiDays[0] as string,
@@ -776,6 +807,7 @@ async function main() {
   const maya = await report("maya", now);
   const mayaDays = await workdaysFrom("maya", addDays(today, 14), 1);
   const mayaReq = await createLeaveRequest(await ctxOf("maya"), {
+    attachmentPath: await attach(await ctxOf("maya")),
     leaveTypeId: annual.id,
     startDate: mayaDays[0] as string,
     endDate: mayaDays[0] as string,

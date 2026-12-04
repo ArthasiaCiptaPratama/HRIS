@@ -127,6 +127,11 @@ export const timeSettingsSchema = z.object({
    * dibatalkan tetap dihitung. 0 = fitur lapor cepat mati.
    */
   quickReportsPerMonth: z.number().int().min(0).max(31).default(2),
+  /**
+   * TM-D73 (4): kewajiban foto lokasi cuti (jenis ber-`requiresLocationPhoto`). Mati (bawaan, sampai app HP
+   * siap) → foto opsional, status tetap tampil, tanpa pengingat/notifikasi HR, tanpa penolakan 422.
+   */
+  leaveLocationPhotoRequired: z.boolean().default(false),
 });
 export type TimeSettings = z.infer<typeof timeSettingsSchema>;
 export const DEFAULT_TIME_SETTINGS: TimeSettings = {
@@ -140,6 +145,7 @@ export const DEFAULT_TIME_SETTINGS: TimeSettings = {
   requireCheckOut: true,
   freeOutsideCheckOutsPerMonth: 2,
   quickReportsPerMonth: 2,
+  leaveLocationPhotoRequired: false,
 };
 
 // ── Roster tambang (D-069) ───────────────────────────────────────────────────────
@@ -613,8 +619,14 @@ export function leaveShortfallMessage(input: {
   required: number;
   /** Izin: jatah hari per pengajuan (kelebihannya memotong cuti tahunan). */
   maxDaysPerRequest?: number | null;
+  /** Nama jenis (dipakai untuk izin tanpa jatah, mis. "Izin keluar kota"). */
+  typeName?: string;
 }): string {
   const sisa = balanceLabel(input.available);
+  // TM-D67: izin dengan jatah 0 (mis. Izin keluar kota) — seluruh harinya memotong cuti tahunan.
+  if (input.category === "PERMIT" && input.maxDaysPerRequest === 0) {
+    return `${input.typeName ?? "Izin ini"} memotong cuti tahunan untuk seluruh harinya (${input.required} hari), tetapi sisa saldo ${input.year} hanya ${sisa}.`;
+  }
   if (input.category === "PERMIT" && input.maxDaysPerRequest != null) {
     return `Izin melebihi jatah ${input.maxDaysPerRequest} hari; kelebihan ${input.required} hari memotong cuti tahunan, tetapi sisa saldo ${input.year} hanya ${sisa}.`;
   }
@@ -641,12 +653,15 @@ export const leaveTypeInputSchema = z.object({
     .regex(/^[A-Z0-9_]{2,20}$/, "Kode 2–20 huruf/angka/garis bawah"),
   name: z.string().trim().min(2).max(80),
   category: leaveCategorySchema,
-  maxDaysPerRequest: z.number().int().min(1).max(365).nullable(),
+  /** TM-D67: 0 = izin tanpa jatah — seluruh harinya memotong cuti tahunan (mis. Izin keluar kota). */
+  maxDaysPerRequest: z.number().int().min(0).max(365).nullable(),
   documentRequiredAfterDays: z.number().int().min(0).max(365).nullable(),
   /** Keterangan kapan izin ini dipakai (tampil di form karyawan). */
   description: z.string().trim().max(300).nullish(),
   /** Berkas yang diperlukan, mis. "Surat keterangan dokter". Wajib/opsional tetap dari documentRequiredAfterDays. */
   documentLabel: z.string().trim().max(120).nullish(),
+  /** TM-D66: wajib foto lokasi selama masa cuti. Tidak dikirim (klien lama) → nilai tersimpan dipertahankan. */
+  requiresLocationPhoto: z.boolean().optional(),
   isActive: z.boolean(),
   sortOrder: z.number().int().min(0).max(999).optional(),
 });
@@ -659,6 +674,36 @@ export const leaveYearInputSchema = z.object({
 });
 export type LeaveYearInput = z.infer<typeof leaveYearInputSchema>;
 
+// ── Foto lokasi cuti (TM-D66–D73) ────────────────────────────────────────────────
+/** TM-D70: kamera langsung (tanpa galeri) dikompres seperti selfie absen; batas server 1 MB. */
+export const LEAVE_LOCATION_PHOTO_MAX_BYTES = SELFIE_MAX_BYTES;
+export const LEAVE_LOCATION_PHOTO_TYPES = SELFIE_CONTENT_TYPES;
+export const leaveLocationPhotoUploadSchema = z.object({
+  contentType: z.enum(LEAVE_LOCATION_PHOTO_TYPES),
+});
+/** Foto lokasi + GPS dari perangkat. Waktu foto selalu waktu SERVER (TM-D70), tidak dikirim klien. */
+export const leaveLocationPhotoInputSchema = z.object({
+  photoPath: z.string().min(10).max(300),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  accuracyM: z.number().min(0).max(100_000),
+  altitudeM: z.number().min(-500).max(9000).nullable().optional(),
+  /** MOB-D3: app melaporkan lokasi palsu (Android `isMock`); PWA tidak bisa mendeteksi. */
+  isMock: z.boolean().optional(),
+});
+export type LeaveLocationPhotoInput = z.infer<typeof leaveLocationPhotoInputSchema>;
+/** TM-D69: status bukti lokasi — Belum / Ada / Tidak ada (NOT_APPLICABLE = tidak ditampilkan). */
+export const LEAVE_LOCATION_STATUSES = ["NOT_APPLICABLE", "PENDING", "PRESENT", "MISSING"] as const;
+export type LeaveLocationStatus = (typeof LEAVE_LOCATION_STATUSES)[number];
+export const LEAVE_LOCATION_STATUS_LABELS: Record<LeaveLocationStatus, string> = {
+  NOT_APPLICABLE: "—",
+  PENDING: "Belum",
+  PRESENT: "Ada",
+  MISSING: "Tidak ada",
+};
+/** TM-OD4 b: 422 `details[0].reason` saat pengajuan di dalam masa cuti tanpa foto lokasi (saklar menyala). */
+export const LEAVE_LOCATION_PHOTO_REQUIRED = "LOCATION_PHOTO_REQUIRED";
+
 export const leaveRequestInputSchema = z
   .object({
     leaveTypeId: z.uuid(),
@@ -668,6 +713,8 @@ export const leaveRequestInputSchema = z
     attachmentPath: z.string().min(10).max(300).optional(),
     /** TM-D9: pengajuan ulang dari pengajuan yang ditolak (≤ 6 bulan, hanya tanggal ke depan). */
     resubmitOfId: z.uuid().optional(),
+    /** TM-D68: foto lokasi langsung saat mengajukan di dalam masa cuti (opsional). */
+    locationPhoto: leaveLocationPhotoInputSchema.optional(),
   })
   .refine((v) => v.endDate >= v.startDate, {
     message: "Tanggal selesai tidak boleh sebelum tanggal mulai.",
@@ -725,6 +772,8 @@ export const leaveReportCompleteSchema = z.object({
   leaveTypeId: z.uuid(),
   reason: z.string().trim().min(3).max(500),
   attachmentPath: z.string().min(10).max(300).optional(),
+  /** TM-D68: foto lokasi langsung saat melengkapi di dalam masa laporan (opsional). */
+  locationPhoto: leaveLocationPhotoInputSchema.optional(),
 });
 export type LeaveReportCompleteInput = z.infer<typeof leaveReportCompleteSchema>;
 

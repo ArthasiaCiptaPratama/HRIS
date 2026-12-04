@@ -456,7 +456,10 @@ function HolidayDialog({
   );
 }
 
-type NumberSetting = Exclude<keyof TimeSettings, "timezone" | "requireCheckOut">;
+type NumberSetting = Exclude<
+  keyof TimeSettings,
+  "timezone" | "requireCheckOut" | "leaveLocationPhotoRequired"
+>;
 const FIELDS: { key: NumberSetting; label: string; hint: string }[] = [
   {
     key: "gpsAccuracyMaxM",
@@ -560,6 +563,23 @@ export function TimeSettingsPage() {
                 absen datang tanpa absen pulang sampai batas itu dihitung <strong>Alpha</strong>{" "}
                 (masih bisa dikoreksi s.d. H+3). Jam setelah jadwal pulang bukan lembur, kecuali ada
                 SPL atau pengajuan lembur yang disetujui HR.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 rounded-lg border p-3">
+            <input
+              type="checkbox"
+              className="accent-brand mt-0.5 size-4"
+              disabled={!manage}
+              checked={form.leaveLocationPhotoRequired}
+              onChange={(e) => setForm({ ...form, leaveLocationPhotoRequired: e.target.checked })}
+            />
+            <span className="space-y-1">
+              <span className="block text-sm font-medium">Wajibkan foto lokasi cuti</span>
+              <span className="text-muted-foreground block text-xs">
+                Untuk jenis yang ber-&quot;Wajib foto lokasi&quot; (Master Cuti). Menyala: pengajuan
+                di dalam masa cuti tanpa foto ditolak. Biarkan mati sampai aplikasi HP mendukung
+                foto lokasi; saat mati foto hanya opsional.
               </span>
             </span>
           </label>

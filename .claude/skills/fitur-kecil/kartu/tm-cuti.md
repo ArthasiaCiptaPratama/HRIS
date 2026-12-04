@@ -3,20 +3,29 @@
 - **Area:** Cuti, izin & sakit (modul `leave`)
 - **Fitur:** Time Management — [docs/features/time-management/README.md](../../../../docs/features/time-management/README.md)
 - **Modul:** `apps/api/src/modules/leave/` · `apps/web/src/features/time-management/`
-- **diverifikasi:** f997d0f 2026-11-30
-- **Jalur yang dipantau:** `apps/api/src/modules/leave/` `apps/api/src/modules/attendance/leave-bridge.ts` `packages/shared/src/time-management.ts` `packages/shared/tests/leave-rules.test.ts` `apps/web/src/features/time-management/leave-api.ts` `apps/web/src/features/time-management/pages/leave-page.tsx` `apps/web/src/features/time-management/pages/leave-admin-pages.tsx` `apps/web/src/features/time-management/components/leave-status.tsx` `apps/web/src/features/time-management/access.ts` `apps/api/tests/integration/time-management/leave.test.ts`
+- **diverifikasi:** a60548b 2026-12-03 (web T4 ikut)
+- **Jalur yang dipantau:** `apps/api/src/modules/leave/` `apps/api/src/modules/attendance/leave-bridge.ts` `packages/shared/src/time-management.ts` `packages/shared/tests/leave-rules.test.ts` `apps/web/src/features/time-management/leave-api.ts` `apps/web/src/features/time-management/leave-report-api.ts` `apps/web/src/features/time-management/pages/leave-page.tsx` `apps/web/src/features/time-management/pages/leave-admin-pages.tsx` `apps/web/src/features/time-management/components/leave-status.tsx` `apps/web/src/features/time-management/components/location-photo.tsx` `apps/web/tests/leave-location-photo.test.tsx` `apps/web/src/features/time-management/access.ts` `apps/api/tests/integration/time-management/leave.test.ts` `apps/api/tests/integration/time-management/quick-report.test.ts` `apps/api/tests/integration/time-management/leave-balance-block.test.ts` `apps/api/scripts/seed-qa-tahap-g.ts` `apps/api/scripts/seed-qa-acceptance.ts` `apps/api/scripts/seed-time-management-local.ts` `apps/api/tests/integration/time-management/leave-location-photo.test.ts` `apps/api/tests/helpers/leave-doc.ts` `apps/api/prisma/schema/leave.prisma`
 
 ## Ringkasan
-Jenis cuti/izin/sakit (`leave_types`), Master Cuti per tahun (`leave_years`), buku besar saldo (`leave_ledger`: GRANT/HOLD/USE/dst), pengajuan (`leave_requests`) dengan approval paralel Atasan + HR (mesin ada di modul approval, lihat `tm-approval.md`). Hari terhitung = hari kerja roster (OFF/tanggal merah tidak memotong; cuti bersama pada hari kerja = 1 hari). Cron `leave-daily` (`app.ts`) menjalankan `runLeaveDaily`: cuti bersama, jatah 1 Jan, hangus 31 Des, pelunasan hutang akhir Jan, hak keluar. Pengguna: karyawan (ajukan/saldo), atasan & HR (putuskan), HR (saldo/import), SA (master/job manual).
+Jenis cuti/izin/sakit (`leave_types`), Master Cuti per tahun (`leave_years`), buku besar saldo (`leave_ledger`: GRANT/HOLD/USE/dst), pengajuan (`leave_requests`) dengan approval **berjenjang** (`mode: "TIERED"` + `resolveApprovalChain`, TM-D47/D48; mesin di modul approval via `modules/approval/index.ts`, lihat `tm-approval.md`) dan **lapor cepat "Saya tidak masuk"** (`leave_reports`, Tahap G). Hari terhitung = hari kerja roster (OFF/tanggal merah tidak memotong; cuti bersama pada hari kerja = 1 hari). Cron `leave-daily` (`app.ts`) menjalankan `runLeaveDaily`: cuti bersama, jatah 1 Jan, hangus 31 Des, pelunasan hutang akhir Jan, hak keluar, `runQuickReportDaily` (pengingat hari ke-5, keputusan otomatis hari ke-7). Pengguna: karyawan (ajukan/saldo), atasan & HR (putuskan), HR (saldo/import), SA (master/job manual).
 
 ## Keputusan aktif
-- `D-072` — jatah 1 Jan prorata, hutang cuti boleh, setiap perubahan saldo tercatat di buku besar
+- `D-072` — jatah 1 Jan prorata, setiap perubahan saldo tercatat di buku besar; "hutang cuti boleh" **diubah TM-D50**: tidak ada hutang baru (lihat bawah)
+- `TM-D50` — cuti tahunan ditolak 422 `ANNUAL_BALANCE_INSUFFICIENT` bila potongan > saldo tersedia (`annualShortfall`, `insufficientBalance`; `shortfallDays` di pratinjau); lapor cepat/keputusan otomatis/konsekuensi tolak tetap boleh, kelebihan hari = tanpa upah (`TM-D64`: label `LEAVE_UNPAID`, `consequenceSplit`, `relabelConsequence`, `unpaidApprovedDates`)
+- `TM-D38–D45, D55, D61–D63` — lapor cepat: maks 7 hari/laporan, kuota bulanan (batal tetap dihitung), dilengkapi → `LeaveRequest` biasa, pengingat hari ke-5, keputusan otomatis hari ke-7 (jenis draf atau cuti tahunan), lonceng `nudge` (maks 2/hari, jarak ≥1 jam), konsekuensi penolakan ANNUAL/UNPAID (`rejectConsequence*`)
+- `TM-D47/D48/D63` — pengajuan memakai approval berjenjang; approver rantai melihat pengajuan rantainya (`listLeaveRequests`)
 - `TM-D4` — izin (`PERMIT`) boleh melebihi `maxDaysPerRequest`; sisanya ditahan dari saldo tahunan (`annualChargedDates`)
 - `TM-D5` — `description` (maks 300) & `documentLabel` (maks 120) per jenis, diatur SA; form pengajuan menampilkannya
 - `TM-D9` — sisa hangus 31 Des tanpa uang; beban = saldo tahun mulai (`chargeYearOf`); pengajuan ditolak boleh diajukan ulang <= 6 bln (`resubmitOfId`); hak keluar (`leave-exit.service.ts`)
 - `TM-D21/D22` — batas hari memakai `settingsToday()` (attendance/index.ts), bawaan WITA
 - `ORG-D9` — atasan langsung (role apa pun) boleh melihat/memutuskan cuti bawahan
-- OD terbuka: tidak ada yang tercatat untuk area ini
+- Lampiran: `documentRequiredAfterDays` (0 = selalu wajib, null = tidak pernah); `assertAttachment` memeriksa kepemilikan path + ukuran di bucket `leave-attachments`
+- `TM-D65` — semua jenis bawaan wajib lampiran (`documentRequiredAfterDays: 0` di `DEFAULT_TYPES`; lokal diselaraskan `db:seed:time` → `seedLeaveTypes`); staging/produksi diatur SA di Master Cuti
+- `TM-D66/D67` — `requiresLocationPhoto` per jenis (input opsional; tidak dikirim = nilai tersimpan dipertahankan); `IZIN_KELUAR_KOTA` (PERMIT, `maxDaysPerRequest: 0` → seluruh hari memotong cuti tahunan, pesan khusus `leaveShortfallMessage` `typeName`), dibuat otomatis & aktif oleh `ensureDefaultTypes` (createMany skipDuplicates)
+- `TM-D68–D73 + TM-OD4 b` — foto lokasi: satu per pengajuan/laporan, hanya saat `settingsToday()` di [start, end]; saklar `leaveLocationPhotoRequired` (pengaturan TM, bawaan mati); snapshot `locationPhotoRequired` saat ajukan/lengkapi; di dalam masa tanpa foto → 422 `LOCATION_PHOTO_REQUIRED`; setelah masa → boleh + HR PT diberi tahu sekali; lapor cepat: foto laporan dibawa (`carryReportPhoto`), "di dalam masa" = rentang laporan; status `LeaveLocationPhotoState` (MISSING hanya bila `required`); lihat foto = audit `leave.location_photo.view` (id saja); purge ikut `selfieRetentionMonths`
+- `TM-D74` — keputusan otomatis hari ke-7 tanpa lampiran selalu Cuti tahunan (akibat TM-D65 atas TM-D42; `autoTypeOf` tidak diubah)
+- OD terbuka: TM-OD2, TM-OD3
+- Skema foto lokasi (TM-D66/D68/D73): `LeaveType.requiresLocationPhoto`; `LeaveRequest.locationPhotoRequired` (snapshot saat ajukan/lengkapi) + `locationReminderFirstSentAt`/`locationReminderLastSentAt`/`locationMissingNotifiedAt` (idempotensi cron); model `LeaveLocationPhoto` (`leave.leave_location_photos`: `leaveRequestId?`/`leaveReportId?` unik, FK RESTRICT, CHECK minimal satu; lat/long/`accuracyM`/`altitudeM?`, `isMock`, `capturedAt` server, `workDate`, `photoPurgedAt`)
 
 ## Peta file
 
@@ -24,26 +33,33 @@ Jenis cuti/izin/sakit (`leave_types`), Master Cuti per tahun (`leave_years`), bu
 | Lapisan | File | Simbol penting |
 |---|---|---|
 | Routes | `leave.routes.ts` | `route`, `ROUTES`, `registerLeaveRoutes` |
-| Policy | `leave.policy.ts` | `canViewLeaveMaster`, `canManageLeaveMaster`, `canViewLeaveYears`, `canViewEmployeeLeave`, `canManageBalances`, `canRequestLeave`, `canRunLeaveJobs`, `canAdjustBalance` |
-| Service | `leave.service.ts` | `listTypes`, `saveType`, `saveYear`, `previewLeave`, `createLeaveRequest`, `cancelLeaveRequest`, `annualChargedDates`, `myLeave`, `listLeaveRequests`, `balanceTable`, `employeeLedger`, `adjustBalance`, `importBalances`, `grantAnnual`, `settleDebts`, `expireCarry`, `chargeCollectiveLeave`, `runLeaveDaily`, `runLeaveJob`, `registerLeaveIntegrations`, `DEFAULT_TYPES` |
+| Policy | `leave.policy.ts` | `canViewLeaveMaster`, `canManageLeaveMaster`, `canViewLeaveYears`, `canViewEmployeeLeave`, `canReportAbsence`, `canViewLeaveReport`, `canSetRejectConsequence`, `canManageBalances`, `canRequestLeave`, `canRunLeaveJobs`, `canAdjustBalance`, `canSubmitLeaveLocationPhoto`, `canViewLeaveLocationPhoto`, `canViewLeaveReportLocationPhoto` |
+| Service | `leave.service.ts` | `listTypes`, `saveType`, `saveYear`, `previewLeave`, `createAttachmentUpload`, `assertAttachment`, `insertLeaveRequest` (TIERED), `createLeaveRequest`, `applyConsequence`, `consequenceSplit`, `relabelConsequence`, `unpaidApprovedDates`, `CONSEQUENCE_LABEL`, `cancelLeaveRequest`, `annualChargedDates`, `myLeave`, `listLeaveRequests`, `balanceTable`, `employeeLedger`, `adjustBalance`, `importBalances`, `grantAnnual`, `settleDebts`, `expireCarry`, `chargeCollectiveLeave`, `runLeaveDaily`, `runLeaveJob`, `registerLeaveIntegrations`, `DEFAULT_TYPES` |
+| Lapor cepat | `leave-report.service.ts` | `createLeaveReport`, `myLeaveReports`, `listLeaveReports`, `getLeaveReport`, `cancelLeaveReport`, `completeLeaveReport`, `nudgeLeaveRequest`, `setRejectConsequence`, `runQuickReportDaily`, `registerQuickReportIntegrations`, `inChainOf`, `reportTakesPhoto` |
+| Foto lokasi (dasar) | `leave-location.ts` (tanpa import leave.service, cegah siklus) | `LEAVE_LOCATION_BUCKET`, `configureLeaveLocation`, `createLocationUpload`, `locationSwitchOn`, `preparePhoto`, `writePhoto`, `removeReplaced`, `phaseOf`, `photoRequiredError`, `locationState`, `notifyLocationMissing`, `remindLocation`, `purgeLeaveLocationPhotos` |
+| Foto lokasi (endpoint/cron) | `leave-location.service.ts` | `createLocationPhotoUpload`, `setRequestLocationPhoto`, `setReportLocationPhoto`, `viewRequestLocationPhoto`, `viewReportLocationPhoto`, `runLeaveLocationDaily` (dipanggil cron `approval-digest` 08.00 WITA di `app.ts`) |
+| Notifikasi | `leave-notify.service.ts` | `notifyCompanyHr`, `notifyPeople`, `notifyPendingApprovers` |
+| Cron | `leave-daily.service.ts` | `runLeaveDaily` (memanggil `runQuickReportDaily`), `runLeaveJob` |
 | Engine | `leave-engine.ts` | `prorataDays`, `countLeaveDates`, `chargeYearOf`, `allocateCharges`, `realBalance`, `summarize`, `datesBetween` |
 | Hak keluar | `leave-exit.service.ts` | `computeExit`, `syncExitSettlements`, `listExitSettlements`, `recalculateExitSettlement`, `markExitSettlementPaid` |
-| Repository | `leave.repository.ts` | `ledgerOf`, `addEntries`, `findRequest`, `createRequest`, `overlapping`, `activeResubmissions`, `lockEmployeeYear`, `activeExitSettlements` |
-| Contract | `leave.contract.ts` | `leaveTypeSchema`, `leaveYearSchema`, `leaveRequestSchema`, `leaveExitSettlementSchema` |
+| Repository | `leave.repository.ts` | `ledgerOf`, `addEntries`, `findRequest`, `createRequest`, `overlapping`, `activeResubmissions`, `lockEmployeeYear`, `activeExitSettlements`, `findLocationPhotoOf`, `createLocationPhoto`, `updateLocationPhoto`, `carryReportPhoto`, `locationDueRequests`, `claimLocationNotice`, `expiredLocationPhotos`, `markLocationPhotosPurged` |
+| Contract | `leave.contract.ts` | `leaveTypeSchema`, `leaveYearSchema`, `leaveRequestSchema`, `leaveReportSchema`, `leaveMyReportsSchema`, `leaveNudgeResultSchema`, `leaveExitSettlementSchema`, `leaveLocationStatusSchema`, `leaveLocationPhotoStateSchema`, `leaveLocationPhotoUploadResultSchema`, `leaveLocationPhotoSchema` |
 | Fakta dashboard | `leave-analytics.ts` | `leaveFacts` (dipakai modul analytics, lihat `dashboard.md`) |
-| Index | `index.ts` | `registerLeaveRoutes`, `runLeaveDaily`, `leaveFacts` |
+| Index | `index.ts` | `registerLeaveRoutes`, `runLeaveDaily`, `leaveFacts`, `runLeaveLocationDaily`, `purgeLeaveLocationPhotos` |
 | Jembatan | `apps/api/src/modules/attendance/leave-bridge.ts` | `rosterMarks`, `datesWithPunches`, `markLeaveDays` (leave tidak query tabel attendance langsung) |
 
 ### Shared — `packages/shared/src/time-management.ts`
-`leaveCategorySchema`, `LEAVE_REQUEST_STATUS_LABELS`, `LEAVE_LEDGER_KINDS`, `leaveBalanceLastDay`, `isLeaveYearExpired`, `leaveResubmitDeadline`, `leaveTypeInputSchema`, `leaveYearInputSchema`, `leaveRequestInputSchema`, `leavePreviewInputSchema`, `leaveAdjustInputSchema`, `leaveBalanceImportSchema`.
+`leaveCategorySchema`, `LEAVE_REQUEST_STATUS_LABELS`, `LEAVE_LEDGER_KINDS`, `leaveBalanceLastDay`, `isLeaveYearExpired`, `leaveResubmitDeadline`, `leaveTypeInputSchema`, `leaveYearInputSchema`, `leaveRequestInputSchema`, `leavePreviewInputSchema`, `leaveAdjustInputSchema`, `leaveBalanceImportSchema`, `LEAVE_UNPAID` (label "Tanpa upah"), `LEAVE_BALANCE_INSUFFICIENT`, `annualShortfall`, `LEAVE_REPORT_STATUSES`, `leaveShortfallMessage` (`typeName`, cabang jatah 0), `timeSettingsSchema.leaveLocationPhotoRequired`, `LEAVE_LOCATION_PHOTO_MAX_BYTES`/`_TYPES`, `leaveLocationPhotoUploadSchema`, `leaveLocationPhotoInputSchema`, `LEAVE_LOCATION_STATUSES`/`_LABELS`, `LEAVE_LOCATION_PHOTO_REQUIRED`. Salinan OpenAPI saklar: `apps/api/src/modules/attendance/calendar.routes.ts` (`settingsSchema`).
 
 ### Web — `apps/web/src/features/time-management/`
 | Jenis | File | Simbol penting |
 |---|---|---|
-| Halaman | `pages/leave-page.tsx` | `LeavePage` (/time/cuti), `RequestCard`, `RequestDetailSheet`, `RequestDialog` (pemilih tanggal bersama `DateRangePicker`) |
-| Komponen | `components/leave-status.tsx` | `LEAVE_STATUS_VARIANT`, `LeaveStatusBadge`, `LEAVE_EXIT_STATUS_VARIANT`, `LeaveExitStatusBadge` (satu peta status) |
+| Halaman | `pages/leave-page.tsx` | `LeavePage` (/time/cuti), `RequestCard`, `RequestDetailSheet`, `RequestDialog` (pemilih tanggal bersama `DateRangePicker`; Alert merah + Kirim nonaktif bila `shortfallDays` > 0), `ReportCard`, `ReportDialog` (lapor cepat), `CompleteDialog` (lengkapi), `NudgeButton` |
+| Komponen | `components/leave-status.tsx` | `LEAVE_STATUS_VARIANT`, `LeaveStatusBadge`, `LEAVE_EXIT_STATUS_VARIANT`, `LeaveExitStatusBadge`, `LEAVE_REPORT_STATUS_VARIANT`, `LEAVE_CONSEQUENCE_VARIANT`, `LeaveConsequenceBadge` (satu peta status) |
+| Hook/API | `leave-report-api.ts` | `leaveReportSchema`, `reportKeys`, `useMyLeaveReports`, `useLeaveReports`, `useLeaveReportActions`, `useNudgeLeave`, `useSetRejectConsequence` |
 | Halaman | `pages/leave-admin-pages.tsx` | `LeaveApprovalsPage` (/time/persetujuan-cuti), `LeaveBalancesPage` (/time/saldo-cuti, termasuk hak keluar), `LeaveMasterPage` (/time/master-cuti); detail pengajuan = Sheet `DecisionSheet`, catatan keputusan = Dialog `DecisionNoteDialog` |
 | Hook/API | `leave-api.ts` | `leaveKeys`, `useLeaveTypes`, `useLeaveYears`, `useMyLeave`, `useLeavePreview`, `useLeaveActions`, `useLeaveRequests`, `useLeaveBalances`, `useEmployeeLedger`, `useBalanceActions`, `useExitSettlements`, `exitSettlementSchema` |
+| Komponen | `components/location-photo.tsx` | `LocationPhotoCapture` (kamera belakang bawaan + GPS, tanpa galeri; unggah saat Kirim), `LocationPhotoField`/`useLocationRule` (wajib bila saklar server menyala & masa cuti berlangsung), `SendLocationPhotoDialog` ("Kirim bukti lokasi"), `LocationPhotoView` (on-demand, OSM, waktu server), `LocationPhotoStatusBadge`, `locationErrorMessage` (422 `LOCATION_PHOTO_REQUIRED`). Hook di `leave-api.ts`: `uploadLocationPhoto`, `useLocationPhoto`, `useSetLocationPhoto`. Saklar server: kotak centang di `TimeSettingsPage`; saklar jenis: `TypeDialog` Master Cuti |
 | Akses UI | `access.ts` | `tmAccess.requestLeave`, `decideLeave`, `manageLeaveBalances`, `manageLeaveMaster`, `viewLeaveMaster` |
 | Saklar | `apps/web/src/app/feature-flags.ts` | `tmLeave`, `tmLeaveApprovals`, `tmLeaveBalances`, `tmLeaveMaster` (jalur rilis: jangan diubah) |
 | HP | `pages/mobile-pages.tsx` | halaman cuti `/absen/cuti` (pakai hook yang sama) |
@@ -54,7 +70,11 @@ Jenis cuti/izin/sakit (`leave_types`), Master Cuti per tahun (`leave_years`), bu
 | API integration | `apps/api/tests/integration/time-management/leave.test.ts` (juga `security/hr-self-management.test.ts`) |
 | API unit | `apps/api/src/modules/leave/__tests__/leave-engine.test.ts`, `self-management.policy.test.ts` |
 | Shared | `packages/shared/tests/leave-rules.test.ts` |
-| Web | `apps/web/tests/leave.test.tsx` |
+| API integration | `quick-report.test.ts`, `tiered-quick-report-schema.test.ts`, `leave-location-photo-schema.test.ts`, `leave-balance-block.test.ts`, `tiered-approval.test.ts` (semua di `apps/api/tests/integration/time-management/`) |
+| API unit | `src/modules/leave/__tests__/quick-report.policy.test.ts`, `location-photo.policy.test.ts` |
+| API integration | `leave-location-photo.test.ts` (TM-D65–D73, TM-OD4 b, cron, purge, audit lihat); helper `tests/helpers/leave-doc.ts` (`leaveDocUploader`, `locationPhotoUploader`) |
+| Web | `apps/web/tests/leave.test.tsx`, `apps/web/tests/leave-report.test.tsx` |
+| Seed QA lokal | `apps/api/scripts/seed-qa-tahap-g.ts` (`db:seed:qa-tahap-g`), `seed-qa-acceptance.ts` (memanggil `createLeaveRequest`; `seed-qa-tahap-g` juga `createLeaveReport`; ikut diperiksa bila signature berubah). Keduanya mengunggah PDF kecil buatan seed (`SEED_PDF`) ke Storage LOKAL (TM-D65) dan menghapus `leaveLocationPhoto` sebelum laporan/pengajuan saat reset. `seed-time-management-local.ts` → `seedLeaveTypes` |
 
 ## Endpoint → policy → siapa
 Semua di `leave.routes.ts`; policy dipanggil dari service (403 `ForbiddenError`, atau 404 bila target tak terlihat).
@@ -65,7 +85,17 @@ Semua di `leave.routes.ts`; policy dipanggil dari service (403 `ForbiddenError`,
 | `GET /leave-years` | `canViewLeaveYears` | SA, HR, MANAGER |
 | `PUT /leave-years` | `canManageLeaveMaster` | SA |
 | `GET /leave/me`, `POST /leave/preview`, `POST /leave/attachment-upload` | `canRequestLeave` (employeeId sendiri) | akun terhubung karyawan |
-| `POST /leave-requests` (+ `Idempotency-Key`) | `canRequestLeave` | diri sendiri |
+| `POST /leave/location-photo-upload` (`createLeaveLocationPhotoUpload`) | `canSubmitLeaveLocationPhoto` | akun terhubung karyawan; jpeg/webp ≤ 1 MB |
+| `PUT /leave-requests/{id}/location-photo` (`setLeaveRequestLocationPhoto`) | `canSubmitLeaveLocationPhoto` + pemilik (lain 404) | diri sendiri; PENDING/APPROVED, jenis wajib foto, hari ini dalam masa cuti (lain 422) |
+| `GET /leave-requests/{id}/location-photo` (`getLeaveRequestLocationPhoto`) | `canViewLeaveLocationPhoto` (+ approver rantai) | pemilik, atasan/approver rantai, HR PT, SA; tak terlihat 404; diaudit tiap panggilan |
+| `PUT /leave-reports/{id}/location-photo` (`setLeaveReportLocationPhoto`) | `canSubmitLeaveLocationPhoto` + pemilik | diri sendiri; laporan Menunggu alasan, dalam rentang laporan |
+| `GET /leave-reports/{id}/location-photo` (`getLeaveReportLocationPhoto`) | `canViewLeaveReportLocationPhoto` (+ `inChainOf`) | pemilik, atasan rantai, HR PT, SA; diaudit |
+| `POST /leave-requests` (+ `Idempotency-Key`) | `canRequestLeave` | diri sendiri; 422 `ANNUAL_BALANCE_INSUFFICIENT` bila saldo kurang |
+| `POST /leave-reports`, `GET /leave-reports/me` | `canReportAbsence` (POST: `Idempotency-Key` opsional) | diri sendiri |
+| `GET /leave-reports`, `GET /leave-reports/{id}` | `canViewLeaveReport` | pemilik, atasan rantai, HR PT, SA |
+| `POST /leave-reports/{id}/complete`, `/cancel` | pemilik (`canReportAbsence`), status Menunggu alasan | diri sendiri |
+| `POST /leave-requests/{id}/nudge` | `selfEmployee` + pemilik, status menunggu | diri sendiri |
+| `PUT /leave-requests/{id}/reject-consequence` | `canSetRejectConsequence` | HR PT/SA kapan saja, penolak <24 jam; bukan pemilik |
 | `GET /leave-requests?scope=inbox/all` | cakupan di `listLeaveRequests` | SA, HR PT, atasan |
 | `GET /leave-requests/{id}` | `canViewEmployeeLeave` | SA, HR PT, diri sendiri, atasan langsung |
 | `POST /leave-requests/{id}/cancel` | pemilik, status menunggu | diri sendiri |
@@ -102,7 +132,7 @@ Semua di `leave.routes.ts`; policy dipanggil dari service (403 `ForbiddenError`,
 - API: `<prefix lokal> bun run db:which && <prefix lokal> bun run --cwd apps/api test tests/integration/time-management/leave.test.ts`
 - API unit: `bun run --cwd apps/api test src/modules/leave/__tests__`
 - Shared: `bun run --cwd packages/shared test leave-rules`
-- Web: `bun run --cwd apps/web test leave`
+- Web: `bun run --cwd apps/web test leave` (termasuk `leave-location-photo.test.tsx`)
 
 ## Dokumen yang wajib diperbarui
 - `docs/features/time-management/README.md` (checklist) dan satu entri `docs/features/time-management/log.md`
@@ -116,4 +146,14 @@ Semua di `leave.routes.ts`; policy dipanggil dari service (403 `ForbiddenError`,
 - HR tidak boleh menyesuaikan/mengimpor saldo dirinya sendiri (`canAdjustBalance`; SA dikecualikan); import tetap semua-atau-tidak kecuali baris diri sendiri.
 - Hak keluar: nominal uang/upah hanya SA atau HR ber-`labor.cost.read` dan di luar gerbang perubahan kecil; jangan menulis nilai ke log/kartu.
 - Lampiran (`leave-attachments`) dokumen sensitif: tidak masuk log/test output.
+- Foto lokasi (`leave_location_photos`): koordinat & path sensitif, tidak masuk log/test output. Satu baris per induk: foto ulang = update baris yang sama; dari lapor cepat = isi `leaveRequestId` pada baris yang sama (jangan buat baris baru, unik akan menolak). Purge = isi `photoPurgedAt`, path tetap (seperti `selfiePurgedAt`).
+- TM-D50: setiap jalur yang memotong cuti tahunan harus memakai `annualShortfall`; jangan membuat saldo minus baru. Lapor cepat/keputusan otomatis/konsekuensi tolak TIDAK 422, hanya memotong sebatas saldo (sisa = `LEAVE_UNPAID`). Pada ajukan ulang, cek saldo terjadi setelah validasi pengajuan asal (milik orang lain tetap 404).
+- Lapor cepat: approval dibuat hanya saat dilengkapi / diputus otomatis (bukan saat lapor); hari belum Alpha selama "Menunggu alasan". Jenis `leaveTypeId` draf dipakai saat hari ke-7 hanya bila aturan dokumennya terpenuhi tanpa dokumen, selain itu cuti tahunan (TM-D42).
+- `documentRequiredAfterDays = 0` berarti selalu wajib (`days > 0`), bukan "tanpa batas"; `null` = tidak pernah.
+- Seed QA (`seed-qa-*`) memanggil service langsung: ubah signature `createLeaveRequest`/`createLeaveReport` = perbarui kedua seed.
+- Web belum mengirim `Idempotency-Key` (opsional di backend).
+- Foto lokasi: koordinat & path TIDAK boleh ke log/error/audit/DTO daftar; hanya `GET .../location-photo` (diaudit). `leave-location.ts` sengaja tidak meng-import `leave.service.ts` (siklus) — logika yang butuh `canSeeRequest`/`toDtos` taruh di `leave-location.service.ts`.
+- Menambah kunci ke `timeSettingsSchema` = ubah juga `settingsSchema` di `attendance/calendar.routes.ts` dan tipe `NumberSetting` web (`calendar-settings-pages.tsx`) bila kuncinya bukan angka.
+- Pengingat foto lokasi memakai cron `approval-digest` (pagi), bukan `leave-daily` (tengah malam). Cron & purge menerima `employeeIds` untuk test (jangan menyentuh data lokal lain).
+- Reset/seed yang menghapus `leave_reports`/`leave_requests` harus menghapus `leave_location_photos` lebih dulu (FK RESTRICT).
 - Menyembunyikan tombol bukan pemeriksaan akses; API yang memutuskan.
