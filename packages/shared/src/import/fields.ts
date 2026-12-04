@@ -159,6 +159,13 @@ const BASE_IMPORT_FIELDS = {
     section: "contact",
     synonyms: ["email pribadi", "alamat email pribadi", "personal email", "email aktif"],
   },
+  formAccountEmail: {
+    label: "Email akun Google pengisi Form",
+    section: "contact",
+    synonyms: [],
+    autoOnly: true,
+    notStored: true,
+  },
   emergencyPhone: {
     label: "Telepon kontak darurat",
     section: "contact",
@@ -314,7 +321,13 @@ const BASE_IMPORT_FIELDS = {
   domicileAddress: {
     label: "Alamat domisili",
     section: "personal",
-    synonyms: ["alamat domisili", "domisili", "alamat tinggal", "current address"],
+    synonyms: [
+      "alamat domisili",
+      "alamat sesuai domisili",
+      "domisili",
+      "alamat tinggal",
+      "current address",
+    ],
   },
   educationText: {
     label: "Pendidikan terakhir",

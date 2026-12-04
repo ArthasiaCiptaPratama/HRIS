@@ -23,6 +23,8 @@ export interface ImportFieldDef {
   synonyms: readonly string[];
   /** Belum punya tempat di DB (Fase 7): dipakai sebagai petunjuk, tidak disimpan. */
   notStored?: boolean;
+  /** Hanya sumber fallback otomatis; tidak ditawarkan sebagai pilihan pemetaan utama/template. */
+  autoOnly?: boolean;
   /** Grup di dropdown pemetaan (field berkelompok Formulir Data Karyawan, D-059). */
   group?: string;
 }

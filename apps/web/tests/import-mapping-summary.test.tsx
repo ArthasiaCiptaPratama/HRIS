@@ -1,9 +1,15 @@
-import type { ColumnSuggestion, ImportFieldKey } from "@hris/shared";
+import {
+  applySavedMappingWithProfile,
+  type ColumnSuggestion,
+  detectSheet,
+  type ImportFieldKey,
+  suggestMapping,
+} from "@hris/shared";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { MappingStep } from "@/features/employee/import/mapping-step";
+import { MappingStep, mappingReviewColumns } from "@/features/employee/import/mapping-step";
 
 const confident: ColumnSuggestion[] = [
   { column: 0, letter: "A", header: "NIP", field: "employeeNumber", confidence: 1, derived: false },
@@ -28,8 +34,11 @@ function Fixture({
       sheetIndex={0}
       onSheetChange={vi.fn()}
       headerRow={1}
+      gridRowCount={3}
+      onHeaderRowChange={vi.fn()}
       rows={[{ sourceRow: 2, cells }]}
       suggestions={suggestions}
+      profileColumns={new Set()}
       mapping={mapping}
       onMappingChange={setMapping}
       savedProfile={false}
@@ -43,6 +52,75 @@ function Fixture({
 }
 
 describe("Ringkasan pemetaan kolom", () => {
+  it("tidak menandai kolom metadata Form atau kolom yang dikonfirmasi profil termasuk null", () => {
+    const suggestions: ColumnSuggestion[] = [
+      {
+        column: 0,
+        letter: "A",
+        header: "Timestamp",
+        field: null,
+        confidence: 0,
+        derived: false,
+        formMeta: true,
+      },
+      {
+        column: 1,
+        letter: "B",
+        header: "Email Pribadi",
+        field: null,
+        confidence: 0,
+        derived: false,
+      },
+    ];
+    expect(
+      mappingReviewColumns(
+        suggestions,
+        [null, null],
+        [{ sourceRow: 2, cells: ["today", "a@example.test"] }],
+        new Set([1]),
+      ),
+    ).toEqual(new Set());
+  });
+  it("profil Email Address tidak menguningkan kolom dan saran Email Pribadi dipulihkan", () => {
+    const headers = ["Timestamp", "Email Address", "Email Pribadi", "NIP"];
+    const detected = detectSheet([
+      headers,
+      ["today", "akun@example.test", "pribadi@example.test", "A-1"],
+      ["today", "akun2@example.test", "pribadi2@example.test", "A-2"],
+    ]);
+    if (!detected) throw new Error("Form sintetis tidak terdeteksi");
+    const suggestions = suggestMapping(detected);
+    const applied = applySavedMappingWithProfile(
+      headers,
+      { "email address": "personalEmail", "email pribadi": null },
+      suggestions.map((s) => s.field),
+      suggestions,
+    );
+    expect(applied.mapping).toEqual(suggestions.map((s) => s.field));
+    expect(
+      mappingReviewColumns(suggestions, applied.mapping, detected.rows, applied.profileColumns),
+    ).toEqual(new Set());
+  });
+  it("judul Nama ganda pada file biasa tetap perlu diperiksa", () => {
+    const suggestions: ColumnSuggestion[] = [
+      {
+        column: 0,
+        letter: "A",
+        header: "Nama",
+        field: "fullName",
+        confidence: 0.75,
+        derived: false,
+      },
+      { column: 1, letter: "B", header: "Nama", field: null, confidence: 0, derived: false },
+    ];
+    expect(
+      mappingReviewColumns(
+        suggestions,
+        ["fullName", null],
+        [{ sourceRow: 2, cells: ["Ani", "Ani lain"] }],
+      ),
+    ).toEqual(new Set([0, 1]));
+  });
   it("meringkas kolom yakin dan bisa membuka serta menutup rincian", async () => {
     const user = userEvent.setup();
     render(<Fixture />);

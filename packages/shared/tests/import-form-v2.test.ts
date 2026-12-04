@@ -188,11 +188,11 @@ describe("Form 171 kolom (D-061)", () => {
       139: "divisionName",
       140: "positionName",
       141: "joinDate",
-      142: "child1Gender",
+      142: "spouseGender",
       143: "sibling1Relation",
       147: "sibling5Relation",
       148: null,
-      149: null,
+      149: "formAccountEmail",
       150: null,
       151: "attachSimA",
       152: "attachSimC",
@@ -219,8 +219,8 @@ describe("Form 171 kolom (D-061)", () => {
 
   test("hanya kolom tanpa tempat yang tidak dipetakan", () => {
     const unmapped = suggestions.filter((s) => !s.field).map((s) => s.column + 1);
-    // Timestamp, "Sudah Memiliki Anak?", "Apakah memiliki saudara/SIM?", "Email Address" (akun Google).
-    expect(unmapped).toEqual([1, 27, 148, 149, 150]);
+    // Timestamp, "Sudah Memiliki Anak?", "Apakah memiliki saudara/SIM" adalah metadata; email tetap sumber fallback.
+    expect(unmapped).toEqual([1, 27, 148, 150]);
   });
 
   test("header tampilan tetap judul lengkap file", () => {
