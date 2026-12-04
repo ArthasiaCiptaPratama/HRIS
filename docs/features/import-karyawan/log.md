@@ -1,5 +1,12 @@
 # Log — Import data karyawan
 
+### 2026-12-04 — Perbaikan IMP-D7: penyaring Sudah/Belum & profil lama tidak mematikan data pasangan (Oatse)
+- **Dikerjakan:** temuan saat cek "kolom dikenali" staging gel. 50. (1) "Sudah Memiliki Anak?" dijawab Sudah/Belum (bukan Ya/Tidak) → tidak dikenali penyaring → tanpa profil tersimpan Pemetaan muncul lagi; penyaring kini dua pilihan umum (ya/tidak, yes/no, sudah/belum, ada/tidak ada, punya/tidak punya), tetap hanya ekspor Form + judul "?". (2) Profil Form Kandidat staging (24 Nov, sebelum IMP-D7) menandai Pekerjaan/Alamat Kerja/Tempat Lahir 2/Tanggal Lahir 2 "diabaikan" → data pasangan terbuang diam-diam; kini "diabaikan" di profil tidak menimpa kolom yang dikenali kelompok Form (`ColumnSuggestion.formGroup`, pola D-060). "Diabaikan" manual pada kolom di luar kelompok tetap dihormati.
+- **Keputusan:** bagian IMP-D7 (persetujuan supervisor atas nama pengguna).
+- **Verifikasi:** test regresi shared memakai kunci profil staging (tanpa data) + isi Sudah/Belum; file asli lokal (tidak di-commit): kedua Form 0 kolom meragukan tanpa profil, Kandidat dengan profil staging 163/167 terpetakan. Hasil cek lengkap di RELEASE §2 #136.
+- **Masalah / catatan:** fixture awal IMP-D7 memakai isi palsu Ya/Tidak untuk semua penyaring sehingga bug (1) lolos test.
+- **Berikutnya:** rilis susulan (butuh kata pengguna); usulan isi ulang data pasangan staging dengan mode "Isi yang kosong saja".
+
 ### 2026-12-04 — Ekspor Form ACP otomatis melewati Pemetaan (IMP-D7)
 - **Dikerjakan:** deteksi ekspor Form di posisi Timestamp mana pun; metadata pertanyaan filter/email/Timestamp tak ditandai kuning; kolom kembar hanya bersaing dengan field yang belum dikenali sebagai kelompok/keluarga/lampiran; alias alamat domisili/KTP memakai sinonim kamus biasa; `spouseGender` tersimpan pada anggota pasangan; nama keluarga numerik dan teks keluarga/kontak darurat yang hanya berisi nol dianggap kosong; profil menandai kolom yang telah dikonfirmasi; panel Pemetaan memungkinkan memilih baris judul.
 - **Keputusan:** IMP-D7 mengganti butir D-061 “Jenis Kelamin 2 = Anak 1” menjadi gender pasangan.

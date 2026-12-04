@@ -49,7 +49,12 @@ export interface ColumnSuggestion {
   derived: boolean;
   /** Metadata ekspor Google Form yang aman diabaikan saat meninjau pemetaan. */
   formMeta?: boolean;
+  /** IMP-D7: dikenali kelompok Form (pasangan, anak, saudara, pendidikan, …) dengan yakin. */
+  formGroup?: boolean;
 }
+
+// IMP-D7: jawaban pertanyaan penyaring Form ("Sudah Memiliki Anak?" → Sudah/Belum).
+const SCREENING_ANSWER = /^(ya|tidak|yes|no|sudah|belum|ada|tidak ada|punya|tidak punya)$/i;
 
 const isEmpty = (cell: GridCell) =>
   cell === null || cell === undefined || (typeof cell === "string" && cell.trim() === "");
@@ -493,7 +498,7 @@ export function suggestMapping(detected: DetectedSheet): ColumnSuggestion[] {
         const values = profile(detected.rows.map((row) => row.cells[column] ?? null));
         if (
           values.count > 0 &&
-          values.ratio((v) => /^(ya|tidak|yes|no)$/i.test(String(v).trim())) >= 0.9
+          values.ratio((v) => SCREENING_ANSWER.test(String(v).trim().replace(/\s+/g, " "))) >= 0.9
         )
           metaColumns.add(column);
       }
@@ -669,6 +674,7 @@ export function suggestMapping(detected: DetectedSheet): ColumnSuggestion[] {
       confidence: chosen ? Math.round(chosen.score * 100) / 100 : 0,
       derived: col.derived,
       formMeta: "formMeta" in col ? col.formMeta : false,
+      formGroup: "grouped" in col,
     };
   });
 }
@@ -734,6 +740,9 @@ export function applySavedMapping(
     // Profil lama mungkin memindahkan field ke metadata Form. Jika kolom saran asli diabaikan
     // profil, kembalikan saran itu agar sumber data sebenarnya tetap dipakai.
     if (field === null && suggestion && metadataFields.has(suggestion)) return suggestion;
+    // IMP-D7 (pola D-060): "diabaikan" di profil lama tidak mematikan kolom yang kini dikenali kelompok
+    // Form dengan yakin (mis. data pasangan Form Kandidat yang dulu tidak dikenali).
+    if (field === null && suggestion && suggestions?.[i]?.formGroup) return suggestion;
     if (field === null && !knowsAttachments && suggestion?.startsWith("attach")) return suggestion;
     // D-061: kolom yang kini berisi tautan Drive tidak dipaksa ke field data dari profil (profil disimpan
     // saat kolom unggahan masih kosong, mis. "Kartu Keluarga" → No. KK). "Abaikan" (null) tetap dihormati.
@@ -760,6 +769,7 @@ export function applySavedMappingWithProfile(
     if (
       key in saved &&
       !suggestions?.[index]?.formMeta &&
+      !(value === null && suggested[index] && suggestions?.[index]?.formGroup) &&
       !legacyNullAttachment &&
       !(value !== null && suggested[index]?.startsWith("attach"))
     )
