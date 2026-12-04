@@ -4,6 +4,17 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
 
+### 2026-12-04 — Flake test /ess data-changes ditutup (Oatse)
+- **Dikerjakan:** serah-terima supervisor-3a (`.handoff/2026-12-04-1000-…-flake-ess-data-changes.md`). Akar masalah:
+  sejak 88142bb `DataChangeDialog` lazy, klik "Ajukan perubahan" pertama memuat chunk dialog (FormScreen, DatePicker,
+  FilePicker) > 1 dtk saat mesin sibuk, sedangkan `findByRole("dialog")` menunggu 1 dtk (CI rilis 47059666938, baris
+  179). `ess-page.tsx`: chunk dialog dimuat di latar begitu data `/ess` siap (`loadDataChangeDialog`); test
+  `data-changes` memuat modul dialog di `beforeAll` (tanpa menaikkan timeout).
+- **Keputusan:** tidak ada baru.
+- **Verifikasi:** sebelum fix 5/10 run gagal (8 berkas web, `--maxWorkers=4`, semua di baris 179); sesudah fix
+  `data-changes` saja 0/20 gagal, 8 berkas dengan beban `data-changes` 0/20 gagal (1 run gagal di berkas lain: `discipline.test.tsx:207`, `payroll/flow.test.tsx:227` — flake terpisah, di luar cakupan); `tsc` web + `biome ci` ✔.
+- **Berikutnya:** HRIS-rilis menarik commit ini di gelombang berikut (RELEASE #130).
+
 ### 2026-12-02 — ESS-Rapi R-B bagian berkas ESS (Oatse)
 - **Dikerjakan:** rencana R-B disetujui supervisor-23 atas nama pengguna (catatan: info pengingat tidak hilang;
   FormScreen desktop = dialog tengah). `components/form-screen.tsx`, `components/file-picker.tsx`; `DatePicker` + `years`
