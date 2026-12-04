@@ -1,5 +1,12 @@
 # Log — Import data karyawan
 
+### 2026-12-04 — Lindungi nomor identitas dan rekening saat import (Oatse, via Codex luna-high)
+- **Dikerjakan:** shared `bank-account.ts` memusatkan alias dan panjang rekening; `normalizeImportRow` memperingatkan sel identitas/rekening numerik dan panjang rekening tak biasa; form bank menampilkan hint; template publik berformat Teks dan kini memiliki No. KK.
+- **Keputusan:** aturan panjang hanya peringatan; bank tak dikenal tidak diperiksa. Sumber panjang rekening dicatat sebagai indikasi media dan data staging, belum dikonfirmasi resmi.
+- **Sumber panjang rekening:** media (Bisnis.com 2022-01-23, Metro TV) + pola data staging 2026-12-04; belum dikonfirmasi resmi bank/HR (persetujuan supervisor atas nama pengguna, 2026-12-04).
+- **Verifikasi (tree utama):** `bun run typecheck` ✔ · `bunx biome ci .` ✔ · `check:boundaries` ✔ · shared 551 ✔ · web 21 berkas/156 test ✔ (import-template, employee-import, import-*, data-changes, payroll, onboarding, employee-create) · API contract/import 138 ✔.
+- **Berikutnya:** RELEASE #133 kandidat gel. 49.
+
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```

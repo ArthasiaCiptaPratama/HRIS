@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
 import { portalOn } from "@/features/ess/portal";
 import { authState, me, renderAt } from "./helpers";
@@ -153,11 +153,10 @@ function mockFetch(role: unknown) {
   return calls;
 }
 
-// Dialog ubah data di /ess dimuat lazy. Modulnya dimuat di sini dulu supaya klik "Ajukan perubahan" tidak
-// bergantung pada lama muat chunk saat mesin sibuk (flake CI 47059666938: findByRole dialog habis 1 dtk).
-beforeAll(async () => {
-  await import("@/features/data-changes/components/change-dialog");
-});
+// Dialog ubah data di /ess dimuat lazy. Modulnya dimuat saat berkas diimpor (top-level await, tanpa batas waktu
+// hook) supaya klik "Ajukan perubahan" tidak bergantung pada lama muat chunk saat mesin sibuk (flake CI
+// 47059666938: findByRole dialog habis 1 dtk; beforeAll 10 dtk pun habis saat CPU dibatasi).
+await import("@/features/data-changes/components/change-dialog");
 
 beforeEach(() => {
   authState.session = { access_token: "t", user: { id: "u" } };
@@ -223,6 +222,26 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
       }),
     );
     expect(supabaseMock.storageUpload).toHaveBeenCalled();
+  });
+
+  it("hint panjang rekening mengikuti bank dan jumlah digit", async () => {
+    mockFetch(me("EMPLOYEE", false, "e1"));
+    renderAt("/ess");
+    await screen.findByText("••••2233", {}, { timeout: 15_000 });
+    const bank = screen
+      .getByRole("heading", { name: /Rekening bank/ })
+      .closest("section") as HTMLElement;
+    await userEvent.click(within(bank).getByRole("button", { name: /Ajukan perubahan/ }));
+    const dialog = await screen.findByRole("dialog", { name: /rekening bank/i });
+    const account = within(dialog).getByLabelText("Nomor rekening");
+    await userEvent.type(account, "12345678901234");
+    expect(
+      await within(dialog).findByText(/No\. rekening BRI biasanya 15 angka; tertulis 14 angka/),
+    ).toBeInTheDocument();
+    await userEvent.type(account, "5");
+    expect(
+      within(dialog).queryByText(/No\. rekening BRI biasanya 15 angka/),
+    ).not.toBeInTheDocument();
   });
 
   it("riwayat pengajuan: batalkan yang menunggu", async () => {

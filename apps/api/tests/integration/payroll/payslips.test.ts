@@ -1157,6 +1157,12 @@ describe("E1d: impor laporan payroll finance (PAY-D30–D35)", () => {
     const zero = await makeEmployee();
     const differ = await makeEmployee();
     const same = await makeEmployee();
+    // Rekening sistem BRI 14 angka (BRI biasanya 15) → ACCOUNT_LENGTH bila tidak ada peringatan rekening lain.
+    const briShort = await makeEmployee();
+    await prisma.employeeBankAccount.update({
+      where: { employeeId: briShort },
+      data: { bankName: "BRI", accountNumber: "12345678901234" },
+    });
     const values = { BASIC_SALARY: 1000 };
     const totals = { gross: 1000, nett: 1000, thp: 1000 };
     const at = (id: string, n: number, accountNumber: string | null = null) =>
@@ -1222,6 +1228,7 @@ describe("E1d: impor laporan payroll finance (PAY-D30–D35)", () => {
           at(differ, 6, "9999888877776666"),
           at(missingDob, 7, "5555666677778888"),
           at(same, 8, "1234567890123"),
+          at(briShort, 9, "12345678901234"),
         ]),
       ),
       importResultSchema,
@@ -1231,7 +1238,11 @@ describe("E1d: impor laporan payroll finance (PAY-D30–D35)", () => {
       [5, "ACCOUNT_LEADING_ZERO", zero],
       [6, "ACCOUNT_DIFFERENT", differ],
       [7, "ACCOUNT_MISSING", missingDob],
+      [9, "ACCOUNT_LENGTH", briShort],
     ]);
+    expect(banks.warnings.find((w) => w.code === "ACCOUNT_LENGTH")?.message).toBe(
+      "No. rekening BRI biasanya 15 angka; tertulis 14 angka. Periksa lagi (angka 0 di depan mungkin hilang). Perbaiki di profil karyawan.",
+    );
     for (const w of banks.warnings) expect(w.message).not.toMatch(/\d{5}/);
     // Data karyawan tidak ditulis dari file.
     expect(

@@ -8,7 +8,6 @@ import { FormSelect } from "@/components/form-select";
 import { PageHeader } from "@/components/page-header";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
-import { MONTHS } from "@/components/ui/calendar";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
@@ -23,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCompanyScope, useMasterData } from "@/features/employee/api";
 import { setSelectedCompany } from "@/features/employee/company-scope";
 import { ApiError } from "@/lib/api-client";
+import { MONTHS } from "@/lib/calendar-dates";
 import { errorMessage } from "@/lib/errors";
 import { usePayrollMutations, usePayslipPeriods } from "../api";
 import { PeriodStatusBadge } from "../components";
