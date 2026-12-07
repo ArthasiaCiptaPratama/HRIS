@@ -18,6 +18,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-07 — QA lokal cuti (TC-TM-114, 122..162) (ui-worker)
+- **Dikerjakan:** QA lokal di `9687a75` sesuai TM-OD27 (b), OD28 (a), OD29 (a). Plan `docs/qa/plans/2026-12-07-cuti-lokal.md`, run `docs/qa/runs/2026-12-07-cuti-lokal.md`; `cases/time-management.md` +TC-TM-160..162 (jatah susulan TM-D87..D89) dan kolom Otomasi diperbarui dengan bukti browser/API; indeks `docs/qa/README.md`; bagian QA README fitur.
+- **Keputusan:** TM-OD27 (b), TM-OD28 (a), TM-OD29 (a) terjawab. Tidak ada keputusan baru.
+- **Verifikasi:** API `time-management/leave*` + quick-report + unit leave 189/0 (15 file); openapi 19/0; web 6 file 75/0; typecheck dan check:boundaries lulus; Playwright (di luar repo) HP 21 langkah lulus, desktop 20/21 (1 pemeriksaan skrip). Hari libur uji `__test` ±2 menit per run, tanpa memanggil cron; snapshot `leave_ledger` COLLECTIVE 0→0, total 34→34; semua data `e2e__test` terhapus. Bukti: `~/Documents/HRIS/QA/2026-12-07-cuti/`.
+- **Masalah / catatan:** TC-TM-159 BELUM (manual). Celah test: ADJUST manual tanpa prefiks (TC-TM-161) dan jalur `runLeaveDaily` → grant (TC-TM-162). TC-TM-125 diuji sebagai HR_ADMIN (SA tidak bisa dibuat lewat script dev). DB lokal: jenis cuti `TA_BA150A` tak bertanda ada di pemilih; grant 2026 "Belum dibagikan". Run pertama gagal membersihkan karena urutan hapus FK di skrip uji; dibereskan manual (sama dengan awal).
+- **Berikutnya:** keputusan pemilik: jalankan TC-TM-159 manual di DB pribadi; tambah test ADJUST manual dan `runLeaveDaily`.
+
 ### 2026-12-07 — Cuti bersama lewat pengajuan, API (TM-D90–D97) (Mat)
 - **Dikerjakan:** sub-item README Saldo "Cuti bersama lewat pengajuan" (bagian API). `packages/shared`: `LEAVE_COLLECTIVE_TYPE_CODE`, `LEAVE_NOT_COLLECTIVE_DAY`, `reason` opsional di `leaveRequestInputSchema`, label absensi `LEAVE_NO_REQUEST`. `leave.service.ts`: jenis `CUTI_BERSAMA` di `DEFAULT_TYPES`, `isCollectiveType`, `assertCollectiveDates` (422 + alasan bawaan), saldo boleh minus (`insertLeaveRequest`, cek awal, pratinjau `shortfallDays` 0), jenis lain tanpa alasan 400 `reason`, cron `chargeCollectiveLeave` memberi label `LEAVE_NO_REQUEST`. `leave-report.service.ts`: lapor cepat tanpa jenis di hari cuti bersama → draf Cuti bersama; cek hari saat buat & lengkapi. `leave-draft.service.ts`: draf jenis lain tanpa alasan tetap `LEAVE_DRAFT_INCOMPLETE`. `leave.repository.ts`: `collectiveType`. Seed lokal: teks log. Test baru `leave-collective-request.test.ts` (2096 + hari dalam jendela 7 hari tanpa libur).
 - **Keputusan:** TM-D90–TM-D97; TM-OD21–OD26 terjawab; TM-D74 diganti TM-D92; catatan TM-D87.

@@ -319,6 +319,8 @@ Detail modul: [approval](../../codemap/approval.md) · [attendance](../../codema
 
 ## QA
 
-Belum ada dokumen QA.
+- Plan: [2026-12-07-cuti-lokal](../../qa/plans/2026-12-07-cuti-lokal.md) · Hasil: [2026-12-07-cuti-lokal](../../qa/runs/2026-12-07-cuti-lokal.md) (TC-TM-114, 122..162; lokal `9687a75`; bukti di luar repo `~/Documents/HRIS/QA/2026-12-07-cuti/`). BELUM: TC-TM-159 (manual). Bug terbuka: tidak ada.
+- Kasus: [cases/time-management.md](../../qa/cases/time-management.md) TC-TM-100..162.
+- Keputusan QA: TM-OD27 (b) cakupan TC-TM-122..159 + grant baru TC-TM-160..162; TM-OD28 (a) dokumen di repo, bukti di luar repo; TM-OD29 (a) metode campuran.
 
 Aturan & templat QA: skill `hris-qa-docs` ([docs/qa/README.md](../../qa/README.md)).
