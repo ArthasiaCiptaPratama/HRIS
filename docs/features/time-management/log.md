@@ -18,6 +18,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-07 — Jatah cuti susulan: grant harian + lewati import saldo (TM-D87–D89) (Mat)
+- **Dikerjakan:** sub-item README Saldo "jatah susulan". `leave-daily.service.ts`: guard `if (!master.grantedAt)` dihapus, `grantAnnual(year)` dipanggil setiap hari. `leave.service.ts`: `importNotePrefix(year)` (penanda note import, dipakai `importBalances` dan `grantAnnual`; teks note sama persis), `grantAnnual` memakai satu query batch + satu `createMany`, `markYear grantedAt` hanya bila kosong. `leave.repository.ts`: `employeesWithGrantOrImport(year, prefix)`. Test baru `tests/integration/time-management/leave-grant-late.test.ts` (tahun 2093).
+- **Keputusan:** TM-D87, TM-D88, TM-D89; TM-OD18–OD20 terjawab (a). Rilis ditahan (TM-D87); setelah rilis, cron memberi GRANT ke semua karyawan aktif yang belum punya GRANT/import.
+- **Verifikasi:** test terarah leave-grant-late + leave + leave-balance-block + unit leave 118/0; typecheck lulus; biome ci hanya temuan lama (`.mcp.json`, `roster-edit.service.ts:584`); check:boundaries lulus (708 modul); `bun run test`: shared dan api exit 0, web 760 lulus + 1 skip, 1 gagal di `tests/assets.test.tsx` (Aset & APD, teks "Helm" tidak ditemukan, gagal di dua kali jalan, di luar modul leave dan tidak disentuh perubahan ini).
+- **Masalah / catatan:** cek-lalu-sisip tidak dikunci (sama seperti sebelumnya); dua jalan grant bersamaan bisa dobel, cron hanya sekali sehari. Test grant menyentuh semua karyawan aktif lokal pada tahun 2093 lalu menghapus seluruh buku besar 2093.
+- **Berikutnya:** tunggu jawaban pemilik projek/HR soal aturan saldo 2026 sebelum rilis.
+
 ### 2026-12-04 — Semua jenis wajib foto, pemilih dua langkah, draf pengajuan, Ajukan mirip ini, rancangan approval (TM-D75–D86) (Mat)
 - **Dikerjakan:** (1) Semua 10 jenis bawaan wajib foto lokasi (`DEFAULT_TYPES` diekspor; `seedLeaveTypes` upsert dari situ; lokal diselaraskan `db:seed:time`; staging tanpa migrasi data). (2) Web: `LeaveTypePicker` dua langkah + `CompactTypePicker`, `Idempotency-Key` di POST `/leave-requests` & `/leave-reports` (`api-client.ts` opsi `headers`). (3) Draf pengajuan: migrasi lokal `20261204073114_tm_d79_leave_drafts` (`leave.leave_request_drafts`), 5 endpoint `/leave-drafts`, purge di `runLeaveDaily`, UI "Draf saya", "Ajukan mirip ini". (4) Dokumen: README (TM-D75–D84, OD5–OD15 terjawab), `design.md` §7.6, QA TC-TM-122..147, kartu `tm-cuti`, rancangan [approval-efisien-aman.md](approval-efisien-aman.md) (tanpa kode, tanpa keputusan).
 - **Keputusan:** TM-D75–TM-D86; TM-OD5–OD17 terjawab (TM-OD8 diubah ke b, TM-OD14 diubah ke d: templat dibatalkan). TM-D84 = perubahan akses, yes eksplisit pengguna.

@@ -89,6 +89,19 @@ export const hasEntry = (where: Prisma.LeaveLedgerWhereInput, tx?: LeaveTx) =>
     .leaveLedger.count({ where })
     .then((n) => n > 0);
 
+/** TM-D88/D89: karyawan yang sudah punya GRANT atau ADJUST hasil import saldo pada tahun itu (satu query). */
+export const employeesWithGrantOrImport = (year: number, importNotePrefix: string) =>
+  getPrisma()
+    .leaveLedger.findMany({
+      where: {
+        year,
+        OR: [{ kind: "GRANT" }, { kind: "ADJUST", note: { startsWith: importNotePrefix } }],
+      },
+      select: { employeeId: true },
+      distinct: ["employeeId"],
+    })
+    .then((rows) => new Set(rows.map((r) => r.employeeId)));
+
 export const addEntries = (tx: LeaveTx, data: Prisma.LeaveLedgerCreateManyInput[]) =>
   data.length ? tx.leaveLedger.createMany({ data }) : Promise.resolve({ count: 0 });
 

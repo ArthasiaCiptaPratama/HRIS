@@ -117,6 +117,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 - [x] Skema leave (jenis, Master Cuti per tahun, buku besar, pengajuan) + migrasi `time_management_leave` (skema `leave` saja; saldo = jumlah buku besar, tanpa tabel saldo terpisah)
 - [x] Jenis cuti tahunan, izin & sakit, kuota per pengajuan, wajib dokumen bila hari > N (bawaan dibuat otomatis: cuti tahunan, sakit (dokumen > 1 hari), izin menikah/duka/dll.); SA kelola di Master Cuti
 - [~] Saldo: jatah 1 Januari + prorata 1 hari per bulan kerja penuh, pelunasan hutang akhir Januari, hangus: sejak TM-D9 saldo mulai 2026 hangus 31 Desember tahun itu (tanpa uang, tidak dibawa); 31 Maret hanya untuk saldo sebelum 2026 (`packages/shared/src/time-management.ts:556-562`), tahanan (HOLD/RELEASE), penyesuaian (alasan wajib), import saldo awal CSV/Excel — ✔ satu cron harian `leave-daily` via `extraJobs` (idempoten, mengejar ketertinggalan) + tombol manual SA (`/leave-jobs`); ⚠ contoh prorata pemilik projek belum dikonfirmasi (rumus: masuk 10 Nov → 2 hari)
+  - [x] (tambahan 2026-12-07) jatah susulan untuk karyawan yang dibuat setelah grant pertama: grant dijalankan cron setiap hari, lewati karyawan yang sudah punya GRANT/import saldo, `grantedAt` tidak ditimpa (TM-D87..D89; test `leave-grant-late.test.ts`). ⚠ **Rilis ditahan (TM-D87)**: setelah rilis, cron memberi GRANT ke semua karyawan aktif yang belum punya GRANT/import
 - [x] Hitung hari = hari kerja roster (OFF & tanggal merah tidak; cuti bersama dihitung); tanpa roster → Senin–Jumat bukan libur; cuti bersama pada hari kerja roster tanpa absen & tanpa pengajuan = −1 cuti (cron, sekali per hari)
 - [x] Pengajuan + approval paralel + pembatalan (yang masih menunggu); sisa tahun lalu dipakai dulu hanya selama masih berlaku (saldo sebelum 2026 s.d. 31 Maret; sejak TM-D9 saldo 2026 hangus 31 Desember, jadi tidak ada sisa dibawa); disetujui → hari absen ditandai LEAVE; tolak absen yang sudah ada / rentang bentrok / periode tertutup
 - [x] Policy + test: 9 unit (prorata, hitung hari, pembebanan, pelunasan, ringkasan) + 9 integration (tahan/terpakai/kembali, sakit + lampiran, cuti bersama, pelunasan, hangus, tabel saldo)
@@ -259,6 +260,9 @@ Isi lengkap di [decisions.md](../../decisions.md).
 | TM-D82 | **Masa berlaku draf** (TM-OD13 a): `expiresAt = min(sekarang + 30 hari, tanggal mulai + 7 hari 00.00 UTC)`, dihitung ulang tiap buat/PUT; kedaluwarsa = dianggap tidak ada (404, tak terdaftar); simpan draf dengan mulai > 7 hari lalu → 422. Purge `purgeExpiredLeaveDrafts` dipanggil `runLeaveDaily` (maks 1000 per jalan; hasil job `drafts: { purged }`); lampiran dihapus dari Storage hanya bila path tak dipakai pengajuan/draf lain. Maks 10 draf per karyawan (422 `LEAVE_DRAFT_LIMIT`, advisory lock). | Jawaban OD pengguna 2026-12-04 |
 | TM-D83 | **Tanpa tabel templat** (TM-OD14 d, diubah dari a): hanya "Ajukan mirip ini" dari riwayat (web): jenis + alasan terisi, petunjuk "Sebelumnya N hari."; tanggal, lampiran, foto tidak ikut. | Jawaban OD pengguna 2026-12-04 |
 | TM-D84 | **Akses draf** (TM-OD15 b, yes eksplisit pengguna; perubahan akses): pemilik + SA. SA boleh lihat/ubah/hapus (audit `leave.draft.view\|update\|delete`, id saja) tetapi tidak boleh mengirim (403 "Hanya pemilik yang dapat mengirim draf."); rekan/atasan/HR 404; tanpa login 401; IAM-D3 berlaku juga untuk SA; buat draf hanya untuk diri sendiri. Tidak ada UI SA. Kontrak mobile: 5 `operationId` baru (`listLeaveDrafts`, `createLeaveDraft`, `updateLeaveDraft`, `deleteLeaveDraft`, `submitLeaveDraft`) wajib dikabarkan (TM-D57). | Jawaban OD pengguna 2026-12-04 |
+| TM-D87 | **Aturan jatah sistem tetap** (TM-OD18 a): `prorataDays` tidak berubah (masuk ≤ tahun−2 → kuota; tahun−1 → prorata bulan kerja penuh; masuk tahun berjalan → 0). Kode TM-D88/D89 disiapkan, **RILIS DITAHAN** sampai pemilik projek/HR menjawab aturan saldo 2026 (aturan sementara pengguna saat import: 1 hari per bulan penuh sejak 1 Jan 2026). Setelah rilis, cron memberi GRANT ke semua karyawan aktif yang belum punya GRANT/import. | Jawaban OD pengguna 2026-12-07 |
+| TM-D88 | **Grant melewati karyawan yang sudah di-import saldonya** (TM-OD19 a): `grantAnnual` melewati karyawan yang punya entri ADJUST hasil import saldo tahun itu, supaya saldo tidak dobel (import 11 + grant 12 = 23). Penanda = prefix note `importNotePrefix(year)` (`Import saldo <tahun>:`), dipakai bersama oleh `importBalances` (penulis) dan `grantAnnual` (pembaca); teks note tidak berubah, tanpa migrasi. Hanya ADJUST berprefix import yang dilewati; penyesuaian manual HR (ADJUST biasa) tetap mendapat GRANT. | Jawaban OD pengguna 2026-12-07 |
+| TM-D89 | **Cron `leave-daily` memanggil grant setiap hari** (TM-OD20 a): guard `grantedAt` di `runLeaveDaily` dihapus agar karyawan yang dibuat setelah grant pertama (kasus staging: 2026 di-grant 22 Okt saat baru 3 karyawan) tetap mendapat jatah. Cek "sudah GRANT / sudah import" satu query batch (`employeesWithGrantOrImport`), GRANT baru satu `createMany`; `grantedAt` hanya diisi bila masih kosong (tidak ditimpa), termasuk lewat job manual `/leave-jobs` grant. | Jawaban OD pengguna 2026-12-07 |
 
 ## Keputusan terbuka
 
@@ -286,10 +290,13 @@ Belum diputus (Backlog [PROGRESS](../../PROGRESS.md#backlog), 2026-11-19): mode 
 
 - ~~**TM-OD16**~~ — **Terjawab 2026-12-04 (a):** lapor cepat bentrok dicatat ⚠, tanpa uji ulang → TM-D85.
 - ~~**TM-OD17**~~ — **Terjawab 2026-12-04 (a):** tombol kartu "Pengajuan saya" 48 px di HP → TM-D86.
+- ~~**TM-OD18**~~ — **Terjawab 2026-12-07 (a):** aturan jatah sistem tetap; rilis ditahan sampai aturan saldo 2026 dijawab → TM-D87.
+- ~~**TM-OD19**~~ — **Terjawab 2026-12-07 (a):** grant melewati karyawan yang sudah di-import saldonya → TM-D88.
+- ~~**TM-OD20**~~ — **Terjawab 2026-12-07 (a):** grant dipanggil cron setiap hari, cek batch, `grantedAt` tidak ditimpa → TM-D89.
 
 Calon OD approval (A1–A11, belum diputus) ada di [approval-efisien-aman.md](approval-efisien-aman.md).
 
-OD baru berikutnya: `TM-OD18`, … (tulis di sini + ringkasan di [PROGRESS](../../PROGRESS.md#keputusan-terbuka)).
+OD baru berikutnya: `TM-OD21`, … (tulis di sini + ringkasan di [PROGRESS](../../PROGRESS.md#keputusan-terbuka)).
 
 ## Kode
 

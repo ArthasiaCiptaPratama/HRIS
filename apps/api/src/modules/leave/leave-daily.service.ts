@@ -22,7 +22,7 @@ import { type QuickReportDailyResult, runQuickReportDaily } from "./leave-report
 /**
  * Cron harian `leave-daily` (Vercel Hobby: satu kali sehari). Setiap langkah idempoten dan mengejar
  * ketertinggalan bila cron sempat tidak jalan: cuti bersama 7 hari terakhir (lebih dulu, supaya cuti
- * bersama akhir Desember dibebankan sebelum sisa hangus), jatah (≥ 1 Jan), hangus sisa tahun lalu
+ * bersama akhir Desember dibebankan sebelum sisa hangus), jatah (setiap hari, TM-D89), hangus sisa tahun lalu
  * (TM-D9: ≥ 1 Jan; saldo lama D-072: ≥ 1 Apr), pelunasan hutang (≥ 31 Jan), hak cuti karyawan keluar,
  * lapor cepat (TM-D41: pengingat hari ke-5, keputusan otomatis hari ke-7).
  */
@@ -57,7 +57,8 @@ export async function runLeaveDaily(now = new Date()): Promise<LeaveDailyResult>
     }
   }
   result.collective = { charged };
-  if (!master.grantedAt) result.grant = await grantAnnual(year);
+  // TM-D89: setiap hari (idempoten), karyawan baru setelah 1 Januari tetap mendapat jatah.
+  result.grant = await grantAnnual(year);
   const expireFrom = year - 1 >= LEAVE_YEAR_END_EXPIRY_FROM ? "01-01" : "04-01";
   if (monthDay >= expireFrom && !master.expiredAt) result.expire = await expireCarry(year);
   if (monthDay >= "01-31" && !master.settledAt) result.settle = await settleDebts(year);

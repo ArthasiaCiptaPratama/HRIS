@@ -27,6 +27,8 @@
 
 **2026-12-01 — Target notifikasi `LEAVE_REPORT` (aditif, TM-D57):** `TM_NOTIFICATION_TARGETS` (shared) + `LEAVE_REPORT` (id = id laporan); dipakai `leave.report_new` dan `leave.report_reminder` ke karyawan (status AWAITING_REASON). Pengingat ke approver untuk laporan yang sudah dilengkapi, keputusan otomatis (handler keputusan pengajuan), `leave.request_new`, lonceng, dan konsekuensi tetap `LEAVE_REQUEST`; pembatalan laporan tanpa notifikasi. `link` web tidak berubah. Kolom `notifications.target_type` varchar dan skema API `target.type` string, jadi tanpa migrasi atau enum OpenAPI baru.
 
+**2026-12-07 (TM-D87–D89, Mat):** `runLeaveDaily` memanggil `grantAnnual(year)` setiap hari (tanpa guard `grantedAt`). `leave.service.ts` `importNotePrefix(year)` = penanda note ADJUST import saldo (penulis `importBalances`, pembaca `grantAnnual`). `grantAnnual`: `repository.employeesWithGrantOrImport(year, prefix)` (satu `findMany` distinct: GRANT atau ADJUST berprefix import) → lewati; GRANT baru satu `createMany`; `markYear grantedAt` hanya bila kosong. Test `tests/integration/time-management/leave-grant-late.test.ts`.
+
 **2026-10-27 (TM-D21):** `leave.service.ts` tidak lagi punya `todayJakarta`; batas hari memakai `settingsToday()` dari `attendance/index.ts` (zona pengaturan TM).
 
 **2026-11-02 (MOB-D22, `HRIS/mobile-app`):** `createLeaveRequest(ctx, input, key?)` → `replayLeaveRequest` (`repository.findRequestByIdempotencyKey`) + `submitLeaveRequest`; kolom `leave_requests.idempotency_key` (unik); helper `route` di `leave.routes.ts` menerima `headers`. Skema bernama `LeaveRequestType` (`leaveRequestTypeSchema`, `category` enum) untuk `LeaveRequest.type`; `LeaveRequestDto.type.category` bertipe `LeaveTypeDto["category"]`.

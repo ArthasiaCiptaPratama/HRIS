@@ -1539,6 +1539,9 @@ export async function adjustBalance(ctx: RequestContext, input: LeaveAdjustInput
   return employeeLedger(ctx, employee.id, input.year);
 }
 
+/** TM-D88: penanda entri ADJUST hasil import saldo; dibaca `grantAnnual` agar saldo import tidak didobel. */
+export const importNotePrefix = (year: number) => `Import saldo ${year}:`;
+
 export async function importBalances(
   ctx: RequestContext,
   input: LeaveBalanceImportInput,
@@ -1619,7 +1622,7 @@ export async function importBalances(
       year: input.year,
       kind: "ADJUST" as const,
       days: c.diff,
-      note: `Import saldo ${input.year}: ${c.before} → ${c.after}`,
+      note: `${importNotePrefix(input.year)} ${c.before} → ${c.after}`,
       createdByAccount: ctx.actor.accountId,
     }));
   await repository.withTransaction((tx) => repository.addEntries(tx, entries));
@@ -1641,32 +1644,33 @@ export async function ensureYear(year: number) {
   );
 }
 
-/** 1 Januari: jatah penuh / prorata untuk setiap karyawan aktif (idempoten per karyawan). */
+/**
+ * Jatah penuh / prorata untuk setiap karyawan aktif. Dijalankan cron setiap hari (TM-D89) agar karyawan
+ * yang dibuat setelah 1 Januari tetap mendapat jatah; karyawan yang sudah punya GRANT atau ADJUST hasil
+ * import saldo tahun itu dilewati (TM-D88). `grantedAt` hanya diisi sekali.
+ */
 export async function grantAnnual(year: number): Promise<{ granted: number }> {
   const master = await ensureYear(year);
   if (!master.isActive) return { granted: 0 };
   const employees = await employeeDirectory.activeEmployeesForGrant();
-  let granted = 0;
-  for (const employee of employees) {
+  const done = await repository.employeesWithGrantOrImport(year, importNotePrefix(year));
+  const entries = employees.flatMap((employee) => {
     const days = prorataDays(toIso(employee.joinDate), year, master.quota);
-    if (days <= 0) continue;
-    if (await repository.hasEntry({ employeeId: employee.id, year, kind: "GRANT" })) continue;
-    await repository.withTransaction((tx) =>
-      repository.addEntries(tx, [
-        {
-          employeeId: employee.id,
-          companyId: employee.companyId,
-          year,
-          kind: "GRANT",
-          days,
-          note: days === master.quota ? "Jatah penuh" : `Prorata ${days} bulan kerja penuh`,
-        },
-      ]),
-    );
-    granted++;
-  }
-  await repository.markYear(year, { grantedAt: new Date() });
-  return { granted };
+    if (days <= 0 || done.has(employee.id)) return [];
+    return [
+      {
+        employeeId: employee.id,
+        companyId: employee.companyId,
+        year,
+        kind: "GRANT" as const,
+        days,
+        note: days === master.quota ? "Jatah penuh" : `Prorata ${days} bulan kerja penuh`,
+      },
+    ];
+  });
+  await repository.withTransaction((tx) => repository.addEntries(tx, entries));
+  if (!master.grantedAt) await repository.markYear(year, { grantedAt: new Date() });
+  return { granted: entries.length };
 }
 
 /** Akhir Januari: hutang tahun lalu dipotong dari jatah baru sebanyak yang tersedia. */
