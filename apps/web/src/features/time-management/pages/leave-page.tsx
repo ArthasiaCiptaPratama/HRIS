@@ -114,13 +114,6 @@ import {
 // Atasan + HR. TM-D9: mulai saldo 2026 sisa cuti hangus 31 Desember tahun itu (tidak dibawa ke tahun
 // berikutnya); pengajuan yang ditolak boleh diajukan ulang ≤ 6 bulan, hanya untuk tanggal ke depan.
 
-/** Aturan lampiran sebuah jenis untuk ditampilkan ke karyawan (null = tidak pernah wajib). */
-function documentRule(requiredAfterDays: number | null): string {
-  if (requiredAfterDays === null) return "opsional";
-  if (requiredAfterDays === 0) return "wajib dilampirkan";
-  return `wajib bila lebih dari ${requiredAfterDays} hari, selain itu opsional`;
-}
-
 // Dipertahankan agar import lama tetap jalan; sumber tunggal ada di components/leave-status.tsx.
 export { LeaveStatusBadge };
 
@@ -150,12 +143,10 @@ function BalanceCard({
         <span className="text-muted-foreground ml-1 text-sm font-normal">hari</span>
       </p>
       {summary.balance < 0 ? (
-        <p className="text-destructive text-xs">
-          Hutang cuti — dilunasi dari jatah tahun berikutnya.
-        </p>
+        <p className="text-destructive text-xs">Hutang, dipotong dari jatah tahun depan</p>
       ) : null}
       <p className="text-muted-foreground mt-2 text-xs">
-        Jatah {summary.granted + summary.adjusted} · terpakai {summary.used} · ditahan{" "}
+        Jatah {summary.granted + summary.adjusted} · terpakai {summary.used} · menunggu{" "}
         {summary.held}
         {summary.collective ? ` · cuti bersama ${summary.collective}` : ""}
         {summary.expired ? ` · hangus ${summary.expired}` : ""}
@@ -202,10 +193,10 @@ function StartCard({
       disabled={disabled}
       className="bg-card hover:bg-muted/50 focus-visible:ring-ring flex min-h-20 w-full items-center gap-3 rounded-xl border p-4 text-left outline-none focus-visible:ring-2 disabled:opacity-50"
     >
-      <Icon className="text-primary size-7 shrink-0" aria-hidden />
+      <Icon className="text-primary size-6 shrink-0" aria-hidden />
       <span>
-        <span className="block text-base font-semibold">{title}</span>
-        <span className="text-muted-foreground block text-base">{hint}</span>
+        <span className="block text-base font-medium">{title}</span>
+        <span className="text-muted-foreground block text-sm">{hint}</span>
       </span>
     </button>
   );
@@ -265,7 +256,7 @@ export function LeavePage() {
     <div>
       <PageHeader
         title="Cuti, Izin & Sakit"
-        description="Hanya hari kerja jadwal yang dihitung. Cuti tahunan memotong saldo; izin dan sakit tidak. Persetujuan oleh Atasan dan HR."
+        description="Dihitung per hari kerja, disetujui Atasan dan HR"
         actions={
           desktop ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -294,14 +285,14 @@ export function LeavePage() {
               <StartCard
                 icon={UserX}
                 title="Hari ini saya tidak masuk"
-                hint="Lapor sekarang, lengkapi alasan & berkas nanti (maks 7 hari)."
+                hint="Lapor sekarang, lengkapi alasan nanti"
                 onClick={() => setReportDialog(true)}
                 disabled={!reportsQuery.data}
               />
               <StartCard
                 icon={CalendarPlus}
                 title="Rencanakan cuti / izin"
-                hint="Pilih jenis, tanggal, dan kirim ke Atasan & HR."
+                hint="Pilih jenis dan tanggal"
                 onClick={() => setDialog({})}
               />
               {draftSection}
@@ -315,7 +306,7 @@ export function LeavePage() {
                 title={`Saldo cuti ${data.year}`}
                 hint={
                   data.expiresOn
-                    ? `Hangus ${formatDate(data.expiresOn)} — sisa tidak dibawa ke tahun berikutnya.`
+                    ? `Hangus ${formatDate(data.expiresOn)}, sisa tidak dibawa`
                     : undefined
                 }
               />
@@ -324,21 +315,21 @@ export function LeavePage() {
               <BalanceCard
                 summary={carry}
                 title={`Sisa ${data.year - 1}`}
-                hint={`Berlaku s.d. ${formatDate(carryUntil)} dan dipakai lebih dulu.`}
+                hint={`Berlaku s.d. ${formatDate(carryUntil)}, dipakai lebih dulu`}
               />
             ) : carry && carry.balance < 0 ? (
               // Hutang cuti tahun lalu tetap terlihat sampai dilunasi akhir Januari (D-072).
               <BalanceCard
                 summary={carry}
                 title={`Hutang cuti ${data.year - 1}`}
-                hint="Dilunasi akhir Januari dari jatah tahun ini; sisa hutang dicatat HR."
+                hint="Dilunasi akhir Januari dari jatah tahun ini"
               />
             ) : null}
           </div>
 
           {desktop ? draftSection : null}
           <section>
-            <h2 className="mb-2 text-sm font-semibold">Pengajuan saya</h2>
+            <h2 className="mb-2 text-sm font-medium">Pengajuan saya</h2>
             {data.requests.length === 0 && awaiting.length === 0 ? (
               <EmptyState icon={FileText} title="Belum ada pengajuan" />
             ) : (
@@ -418,7 +409,7 @@ export function LeavePage() {
 
           {data.ledger.length > 0 ? (
             <section>
-              <h2 className="mb-2 text-sm font-semibold">Riwayat saldo</h2>
+              <h2 className="mb-2 text-sm font-medium">Riwayat saldo</h2>
               <ul className="bg-card divide-y rounded-xl border text-sm">
                 {data.ledger.map((e) => (
                   <li key={e.id} className="flex items-center gap-3 px-4 py-2">
@@ -508,7 +499,7 @@ export function RequestCard({
           <p className="font-medium">
             {request.type.name} · {request.days} hari
             {request.type.category !== "ANNUAL" && request.annualDays > 0
-              ? ` (${request.annualDays} hari memotong cuti tahunan)`
+              ? ` (${request.annualDays} memotong cuti tahunan)`
               : ""}
           </p>
           <p className="text-sm">{dateRange(request.startDate, request.endDate)}</p>
@@ -524,7 +515,7 @@ export function RequestCard({
       </div>
       {request.resubmittedFrom ? <ResubmittedFromNote request={request} /> : null}
       {request.status === "REJECTED" && request.rejectionNote ? (
-        <p className="bg-destructive/10 text-destructive rounded-md px-2.5 py-1.5 text-xs">
+        <p className="bg-destructive/10 text-destructive rounded-md px-3 py-2 text-xs">
           Alasan penolakan: {request.rejectionNote}
         </p>
       ) : null}
@@ -546,7 +537,7 @@ export function RequestCard({
       ) : null}
       {request.report ? (
         <p className="text-muted-foreground text-xs">
-          Berasal dari laporan “Saya tidak masuk” {formatDateTime(request.report.reportedAt)}.
+          Dari laporan tidak masuk {formatDateTime(request.report.reportedAt)}
         </p>
       ) : null}
       <ApprovalSteps approval={request.approval} />
@@ -558,7 +549,7 @@ export function RequestCard({
       ) : null}
       {onResubmit ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={onResubmit}>
+          <Button size="sm" variant="outline" className="min-h-12 md:min-h-8" onClick={onResubmit}>
             <RotateCcw /> Ajukan ulang
           </Button>
           {request.resubmitUntil ? (
@@ -610,9 +601,7 @@ function NudgeButton({ requestId }: { requestId: string }) {
               }.`}
         </span>
       ) : (
-        <span className="text-muted-foreground text-xs">
-          Maksimal 2 kali per hari, jarak 1 jam.
-        </span>
+        <span className="text-muted-foreground text-xs">Maks 2 kali sehari, jeda 1 jam</span>
       )}
     </div>
   );
@@ -652,12 +641,11 @@ function ReportCard({
         </div>
       </div>
       <p className="text-muted-foreground text-xs">
-        Lengkapi alasan sebelum {formatDate(report.dueOn)}; lewat dari itu laporan diputuskan
-        otomatis.
+        Lengkapi alasan sebelum {formatDate(report.dueOn)}, setelah itu diputuskan otomatis
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {report.canComplete ? (
-          <Button size="sm" variant="brand" onClick={onComplete}>
+          <Button size="sm" variant="brand" className="min-h-12 md:min-h-8" onClick={onComplete}>
             Lengkapi
           </Button>
         ) : null}
@@ -670,7 +658,13 @@ function ReportCard({
           </Button>
         ) : null}
         {onCancel ? (
-          <Button size="sm" variant="ghost" disabled={cancelling} onClick={onCancel}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-12 md:min-h-8"
+            disabled={cancelling}
+            onClick={onCancel}
+          >
             Batalkan
           </Button>
         ) : null}
@@ -709,7 +703,7 @@ function ReportDialog({
         idempotencyKey: idem.key(),
       });
       idem.renew();
-      toast.success("Laporan terkirim. Lengkapi alasan agar diproses Atasan & HR.");
+      toast.success("Laporan terkirim. Lengkapi alasannya agar diproses.");
       onClose();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -720,24 +714,23 @@ function ReportDialog({
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Saya tidak masuk</DialogTitle>
-          <DialogDescription>
-            Lapor dulu, lengkapi alasan dan jenisnya setelah itu. Belum diputuskan sampai alasan
-            dilengkapi.
-          </DialogDescription>
+          <DialogDescription>Lapor sekarang, lengkapi alasan nanti</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-            <AlertTriangle />
-            <AlertDescription className="text-current">
-              Sisa kuota lapor cepat bulan ini: <b>{left}</b> dari {quota.limit}. Laporan yang
-              dibatalkan tetap dihitung. Boleh mulai {QUICK_REPORT_WINDOW_DAYS} hari ke belakang
-              sampai hari mendatang, maksimal {QUICK_REPORT_MAX_DAYS} hari kalender.
-            </AlertDescription>
-          </Alert>
+          <div className="bg-muted/50 space-y-1 rounded-lg p-3 text-sm">
+            <p>
+              Sisa kuota lapor cepat bulan ini: <b className="tabular-nums">{left}</b> dari{" "}
+              {quota.limit}
+            </p>
+            <p className="text-muted-foreground text-xs">
+              Mulai paling awal {QUICK_REPORT_WINDOW_DAYS} hari lalu, maksimal{" "}
+              {QUICK_REPORT_MAX_DAYS} hari kalender. Laporan yang dibatalkan tetap dihitung.
+            </p>
+          </div>
           {left === 0 ? (
             <Alert variant="destructive">
               <AlertDescription className="text-destructive/90">
-                Kuota lapor cepat bulan ini habis. Gunakan “Ajukan” untuk cuti, izin, atau sakit.
+                Kuota lapor cepat bulan ini habis. Pakai “Ajukan” untuk cuti, izin, atau sakit.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -762,9 +755,7 @@ function ReportDialog({
             </Alert>
           ) : null}
           {tooEarly ? (
-            <p className="text-destructive text-xs">
-              Paling awal {formatDate(earliest)} ({QUICK_REPORT_WINDOW_DAYS} hari ke belakang).
-            </p>
+            <p className="text-destructive text-xs">Paling awal {formatDate(earliest)}</p>
           ) : null}
           {tooLong ? (
             <p className="text-destructive text-xs">
@@ -779,10 +770,9 @@ function ReportDialog({
               value={typeId}
               onChange={setTypeId}
               allowNone
+              plain
             />
-            <p className="text-muted-foreground text-xs">
-              Hanya draf; jenis final dipilih saat melengkapi.
-            </p>
+            <p className="text-muted-foreground text-xs">Bisa diganti saat melengkapi</p>
           </div>
         </div>
         <DialogFooter>
@@ -846,7 +836,7 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
         file,
         locationPhoto: rule.phase === "DURING" ? photo : null,
       });
-      toast.success("Alasan dilengkapi. Pengajuan dikirim ke Atasan & HR.");
+      toast.success("Pengajuan dikirim ke Atasan & HR.");
       onClose();
     } catch (e) {
       toast.error(locationErrorMessage(e));
@@ -864,8 +854,7 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
         <DialogHeader>
           <DialogTitle>Lengkapi laporan</DialogTitle>
           <DialogDescription>
-            {dateRange(report.startDate, report.endDate)} · {report.days} hari kerja. Setelah
-            dilengkapi, pengajuan diputuskan Atasan & HR.
+            {dateRange(report.startDate, report.endDate)} · {report.days} hari kerja
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -880,12 +869,6 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
               value={typeId}
               onChange={setTypeId}
             />
-            {type?.documentLabel ? (
-              <p className="text-muted-foreground text-xs">
-                Berkas: <span className="text-foreground">{type.documentLabel}</span> —{" "}
-                {documentRule(type.documentRequiredAfterDays)}
-              </p>
-            ) : null}
           </div>
           {preview.isPending ? <Skeleton className="h-10" /> : null}
           {preview.isError ? (
@@ -893,8 +876,8 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
           ) : null}
           {p && type ? (
             <p className="bg-muted/50 rounded-lg p-3 text-sm">
-              <b>{p.days}</b> hari kerja terhitung
-              {type.category === "ANNUAL" ? ", dipotong dari saldo cuti." : "."}
+              <b className="tabular-nums">{p.days}</b> hari kerja
+              {type.category === "ANNUAL" ? ", dipotong dari saldo cuti" : ""}
             </p>
           ) : null}
           <div className="space-y-1.5">
@@ -911,7 +894,7 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="lc-file">
-              Lampiran{type?.documentLabel ? ` — ${type.documentLabel}` : ""}{" "}
+              Lampiran{" "}
               {p?.documentRequired ? (
                 <span className="text-destructive">* wajib</span>
               ) : (
@@ -924,6 +907,9 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
               accept={LEAVE_ATTACHMENT_TYPES.join(",")}
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
+            {type?.documentLabel ? (
+              <p className="text-muted-foreground text-xs">{type.documentLabel}</p>
+            ) : null}
           </div>
           <LocationPhotoField rule={rule} value={photo} onChange={setPhoto} carried={carried} />
         </div>
@@ -1238,10 +1224,10 @@ function RequestDialog({
               </DialogTitle>
               <DialogDescription>
                 {resubmitOfId
-                  ? `${resubmit ? `Pengajuan ${dateRange(resubmit.startDate, resubmit.endDate)} ditolak. ` : ""}Pilih tanggal baru mulai besok; pengajuan ulang diputuskan lagi oleh Atasan & HR.`
+                  ? `${resubmit ? `Pengajuan ${dateRange(resubmit.startDate, resubmit.endDate)} ditolak. ` : ""}Pilih tanggal mulai besok atau setelahnya.`
                   : picking
-                    ? "Pilih jenis, tanggal, dan kirim ke Atasan & HR."
-                    : "Hari OFF jadwal dan tanggal merah tidak dihitung."}
+                    ? "Disetujui Atasan dan HR"
+                    : "Hari libur jadwal dan tanggal merah tidak dihitung"}
               </DialogDescription>
             </DialogHeader>
             {picking ? (
@@ -1274,22 +1260,42 @@ function RequestDialog({
               <>
                 <div className="space-y-3">
                   {sync.id ? <DraftStatus status={sync.status} savedAt={sync.savedAt} /> : null}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label>Jenis</Label>
-                      <Button variant="outline" size="sm" onClick={() => setTypeId("")}>
-                        Ganti jenis
-                      </Button>
-                    </div>
+                  <div className="space-y-2">
                     {type ? (
-                      <div className="bg-muted/50 space-y-1 rounded-md px-2.5 py-2">
-                        <p className="font-medium">
-                          {type.name}{" "}
-                          <span className="text-muted-foreground text-xs font-normal">
-                            ({LEAVE_CATEGORY_LABELS[type.category as LeaveCategory]})
-                          </span>
-                        </p>
+                      <div className="bg-muted/50 space-y-2 rounded-lg p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-medium">
+                              {type.name}{" "}
+                              <span className="text-muted-foreground text-xs font-normal">
+                                {LEAVE_CATEGORY_LABELS[type.category as LeaveCategory]}
+                              </span>
+                            </p>
+                            {type.description ? (
+                              <p className="text-muted-foreground text-xs">{type.description}</p>
+                            ) : null}
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="min-h-12 shrink-0 md:min-h-8"
+                            onClick={() => setTypeId("")}
+                          >
+                            Ganti jenis
+                          </Button>
+                        </div>
                         <TypeChips type={type} photoOn={rule.switchOn} />
+                        {type.category === "PERMIT" && type.maxDaysPerRequest === 0 ? (
+                          <p className="text-muted-foreground text-xs">
+                            Semua hari memotong cuti tahunan
+                          </p>
+                        ) : type.maxDaysPerRequest ? (
+                          <p className="text-muted-foreground text-xs">
+                            {type.category === "PERMIT"
+                              ? `Lebih dari ${type.maxDaysPerRequest} hari memotong cuti tahunan`
+                              : `Maks ${type.maxDaysPerRequest} hari per pengajuan`}
+                          </p>
+                        ) : null}
                       </div>
                     ) : (
                       <Skeleton className="h-12" />
@@ -1302,28 +1308,6 @@ function RequestDialog({
                       >
                         Sedang sakit hari ini? Pakai Lapor cepat
                       </button>
-                    ) : null}
-                    {type?.description || type?.documentLabel ? (
-                      <div className="bg-muted/50 space-y-0.5 rounded-md px-2.5 py-2 text-xs">
-                        {type.description ? <p>{type.description}</p> : null}
-                        {type.documentLabel ? (
-                          <p className="text-muted-foreground">
-                            Berkas: <span className="text-foreground">{type.documentLabel}</span> —{" "}
-                            {documentRule(type.documentRequiredAfterDays)}
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {type?.category === "PERMIT" && type.maxDaysPerRequest === 0 ? (
-                      <p className="text-muted-foreground text-xs">
-                        Semua hari memotong cuti tahunan (tidak ada jatah sendiri).
-                      </p>
-                    ) : type?.maxDaysPerRequest ? (
-                      <p className="text-muted-foreground text-xs">
-                        {type.category === "PERMIT"
-                          ? `Jatah ${type.maxDaysPerRequest} hari per pengajuan; kelebihannya memotong cuti tahunan.`
-                          : `Maksimal ${type.maxDaysPerRequest} hari per pengajuan.`}
-                      </p>
                     ) : null}
                   </div>
                   <DateRangePicker
@@ -1345,8 +1329,7 @@ function RequestDialog({
                   {hint ? <p className="text-muted-foreground text-sm md:text-xs">{hint}</p> : null}
                   {startTooEarly ? (
                     <p className="text-destructive text-xs">
-                      Pengajuan ulang hanya untuk tanggal ke depan — mulai paling cepat{" "}
-                      {formatDate(tomorrow)}.
+                      Pengajuan ulang mulai paling cepat {formatDate(tomorrow)}
                     </p>
                   ) : null}
                   {preview.isPending ? <Skeleton className="h-14" /> : null}
@@ -1356,48 +1339,40 @@ function RequestDialog({
                   {p && type ? (
                     <div className="bg-muted/50 space-y-1 rounded-lg p-3 text-sm">
                       <p>
-                        <b>{p.days}</b> hari kerja terhitung
-                        {p.dates.length ? `: ${p.dates.map((d) => d.slice(8)).join(", ")}` : ""}
+                        <b className="tabular-nums">{p.days}</b> hari kerja
+                        {p.dates.length
+                          ? ` (tgl ${p.dates.map((d) => d.slice(8)).join(", ")})`
+                          : ""}
                       </p>
                       {type.category === "ANNUAL" ? (
                         <p className="text-muted-foreground text-xs">
                           Dipotong dari{" "}
                           {p.charges.map((c) => `${c.days} hari saldo ${c.year}`).join(" + ") ||
                             "—"}
-                          .
                         </p>
                       ) : p.annualDays > 0 ? (
                         <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
                           <AlertTriangle />
                           <AlertDescription className="text-current">
-                            {type.maxDaysPerRequest === 0 ? (
-                              <>
-                                Semua hari {type.name} memotong cuti tahunan:{" "}
-                                <b>{p.annualDays} hari</b> (
-                                {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}).
-                              </>
-                            ) : (
-                              <>
-                                <b>{p.days - p.annualDays}</b> hari {type.name} +{" "}
-                                <b>{p.annualDays} hari memotong cuti tahunan</b> (
-                                {p.charges.map((c) => `saldo ${c.year}`).join(" + ")}) karena
-                                melebihi jatah {type.maxDaysPerRequest} hari.
-                              </>
-                            )}
+                            <b>{p.annualDays} hari</b> memotong cuti tahunan (
+                            {p.charges.map((c) => `saldo ${c.year}`).join(" + ")})
+                            {type.maxDaysPerRequest
+                              ? `, melebihi jatah ${type.maxDaysPerRequest} hari`
+                              : ""}
                           </AlertDescription>
                         </Alert>
                       ) : (
                         <p className="text-muted-foreground text-xs">
-                          Tidak memotong saldo cuti tahunan.
+                          Tidak memotong saldo cuti tahunan
                         </p>
                       )}
                       {shortfall > 0 && expired === null ? (
                         <Alert variant="destructive">
                           <AlertDescription className="text-destructive/90">
                             Saldo cuti tahunan {chargeYear} tidak cukup: sisa {available} hari
-                            {available < 0 ? " (hutang)" : ""}, dibutuhkan{" "}
-                            {p.charges.reduce((n, c) => n + c.days, 0)} hari. Kurangi jumlah hari
-                            atau pilih jenis lain.
+                            {available < 0 ? " (hutang)" : ""}, butuh{" "}
+                            {p.charges.reduce((n, c) => n + c.days, 0)} hari. Kurangi hari atau
+                            pilih jenis lain.
                           </AlertDescription>
                         </Alert>
                       ) : null}
@@ -1405,29 +1380,28 @@ function RequestDialog({
                         <Alert variant="destructive">
                           <AlertDescription className="text-destructive/90">
                             Saldo cuti {expired} sudah hangus (berlaku s.d.{" "}
-                            {formatDate(leaveBalanceLastDay(expired))}). Cuti tahunan untuk tanggal
-                            ini tidak dapat diajukan.
+                            {formatDate(leaveBalanceLastDay(expired))}). Pilih tanggal lain.
                           </AlertDescription>
                         </Alert>
                       ) : null}
                       {p.days === 0 ? (
                         <Alert variant="destructive">
                           <AlertDescription className="text-destructive/90">
-                            Tidak ada hari kerja jadwal di rentang ini.
+                            Tidak ada hari kerja di rentang ini
                           </AlertDescription>
                         </Alert>
                       ) : null}
                       {tooMany ? (
                         <Alert variant="destructive">
                           <AlertDescription className="text-destructive/90">
-                            Melebihi kuota jenis ini.
+                            Melebihi batas hari jenis ini
                           </AlertDescription>
                         </Alert>
                       ) : null}
                       {p.conflicts.length ? (
                         <Alert variant="destructive">
                           <AlertDescription className="text-destructive/90">
-                            Sudah ada absen pada: {p.conflicts.join(", ")}.
+                            Sudah ada absen pada {p.conflicts.join(", ")}
                           </AlertDescription>
                         </Alert>
                       ) : null}
@@ -1444,7 +1418,7 @@ function RequestDialog({
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="lv-file">
-                      Lampiran{type?.documentLabel ? ` — ${type.documentLabel}` : ""}{" "}
+                      Lampiran{" "}
                       {p?.documentRequired ? (
                         <span className="text-destructive">* wajib</span>
                       ) : (
@@ -1457,6 +1431,9 @@ function RequestDialog({
                       accept={LEAVE_ATTACHMENT_TYPES.join(",")}
                       onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                     />
+                    {type?.documentLabel && !file && !savedPath ? (
+                      <p className="text-muted-foreground text-xs">{type.documentLabel}</p>
+                    ) : null}
                     {file ? (
                       <p className="text-muted-foreground flex items-center gap-1 text-xs">
                         <Paperclip className="size-3" /> {file.name}
@@ -1464,8 +1441,7 @@ function RequestDialog({
                     ) : savedPath ? (
                       <div className="flex flex-wrap items-center gap-2 text-sm md:text-xs">
                         <span className="text-muted-foreground flex items-center gap-1">
-                          <Paperclip className="size-3" /> Lampiran tersimpan. Pilih berkas lain
-                          untuk mengganti.
+                          <Paperclip className="size-3" /> Lampiran tersimpan
                         </span>
                         <Button
                           size="sm"

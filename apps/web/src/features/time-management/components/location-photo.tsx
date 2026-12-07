@@ -49,7 +49,7 @@ export function locationErrorMessage(error: unknown): string {
   );
   if (notCollective) {
     const dates = (notCollective.dates ?? []).map(workDateLabel).join(", ");
-    return `Cuti bersama hanya untuk hari cuti bersama di kalender${dates ? `; bukan cuti bersama: ${dates}` : ""}. Pilih jenis cuti lain untuk hari itu.`;
+    return `Cuti bersama hanya untuk hari cuti bersama${dates ? `; bukan cuti bersama: ${dates}` : ""}. Pilih jenis lain.`;
   }
   if (
     error instanceof ApiError &&
@@ -123,21 +123,23 @@ export function LocationPhotoField({
         <LocationPhotoCapture value={value} onChange={onChange} required={rule.required} />
         {carried ? (
           <p className="text-muted-foreground text-xs">
-            Foto lokasi dari laporan sudah ada dan ikut terbawa; ambil baru hanya bila ingin
-            menggantinya.
+            Foto dari laporan sudah terbawa. Ambil baru hanya untuk mengganti.
           </p>
         ) : null}
       </div>
     );
   }
   return (
-    <p className="bg-muted/50 text-muted-foreground rounded-md px-2.5 py-2 text-xs">
-      {rule.phase === "BEFORE"
-        ? "Jenis ini memakai foto lokasi. Ambil fotonya pada hari cuti lewat tombol “Kirim bukti lokasi” di pengajuan Anda."
-        : rule.switchOn
-          ? "Masa cuti sudah lewat; bukti lokasi akan tercatat “Tidak ada”. Informasi saja, tanpa dampak upah."
-          : "Masa cuti sudah lewat; foto lokasi tidak bisa diambil lagi."}
-    </p>
+    <div className="space-y-1.5">
+      <p className="text-sm leading-none font-medium">Foto lokasi</p>
+      <p className="text-muted-foreground text-xs">
+        {rule.phase === "BEFORE"
+          ? "Ambil fotonya pada hari cuti lewat “Kirim bukti lokasi” di kartu pengajuan."
+          : rule.switchOn
+            ? "Masa cuti sudah lewat, bukti lokasi tercatat “Tidak ada” (tanpa dampak upah)."
+            : "Masa cuti sudah lewat, foto tidak bisa diambil lagi."}
+      </p>
+    </div>
   );
 }
 
@@ -312,6 +314,7 @@ export function LocationPhotoCapture({
             <Button
               size="sm"
               variant="brand"
+              className="min-h-12 md:min-h-8"
               disabled={!ready || !gps || busy}
               onClick={() => void capture()}
             >
@@ -321,12 +324,18 @@ export function LocationPhotoCapture({
               <Button
                 size="sm"
                 variant="outline"
+                className="min-h-12 md:min-h-8"
                 onClick={() => setFacing(facing === "environment" ? "user" : "environment")}
               >
                 <RefreshCw /> Ganti kamera
               </Button>
             ) : null}
-            <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-12 md:min-h-8"
+              onClick={() => setOpen(false)}
+            >
               Batal
             </Button>
           </div>
@@ -342,13 +351,13 @@ export function LocationPhotoCapture({
           ) : null}
           <div className="space-y-1.5 text-xs">
             <p className="text-muted-foreground">
-              Foto siap dikirim · akurasi ±{value.fix.accuracyM} m. Waktu foto dicatat server saat
-              dikirim.
+              Foto siap dikirim · akurasi ±{value.fix.accuracyM} m
             </p>
             <div className="flex gap-2">
               <Button
-                size="xs"
+                size="sm"
                 variant="outline"
+                className="min-h-12 md:min-h-8"
                 disabled={disabled}
                 onClick={() => {
                   setGps(null);
@@ -357,7 +366,13 @@ export function LocationPhotoCapture({
               >
                 Ambil ulang
               </Button>
-              <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onChange(null)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-12 md:min-h-8"
+                disabled={disabled}
+                onClick={() => onChange(null)}
+              >
                 Hapus
               </Button>
             </div>
@@ -367,6 +382,7 @@ export function LocationPhotoCapture({
         <Button
           size="sm"
           variant="outline"
+          className="min-h-12 md:min-h-8"
           disabled={disabled}
           onClick={() => {
             setGps(null);
@@ -411,8 +427,7 @@ export function SendLocationPhotoDialog({
         <DialogHeader>
           <DialogTitle>{retake ? "Ambil ulang bukti lokasi" : "Kirim bukti lokasi"}</DialogTitle>
           <DialogDescription>
-            {title}. Foto diambil dari kamera langsung bersama lokasi GPS; boleh diambil ulang
-            sampai hari terakhir (yang terbaru dipakai).
+            {title}. Bisa diambil ulang sampai hari terakhir cuti.
           </DialogDescription>
         </DialogHeader>
         <LocationPhotoCapture value={photo} onChange={setPhoto} required={false} />
@@ -461,7 +476,7 @@ export function LocationPhotoView({ target }: { target: LocationPhotoTarget }) {
         <span className="text-muted-foreground">(waktu server)</span> · akurasi ±{p.accuracyM} m
       </p>
       {p.isMock ? (
-        <p className="text-destructive">Perangkat melaporkan lokasi palsu (mock).</p>
+        <p className="text-destructive">Perangkat melaporkan lokasi palsu (mock)</p>
       ) : null}
       <a
         href={p.mapUrl}

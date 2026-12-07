@@ -155,7 +155,7 @@ export function DraftStatus({ status, savedAt }: { status: SyncStatus; savedAt: 
       : status === "dirty"
         ? "Belum tersimpan"
         : status === "error"
-          ? "Draf gagal tersimpan. Periksa koneksi, lalu coba lagi."
+          ? "Draf gagal tersimpan, periksa koneksi"
           : `Tersimpan sebagai draf${savedAt ? ` · ${clock(savedAt)}` : ""}`;
   return (
     <p
@@ -185,7 +185,7 @@ export function CloseConfirmPanel({
       <DialogHeader>
         <DialogTitle>Simpan sebagai draf?</DialogTitle>
         <DialogDescription>
-          Isian Anda bisa dilanjutkan nanti dari daftar draf. Foto lokasi tidak ikut disimpan.
+          Lanjutkan nanti dari Draf saya. Foto lokasi tidak ikut disimpan.
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>
@@ -243,7 +243,7 @@ function DraftCard({
           Draf: {type && !typeGone ? type.name : "Belum pilih jenis"} · {range}
         </p>
         <p className="text-muted-foreground text-sm md:text-xs">
-          disimpan {savedAgo(draft.updatedAt)}
+          Disimpan {savedAgo(draft.updatedAt)}
         </p>
         {stale ? (
           <p className="text-destructive text-sm md:text-xs">Tanggal sudah lewat, pilih ulang.</p>
@@ -307,7 +307,7 @@ export function LeaveDraftSection({
   if (drafts.length === 0) return null;
   return (
     <section aria-label="Draf saya" className="space-y-2">
-      <h2 className="text-sm font-semibold">
+      <h2 className="text-sm font-medium">
         Draf saya
         <span className="text-muted-foreground ml-2 font-normal">
           {drafts.length}/{LEAVE_DRAFT_MAX} draf

@@ -103,13 +103,33 @@ function TypeRow({
   selected,
   onSelect,
   photoOn,
+  plain,
 }: {
   type: LeaveType;
   selected: boolean;
   onSelect: () => void;
   photoOn: boolean;
+  /** Hanya nama jenis, tanpa keterangan & chip syarat. */
+  plain?: boolean | undefined;
 }) {
   const id = useId();
+  if (plain) {
+    return (
+      // biome-ignore lint/a11y/useSemanticElements: kartu pilihan, bukan input radio asli
+      <button
+        type="button"
+        role="radio"
+        aria-checked={selected}
+        onClick={onSelect}
+        className={cn(
+          "hover:bg-muted/50 focus-visible:ring-ring min-h-12 w-full rounded-lg border px-3 py-2 text-left text-base font-medium outline-none focus-visible:ring-2 md:min-h-10 md:text-sm",
+          selected && "border-primary bg-primary/5",
+        )}
+      >
+        {type.name}
+      </button>
+    );
+  }
   return (
     // biome-ignore lint/a11y/useSemanticElements: kartu pilihan berisi chip, bukan input radio asli
     <button
@@ -199,13 +219,13 @@ export function TypePrerequisites({
   const items = [
     type.documentLabel ? `${type.documentLabel}.` : null,
     type.requiresLocationPhoto && photoOn
-      ? "Foto lokasi dengan kamera, diambil saat cuti berlangsung, sekali, paling lambat tanggal selesai. Kami ingatkan di hari pertama & terakhir."
+      ? "Foto lokasi dengan kamera saat cuti berlangsung, paling lambat hari terakhir."
       : null,
   ].filter((x): x is string => x !== null);
   return (
-    <section aria-label="Sebelum mulai" className="bg-muted/50 space-y-3 rounded-lg p-3">
+    <section aria-label="Sebelum mulai" className="bg-muted/50 space-y-3 rounded-lg p-4">
       <div>
-        <h3 className="font-semibold">{type.name}</h3>
+        <h3 className="font-medium">{type.name}</h3>
         {type.description ? (
           <p className="text-muted-foreground text-sm">{type.description}</p>
         ) : null}
@@ -213,7 +233,7 @@ export function TypePrerequisites({
       <div className="text-sm">
         {items.length ? (
           <>
-            <p className="font-medium">Yang perlu disiapkan:</p>
+            <p className="text-muted-foreground">Yang perlu disiapkan</p>
             <ol className="list-decimal space-y-1 pl-5">
               {items.map((i) => (
                 <li key={i}>{i}</li>
@@ -221,7 +241,7 @@ export function TypePrerequisites({
             </ol>
           </>
         ) : (
-          <p>Tidak ada berkas atau foto wajib yang perlu disiapkan.</p>
+          <p className="text-muted-foreground">Tidak ada yang perlu disiapkan</p>
         )}
       </div>
       <div className="flex flex-wrap gap-2">
@@ -278,7 +298,7 @@ function GroupCard({
     >
       <Icon className="text-primary size-6 shrink-0" aria-hidden />
       <span className="min-w-0">
-        <span className="block text-base font-semibold">{GROUP_TITLE[group.category]}</span>
+        <span className="block text-base font-medium">{GROUP_TITLE[group.category]}</span>
         <span id={id} className="text-muted-foreground block text-sm">
           {groupSub(group, annualLeft)}
         </span>
@@ -377,7 +397,7 @@ export function LeaveTypePicker({
     return (
       <div className="grid gap-4 md:grid-cols-[14rem_1fr]">
         <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Pilih kelompok</h3>
+          <h3 className="text-sm font-medium">Pilih kelompok</h3>
           {cards}
           {recentRow}
         </div>
@@ -401,9 +421,7 @@ export function LeaveTypePicker({
               ) : null}
             </>
           ) : (
-            <p className="text-muted-foreground text-sm">
-              Pilih kelompok di kiri untuk melihat jenisnya.
-            </p>
+            <p className="text-muted-foreground text-sm">Pilih kelompok di kiri</p>
           )}
         </div>
       </div>
@@ -426,7 +444,7 @@ export function LeaveTypePicker({
             <ArrowLeft />
           </Button>
         ) : null}
-        <h3 ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
+        <h3 ref={heading} tabIndex={-1} className="text-base font-medium outline-none">
           {title}
         </h3>
       </div>
@@ -458,19 +476,24 @@ export function LeaveTypePicker({
   );
 }
 
-/** Mode ringkas: satu daftar radio per kategori; `allowNone` menambah "Belum tahu / isi nanti". */
+/**
+ * Mode ringkas: satu daftar radio per kategori; `allowNone` menambah "Belum tahu / isi nanti";
+ * `plain` = hanya nama jenis (lapor cepat: jenis cuma draf, syarat dibaca saat melengkapi).
+ */
 export function CompactTypePicker({
   types,
   value,
   onChange,
   allowNone,
   loading,
+  plain,
 }: {
   types: LeaveType[];
   value: string;
   onChange: (id: string) => void;
   allowNone?: boolean;
   loading?: boolean;
+  plain?: boolean;
 }) {
   const photoOn = usePhotoOn();
   const groups = groupLeaveTypes(types);
@@ -492,7 +515,7 @@ export function CompactTypePicker({
           className="h-12 text-base md:h-9 md:text-sm"
         />
       ) : null}
-      <div role="radiogroup" aria-label="Jenis" className="space-y-3">
+      <div role="radiogroup" aria-label="Jenis" className={plain ? "space-y-2" : "space-y-3"}>
         {allowNone ? (
           // biome-ignore lint/a11y/useSemanticElements: kartu pilihan, bukan input radio asli
           <button
@@ -522,6 +545,7 @@ export function CompactTypePicker({
                   selected={t.id === value}
                   onSelect={() => onChange(t.id)}
                   photoOn={photoOn}
+                  plain={plain}
                 />
               ))}
             </div>

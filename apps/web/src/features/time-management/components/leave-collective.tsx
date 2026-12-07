@@ -114,7 +114,8 @@ export function CollectiveBanner({
     >
       <CalendarOff className="size-6 shrink-0 text-amber-600" aria-hidden />
       <p className="min-w-0 flex-1 text-base">
-        Cuti bersama <b>{first.names.join(", ")}</b>, {rangeText(first.start, first.end)}.
+        Cuti bersama <span className="font-medium">{first.names.join(", ")}</span>,{" "}
+        {rangeText(first.start, first.end)}.
         {blocks.length > 1 ? ` Ada ${blocks.length - 1} cuti bersama lain.` : ""} Tidak masuk?
       </p>
       <Button variant="brand" className="min-h-12 w-full sm:w-auto md:min-h-8" onClick={onStart}>
@@ -158,17 +159,15 @@ export function CollectiveDialog({
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Ajukan cuti bersama</DialogTitle>
-          <DialogDescription>
-            Jenis: Cuti bersama. Cukup pilih tanggal, lalu kirim.
-          </DialogDescription>
+          <DialogDescription>Tanpa alasan, lampiran, atau foto</DialogDescription>
         </DialogHeader>
         {blocks.length === 0 ? (
           <p className="text-sm">
-            Tidak ada cuti bersama dalam {COLLECTIVE_WINDOW_DAYS} hari ke depan.
+            Tidak ada cuti bersama dalam {COLLECTIVE_WINDOW_DAYS} hari ke depan
           </p>
         ) : blocks.length === 1 && block ? (
           <p className="bg-muted/50 rounded-lg p-3 text-base">
-            <b>{block.names.join(", ")}</b>
+            <span className="font-medium">{block.names.join(", ")}</span>
             <span className="block">{rangeText(block.start, block.end)}</span>
           </p>
         ) : (
@@ -185,7 +184,7 @@ export function CollectiveDialog({
                   onChange={() => setIndex(i)}
                 />
                 <span>
-                  <b>{b.names.join(", ")}</b>
+                  <span className="font-medium">{b.names.join(", ")}</span>
                   <span className="block text-sm">{rangeText(b.start, b.end)}</span>
                 </span>
               </label>
@@ -193,12 +192,10 @@ export function CollectiveDialog({
           </div>
         )}
         <Alert>
-          <AlertDescription>
-            Memotong saldo cuti tahunan (boleh minus). Tanpa lampiran & foto. Disetujui Atasan & HR.
-          </AlertDescription>
+          <AlertDescription>Memotong saldo cuti tahunan, boleh sampai minus.</AlertDescription>
         </Alert>
         {!type ? (
-          <p className="text-destructive text-sm">Jenis Cuti bersama belum tersedia.</p>
+          <p className="text-destructive text-sm">Jenis Cuti bersama belum tersedia</p>
         ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
