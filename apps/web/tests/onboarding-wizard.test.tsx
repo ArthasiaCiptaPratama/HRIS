@@ -182,8 +182,9 @@ describe("Wizard onboarding (D-045 b)", () => {
     renderAt("/onboarding");
     const ktp = await screen.findAllByLabelText("NIK KTP (16 digit)");
     expect(ktp.at(-1)).toBeDisabled();
-    const kk = screen.getAllByLabelText("Nomor KK (16 digit)");
-    expect(kk.at(-1)).not.toBeDisabled();
+    // W1a: kolom yang masih kosong (mis. suku) tetap bisa diisi.
+    const ethnicity = screen.getAllByLabelText("Suku");
+    expect(ethnicity.at(-1)).not.toBeDisabled();
     expect(
       within(document.body).getAllByRole("link", { name: "Kembali ke aplikasi" }).length,
     ).toBeGreaterThan(0);

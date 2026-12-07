@@ -119,7 +119,7 @@ Ringkasan & status. Pertanyaan lengkap + rekomendasi: [decisions.md](decisions.m
 
 ## Backlog
 
-- **(2026-12-07, EMP-D11 T10 — konsistenkan di W1)** Pesan bentrok karyawan nonaktif belum dipasang di `data-change.service.ts` (~baris 772, pengajuan ubah data), `onboarding.service.ts` (~333–335, batch calon), dan wizard `saveSection` (NIK diketik karyawan) — masih pesan lama.
+- **(2026-12-07, EMP-D11 T10 — sisa)** Wizard `saveSection` & persetujuan pengajuan ubah data sudah memakai `rethrowUnique` (W1a, ONB-D4). Tersisa batch calon `onboarding.service.ts` (~333–335): banyak baris dalam satu transaksi, nilai yang bentrok tidak diketahui → tetap pesan umum.
 - **(2026-12-07, EMP-D10)** **Rekrut ulang tahap B1/B2**: tabel periode kerja per orang + aktifkan ulang/pindah PT lewat UI (desain [rekrut-ulang-design.md](features/karyawan/rekrut-ulang-design.md), disetujui; dibahas dengan Mat sebelum dikerjakan). Juga: undang karyawan lewat email (opsi a) belum dikode; angka kartu Beranda vs daftar ikut PT bilah atas; toolbar daftar sempit saat filter aktif (~977 px); filter `noRosterToday` memuat semua id cakupan (ganti NOT EXISTS bila skala ribuan); "Tanpa atasan" ikut menghitung pimpinan puncak.
 - **(2026-12-02, PAY-D37)** **Nama tampilan akun** tanpa karyawan tertaut (mis. "Admin Arthasia (Super Admin)") untuk penerbit slip & tempat lain; sekarang hanya label peran + email di tooltip. Perlu kolom nama di `iam.accounts` + migrasi; belum dijadwalkan.
 - **(2026-11-30, PAY-D26)** **Riwayat penempatan PT** karyawan (tanggal mulai/akhir per PT), agar tabel massal slip memakai PT saat cut-off (PAY-D12), bukan PT saat ini; perlu tabel + migrasi baru, belum dijadwalkan.

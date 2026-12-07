@@ -103,7 +103,17 @@ export interface PersonalData {
   birthPlace?: string | null;
   birthDate?: Date | null;
   ktpAddress?: string | null;
+  ktpVillage?: string | null;
+  ktpDistrict?: string | null;
+  ktpCity?: string | null;
+  ktpProvince?: string | null;
   domicileAddress?: string | null;
+  domicileVillage?: string | null;
+  domicileDistrict?: string | null;
+  domicileCity?: string | null;
+  domicileProvince?: string | null;
+  ethnicity?: string | null;
+  bloodType?: string | null;
   maritalStatus?: MaritalStatus | null;
   religion?: Religion | null;
   bpjsEmploymentNumber?: string | null;

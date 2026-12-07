@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EDUCATION_LEVELS, genderSchema } from "./employee.ts";
+import { isBloodTypeValue } from "./personal-fields.ts";
 
 // D-045 bagian b: isian wizard onboarding (design §7). Skema per bagian dipakai API (simpan draf —
 // semua field boleh kosong) dan web (form). Kelengkapan untuk KIRIM dicek onboardingCompleteness().
@@ -141,8 +142,34 @@ export const personalSectionSchema = z
     religion: religionSchema.nullable().optional(),
     maritalStatus: maritalStatusSchema.nullable().optional(),
     ktpAddress: text(500),
+    ktpVillage: text(100),
+    ktpDistrict: text(100),
+    ktpCity: text(100),
+    ktpProvince: text(100),
     domicileAddress: text(500),
+    domicileVillage: text(100),
+    domicileDistrict: text(100),
+    domicileCity: text(100),
+    domicileProvince: text(100),
     originCity: text(100),
+    ethnicity: text(50),
+    bloodType: z
+      .string()
+      .trim()
+      // Minus Unicode/en dash/em dash (keyboard HP) dianggap "-".
+      .transform((v) =>
+        v
+          .toUpperCase()
+          .replace(/\s+/g, "")
+          .replace(/[\u2212\u2013\u2014]/g, "-"),
+      )
+      .refine(
+        (v) => v === "" || isBloodTypeValue(v),
+        'Golongan darah: A, B, AB, atau O (boleh + / -), atau pilih "Belum tahu".',
+      )
+      .transform((v) => (v === "" ? null : v))
+      .nullable()
+      .optional(),
     phoneNumber: phone,
     npwpNumber: z
       .string()
@@ -261,8 +288,18 @@ export interface OnboardingSnapshot {
     religion?: string | null;
     maritalStatus?: MaritalStatusValue | null;
     ktpAddress?: string | null;
+    ktpVillage?: string | null;
+    ktpDistrict?: string | null;
+    ktpCity?: string | null;
+    ktpProvince?: string | null;
     domicileAddress?: string | null;
+    domicileVillage?: string | null;
+    domicileDistrict?: string | null;
+    domicileCity?: string | null;
+    domicileProvince?: string | null;
     originCity?: string | null;
+    ethnicity?: string | null;
+    bloodType?: string | null;
     phoneNumber?: string | null;
     npwpNumber?: string | null;
     npwpAbsent?: boolean;
@@ -285,25 +322,56 @@ export interface MissingItem {
   message: string;
 }
 
-const PERSONAL_REQUIRED: [keyof OnboardingSnapshot["personal"], string][] = [
+const PERSONAL_SUBMIT_REQUIRED: [keyof OnboardingSnapshot["personal"], string][] = [
   ["fullName", "Nama lengkap"],
   ["gender", "Jenis kelamin"],
   ["birthPlace", "Tempat lahir"],
   ["birthDate", "Tanggal lahir"],
   ["ktpNumber", "NIK KTP"],
-  ["kkNumber", "Nomor KK"],
+  ["religion", "Agama"],
+  ["maritalStatus", "Status pernikahan"],
+  ["ktpAddress", "Alamat KTP"],
+  ["ktpVillage", "Kelurahan/desa (alamat KTP)"],
+  ["ktpDistrict", "Kecamatan (alamat KTP)"],
+  ["ktpCity", "Kabupaten/kota (alamat KTP)"],
+  ["ktpProvince", "Provinsi (alamat KTP)"],
+  ["domicileAddress", "Alamat domisili"],
+  ["domicileVillage", "Kelurahan/desa (alamat domisili)"],
+  ["domicileDistrict", "Kecamatan (alamat domisili)"],
+  ["domicileCity", "Kabupaten/kota (alamat domisili)"],
+  ["domicileProvince", "Provinsi (alamat domisili)"],
+  ["phoneNumber", "No. HP"],
+  ["ethnicity", "Suku"],
+  ["bloodType", "Golongan darah"],
+];
+
+// Syarat setuju HR (ONB-D4): kolom yang tetap ditanyakan wizard dan sudah wajib sebelum W1a. Sengaja LEBIH
+// LONGGAR dari aturan lama: No. KK, kota asal, dan status BPJS TK/Kes tidak lagi wajib karena Form ACP tidak
+// menanyakannya (G2; perlu dikonfirmasi HR). Kolom baru W1a (suku, gol. darah, wilayah) hanya syarat kirim,
+// supaya kiriman lama tidak gagal disetujui.
+const PERSONAL_APPROVE_REQUIRED: [keyof OnboardingSnapshot["personal"], string][] = [
+  ["fullName", "Nama lengkap"],
+  ["gender", "Jenis kelamin"],
+  ["birthPlace", "Tempat lahir"],
+  ["birthDate", "Tanggal lahir"],
+  ["ktpNumber", "NIK KTP"],
   ["religion", "Agama"],
   ["maritalStatus", "Status pernikahan"],
   ["ktpAddress", "Alamat KTP"],
   ["domicileAddress", "Alamat domisili"],
-  ["originCity", "Kota asal"],
   ["phoneNumber", "No. HP"],
 ];
 
-export function onboardingCompleteness(s: OnboardingSnapshot): MissingItem[] {
+export function onboardingCompleteness(
+  s: OnboardingSnapshot,
+  options: { stage?: "submit" | "approve" } = {},
+): MissingItem[] {
   const missing: MissingItem[] = [];
   const empty = (v: unknown) => v === null || v === undefined || v === "";
-  for (const [field, label] of PERSONAL_REQUIRED) {
+  const stage = options.stage ?? "submit";
+  const requiredPersonal =
+    stage === "approve" ? PERSONAL_APPROVE_REQUIRED : PERSONAL_SUBMIT_REQUIRED;
+  for (const [field, label] of requiredPersonal) {
     if (empty(s.personal[field]))
       missing.push({ section: "personal", field, message: `${label} wajib diisi.` });
   }
@@ -311,8 +379,8 @@ export function onboardingCompleteness(s: OnboardingSnapshot): MissingItem[] {
     missing.push({ section: "personal", field: "photo", message: "Foto profil wajib diunggah." });
   const optionalNumbers = [
     ["npwpNumber", "npwpAbsent", "NPWP"],
-    ["bpjsEmploymentNumber", "bpjsEmploymentAbsent", "BPJS Ketenagakerjaan"],
-    ["bpjsHealthNumber", "bpjsHealthAbsent", "BPJS Kesehatan"],
+    // G2 (W1a): nomor/status BPJS TK/Kes tidak ditanyakan wizard lagi (ikut Form ACP) → tidak wajib di kirim
+    // maupun setuju.
   ] as const;
   for (const [number, absent, label] of optionalNumbers) {
     if (empty(s.personal[number]) && !s.personal[absent]) {
@@ -375,8 +443,13 @@ export function onboardingCompleteness(s: OnboardingSnapshot): MissingItem[] {
   const docs = new Set(s.documents);
   const required = [...REQUIRED_DOCUMENTS];
   if (!empty(s.personal.npwpNumber)) required.push("NPWP");
-  if (!empty(s.personal.bpjsEmploymentNumber)) required.push("BPJS_EMPLOYMENT");
-  if (!empty(s.personal.bpjsHealthNumber)) required.push("BPJS_HEALTH");
+  // Kartu BPJS: tidak menghalangi KIRIM (nomor tidak lagi ditanyakan wizard, jadi karyawan tidak bisa melihat
+  // atau mengosongkan nomor dari import/draf lama), tetapi tetap wajib saat SETUJU bila nomornya ada (aturan lama
+  // dipertahankan; HR bisa minta revisi dokumen atau mengunggahnya sendiri).
+  if (stage === "approve") {
+    if (!empty(s.personal.bpjsEmploymentNumber)) required.push("BPJS_EMPLOYMENT");
+    if (!empty(s.personal.bpjsHealthNumber)) required.push("BPJS_HEALTH");
+  }
   for (const type of required) {
     if (!docs.has(type)) {
       missing.push({

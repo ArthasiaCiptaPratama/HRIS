@@ -131,6 +131,21 @@ export function activeRevision(
   };
 }
 
+/**
+ * Daftar kekurangan untuk KIRIM. W1a (G2): saat revisi, bagian yang tidak dibuka reviewer dinilai dengan aturan
+ * setuju (tidak pernah lebih ketat dari aturan saat data dikirim), supaya kiriman lama tidak terkunci oleh kolom
+ * wajib baru di bagian yang tidak bisa diubah.
+ */
+function wizardMissing(row: repo.SelfRow): MissingItem[] {
+  const snapshot = snapshotOf(row);
+  const submit = onboardingCompleteness(snapshot, { stage: "submit" });
+  const revision = activeRevision(row);
+  if (!revision) return submit;
+  const open = (section: string) => Boolean(revision.notes[section as ReviewSection]);
+  const approve = onboardingCompleteness(snapshot, { stage: "approve" });
+  return [...submit.filter((i) => open(i.section)), ...approve.filter((i) => !open(i.section))];
+}
+
 /** `tx` diberikan → baris karyawan dikunci (FOR UPDATE) lalu dibaca di dalam transaksi itu. */
 async function loadMine(ctx: WizardContext, tx?: EmployeeTx) {
   if (!ctx.actor.employeeId || isHiddenEmployee(ctx.actor, ctx.actor.employeeId))
@@ -238,8 +253,18 @@ export function personalOf(row: repo.SelfRow) {
     religion: p?.religion ?? null,
     maritalStatus: p?.maritalStatus ?? null,
     ktpAddress: p?.ktpAddress ?? null,
+    ktpVillage: p?.ktpVillage ?? null,
+    ktpDistrict: p?.ktpDistrict ?? null,
+    ktpCity: p?.ktpCity ?? null,
+    ktpProvince: p?.ktpProvince ?? null,
     domicileAddress: p?.domicileAddress ?? null,
+    domicileVillage: p?.domicileVillage ?? null,
+    domicileDistrict: p?.domicileDistrict ?? null,
+    domicileCity: p?.domicileCity ?? null,
+    domicileProvince: p?.domicileProvince ?? null,
     originCity: p?.originCity ?? null,
+    ethnicity: p?.ethnicity ?? null,
+    bloodType: p?.bloodType ?? null,
     phoneNumber: row.phoneNumber,
     npwpNumber: p?.npwpNumber ?? null,
     npwpAbsent: p?.npwpAbsent ?? false,
@@ -300,8 +325,18 @@ function redactedOnboarding(
     religion: null,
     maritalStatus: null,
     ktpAddress: null,
+    ktpVillage: null,
+    ktpDistrict: null,
+    ktpCity: null,
+    ktpProvince: null,
     domicileAddress: null,
+    domicileVillage: null,
+    domicileDistrict: null,
+    domicileCity: null,
+    domicileProvince: null,
     originCity: null,
+    ethnicity: null,
+    bloodType: null,
     phoneNumber: null,
     npwpNumber: null,
     npwpAbsent: false,
@@ -403,6 +438,8 @@ export async function describeOnboarding(
   row: repo.SelfRow,
   storage: StorageAdmin,
   viewerAccountId: string | null,
+  /** Reviewer HR: kekurangan dinilai dengan aturan setuju (ONB-D4), sama dengan yang ditegakkan saat Setujui. */
+  options: { stage?: "approve" } = {},
 ) {
   const { mode, editable: rawEditable } = modeOf(row);
   const editable = viewerAccountId !== null && rawEditable;
@@ -419,7 +456,11 @@ export async function describeOnboarding(
       ? storage.createSignedUrls(EMPLOYEE_PHOTO_BUCKET, [row.photoPath], URL_TTL_SECONDS)
       : Promise.resolve(new Map<string, string>()),
   ]);
-  const missing: MissingItem[] = mode ? onboardingCompleteness(snapshotOf(row)) : [];
+  const missing: MissingItem[] = !mode
+    ? []
+    : options.stage === "approve"
+      ? onboardingCompleteness(snapshotOf(row), { stage: "approve" })
+      : wizardMissing(row);
   return {
     employeeId: row.id,
     status: row.onboardingStatus,
@@ -483,6 +524,9 @@ export async function describeOnboarding(
 }
 export type MyOnboarding = Awaited<ReturnType<typeof describeOnboarding>>;
 
+const isUniqueViolation = (error: unknown) =>
+  typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
+
 // ── Simpan draf per bagian ──────────────────────────────────────────────────────────────────
 
 export async function saveSection(ctx: WizardContext, section: OnboardingSection, body: unknown) {
@@ -514,12 +558,20 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
           ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
         });
         const { fullName: _f, gender: _g, phoneNumber: _p, birthDate, ...rest } = input;
-        await repo.upsertPersonal(tx, row.id, {
-          ...rest,
-          ...(birthDate !== undefined
-            ? { birthDate: birthDate ? new Date(`${birthDate}T00:00:00.000Z`) : null }
-            : {}),
-        });
+        try {
+          await repo.upsertPersonal(tx, row.id, {
+            ...rest,
+            ...(birthDate !== undefined
+              ? { birthDate: birthDate ? new Date(`${birthDate}T00:00:00.000Z`) : null }
+              : {}),
+          });
+        } catch (error) {
+          // Jalur swalayan: selalu pesan umum. Status/PT pemilik bentrok adalah data pihak ketiga, hanya untuk
+          // HR/SA (rethrowUnique di jalur HR & persetujuan ubah data). Satu-satunya kolom unik di sini = NIK KTP.
+          if (isUniqueViolation(error))
+            throw new ConflictError("NIK KTP sudah dipakai karyawan lain.");
+          throw error;
+        }
         break;
       }
       case "emergency": {
@@ -790,7 +842,11 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
       });
     // Audit tanpa nilai (data pribadi): cukup bagian yang diubah.
     await writeAudit(
-      { ...auditBase(ctx, row.id), action: "employee.onboarding.self_update", after: { section } },
+      {
+        ...auditBase(ctx, row.id),
+        action: "employee.onboarding.self_update",
+        after: { section },
+      },
       tx,
     );
   });
@@ -948,7 +1004,7 @@ export async function deleteDocument(ctx: WizardContext, documentId: string, now
 export async function submitMyOnboarding(ctx: WizardContext, now = new Date()) {
   const state = await loadMine(ctx);
   assertEditable(state);
-  const missing = onboardingCompleteness(snapshotOf(state.row));
+  const missing = wizardMissing(state.row);
   if (missing.length > 0) {
     throw new BusinessRuleError("Data belum lengkap.", missing);
   }

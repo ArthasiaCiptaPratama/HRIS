@@ -130,6 +130,18 @@ export const myOnboardingSchema = z.object({
     bpjsEmploymentAbsent: z.boolean(),
     bpjsHealthNumber: ns,
     bpjsHealthAbsent: z.boolean(),
+    // W1a: suku & golongan darah (sensitif) + rincian wilayah alamat KTP/domisili (nama, bukan kode).
+    // Default null agar respons API lama tetap terbaca.
+    ethnicity: ns.default(null),
+    bloodType: ns.default(null),
+    ktpVillage: ns.default(null),
+    ktpDistrict: ns.default(null),
+    ktpCity: ns.default(null),
+    ktpProvince: ns.default(null),
+    domicileVillage: ns.default(null),
+    domicileDistrict: ns.default(null),
+    domicileCity: ns.default(null),
+    domicileProvince: ns.default(null),
   }),
   emergency: z.object({ name: ns, relationship: ns, phone: ns }),
   // W0: `id` baris dikirim ulang saat simpan (upsert per id; opsional agar API lama tetap terbaca).

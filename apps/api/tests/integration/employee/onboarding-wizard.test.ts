@@ -41,7 +41,14 @@ type Login = Awaited<ReturnType<typeof auth.loginAs>>;
 let candidate: Login;
 let existing: Login;
 let sa: Login;
-const ids = { department: "", position: "", status: "", candidate: "", existing: "" };
+const ids = {
+  department: "",
+  position: "",
+  status: "",
+  candidate: "",
+  existing: "",
+  inactive: "",
+};
 
 const PERSONAL = {
   fullName: `Calon Wizard ${RUN}`,
@@ -53,12 +60,19 @@ const PERSONAL = {
   religion: "ISLAM",
   maritalStatus: "SINGLE",
   ktpAddress: "Jl. Contoh 1",
+  ktpVillage: "Menteng",
+  ktpDistrict: "Menteng",
+  ktpCity: "Jakarta Pusat",
+  ktpProvince: "DKI Jakarta",
   domicileAddress: "Jl. Contoh 2",
-  originCity: "Kuala Kapuas",
+  domicileVillage: "Cikini",
+  domicileDistrict: "Menteng",
+  domicileCity: "Jakarta Pusat",
+  domicileProvince: "DKI Jakarta",
+  ethnicity: "Dayak",
+  bloodType: "ab +",
   phoneNumber: "081234567890",
   npwpAbsent: true,
-  bpjsEmploymentAbsent: true,
-  bpjsHealthAbsent: true,
 };
 
 async function uploadDoc(who: Login, type: string, contentType = "application/pdf", size = 1000) {
@@ -101,8 +115,19 @@ beforeAll(async () => {
         completionRequired: true,
         // EMP-D11: sudah lolos verifikasi identitas (kunci sebelum lolos diuji identity-check.test.ts).
         identityVerifiedAt: new Date(),
-        personal: { create: { ktpNumber: "6271010101000099" } },
+        personal: { create: { ktpNumber: "6271010101000099", ethnicity: "Dayak" } },
         familyMembers: { create: [{ name: "Ibu Lama", relationship: "MOTHER" }] },
+      },
+    })
+  ).id;
+  ids.inactive = (
+    await prisma.employee.create({
+      data: {
+        ...base,
+        employeeNumber: `WZ-${RUN}-3`,
+        fullName: `Nonaktif Wizard ${RUN}`,
+        isActive: false,
+        personal: { create: { ktpNumber: "6271010101000088" } },
       },
     })
   ).id;
@@ -113,7 +138,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await auth.cleanup();
-  await prisma.employee.deleteMany({ where: { id: { in: [ids.candidate, ids.existing] } } });
+  await prisma.employee.deleteMany({
+    where: { id: { in: [ids.candidate, ids.existing, ids.inactive] } },
+  });
   await prisma.position.deleteMany({ where: { departmentId: ids.department } });
   await prisma.department.delete({ where: { id: ids.department } });
   await prisma.employmentStatus.delete({ where: { id: ids.status } });
@@ -282,7 +309,28 @@ describe("calon: draf, dokumen, kirim", () => {
     const after = await data(
       await call("PUT", "/onboarding/me/personal", candidate.headers, PERSONAL),
     );
-    expect(after.personal).toMatchObject({ ktpNumber: "6271010101000001", npwpAbsent: true });
+    expect(after.personal).toMatchObject({
+      ktpNumber: "6271010101000001",
+      npwpAbsent: true,
+      ethnicity: "Dayak",
+      bloodType: "AB+",
+      ktpProvince: "DKI Jakarta",
+      domicileVillage: "Cikini",
+    });
+    const invalidBlood = await call("PUT", "/onboarding/me/personal", candidate.headers, {
+      bloodType: "X",
+    });
+    expect(invalidBlood.status).toBe(400);
+    // "Belum tahu" disimpan sebagai penanda "?" (review W1a).
+    const unknownRes = await call("PUT", "/onboarding/me/personal", candidate.headers, {
+      bloodType: "?",
+    });
+    const unknownText = await unknownRes.text();
+    expect(unknownText).toContain('"bloodType":"?"');
+    const unknownBlood = JSON.parse(unknownText).data;
+    expect(unknownBlood.personal.bloodType).toBe("?");
+    await call("PUT", "/onboarding/me/personal", candidate.headers, { bloodType: "AB+" });
+    expect(JSON.stringify((await invalidBlood.json()) as ErrorBody)).toContain("bloodType");
     expect(after.missing.length).toBeLessThan(before.missing.length);
     const audit = await prisma.auditLog.findFirstOrThrow({
       where: { entityId: ids.candidate, action: "employee.onboarding.self_update" },
@@ -290,11 +338,60 @@ describe("calon: draf, dokumen, kirim", () => {
     expect(JSON.stringify(audit.after)).not.toContain("6271010101000001");
   });
 
+  test("NIK bentrok (wizard swalayan) selalu pesan umum: tanpa pemilik, status, atau PT", async () => {
+    const conflicts = [
+      {
+        ktpNumber: "6271010101000099",
+        message: "NIK KTP sudah dipakai karyawan lain.",
+        privateValue: `Lama Wizard ${RUN}`,
+        privateId: ids.existing,
+      },
+      {
+        ktpNumber: "6271010101000088",
+        message: "NIK KTP sudah dipakai karyawan lain.",
+        privateValue: `Nonaktif Wizard ${RUN}`,
+        privateId: ids.inactive,
+      },
+    ];
+    for (const conflict of conflicts) {
+      const res = await call("PUT", "/onboarding/me/personal", candidate.headers, {
+        ktpNumber: conflict.ktpNumber,
+      });
+      const body = await res.text();
+      expect(res.status).toBe(409);
+      expect(body).toContain(conflict.message);
+      expect(body).not.toContain(conflict.privateValue);
+      expect(body).not.toContain(conflict.privateId);
+      expect(body).not.toContain("nonaktif");
+      expect(body).not.toContain("PT ");
+    }
+  });
+
   test("kirim saat belum lengkap → 422 berisi daftar kekurangan", async () => {
+    await prisma.employeePersonal.update({
+      where: { employeeId: ids.candidate },
+      data: {
+        ethnicity: null,
+        bloodType: null,
+        ktpVillage: null,
+        ktpDistrict: null,
+        ktpCity: null,
+        ktpProvince: null,
+        domicileVillage: null,
+        domicileDistrict: null,
+        domicileCity: null,
+        domicileProvince: null,
+      },
+    });
     const res = await call("POST", "/onboarding/me/submit", candidate.headers);
     expect(res.status).toBe(422);
     const body = (await res.json()) as ErrorBody;
     expect(JSON.stringify(body.error.details)).toContain("BANK_BOOK");
+    expect(JSON.stringify(body.error.details)).toContain("ethnicity");
+    expect(JSON.stringify(body.error.details)).toContain("bloodType");
+    expect(JSON.stringify(body.error.details)).toContain("ktpProvince");
+    expect(JSON.stringify(body.error.details)).toContain("domicileVillage");
+    await call("PUT", "/onboarding/me/personal", candidate.headers, PERSONAL);
   });
 
   test("dokumen: path lain ditolak; tipe salah dihapus; KTP baru menggantikan KTP lama", async () => {
@@ -380,14 +477,22 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
         }),
       ),
     ).toBe("BUSINESS_RULE_VIOLATION");
+    const ethnicity = await call("PUT", "/onboarding/me/personal", existing.headers, {
+      ethnicity: "Jawa",
+    });
+    expect(ethnicity.status).toBe(422);
+    expect(JSON.stringify((await ethnicity.json()) as ErrorBody)).toContain("ethnicity");
     const ok = await data(
       await call("PUT", "/onboarding/me/personal", existing.headers, {
         kkNumber: "6271010101000012",
+        ktpVillage: "Menteng",
       }),
     );
     expect(ok.personal).toMatchObject({
       ktpNumber: "6271010101000099",
       kkNumber: "6271010101000012",
+      ktpVillage: "Menteng",
+      ethnicity: "Dayak",
     });
     expect(ok.mode).toBe("completion");
     expect(
@@ -410,6 +515,16 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
         maritalStatus: "SINGLE",
         ktpAddress: "Jl. A",
         domicileAddress: "Jl. B",
+        ktpVillage: "Menteng",
+        ktpDistrict: "Menteng",
+        ktpCity: "Sampit",
+        ktpProvince: "Kalimantan Tengah",
+        domicileVillage: "Baamang",
+        domicileDistrict: "Baamang",
+        domicileCity: "Sampit",
+        domicileProvince: "Kalimantan Tengah",
+        ethnicity: "Dayak",
+        bloodType: "O-",
         originCity: "Sampit",
         npwpAbsent: true,
         bpjsEmploymentAbsent: true,

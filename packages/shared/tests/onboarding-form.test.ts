@@ -17,8 +17,18 @@ const complete: OnboardingSnapshot = {
     religion: "ISLAM",
     maritalStatus: "SINGLE",
     ktpAddress: "Jl. Contoh 1",
+    ktpVillage: "Menteng",
+    ktpDistrict: "Menteng",
+    ktpCity: "Jakarta Pusat",
+    ktpProvince: "DKI Jakarta",
     domicileAddress: "Jl. Contoh 1",
+    domicileVillage: "Menteng",
+    domicileDistrict: "Menteng",
+    domicileCity: "Jakarta Pusat",
+    domicileProvince: "DKI Jakarta",
     originCity: "Palangka Raya",
+    ethnicity: "Dayak",
+    bloodType: "O+",
     phoneNumber: "081234567890",
     npwpNumber: null,
     npwpAbsent: true,
@@ -72,15 +82,61 @@ describe("onboardingCompleteness", () => {
         "documents.DIPLOMA",
         "documents.BANK_BOOK",
         "documents.NPWP",
-        "documents.BPJS_EMPLOYMENT",
+      ]),
+    );
+    // Kartu BPJS tidak wajib lagi walau nomornya ada (nomor tak ditanyakan di wizard, G2).
+    expect(missingCodes(s)).not.toContain("documents.BPJS_EMPLOYMENT");
+  });
+
+  test("field baru pribadi kosong & foto belum ada dilaporkan per field", () => {
+    const s = {
+      ...complete,
+      hasPhoto: false,
+      personal: { ...complete.personal, ethnicity: null, bloodType: null, ktpProvince: null },
+    };
+    expect(missingCodes(s)).toEqual(
+      expect.arrayContaining([
+        "personal.ethnicity",
+        "personal.bloodType",
+        "personal.ktpProvince",
+        "personal.photo",
       ]),
     );
   });
 
-  test("field pribadi kosong & foto belum ada dilaporkan per field", () => {
-    const s = { ...complete, hasPhoto: false, personal: { ...complete.personal, kkNumber: null } };
-    expect(missingCodes(s)).toEqual(
-      expect.arrayContaining(["personal.kkNumber", "personal.photo"]),
+  test("submit menerima tanpa KK/kota asal/BPJS; approve menerima kelengkapan aturan lama", () => {
+    const noLegacyOptional = {
+      ...complete,
+      personal: {
+        ...complete.personal,
+        kkNumber: null,
+        originCity: null,
+        bpjsEmploymentNumber: null,
+        bpjsEmploymentAbsent: true,
+        bpjsHealthNumber: null,
+        bpjsHealthAbsent: true,
+      },
+    };
+    expect(onboardingCompleteness(noLegacyOptional)).toEqual([]);
+    const legacy = {
+      ...complete,
+      personal: {
+        ...complete.personal,
+        ethnicity: null,
+        bloodType: null,
+        ktpVillage: null,
+        ktpDistrict: null,
+        ktpCity: null,
+        ktpProvince: null,
+        domicileVillage: null,
+        domicileDistrict: null,
+        domicileCity: null,
+        domicileProvince: null,
+      },
+    };
+    expect(onboardingCompleteness(legacy, { stage: "approve" })).toEqual([]);
+    expect(onboardingCompleteness(legacy).map((item) => item.field)).toEqual(
+      expect.arrayContaining(["ethnicity", "bloodType", "ktpProvince", "domicileVillage"]),
     );
   });
 });
@@ -92,5 +148,14 @@ describe("personalSectionSchema", () => {
       personalSectionSchema.safeParse({ npwpNumber: "123456789012345", npwpAbsent: true }).success,
     ).toBe(false);
     expect(personalSectionSchema.safeParse({ ktpNumber: "6271010101000001" }).success).toBe(true);
+  });
+
+  test("golongan darah dinormalisasi dan divalidasi; rincian wilayah opsional", () => {
+    expect(personalSectionSchema.parse({ bloodType: " ab + " }).bloodType).toBe("AB+");
+    expect(personalSectionSchema.parse({ bloodType: "   " }).bloodType).toBeNull();
+    expect(personalSectionSchema.parse({ bloodType: "o\u2212" }).bloodType).toBe("O-");
+    expect(personalSectionSchema.safeParse({ bloodType: "X" }).success).toBe(false);
+    expect(personalSectionSchema.safeParse({ ethnicity: "x".repeat(51) }).success).toBe(false);
+    expect(personalSectionSchema.safeParse({ ktpProvince: "x".repeat(101) }).success).toBe(false);
   });
 });

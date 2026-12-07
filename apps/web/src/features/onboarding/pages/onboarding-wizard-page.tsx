@@ -1,4 +1,5 @@
 import {
+  BLOOD_TYPE_UNKNOWN,
   DOCUMENT_TYPE_LABELS,
   DOCUMENT_TYPES,
   type DocumentType,
@@ -74,6 +75,7 @@ import {
   useVerifyIdentity,
 } from "../api";
 import type { MyOnboarding } from "../schemas";
+import { WilayahFields } from "../wilayah-fields";
 
 // D-045 bagian b: wizard isi data karyawan oleh pemiliknya sendiri (design §7). Calon baru dikunci ke
 // halaman ini sampai disetujui; karyawan existing hanya mengisi field yang masih kosong (D-046).
@@ -509,12 +511,20 @@ const REQUIRED_FIELDS = new Set([
   "p-birthPlace",
   "p-birthDate",
   "p-ktpNumber",
-  "p-kkNumber",
   "p-religion",
   "p-maritalStatus",
+  "p-ethnicity",
+  "p-bloodType",
   "p-ktpAddress",
+  "p-ktpProvince",
+  "p-ktpCity",
+  "p-ktpDistrict",
+  "p-ktpVillage",
   "p-domicileAddress",
-  "p-originCity",
+  "p-domicileProvince",
+  "p-domicileCity",
+  "p-domicileDistrict",
+  "p-domicileVillage",
   "p-phoneNumber",
   "e-name",
   "e-rel",
@@ -600,11 +610,14 @@ function Field({
   label,
   children,
   hint,
+  group,
 }: {
   id: string;
   label: string;
   children: ReactNode;
   hint?: string | undefined;
+  /** Kelompok radio: label hanya menamai grup (tanpa htmlFor, agar klik label tidak memilih opsi). */
+  group?: boolean;
 }) {
   const required = REQUIRED_FIELDS.has(id);
   const error = useContext(FieldErrorsContext)[id];
@@ -616,7 +629,8 @@ function Field({
   return (
     <div className="space-y-1.5">
       <Label
-        htmlFor={id}
+        id={group ? `${id}-label` : undefined}
+        htmlFor={group ? undefined : id}
         className={cn(required && "after:text-destructive after:-ml-1.5 after:content-['*']")}
       >
         {label}
@@ -776,38 +790,140 @@ const nn = (v: string) => (v.trim() === "" ? null : v.trim());
 
 // ── Langkah 1: data pribadi ────────────────────────────────────────────────────────────────────
 
+const BLOOD_TYPES = ["A", "B", "AB", "O"] as const;
+const isRealDate = (iso: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const date = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === iso;
+};
+const WILAYAH_KEYS = ["Province", "City", "District", "Village"] as const;
+type AddressPrefix = "ktp" | "domicile";
+type WilayahKey = `${AddressPrefix}${(typeof WILAYAH_KEYS)[number]}`;
+const wilayahKeys = (prefix: AddressPrefix) =>
+  WILAYAH_KEYS.map((k) => `${prefix}${k}` as WilayahKey);
+
+/** Tanggal lahir 3 kotak (tgl/bln/thn, pola GOV.UK): lebih mudah di HP daripada kalender. */
+/** "1990-03-05" atau teks mentah "1990-3-" → isi tiga kotak (tanpa nol di depan). */
+const partsOf = (iso: string) => {
+  const [y = "", m = "", d = ""] = iso.split("-");
+  return { d: d.replace(/^0/, ""), m: m.replace(/^0/, ""), y };
+};
+
+function DateParts({
+  id,
+  value,
+  disabled,
+  onChange,
+  ...aria
+}: {
+  id: string;
+  value: string;
+  disabled?: boolean;
+  onChange: (iso: string) => void;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+}) {
+  const [parts, setParts] = useState(() => partsOf(value));
+  // Nilai berubah dari luar (draf dipulihkan, data dimuat ulang) → kotak ikut; ketikan sendiri tidak di-reset.
+  const emitted = useRef(value);
+  useEffect(() => {
+    if (value !== emitted.current) {
+      emitted.current = value;
+      setParts(partsOf(value));
+    }
+  }, [value]);
+  const update = (patch: Partial<typeof parts>) => {
+    const next = { ...parts, ...patch };
+    setParts(next);
+    const filled = next.d && next.m && next.y.length === 4;
+    // Lengkap → ISO; sebagian → teks mentah "y-m-d" (tetap tersimpan di draf, ditolak saat simpan).
+    const iso = filled
+      ? `${next.y}-${next.m.padStart(2, "0")}-${next.d.padStart(2, "0")}`
+      : next.d || next.m || next.y
+        ? `${next.y}-${next.m}-${next.d}`
+        : "";
+    emitted.current = iso;
+    onChange(iso);
+  };
+  const box = (key: keyof typeof parts, label: string, max: number, className: string) => (
+    <div className="flex flex-col gap-1">
+      <span className="text-muted-foreground block text-xs">{label}</span>
+      <Input
+        id={key === "d" ? id : `${id}-${key}`}
+        aria-label={`Tanggal lahir: ${label.toLowerCase()}`}
+        inputMode="numeric"
+        maxLength={max}
+        className={className}
+        value={parts[key]}
+        disabled={disabled}
+        onChange={(e) => update({ [key]: e.target.value.replace(/\D/g, "") })}
+        {...aria}
+      />
+    </div>
+  );
+  return (
+    <div className="flex gap-2">
+      {box("d", "Tanggal", 2, "w-16")}
+      {box("m", "Bulan", 2, "w-16")}
+      {box("y", "Tahun", 4, "w-24")}
+    </div>
+  );
+}
+
 function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void }) {
   const p = data.personal;
+  const sameInitially =
+    Boolean(p.domicileAddress) &&
+    p.domicileAddress === p.ktpAddress &&
+    WILAYAH_KEYS.every((k) => p[`domicile${k}`] === p[`ktp${k}`]);
   const [v, setV] = useDraft("personal", () => ({
     fullName: p.fullName,
     gender: p.gender ?? "",
     birthPlace: p.birthPlace ?? "",
     birthDate: p.birthDate ?? "",
     ktpNumber: p.ktpNumber ?? "",
-    kkNumber: p.kkNumber ?? "",
     religion: p.religion ?? "",
     maritalStatus: p.maritalStatus ?? "",
+    ethnicity: p.ethnicity ?? "",
+    bloodType: p.bloodType ?? "",
     ktpAddress: p.ktpAddress ?? "",
+    ktpProvince: p.ktpProvince ?? "",
+    ktpCity: p.ktpCity ?? "",
+    ktpDistrict: p.ktpDistrict ?? "",
+    ktpVillage: p.ktpVillage ?? "",
+    sameAsKtp: sameInitially,
     domicileAddress: p.domicileAddress ?? "",
-    originCity: p.originCity ?? "",
+    domicileProvince: p.domicileProvince ?? "",
+    domicileCity: p.domicileCity ?? "",
+    domicileDistrict: p.domicileDistrict ?? "",
+    domicileVillage: p.domicileVillage ?? "",
     phoneNumber: p.phoneNumber ?? "",
     npwpNumber: p.npwpNumber ?? "",
     npwpAbsent: p.npwpAbsent,
-    bpjsEmploymentNumber: p.bpjsEmploymentNumber ?? "",
-    bpjsEmploymentAbsent: p.bpjsEmploymentAbsent,
-    bpjsHealthNumber: p.bpjsHealthNumber ?? "",
-    bpjsHealthAbsent: p.bpjsHealthAbsent,
   }));
-  const { submit, pending, errors, issues } = useSection("personal", onDone, byMap("p-"));
+  const { submit, pending, errors, issues, fail } = useSection("personal", onDone, (path) =>
+    // "Sama dengan KTP": field domisili tidak tampil → error-nya ditampilkan di dekat centang (pesannya
+    // menyebut domisili, mis. "Sudah terisi; koreksi lewat HR."), bukan di field KTP.
+    v.sameAsKtp && path.startsWith("domicile") ? "p-sameAsKtp" : byMap("p-")(path),
+  );
   const set = (key: keyof typeof v) => (value: string | boolean) =>
     setV((s) => ({ ...s, [key]: value }));
   const lock = (key: keyof typeof p) => lockedIn(data, p[key]) && p[key] !== false;
+  const otherBlood =
+    v.bloodType !== "" &&
+    v.bloodType !== BLOOD_TYPE_UNKNOWN &&
+    !BLOOD_TYPES.includes(v.bloodType as never);
+  const [bloodOther, setBloodOther] = useState(otherBlood);
+  const domicileLocked = ["domicileAddress", ...wilayahKeys("domicile")].some((k) =>
+    lock(k as keyof typeof p),
+  );
   const text = (
     key: keyof typeof v & keyof typeof p,
     label: string,
     props: React.ComponentProps<typeof Input> = {},
+    hint?: string,
   ) => (
-    <Field id={`p-${key}`} label={label}>
+    <Field id={`p-${key}`} label={label} hint={hint}>
       <Input
         id={`p-${key}`}
         value={String(v[key] ?? "")}
@@ -817,69 +933,85 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
       />
     </Field>
   );
-  const optionalNumber = (
-    numberKey: "npwpNumber" | "bpjsEmploymentNumber" | "bpjsHealthNumber",
-    absentKey: "npwpAbsent" | "bpjsEmploymentAbsent" | "bpjsHealthAbsent",
-    label: string,
-  ) => (
-    <Field id={`p-${numberKey}`} label={label}>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Input
-          id={`p-${numberKey}`}
-          inputMode="numeric"
-          value={v[numberKey]}
-          disabled={v[absentKey] || lock(numberKey) || lock(absentKey)}
-          onChange={(e) => set(numberKey)(e.target.value)}
-        />
-        <label className="flex shrink-0 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-brand size-4"
-            aria-label={`${label}: belum punya`}
-            checked={v[absentKey]}
-            disabled={lock(numberKey) || lock(absentKey)}
-            onChange={(e) =>
-              setV((s) => ({
-                ...s,
-                [absentKey]: e.target.checked,
-                [numberKey]: e.target.checked ? "" : s[numberKey],
-              }))
-            }
-          />
-          Belum punya
-        </label>
-      </div>
-    </Field>
+  const wilayah = (prefix: AddressPrefix) => (
+    <WilayahFields
+      idPrefix={`p-${prefix}`}
+      labelSuffix={prefix === "ktp" ? " (KTP)" : " (domisili)"}
+      value={{
+        province: v[`${prefix}Province`],
+        city: v[`${prefix}City`],
+        district: v[`${prefix}District`],
+        village: v[`${prefix}Village`],
+      }}
+      onChange={(next) =>
+        setV((s) => ({
+          ...s,
+          [`${prefix}Province`]: next.province,
+          [`${prefix}City`]: next.city,
+          [`${prefix}District`]: next.district,
+          [`${prefix}Village`]: next.village,
+        }))
+      }
+      locked={{
+        province: lock(`${prefix}Province`),
+        city: lock(`${prefix}City`),
+        district: lock(`${prefix}District`),
+        village: lock(`${prefix}Village`),
+      }}
+      field={(id, label, control) => (
+        <Field id={id} label={label}>
+          {control}
+        </Field>
+      )}
+    />
   );
+  const SENSITIVE =
+    "Data pribadi sensitif: hanya HR berwenang yang bisa melihatnya. Dipakai untuk keadaan darurat medis dan pendataan karyawan.";
   return (
     <FieldErrorsContext.Provider value={errors}>
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
+          if (v.birthDate && !isRealDate(v.birthDate))
+            return fail([
+              {
+                fieldId: "p-birthDate",
+                message: "Tanggal lahir belum lengkap atau tidak ada (mis. 31/2). Tahun 4 digit.",
+              },
+            ]);
+          const domicile = v.sameAsKtp
+            ? {
+                domicileAddress: nn(v.ktpAddress),
+                ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`domicile${k}`, nn(v[`ktp${k}`])])),
+              }
+            : {
+                domicileAddress: nn(v.domicileAddress),
+                ...Object.fromEntries(
+                  WILAYAH_KEYS.map((k) => [`domicile${k}`, nn(v[`domicile${k}`])]),
+                ),
+              };
+          // No. KK, kota asal, BPJS tidak ditanyakan lagi (G2, ikut Form ACP) → tidak dikirim = tidak disentuh.
           void submit({
             fullName: nn(v.fullName) ?? undefined,
             gender: v.gender || null,
             birthPlace: nn(v.birthPlace),
             birthDate: v.birthDate || null,
             ktpNumber: nn(v.ktpNumber),
-            kkNumber: nn(v.kkNumber),
             religion: v.religion || null,
             maritalStatus: v.maritalStatus || null,
+            ethnicity: nn(v.ethnicity),
+            bloodType: nn(v.bloodType),
             ktpAddress: nn(v.ktpAddress),
-            domicileAddress: nn(v.domicileAddress),
-            originCity: nn(v.originCity),
+            ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`ktp${k}`, nn(v[`ktp${k}`])])),
+            ...domicile,
             phoneNumber: nn(v.phoneNumber),
             npwpNumber: nn(v.npwpNumber),
             npwpAbsent: v.npwpAbsent,
-            bpjsEmploymentNumber: nn(v.bpjsEmploymentNumber),
-            bpjsEmploymentAbsent: v.bpjsEmploymentAbsent,
-            bpjsHealthNumber: nn(v.bpjsHealthNumber),
-            bpjsHealthAbsent: v.bpjsHealthAbsent,
           });
         }}
       >
-        <fieldset disabled={pending} className="space-y-4 min-w-0">
+        <fieldset disabled={pending} className="space-y-6 min-w-0">
           <ErrorSummary issues={issues} />
           <div className="flex flex-col items-center gap-2 rounded-lg border p-4">
             <EmployeePhotoControl
@@ -888,24 +1020,32 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
               photoUrl={data.photoUrl}
               canEdit={!lockedIn(data, data.photoUrl)}
             />
-            <p className="text-muted-foreground text-xs">Foto profil (wajib, rasio 3:4)</p>
+            <p className="text-muted-foreground text-xs">
+              Foto profil (wajib, rasio 3:4, kemeja putih/seragam)
+            </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {text("fullName", "Nama lengkap (sesuai KTP)")}
-            <Field id="p-gender" label="Jenis kelamin">
-              <FormSelect
+            <Field id="p-gender" label="Jenis kelamin" group>
+              <ChoiceRadios
                 id="p-gender"
                 value={v.gender}
-                onChange={set("gender")}
                 disabled={lock("gender")}
-                placeholder="Pilih"
+                onChange={set("gender")}
                 options={GENDER_OPTIONS}
               />
             </Field>
             {text("birthPlace", "Tempat lahir")}
-            {text("birthDate", "Tanggal lahir", { type: "date" })}
+            <Field id="p-birthDate" label="Tanggal lahir">
+              <DateParts
+                id="p-birthDate"
+                value={v.birthDate}
+                disabled={lock("birthDate")}
+                onChange={set("birthDate")}
+              />
+            </Field>
             {text("ktpNumber", "NIK KTP (16 digit)", { inputMode: "numeric", maxLength: 16 })}
-            {text("kkNumber", "Nomor KK (16 digit)", { inputMode: "numeric", maxLength: 16 })}
+            {text("phoneNumber", "No. HP", { inputMode: "tel", placeholder: "08…" })}
             <Field id="p-religion" label="Agama">
               <FormSelect
                 id="p-religion"
@@ -916,7 +1056,7 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
                 options={RELIGIONS.map((r) => ({ value: r, label: RELIGION_LABELS[r] }))}
               />
             </Field>
-            <Field id="p-maritalStatus" label="Status pernikahan">
+            <Field id="p-maritalStatus" label="Status perkawinan">
               <FormSelect
                 id="p-maritalStatus"
                 value={v.maritalStatus}
@@ -929,34 +1069,171 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
                 }))}
               />
             </Field>
-            {text("originCity", "Kota asal")}
-            {text("phoneNumber", "No. HP", { inputMode: "tel", placeholder: "08…" })}
+            {text("ethnicity", "Suku", { maxLength: 50, placeholder: "mis. Jawa" }, SENSITIVE)}
+            <Field id="p-bloodType" label="Golongan darah" hint={SENSITIVE} group>
+              <div className="space-y-2">
+                <ChoiceRadios
+                  id="p-bloodType"
+                  value={bloodOther ? "OTHER" : v.bloodType}
+                  disabled={lock("bloodType")}
+                  onChange={(value) => {
+                    setBloodOther(value === "OTHER");
+                    set("bloodType")(value === "OTHER" ? "" : value);
+                  }}
+                  options={[
+                    ...BLOOD_TYPES.map((b) => ({ value: b, label: b })),
+                    { value: "OTHER", label: "Lainnya" },
+                    { value: BLOOD_TYPE_UNKNOWN, label: "Belum tahu" },
+                  ]}
+                />
+                {bloodOther ? (
+                  <Input
+                    aria-label="Golongan darah lainnya"
+                    aria-invalid={errors["p-bloodType"] ? true : undefined}
+                    placeholder="mis. AB+ atau O-"
+                    maxLength={3}
+                    value={v.bloodType}
+                    disabled={lock("bloodType")}
+                    onChange={(e) => set("bloodType")(e.target.value.toUpperCase())}
+                  />
+                ) : null}
+              </div>
+            </Field>
           </div>
-          <Field id="p-ktpAddress" label="Alamat sesuai KTP">
-            <Textarea
-              id="p-ktpAddress"
-              rows={2}
-              value={v.ktpAddress}
-              disabled={lock("ktpAddress")}
-              onChange={(e) => set("ktpAddress")(e.target.value)}
-            />
+
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold">Alamat sesuai KTP</h3>
+            <Field id="p-ktpAddress" label="Jalan, nomor rumah, RT/RW (KTP)">
+              <Textarea
+                id="p-ktpAddress"
+                rows={2}
+                value={v.ktpAddress}
+                disabled={lock("ktpAddress")}
+                onChange={(e) => set("ktpAddress")(e.target.value)}
+              />
+            </Field>
+            {wilayah("ktp")}
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold">Alamat domisili (tempat tinggal sekarang)</h3>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                id="p-sameAsKtp"
+                type="checkbox"
+                className="accent-brand size-4"
+                checked={v.sameAsKtp}
+                disabled={domicileLocked}
+                aria-invalid={errors["p-sameAsKtp"] ? true : undefined}
+                aria-describedby={errors["p-sameAsKtp"] ? "p-sameAsKtp-error" : undefined}
+                onChange={(e) => set("sameAsKtp")(e.target.checked)}
+              />
+              Sama dengan alamat KTP
+            </label>
+            {errors["p-sameAsKtp"] ? (
+              <p id="p-sameAsKtp-error" className="text-destructive text-xs">
+                Alamat domisili: {errors["p-sameAsKtp"]}
+              </p>
+            ) : null}
+            {v.sameAsKtp ? null : (
+              <>
+                <Field id="p-domicileAddress" label="Jalan, nomor rumah, RT/RW (domisili)">
+                  <Textarea
+                    id="p-domicileAddress"
+                    rows={2}
+                    value={v.domicileAddress}
+                    disabled={lock("domicileAddress")}
+                    onChange={(e) => set("domicileAddress")(e.target.value)}
+                  />
+                </Field>
+                {wilayah("domicile")}
+              </>
+            )}
+          </div>
+
+          <Field id="p-npwpNumber" label="NPWP">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Input
+                id="p-npwpNumber"
+                inputMode="numeric"
+                value={v.npwpNumber}
+                disabled={v.npwpAbsent || lock("npwpNumber") || lock("npwpAbsent")}
+                onChange={(e) => set("npwpNumber")(e.target.value)}
+              />
+              <label className="flex shrink-0 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="accent-brand size-4"
+                  aria-label="NPWP: belum punya"
+                  checked={v.npwpAbsent}
+                  disabled={lock("npwpNumber") || lock("npwpAbsent")}
+                  onChange={(e) =>
+                    setV((s) => ({
+                      ...s,
+                      npwpAbsent: e.target.checked,
+                      npwpNumber: e.target.checked ? "" : s.npwpNumber,
+                    }))
+                  }
+                />
+                Belum punya
+              </label>
+            </div>
           </Field>
-          <Field id="p-domicileAddress" label="Alamat domisili">
-            <Textarea
-              id="p-domicileAddress"
-              rows={2}
-              value={v.domicileAddress}
-              disabled={lock("domicileAddress")}
-              onChange={(e) => set("domicileAddress")(e.target.value)}
-            />
-          </Field>
-          {optionalNumber("npwpNumber", "npwpAbsent", "NPWP")}
-          {optionalNumber("bpjsEmploymentNumber", "bpjsEmploymentAbsent", "BPJS Ketenagakerjaan")}
-          {optionalNumber("bpjsHealthNumber", "bpjsHealthAbsent", "BPJS Kesehatan")}
           <StepActions pending={pending} />
         </fieldset>
       </form>
     </FieldErrorsContext.Provider>
+  );
+}
+
+/** Pilihan ≤ 5 sebagai radio (aturan UX W1). Id dipasang di grup (fokus dari ringkasan error); nama dari `<Field group>`. */
+function ChoiceRadios({
+  id,
+  value,
+  options,
+  disabled,
+  onChange,
+  ...aria
+}: {
+  id: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      id={id}
+      tabIndex={-1}
+      aria-labelledby={`${id}-label`}
+      className="flex flex-wrap gap-2"
+      {...aria}
+    >
+      {options.map((option) => (
+        <label
+          key={option.value}
+          className={cn(
+            "flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm",
+            value === option.value && "border-brand bg-brand/5",
+            disabled && "cursor-not-allowed opacity-60",
+          )}
+        >
+          <input
+            type="radio"
+            name={id}
+            className="accent-brand size-4"
+            value={option.value}
+            checked={value === option.value}
+            disabled={disabled}
+            onChange={() => onChange(option.value)}
+          />
+          {option.label}
+        </label>
+      ))}
+    </div>
   );
 }
 
@@ -1608,8 +1885,6 @@ function DocumentsStep({
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; label: string } | null>(null);
   const required = new Set<DocumentType>(REQUIRED_DOCUMENTS);
   if (data.personal.npwpNumber) required.add("NPWP");
-  if (data.personal.bpjsEmploymentNumber) required.add("BPJS_EMPLOYMENT");
-  if (data.personal.bpjsHealthNumber) required.add("BPJS_HEALTH");
   const onFile = async (type: DocumentType, file: File) => {
     setBusyType(type);
     try {

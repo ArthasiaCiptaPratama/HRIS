@@ -52,6 +52,7 @@ import {
   archiveEmployeeWhere,
   employeeTargetOf,
   type RequestContext,
+  rethrowUnique,
   todayInJakarta,
 } from "./employee.service.ts";
 import {
@@ -690,9 +691,12 @@ async function activateDocument(
 export async function decideDataChange(ctx: RequestContext, id: string, body: unknown) {
   const input = parse(dataChangeDecisionSchema, body);
   let dropped: string | null = null;
+  // T10: dibaca di dalam transaksi untuk pesan bentrok NIK di `.catch` (variabel `row` luar belum terisi di sana).
+  let subject: { employeeId: string; payload: unknown } | null = null;
   const row = await employees
     .withTransaction(async (tx) => {
       const { row, owner, reviewer, target } = await loadRequest(ctx, id, tx);
+      subject = { employeeId: row.employeeId, payload: row.payload };
       if (!reviewer) {
         // Pemilik tidak memeriksa pengajuannya sendiri; pemeriksa tanpa grant bagian → 403; di luar
         // cakupan → 404 (keberadaan pengajuan tidak dibocorkan).
@@ -771,8 +775,18 @@ export async function decideDataChange(ctx: RequestContext, id: string, body: un
       );
       return row;
     })
-    .catch((error: unknown) => {
-      if (isUnique(error)) throw new BusinessRuleError("NIK KTP sudah dipakai karyawan lain.");
+    .catch(async (error: unknown) => {
+      const known = subject as { employeeId: string; payload: unknown } | null;
+      if (isUnique(error) && known) {
+        const employee = await wizard.loadSelf(known.employeeId);
+        const ktpNumber = (known.payload as Record<string, unknown> | null)?.ktpNumber;
+        await rethrowUnique(error, {
+          actor: ctx.actor,
+          selfId: known.employeeId,
+          companyId: employee?.companyId,
+          values: { ktpNumber: typeof ktpNumber === "string" ? ktpNumber : undefined },
+        });
+      }
       throw error;
     });
   if (dropped) await storageOf(ctx).removeObjects(EMPLOYEE_DOCUMENT_BUCKET, [dropped]);

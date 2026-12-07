@@ -1,4 +1,5 @@
 import {
+  bloodTypeLabel,
   DOCUMENT_TYPE_LABELS,
   type DocumentType,
   FAMILY_RELATIONSHIP_LABELS,
@@ -512,6 +513,9 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
   const p = data.personal;
   const label = <T extends string>(map: Record<T, string>, v: string | null) =>
     v ? (map[v as T] ?? v) : null;
+  /** Jalan/RT/RW + kel/desa, kecamatan, kab/kota, provinsi (W1a) dalam satu baris. */
+  const address = (street: string | null, parts: (string | null)[]) =>
+    [street, ...parts].filter(Boolean).join(", ") || null;
   const absent = (value: string | null, isAbsent: boolean) =>
     isAbsent ? <span className="text-muted-foreground font-normal">Belum punya</span> : value;
   return (
@@ -546,6 +550,9 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
               ["Jenis kelamin", label(GENDER_LABELS, p.gender)],
               ["Agama", label(RELIGION_LABELS, p.religion)],
               ["Status nikah", label(MARITAL_STATUS_LABELS, p.maritalStatus)],
+              // W1a (G1): data sensitif, tampil hanya bagi reviewer (grant review onboarding, sama dengan NIK).
+              ["Suku", p.ethnicity],
+              ["Golongan darah", bloodTypeLabel(p.bloodType)],
             ]}
           />
         </Group>
@@ -555,8 +562,19 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
             items={[
               ["Telepon", p.phoneNumber],
               ["Kota asal", p.originCity],
-              ["Alamat KTP", p.ktpAddress],
-              ["Domisili", p.domicileAddress],
+              [
+                "Alamat KTP",
+                address(p.ktpAddress, [p.ktpVillage, p.ktpDistrict, p.ktpCity, p.ktpProvince]),
+              ],
+              [
+                "Domisili",
+                address(p.domicileAddress, [
+                  p.domicileVillage,
+                  p.domicileDistrict,
+                  p.domicileCity,
+                  p.domicileProvince,
+                ]),
+              ],
             ]}
           />
         </Group>
