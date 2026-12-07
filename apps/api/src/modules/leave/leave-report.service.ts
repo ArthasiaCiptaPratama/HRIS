@@ -47,6 +47,7 @@ import {
   annualChargedDates,
   applyConsequence,
   assertAttachment,
+  assertCollectiveDates,
   audit,
   canSeeRequest,
   consequenceAllowed,
@@ -263,13 +264,28 @@ async function submitReport(
     throw new BusinessRuleError(`Satu laporan paling banyak ${QUICK_REPORT_MAX_DAYS} hari.`);
   }
   await ensureDefaultTypes();
-  const draft = input.leaveTypeId ? await repository.findType(input.leaveTypeId) : null;
+  let draft = input.leaveTypeId ? await repository.findType(input.leaveTypeId) : null;
   if (input.leaveTypeId && !draft?.isActive) {
     throw new BusinessRuleError("Jenis cuti/izin tidak tersedia.");
   }
   const dates = await countedDates(employeeId, input.startDate, input.endDate);
   if (dates.length === 0) {
     throw new BusinessRuleError("Tidak ada hari kerja jadwal pada rentang ini (semua OFF/libur).");
+  }
+  if (draft) {
+    await assertCollectiveDates(draft, dates);
+  } else {
+    // TM-D94: laporan tanpa jenis yang seluruh harinya cuti bersama → draf jenis Cuti bersama.
+    const collective = await repository.collectiveType();
+    if (collective?.isActive) {
+      draft = await assertCollectiveDates(collective, dates).then(
+        () => collective,
+        (error) => {
+          if (error instanceof BusinessRuleError) return null; // ada hari bukan cuti bersama
+          throw error;
+        },
+      );
+    }
   }
   if (!(await periodsOpen(employee.companyId, dates))) {
     throw new BusinessRuleError("Periode absensi pada rentang ini sudah ditutup.");
@@ -543,6 +559,7 @@ async function completeReport(
       `Saldo cuti ${chargeYear} sudah hangus; cuti tahunan untuk tanggal tersebut tidak bisa diajukan lagi.`,
     );
   }
+  await assertCollectiveDates(type, dates);
   await assertAttachment(employeeId, type, dates.length, input.attachmentPath);
   // TM-D68/D73/TM-OD4 b: "di dalam masa" diukur dari rentang laporan; foto saat lapor ikut terbawa.
   const reportStart = toIso(report.startDate);

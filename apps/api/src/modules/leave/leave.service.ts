@@ -5,6 +5,8 @@ import {
   LEAVE_ATTACHMENT_MAX_BYTES,
   LEAVE_ATTACHMENT_TYPES,
   LEAVE_BALANCE_INSUFFICIENT,
+  LEAVE_COLLECTIVE_TYPE_CODE,
+  LEAVE_NOT_COLLECTIVE_DAY,
   LEAVE_REJECT_CONSEQUENCE_LABELS,
   LEAVE_YEAR_END_EXPIRY_FROM,
   type LeaveAdjustInput,
@@ -29,6 +31,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  ValidationError,
 } from "../../core/errors.ts";
 import { assertOwnedPath, type StorageAdmin } from "../../core/storage.ts";
 import {
@@ -261,7 +264,55 @@ export const DEFAULT_TYPES = [
     documentLabel: "Dokumen pendukung",
     sortOrder: 90,
   },
+  {
+    // TM-D93/D94: alur sederhana untuk hari cuti bersama kalender — tanpa lampiran & foto, saldo boleh minus.
+    code: LEAVE_COLLECTIVE_TYPE_CODE,
+    name: "Cuti bersama",
+    category: "ANNUAL",
+    documentRequiredAfterDays: null,
+    requiresLocationPhoto: false,
+    description:
+      "Tidak masuk pada hari cuti bersama di kalender. Memotong saldo cuti tahunan; tanpa lampiran dan foto.",
+    documentLabel: null,
+    sortOrder: 1,
+  },
 ] as const;
+
+/** TM-D94: jenis Cuti bersama dikenali lewat kode (aturan lain mengikuti Master Cuti, TM-OD SA). */
+export const isCollectiveType = (type: { code: string }) =>
+  type.code === LEAVE_COLLECTIVE_TYPE_CODE;
+
+/**
+ * TM-D94: Cuti bersama hanya untuk hari COLLECTIVE_LEAVE di kalender (422 bila ada hari lain).
+ * Mengembalikan alasan bawaan `Cuti bersama: {nama hari}`; jenis lain → null.
+ */
+export async function assertCollectiveDates(
+  type: { code: string; name: string },
+  dates: string[],
+): Promise<string | null> {
+  if (!isCollectiveType(type) || dates.length === 0) return null;
+  const holidays = await holidaysBetween(dates[0] as string, dates[dates.length - 1] as string);
+  const other = dates.filter((d) => holidays.get(d)?.kind !== "COLLECTIVE_LEAVE");
+  if (other.length > 0) {
+    throw new BusinessRuleError(
+      `${type.name} hanya untuk hari cuti bersama di kalender; ${other.join(", ")} bukan cuti bersama.`,
+      [{ reason: LEAVE_NOT_COLLECTIVE_DAY, dates: other }],
+    );
+  }
+  const names = [...new Set(dates.map((d) => holidays.get(d)?.name as string))];
+  return `Cuti bersama: ${names.join(", ")}`.slice(0, 500);
+}
+
+/** Pesan Zod lama untuk alasan kosong (reason kini opsional di skema karena Cuti bersama, TM-D94). */
+function reasonMissing() {
+  return new ValidationError([
+    {
+      path: "reason",
+      code: "invalid_type",
+      message: "Invalid input: expected string, received undefined",
+    },
+  ]);
+}
 
 let typesSeeded: Promise<unknown> | undefined;
 export async function ensureDefaultTypes() {
@@ -492,6 +543,7 @@ export async function previewLeave(
   const type = await repository.findType(input.leaveTypeId);
   if (!type?.isActive) throw new BusinessRuleError("Jenis cuti/izin tidak tersedia.");
   const dates = await countedDates(employeeId, input.startDate, input.endDate);
+  await assertCollectiveDates(type, dates);
   const charged = annualChargedDates(type, dates);
   // TM-D9: seluruh pembebanan ke tahun hari terhitung pertama (tahun mulai).
   const chargeYear = chargeYearOf(dates);
@@ -512,9 +564,11 @@ export async function previewLeave(
     balances: [...balances.entries()]
       .map(([year, balance]) => ({ year, balance }))
       .sort((a, b) => a.year - b.year),
-    shortfallDays: charging
-      ? annualShortfall(charged.length, balances.get(chargeYear as number) ?? 0)
-      : 0,
+    // TM-D96: Cuti bersama boleh membuat saldo minus.
+    shortfallDays:
+      charging && !isCollectiveType(type)
+        ? annualShortfall(charged.length, balances.get(chargeYear as number) ?? 0)
+        : 0,
     documentRequired:
       type.documentRequiredAfterDays !== null && dates.length > type.documentRequiredAfterDays,
     conflicts: await datesWithPunches(employeeId, dates),
@@ -840,7 +894,8 @@ export async function insertLeaveRequest(tx: repository.LeaveTx, input: InsertLe
     // masing-masing muat tidak bersama-sama membuat hutang.
     await repository.lockEmployeeYear(tx, input.employeeId, chargeYear);
     const available = (await balanceMap(input.employeeId, [chargeYear], tx)).get(chargeYear) ?? 0;
-    const shortfall = annualShortfall(charged.length, available);
+    // TM-D96: Cuti bersama tidak dibatasi saldo (seluruh hari ditahan, saldo boleh minus).
+    const shortfall = isCollectiveType(input.type) ? 0 : annualShortfall(charged.length, available);
     if (shortfall > 0 && (input.overflow ?? "BLOCK") === "BLOCK") {
       throw insufficientBalance(input.type, chargeYear, available, charged.length);
     }
@@ -956,11 +1011,15 @@ async function submitLeaveRequest(
   await ensureDefaultTypes();
   const type = await repository.findType(input.leaveTypeId);
   if (!type?.isActive) throw new BusinessRuleError("Jenis cuti/izin tidak tersedia.");
+  if (!input.reason && !isCollectiveType(type)) throw reasonMissing();
 
   const dates = await countedDates(employeeId, input.startDate, input.endDate);
   if (dates.length === 0) {
     throw new BusinessRuleError("Tidak ada hari kerja jadwal pada rentang ini (semua OFF/libur).");
   }
+  // TM-D94: hari wajib cuti bersama; alasan kosong (hanya boleh untuk jenis ini) → nama hari kalender.
+  const collectiveReason = await assertCollectiveDates(type, dates);
+  const reason = input.reason ?? (collectiveReason as string);
   // Izin boleh melebihi batas (kelebihan memotong cuti tahunan); batas tetap berlaku untuk sakit.
   if (
     type.category === "SICK" &&
@@ -1008,7 +1067,7 @@ async function submitLeaveRequest(
   }
   // TM-D50: hutang baru tidak dibolehkan (dicek ulang di transaksi dengan kunci saldo). Setelah cek
   // kepemilikan pengajuan asal supaya pengajuan ulang milik orang lain tetap 404.
-  if (charged.length > 0) {
+  if (charged.length > 0 && !isCollectiveType(type)) {
     const available = (await balanceMap(employeeId, [chargeYear])).get(chargeYear) ?? 0;
     if (annualShortfall(charged.length, available) > 0) {
       throw insufficientBalance(type, chargeYear, available, charged.length);
@@ -1057,7 +1116,7 @@ async function submitLeaveRequest(
       dates,
       startDate: input.startDate,
       endDate: input.endDate,
-      reason: input.reason,
+      reason,
       attachmentPath: input.attachmentPath ?? null,
       resubmittedFromId: resubmitOf?.id ?? null,
       idempotencyKey: idempotencyKey ?? null,
@@ -1793,6 +1852,8 @@ export async function chargeCollectiveLeave(date: string): Promise<{ charged: nu
         companyId: employee.companyId,
         managerEmployeeId: employee.managerId,
         dates: [date],
+        // TM-D97: terlihat HR/Atasan di rekap — dipotong cron tanpa pengajuan.
+        labels: ["LEAVE_NO_REQUEST"],
       });
     });
     charged++;

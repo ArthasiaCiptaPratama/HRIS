@@ -1,4 +1,8 @@
-import { LEAVE_LOCATION_PHOTO_REQUIRED, LEAVE_LOCATION_STATUS_LABELS } from "@hris/shared";
+import {
+  LEAVE_LOCATION_PHOTO_REQUIRED,
+  LEAVE_LOCATION_STATUS_LABELS,
+  LEAVE_NOT_COLLECTIVE_DAY,
+} from "@hris/shared";
 import { Camera, ExternalLink, MapPin, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -31,13 +35,22 @@ import {
   useLocationPhoto,
   useSetLocationPhoto,
 } from "../leave-api";
-import { todayIn } from "./display";
+import { todayIn, workDateLabel } from "./display";
 
 // TM-D66–D73: foto lokasi cuti. Kamera langsung + GPS (tanpa galeri, seperti selfie absen D-067); waktu
 // foto = waktu server. Kamera belakang lebih dulu (yang difoto sekitar, bukan wajah).
 
 /** Pesan jelas untuk 422 `LOCATION_PHOTO_REQUIRED` dan kegagalan unggah foto. */
 export function locationErrorMessage(error: unknown): string {
+  // TM-D94: Cuti bersama hanya untuk hari cuti bersama di kalender.
+  const details = error instanceof ApiError && Array.isArray(error.details) ? error.details : [];
+  const notCollective = (details as { reason?: string; dates?: string[] }[]).find(
+    (d) => d?.reason === LEAVE_NOT_COLLECTIVE_DAY,
+  );
+  if (notCollective) {
+    const dates = (notCollective.dates ?? []).map(workDateLabel).join(", ");
+    return `Cuti bersama hanya untuk hari cuti bersama di kalender${dates ? `; bukan cuti bersama: ${dates}` : ""}. Pilih jenis cuti lain untuk hari itu.`;
+  }
   if (
     error instanceof ApiError &&
     (error.details as { reason?: string }[] | undefined)?.some(

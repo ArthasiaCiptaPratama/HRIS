@@ -376,6 +376,8 @@ export const ATTENDANCE_LABELS = [
   "LEAVE_UNPAID",
   // TM-D38: hari dilaporkan "Saya tidak masuk", belum ada alasan (label tampilan; bukan Alpha).
   "AWAITING_REASON",
+  // TM-D97: cuti bersama dipotong cron karena tidak masuk & tidak mengajukan (maks 20 karakter, VarChar).
+  "LEAVE_NO_REQUEST",
 ] as const;
 export type AttendanceLabel = (typeof ATTENDANCE_LABELS)[number];
 export const ATTENDANCE_LABEL_TEXT: Record<AttendanceLabel, string> = {
@@ -402,6 +404,7 @@ export const ATTENDANCE_LABEL_TEXT: Record<AttendanceLabel, string> = {
   LEAVE_ANNUAL_CUT: "Potong cuti",
   LEAVE_UNPAID: "Tanpa upah",
   AWAITING_REASON: "Menunggu alasan",
+  LEAVE_NO_REQUEST: "Cuti bersama tanpa pengajuan",
 };
 
 /**
@@ -703,13 +706,21 @@ export const LEAVE_LOCATION_STATUS_LABELS: Record<LeaveLocationStatus, string> =
 };
 /** TM-OD4 b: 422 `details[0].reason` saat pengajuan di dalam masa cuti tanpa foto lokasi (saklar menyala). */
 export const LEAVE_LOCATION_PHOTO_REQUIRED = "LOCATION_PHOTO_REQUIRED";
+/**
+ * TM-D93/D94: jenis "Cuti bersama" (dibuat otomatis, dikenali lewat kode) — hanya untuk hari kalender
+ * COLLECTIVE_LEAVE, tanpa lampiran & foto, alasan bawaan `Cuti bersama: {nama hari}`, saldo boleh minus.
+ */
+export const LEAVE_COLLECTIVE_TYPE_CODE = "CUTI_BERSAMA";
+/** TM-D94: 422 `details[0].reason` bila ada hari terhitung yang bukan cuti bersama. */
+export const LEAVE_NOT_COLLECTIVE_DAY = "LEAVE_NOT_COLLECTIVE_DAY";
 
 export const leaveRequestInputSchema = z
   .object({
     leaveTypeId: z.uuid(),
     startDate: isoDate,
     endDate: isoDate,
-    reason: z.string().trim().min(3).max(500),
+    /** TM-D94: opsional hanya untuk Cuti bersama (diisi server); jenis lain tanpa alasan → 400 `reason`. */
+    reason: z.string().trim().min(3).max(500).optional(),
     attachmentPath: z.string().min(10).max(300).optional(),
     /** TM-D9: pengajuan ulang dari pengajuan yang ditolak (≤ 6 bulan, hanya tanggal ke depan). */
     resubmitOfId: z.uuid().optional(),

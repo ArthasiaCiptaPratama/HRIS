@@ -18,6 +18,7 @@ import {
   assertAttachment,
   audit,
   createLeaveRequest,
+  isCollectiveType,
   LEAVE_ATTACHMENT_BUCKET,
   type LeaveRequestDto,
   selfEmployee,
@@ -227,13 +228,11 @@ export async function submitLeaveDraft(
   if (!policy.canSubmitLeaveDraft(ctx.actor, row.employeeId)) {
     throw new ForbiddenError("Hanya pemilik yang dapat mengirim draf.");
   }
-  if (row.leaveTypeId) {
-    const type = await repository.findType(row.leaveTypeId);
-    if (type && !type.isActive) {
-      throw new BusinessRuleError(
-        `Jenis ${type.name} sudah tidak aktif. Pilih jenis lain di draf lalu kirim lagi.`,
-      );
-    }
+  const type = row.leaveTypeId ? await repository.findType(row.leaveTypeId) : null;
+  if (type && !type.isActive) {
+    throw new BusinessRuleError(
+      `Jenis ${type.name} sudah tidak aktif. Pilih jenis lain di draf lalu kirim lagi.`,
+    );
   }
   const draft = draftDto(row);
   const parsed = leaveRequestInputSchema.safeParse({
@@ -245,8 +244,15 @@ export async function submitLeaveDraft(
     resubmitOfId: draft.resubmitOfId ?? undefined,
     locationPhoto: extra.locationPhoto,
   });
-  if (!parsed.success) {
-    const fields = [...new Set(parsed.error.issues.map((issue) => String(issue.path[0] ?? "")))];
+  // TM-D94: alasan opsional di skema hanya demi Cuti bersama; jenis lain tetap wajib di draf.
+  const noReason = !draft.reason && !(type && isCollectiveType(type)) ? ["reason"] : [];
+  if (!parsed.success || noReason.length > 0) {
+    const fields = [
+      ...new Set([
+        ...(parsed.success ? [] : parsed.error.issues.map((issue) => String(issue.path[0] ?? ""))),
+        ...noReason,
+      ]),
+    ];
     throw new BusinessRuleError("Draf belum lengkap. Lengkapi lalu kirim lagi.", [
       { reason: LEAVE_DRAFT_INCOMPLETE, fields },
     ]);

@@ -53,6 +53,18 @@ import { cn } from "@/lib/utils";
 import { useTimezone } from "../api";
 import { ApprovalSteps, addDays, todayIn, workDateLabel } from "../components/display";
 import {
+  allCollective,
+  COLLECTIVE_WINDOW_DAYS,
+  CollectiveBanner,
+  CollectiveDialog,
+  collectiveBlocks,
+  collectiveReason,
+  isCollectiveType,
+  openBlocks,
+  pickableTypes,
+  useCollectiveHolidays,
+} from "../components/leave-collective";
+import {
   CloseConfirmPanel,
   type DraftBody,
   DraftStatus,
@@ -225,6 +237,14 @@ export function LeavePage() {
   // TM-D81: draf; gagal memuat tidak boleh merusak halaman (bagian disembunyikan).
   const draftsQuery = useLeaveDrafts();
   const leaveTypes = useLeaveTypes();
+  // TM-D93–D97: cuti bersama mendatang → banner "tidak masuk saja"; gagal memuat = tanpa banner.
+  const [collective, setCollective] = useState(false);
+  const collectiveHolidays = useCollectiveHolidays(today);
+  const collectiveType = (leaveTypes.data ?? []).find((t) => t.isActive && isCollectiveType(t));
+  const upcoming = collectiveType
+    ? collectiveBlocks(collectiveHolidays, today, addDays(today, COLLECTIVE_WINDOW_DAYS))
+    : [];
+  const openCollective = openBlocks(upcoming, mine.data?.requests ?? []);
   const draftSection = (
     <LeaveDraftSection
       drafts={draftsQuery.data ?? []}
@@ -287,6 +307,7 @@ export function LeavePage() {
               {draftSection}
             </div>
           )}
+          <CollectiveBanner blocks={openCollective} onStart={() => setCollective(true)} />
           <div className="grid gap-3 sm:grid-cols-2">
             {current ? (
               <BalanceCard
@@ -428,11 +449,23 @@ export function LeavePage() {
           resubmit={dialog.resubmit}
           draft={dialog.draft}
           similar={dialog.similar}
+          hasCollective={upcoming.length > 0}
+          onCollective={() => {
+            setDialog(null);
+            setCollective(true);
+          }}
           onClose={() => setDialog(null)}
           onQuickReport={() => {
             setDialog(null);
             setReportDialog(true);
           }}
+        />
+      ) : null}
+      {collective ? (
+        <CollectiveDialog
+          blocks={openCollective}
+          type={collectiveType}
+          onClose={() => setCollective(false)}
         />
       ) : null}
       {reportDialog && reportsQuery.data ? (
@@ -657,6 +690,7 @@ function ReportDialog({
   const types = useLeaveTypes();
   const { create } = useLeaveReportActions();
   const today = todayIn();
+  const collectiveHolidays = useCollectiveHolidays(today);
   const earliest = addDays(today, -QUICK_REPORT_WINDOW_DAYS);
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
@@ -719,6 +753,14 @@ function ReportDialog({
               setEndDate(r.to < r.from ? r.from : r.to);
             }}
           />
+          {allCollective(collectiveHolidays, startDate, endDate) ? (
+            <Alert>
+              <AlertDescription>
+                {collectiveReason(collectiveHolidays, startDate, endDate)}. Jenisnya otomatis{" "}
+                <b>Cuti bersama</b> (memotong saldo cuti tahunan).
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {tooEarly ? (
             <p className="text-destructive text-xs">
               Paling awal {formatDate(earliest)} ({QUICK_REPORT_WINDOW_DAYS} hari ke belakang).
@@ -732,7 +774,7 @@ function ReportDialog({
           <div className="space-y-1.5">
             <Label>Jenis (opsional)</Label>
             <CompactTypePicker
-              types={types.data ?? []}
+              types={pickableTypes(types.data ?? [], false)}
               loading={types.isPending}
               value={typeId}
               onChange={setTypeId}
@@ -767,11 +809,21 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
   const { complete } = useLeaveReportActions();
   const [typeId, setTypeId] = useState(report.leaveType?.id ?? "");
   const [reason, setReason] = useState("");
+  const reasonTouched = useRef(false);
   const [file, setFile] = useState<File | null>(null);
   const [photo, setPhoto] = useState<CapturedLocationPhoto | null>(null);
   const active = (types.data ?? []).filter((t) => t.isActive);
   const type = active.find((t) => t.id === typeId);
   const p = preview.data;
+  // TM-D97: laporan hari cuti bersama memakai jenis Cuti bersama otomatis → alasan bawaan baku.
+  const collectiveHolidays = useCollectiveHolidays(todayIn());
+  const isCollective = Boolean(type && isCollectiveType(type));
+  const defaultReason = isCollective
+    ? collectiveReason(collectiveHolidays, report.startDate, report.endDate)
+    : "";
+  useEffect(() => {
+    if (defaultReason && !reasonTouched.current) setReason(defaultReason);
+  }, [defaultReason]);
   const carried = report.locationPhoto.status === "PRESENT";
   const rule = useLocationRule(
     Boolean(type?.requiresLocationPhoto),
@@ -820,7 +872,10 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
           <div className="space-y-1.5">
             <Label>Jenis</Label>
             <CompactTypePicker
-              types={types.data ?? []}
+              types={pickableTypes(
+                types.data ?? [],
+                Boolean(report.leaveType && isCollectiveType(report.leaveType)),
+              )}
               loading={types.isPending}
               value={typeId}
               onChange={setTypeId}
@@ -834,7 +889,7 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
           </div>
           {preview.isPending ? <Skeleton className="h-10" /> : null}
           {preview.isError ? (
-            <p className="text-destructive text-sm">{errorMessage(preview.error)}</p>
+            <p className="text-destructive text-sm">{locationErrorMessage(preview.error)}</p>
           ) : null}
           {p && type ? (
             <p className="bg-muted/50 rounded-lg p-3 text-sm">
@@ -848,7 +903,10 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
               id="lc-reason"
               rows={3}
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => {
+                reasonTouched.current = true;
+                setReason(e.target.value);
+              }}
             />
           </div>
           <div className="space-y-1.5">
@@ -941,8 +999,13 @@ function RequestDialog({
   draft,
   similar,
   onQuickReport,
+  hasCollective = false,
+  onCollective,
 }: {
   onClose: () => void;
+  /** TM-D93: ada cuti bersama mendatang → jenis Cuti bersama tampil di pemilih, membuka alur sederhana. */
+  hasCollective?: boolean;
+  onCollective?: (() => void) | undefined;
   /** TM-D81: lanjutkan draf (isi dibaca dari server; dikirim lewat submit draf). */
   draft?: LeaveDraft | undefined;
   /** TM-D84: "Ajukan mirip ini" — jenis + alasan terisi, tanggal kosong; lampiran/foto tidak ikut. */
@@ -967,7 +1030,9 @@ function RequestDialog({
       ? mine.data?.requests.find((r) => r.id === draft.resubmitOfId)
       : undefined);
   const [typeId, setTypeId] = useState(
-    draft?.leaveTypeId ?? resubmitProp?.type.id ?? similar?.type.id ?? "",
+    draft?.leaveTypeId ??
+      resubmitProp?.type.id ??
+      (similar && !isCollectiveType(similar.type) ? similar.type.id : ""),
   );
   const [startDate, setStartDate] = useState(draft?.startDate ?? tomorrow);
   const [endDate, setEndDate] = useState(draft?.endDate ?? draft?.startDate ?? tomorrow);
@@ -1189,12 +1254,15 @@ function RequestDialog({
                   </Alert>
                 ) : null}
                 <LeaveTypePicker
-                  types={types.data ?? []}
+                  types={pickableTypes(types.data ?? [], hasCollective)}
                   loading={types.isPending}
                   annualLeft={annualLeft}
-                  recent={recentLeaveTypes(myData?.requests ?? [], active)}
+                  recent={recentLeaveTypes(
+                    myData?.requests ?? [],
+                    pickableTypes(active, hasCollective),
+                  )}
                   layout={desktop ? "split" : "steps"}
-                  onConfirm={(t) => setTypeId(t.id)}
+                  onConfirm={(t) => (isCollectiveType(t) ? onCollective?.() : setTypeId(t.id))}
                 />
                 <DialogFooter>
                   <Button variant="outline" onClick={() => void requestClose()}>

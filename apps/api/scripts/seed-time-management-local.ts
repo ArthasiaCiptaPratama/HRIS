@@ -77,7 +77,7 @@ async function seedCalendar(year: number) {
 
 /**
  * TM-D65–D67, TM-D75 (lokal saja): samakan jenis cuti bawaan dengan `DEFAULT_TYPES` — semua wajib lampiran
- * & foto lokasi, teks keterangan terbaru, Izin keluar kota ada (jatah 0 = seluruh harinya memotong cuti
+ * & foto lokasi kecuali Cuti bersama (TM-D94), teks keterangan terbaru, Izin keluar kota ada (jatah 0 = seluruh harinya memotong cuti
  * tahunan). Staging/produksi diatur SA lewat Master Cuti (tanpa migrasi data).
  */
 async function seedLeaveTypes() {
@@ -90,7 +90,7 @@ async function seedLeaveTypes() {
     });
   }
   out(
-    `  Jenis cuti (TM-D65–D67, TM-D75): ${DEFAULT_TYPES.length} jenis bawaan wajib lampiran & foto lokasi`,
+    `  Jenis cuti (TM-D65–D67, TM-D75): ${DEFAULT_TYPES.length} jenis bawaan (wajib lampiran & foto kecuali Cuti bersama)`,
   );
 }
 

@@ -1,3 +1,4 @@
+import { LEAVE_COLLECTIVE_TYPE_CODE } from "@hris/shared";
 import { type Actor, hiddenFilter } from "../../core/access/index.ts";
 import { getPrisma } from "../../core/db.ts";
 import type { LeaveLedgerKind, Prisma } from "../../generated/prisma/client.ts";
@@ -12,6 +13,11 @@ export const listTypes = () =>
 export const findType = (id: string, tx?: LeaveTx) =>
   db(tx).leaveType.findUnique({ where: { id } });
 /** TM-D42: jenis cuti tahunan bawaan (kode CUTI_TAHUNAN; bila tidak ada, jenis ANNUAL aktif pertama). */
+/** TM-D94: jenis Cuti bersama (kode tetap, dibuat `ensureDefaultTypes`). */
+export async function collectiveType() {
+  return db().leaveType.findUnique({ where: { code: LEAVE_COLLECTIVE_TYPE_CODE } });
+}
+
 export async function defaultAnnualType(tx?: LeaveTx) {
   return (
     (await db(tx).leaveType.findUnique({ where: { code: "CUTI_TAHUNAN" } })) ??
