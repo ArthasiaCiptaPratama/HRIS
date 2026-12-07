@@ -60,7 +60,8 @@ export function RosterWeek({
                   isToday ? "text-brand font-semibold" : "text-muted-foreground",
                 )}
               >
-                {isToday ? "Hari ini" : WEEKDAY.format(new Date(`${date}T00:00:00Z`))}
+                {isToday ? <span className="sr-only">Hari ini, </span> : null}
+                {WEEKDAY.format(new Date(`${date}T00:00:00Z`))}
               </span>
               <span className="mt-1 text-sm leading-none font-semibold tabular-nums">
                 {Number(date.slice(8))}

@@ -31,3 +31,4 @@ Satu file per tugas UI: `YYYY-MM-DD-<section>-<ringkas>.md` (section dari `.clau
 | Tanggal | Section | File | Agen |
 |---|---|---|---|
 | 2026-12-07 | tm-leave | [2026-12-07-tm-leave-teks-ringkas.md](2026-12-07-tm-leave-teks-ringkas.md) | ui-unslop |
+| 2026-12-07 | absen-mobile | [2026-12-07-absen-mobile-audit.md](2026-12-07-absen-mobile-audit.md) | ui-unslop |

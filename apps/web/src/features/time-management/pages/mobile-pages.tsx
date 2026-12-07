@@ -226,7 +226,7 @@ export function MobileRosterPage() {
                   >
                     {r?.code ?? "—"}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-xs">
+                  <span className="min-w-0 flex-1 text-xs">
                     {r?.shift
                       ? `${hhmm(r.shift.startMinute)}–${hhmm(r.shift.endMinute)}`
                       : r
@@ -238,7 +238,9 @@ export function MobileRosterPage() {
                       <span
                         className={cn(
                           "ml-1",
-                          h.kind === "NATIONAL" ? "text-red-600" : "text-amber-600",
+                          h.kind === "NATIONAL"
+                            ? "text-destructive"
+                            : "text-amber-700 dark:text-amber-300",
                         )}
                       >
                         · {h.name}
