@@ -107,6 +107,15 @@ export type EmployeeSummary = z.infer<typeof summarySchema>;
 const countRow = z.object({ id: z.string().nullable(), name: z.string(), count: z.number() });
 export const DASHBOARD_EDUCATION_LEVELS = ["SD", "SMP", "SMA", "Kuliah", "Tanpa Data"] as const;
 export const dashboardSchema = z.object({
+  // EMP-D11 (audit PM T9): kartu "Data belum lengkap". Opsional: web tetap jalan bila API lebih lama.
+  incomplete: z
+    .object({
+      noRosterToday: z.number(),
+      withoutManager: z.number(),
+      managerWithoutAccount: z.number(),
+      missingKtp: z.number().nullable(),
+    })
+    .optional(),
   overview: z.object({
     total: z.number(),
     active: z.number(),

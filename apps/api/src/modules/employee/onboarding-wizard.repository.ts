@@ -39,6 +39,8 @@ export async function loadSelf(employeeId: string) {
       onboardingStatus: true,
       completionRequired: true,
       completionSubmittedAt: true,
+      identityVerifiedAt: true,
+      identityCheckFailures: true,
       personal: true,
       bankAccount: true,
       familyMembers: { orderBy: { createdAt: "asc" } },
@@ -238,4 +240,29 @@ export async function archiveDocuments(tx: EmployeeTx, ids: string[], at: Date) 
 
 export async function markCompletionSubmitted(tx: EmployeeTx, employeeId: string, at: Date) {
   return tx.employee.update({ where: { id: employeeId }, data: { completionSubmittedAt: at } });
+}
+
+// ── EMP-D11: verifikasi identitas (dipanggil di dalam transaksi + kunci baris karyawan) ─────────
+
+/** Rujukan & penghitung verifikasi, dibaca ulang setelah `lockEmployee` (anti percobaan paralel). */
+export async function findIdentityRef(tx: EmployeeTx, employeeId: string) {
+  return tx.employee.findUnique({
+    where: { id: employeeId },
+    select: {
+      onboardingStatus: true,
+      completionRequired: true,
+      employeeNumber: true,
+      identityVerifiedAt: true,
+      identityCheckFailures: true,
+      personal: { select: { birthDate: true } },
+    },
+  });
+}
+
+export async function setIdentityState(
+  tx: EmployeeTx,
+  employeeId: string,
+  data: { identityVerifiedAt?: Date | null; identityCheckFailures: number },
+) {
+  await tx.employee.update({ where: { id: employeeId }, data });
 }

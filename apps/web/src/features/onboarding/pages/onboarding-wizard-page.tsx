@@ -5,6 +5,7 @@ import {
   EDUCATION_LEVELS,
   FAMILY_RELATIONSHIP_LABELS,
   FAMILY_RELATIONSHIPS,
+  type IdentityCheckMethod,
   MARITAL_STATUS_LABELS,
   MARITAL_STATUSES,
   type OnboardingSection,
@@ -50,6 +51,7 @@ import {
   useSaveOnboardingSection,
   useSubmitOnboarding,
   useUploadDocument,
+  useVerifyIdentity,
 } from "../api";
 import type { MyOnboarding } from "../schemas";
 
@@ -129,6 +131,14 @@ export function OnboardingWizardPage() {
   if (mine.isPending) return <Shell header={header}>Memuat data…</Shell>;
   if (mine.isError) return <Shell header={header}>{errorMessage(mine.error)}</Shell>;
   const data = mine.data;
+  // EMP-D11: karyawan existing yang diundang membuktikan identitas dulu; data pribadi belum dikirim API.
+  if (data.identityCheck?.required && !data.identityCheck.verified) {
+    return (
+      <Shell header={header}>
+        <IdentityStep name={data.personal.fullName} check={data.identityCheck} />
+      </Shell>
+    );
+  }
   if (!data.mode) {
     return (
       <Shell header={header}>
@@ -333,6 +343,121 @@ function Shell({ header, children }: { header: ReactNode; children: ReactNode })
     <div className="bg-background min-h-svh">
       {header}
       <main className="mx-auto max-w-6xl px-4 py-6 sm:py-8">{children}</main>
+    </div>
+  );
+}
+
+// ── EMP-D11: verifikasi identitas ────────────────────────────────────────────────────────────────
+
+const METHOD_LABEL: Record<IdentityCheckMethod, string> = {
+  employeeNumber: "NIP (nomor induk karyawan)",
+  birthDate: "Tanggal lahir",
+};
+
+function IdentityStep({
+  name,
+  check,
+}: {
+  name: string;
+  check: NonNullable<MyOnboarding["identityCheck"]>;
+}) {
+  const verify = useVerifyIdentity();
+  const [method, setMethod] = useState<IdentityCheckMethod>(check.methods[0] ?? "birthDate");
+  const [value, setValue] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const onSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setFailure(null);
+    try {
+      await verify.mutateAsync(
+        method === "employeeNumber" ? { employeeNumber: value } : { birthDate: value },
+      );
+      toast.success("Identitas terverifikasi. Silakan lengkapi data Anda.");
+    } catch (error) {
+      setFailure(errorMessage(error));
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-md py-6 sm:py-10">
+      <div className="bg-card rounded-2xl border p-6 shadow-xs">
+        <div className="bg-primary/10 text-primary mb-4 flex size-11 items-center justify-center rounded-full">
+          <ShieldCheck className="size-5" aria-hidden />
+        </div>
+        <h1 className="text-xl font-semibold tracking-tight">Verifikasi identitas</h1>
+        <p className="text-muted-foreground mt-1.5 text-sm">
+          Undangan ini untuk <span className="text-foreground font-medium">{name}</span>. Sebelum
+          data pribadi Anda ditampilkan, ketik ulang salah satu data di bawah sebagai bukti bahwa
+          ini memang Anda.
+        </p>
+        {check.locked ? (
+          <Alert variant="destructive" className="mt-5">
+            <CircleAlert aria-hidden />
+            <AlertDescription>
+              Verifikasi terkunci karena terlalu banyak percobaan yang tidak cocok. Hubungi HR untuk
+              membukanya. Bila undangan ini bukan untuk Anda, abaikan dan keluar.
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <form className="mt-5 space-y-4" onSubmit={onSubmit}>
+            {check.methods.length > 1 ? (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Verifikasi dengan</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {check.methods.map((m) => (
+                    <Button
+                      key={m}
+                      type="button"
+                      variant={method === m ? "secondary" : "outline"}
+                      aria-pressed={method === m}
+                      onClick={() => {
+                        setMethod(m);
+                        setValue("");
+                      }}
+                    >
+                      {m === "employeeNumber" ? "NIP" : "Tanggal lahir"}
+                    </Button>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+            <div className="space-y-1.5">
+              <Label htmlFor="identity-value">{METHOD_LABEL[method]}</Label>
+              {method === "birthDate" ? (
+                <Input
+                  id="identity-value"
+                  type="date"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  required
+                />
+              ) : (
+                <Input
+                  id="identity-value"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  autoComplete="off"
+                  maxLength={30}
+                  required
+                />
+              )}
+            </div>
+            {failure ? (
+              <p className="text-destructive text-sm" role="alert">
+                {failure}
+              </p>
+            ) : (
+              <p className="text-muted-foreground text-xs">
+                Sisa percobaan: {check.attemptsLeft}. Setelah habis, HR perlu membuka kuncinya.
+              </p>
+            )}
+            <Button type="submit" className="w-full" disabled={!value.trim() || verify.isPending}>
+              {verify.isPending ? "Memeriksa…" : "Verifikasi"} <ArrowRight />
+            </Button>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

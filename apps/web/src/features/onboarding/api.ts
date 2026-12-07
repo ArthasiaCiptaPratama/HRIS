@@ -2,6 +2,7 @@ import {
   DOCUMENT_MAX_BYTES,
   DOCUMENT_MIME_TYPES,
   type DocumentType,
+  type IdentityCheckInput,
   type OnboardingBatchInput,
   type OnboardingCandidateInput,
   type OnboardingDecisionInput,
@@ -160,6 +161,19 @@ export function useCancelInvitation() {
   });
 }
 
+// EMP-D11: HR membuka kunci verifikasi identitas (penghitung gagal kembali 0).
+export function useResetIdentityCheck() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (employeeId: string) =>
+      api(`/onboarding/${employeeId}/identity-reset`, {
+        method: "POST",
+        schema: one(z.object({ employeeId: z.string(), reset: z.boolean() })),
+      }).then((r) => r.data),
+    onSuccess: invalidate,
+  });
+}
+
 export function useInviteExisting() {
   const invalidate = useInvalidate();
   return useMutation({
@@ -242,6 +256,22 @@ function useRefreshMine() {
     void queryClient.invalidateQueries({ queryKey: authKeys.me });
     void queryClient.invalidateQueries({ queryKey: ["employees"] });
   };
+}
+
+/** EMP-D11: verifikasi identitas (NIP atau tanggal lahir) sebelum data pribadi tampil. */
+export function useVerifyIdentity() {
+  const refresh = useRefreshMine();
+  return useMutation({
+    mutationFn: (body: IdentityCheckInput) =>
+      api("/onboarding/me/verify-identity", {
+        method: "POST",
+        body,
+        schema: one(myOnboardingSchema),
+      }).then((r) => r.data),
+    onSuccess: (data) => refresh(data),
+    // Gagal tetap menyegarkan status (sisa percobaan / terkunci).
+    onError: () => refresh(),
+  });
 }
 
 export function useSaveOnboardingSection() {

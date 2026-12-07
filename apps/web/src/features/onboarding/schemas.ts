@@ -1,4 +1,5 @@
 import {
+  identityCheckStateSchema,
   ONBOARDING_DECISIONS,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
@@ -67,6 +68,11 @@ export const candidateSchema = z.object({
   // D-045 d: calon Dibatalkan — batas pemulihan sebelum dihapus permanen.
   cancellation: z
     .object({ cancelledAt: z.string(), restorableUntil: z.string() })
+    .nullable()
+    .default(null),
+  // EMP-D11: verifikasi identitas karyawan existing (null = tidak berlaku).
+  identityCheck: z
+    .object({ verified: z.boolean(), locked: z.boolean(), failures: z.number() })
     .nullable()
     .default(null),
 });
@@ -161,6 +167,8 @@ export const myOnboardingSchema = z.object({
   ),
   photoUrl: ns,
   missing: z.array(z.object({ section: z.string(), field: z.string(), message: z.string() })),
+  // EMP-D11: verifikasi identitas karyawan existing yang diundang (data pribadi kosong sebelum lolos).
+  identityCheck: identityCheckStateSchema.optional(),
 });
 export type MyOnboarding = z.infer<typeof myOnboardingSchema>;
 

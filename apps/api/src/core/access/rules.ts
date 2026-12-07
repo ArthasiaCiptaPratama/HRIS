@@ -6,6 +6,8 @@ export interface OnboardingState {
   completionRequired: boolean;
   submitted: boolean;
   locked: boolean;
+  /** EMP-D11: karyawan existing yang diundang belum lolos verifikasi identitas (ikut `locked`). */
+  identityPending?: boolean;
 }
 
 export interface Actor {

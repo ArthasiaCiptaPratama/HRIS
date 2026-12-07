@@ -63,6 +63,8 @@ export async function listEmployees(
   return { rows, total };
 }
 
+export const countEmployees = (where: EmployeeWhere) => getPrisma().employee.count({ where });
+
 /** Opsi C (sort `thlStreak`): semua id yang cocok, urut nama sebagai dasar urutan stabil. */
 export async function listEmployeeIds(where: EmployeeWhere) {
   const rows = await getPrisma().employee.findMany({
@@ -328,6 +330,11 @@ export async function findActorEmployee(id: string) {
       onboardingStatus: true,
       completionRequired: true,
       completionSubmittedAt: true,
+      // EMP-D11: verifikasi identitas karyawan existing yang diundang (kunci wizard).
+      employeeNumber: true,
+      identityVerifiedAt: true,
+      identityCheckFailures: true,
+      personal: { select: { birthDate: true } },
       // ORG-D9: atasan = punya bawahan langsung aktif (indeks manager_id).
       _count: {
         select: { subordinates: { where: { isActive: true, onboardingStatus: "APPROVED" } } },
@@ -538,6 +545,29 @@ export async function findPersonalEmail(id: string) {
     select: { personalEmail: true },
   });
   return row?.personalEmail ?? null;
+}
+
+export type UniqueIdentityField = "employeeNumber" | "workEmail" | "personalEmail" | "ktpNumber";
+
+/** Bentuk minimum pemilik bentrok untuk pemetaan pesan (id hanya untuk cek tersembunyi IAM-D3; tidak pernah dikirim ke klien). */
+export async function findUniqueOwnerState(field: UniqueIdentityField, value: string) {
+  if (field === "ktpNumber") {
+    const row = await getPrisma().employeePersonal.findUnique({
+      where: { ktpNumber: value },
+      select: { employee: { select: { id: true, isActive: true, companyId: true } } },
+    });
+    return row?.employee ?? null;
+  }
+  const where =
+    field === "employeeNumber"
+      ? { employeeNumber: value }
+      : field === "workEmail"
+        ? { workEmail: value.toLowerCase() }
+        : { personalEmail: value.toLowerCase() };
+  return getPrisma().employee.findFirst({
+    where,
+    select: { id: true, isActive: true, companyId: true },
+  });
 }
 
 export async function listFieldChanges(employeeId: string, query: FieldChangesQuery) {

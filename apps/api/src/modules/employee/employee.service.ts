@@ -110,6 +110,7 @@ import {
   toHomebaseEntry,
   writeInitialHomebase,
 } from "./homebase-history.ts";
+import { isIdentityCheckPending } from "./identity-check.ts";
 import * as onboardingRepo from "./onboarding.repository.ts";
 import { inviteExisting, markActivatedOnLogin } from "./onboarding.service.ts";
 import {
@@ -119,6 +120,51 @@ import {
   syncPostManagers,
 } from "./org-post-assignment.ts";
 import { recordPositionChange } from "./position-history.ts";
+
+// EMP-D11 (audit PM T9): "tanpa jadwal hari ini" = tidak ada baris attendance.roster_days pada tanggal
+// WIB hari ini — definisi yang sama dengan label absen NO_ROSTER (attendance-engine.ts).
+type RosterCoverageReader = (employeeIds: string[], isoDate: string) => Promise<Set<string>>;
+let rosterCoverageReader: RosterCoverageReader | undefined;
+export function registerRosterCoverage(reader: RosterCoverageReader) {
+  rosterCoverageReader = reader;
+}
+
+async function addIncompleteFilter(
+  where: repository.EmployeeWhere,
+  actor: Actor,
+  filter: "noRosterToday" | "withoutManager" | "managerWithoutAccount" | "missingKtp",
+  now = new Date(),
+): Promise<repository.EmployeeWhere> {
+  if (filter === "withoutManager") return { AND: [where, { managerId: null }] };
+  if (filter === "missingKtp")
+    return {
+      AND: [
+        where,
+        {
+          OR: [
+            { personal: null },
+            { personal: { is: { ktpNumber: null } } },
+            { personal: { is: { ktpNumber: "" } } },
+          ],
+        },
+      ],
+    };
+  if (filter === "managerWithoutAccount") {
+    const managerIds = await repository.findActiveManagerIds(scopeWhere(actor));
+    const activeAccounts = await employeesWithActiveAccount(managerIds);
+    return {
+      AND: [
+        where,
+        { isActive: true, id: { in: managerIds.filter((id) => !activeAccounts.has(id)) } },
+      ],
+    };
+  }
+  // T9: port diisi app.ts dari modul attendance (employee tidak boleh mengimpor attendance — siklus).
+  if (!rosterCoverageReader) throw new Error("Pembaca jadwal roster belum didaftarkan (app.ts).");
+  const ids = await repository.listEmployeeIds(where);
+  const rostered = await rosterCoverageReader(ids, todayInJakarta(now));
+  return { AND: [where, { id: { notIn: [...rostered] } }] };
+}
 
 export interface RequestContext {
   actor: Actor;
@@ -271,6 +317,17 @@ async function scopeWithEmployee(
   // D-045: request pertama setelah calon mengatur password → status "Mengisi data".
   let status = employee?.onboardingStatus ?? "APPROVED";
   if (status === "INVITED" && (await markActivatedOnLogin(actor.employeeId))) status = "FILLING";
+  // EMP-D11: karyawan existing yang diundang dikunci ke wizard sampai lolos verifikasi identitas.
+  const identityPending =
+    employee !== null &&
+    isIdentityCheckPending({
+      onboardingStatus: status,
+      completionRequired: employee.completionRequired,
+      employeeNumber: employee.employeeNumber,
+      identityVerifiedAt: employee.identityVerifiedAt,
+      identityCheckFailures: employee.identityCheckFailures,
+      birthDate: employee.personal?.birthDate ?? null,
+    });
   const withOnboarding: Actor = {
     ...actor,
     onboarding: employee
@@ -278,8 +335,10 @@ async function scopeWithEmployee(
           status,
           completionRequired: employee.completionRequired,
           submitted: status === "SUBMITTED" || employee.completionSubmittedAt !== null,
-          // Calon belum disetujui dikunci ke wizard; karyawan existing (lengkapi data) tidak.
-          locked: status !== "APPROVED",
+          // Calon belum disetujui dikunci ke wizard; karyawan existing (lengkapi data) hanya sampai
+          // identitasnya terverifikasi (EMP-D11).
+          locked: status !== "APPROVED" || identityPending,
+          identityPending,
         }
       : null,
     isSupervisor: (employee?._count.subordinates ?? 0) > 0,
@@ -375,18 +434,64 @@ function assertCanCreateIn(actor: Actor, companyId: string) {
   }
 }
 
-/** Prisma P2002 (unik) → 409 dengan pesan yang bisa dipahami pengguna. */
-function rethrowUnique(error: unknown): never {
+/** Prisma P2002 (unik) → 409 tanpa membocorkan identitas pemilik bentrok. Diekspor untuk test. */
+export async function rethrowUnique(
+  error: unknown,
+  context: {
+    actor: Actor;
+    /** Karyawan yang sedang diubah (jalur ubah) — tidak pernah dianggap "pemilik lain". */
+    selfId?: string;
+    /** PT tempat data disimpan (tambah: PT pilihan; ubah: PT karyawan setelah perubahan). */
+    companyId: string | undefined;
+    values: Partial<Record<repository.UniqueIdentityField, string | null | undefined>>;
+  },
+): Promise<never> {
   if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
     const target = JSON.stringify((error as { meta?: unknown }).meta ?? "");
-    throw new ConflictError(
+    const field: repository.UniqueIdentityField | null =
       target.includes("work_email") || target.includes("workEmail")
-        ? "Email kantor sudah dipakai karyawan lain."
+        ? "workEmail"
         : target.includes("ktp")
-          ? "NIK KTP sudah dipakai karyawan lain."
-          : target.includes("personal")
-            ? "Email pribadi sudah dipakai karyawan lain."
-            : "NIP sudah dipakai.",
+          ? "ktpNumber"
+          : target.includes("personal_email") || target.includes("personalEmail")
+            ? "personalEmail"
+            : target.includes("employee_number") || target.includes("employeeNumber")
+              ? "employeeNumber"
+              : null;
+    // Kolom unik lain (bukan identitas orang) → pesan umum tanpa mencari pemilik.
+    if (field === null) throw new ConflictError("Data sudah dipakai data lain.");
+    const labels: Record<repository.UniqueIdentityField, string> = {
+      ktpNumber: "NIK KTP",
+      employeeNumber: "NIP",
+      workEmail: "Email kantor",
+      personalEmail: "Email pribadi",
+    };
+    const label = labels[field];
+    const value = context.values[field];
+    const owner = value ? await repository.findUniqueOwnerState(field, value) : null;
+    // Pemilik aktif, tidak ditemukan, atau tersembunyi dari aktor (IAM-D3) → pesan umum lama.
+    if (
+      !owner ||
+      owner.isActive ||
+      owner.id === context.selfId ||
+      isHiddenEmployee(context.actor, owner.id)
+    ) {
+      throw new ConflictError(
+        field === "workEmail"
+          ? "Email kantor sudah dipakai karyawan lain."
+          : field === "ktpNumber"
+            ? "NIK KTP sudah dipakai karyawan lain."
+            : field === "personalEmail"
+              ? "Email pribadi sudah dipakai karyawan lain."
+              : "NIP sudah dipakai.",
+      );
+    }
+    // Dibandingkan dengan PT tujuan penyimpanan, bukan cakupan aktor (SA/HR multi-PT).
+    const sameCompany = context.companyId !== undefined && owner.companyId === context.companyId;
+    throw new ConflictError(
+      sameCompany
+        ? `${label} ini milik karyawan nonaktif di PT ini. Data orang yang sama dipakai ulang, bukan dibuat baru: aktifkan kembali data lamanya (HR PT ini atau Super Admin).`
+        : `${label} ini milik karyawan nonaktif di PT lain. Minta Super Admin mengaktifkan kembali / memindahkan data lamanya ke PT ini.`,
     );
   }
   throw error;
@@ -537,16 +642,15 @@ export async function listEmployees(ctx: RequestContext, query: ListEmployeesQue
       ],
     };
   }
-  if (query.managerWithoutAccount) {
-    const managerIds = await repository.findActiveManagerIds(scopeWhere(ctx.actor));
-    const activeAccounts = await employeesWithActiveAccount(managerIds);
-    where = {
-      AND: [
-        where,
-        { isActive: true, id: { in: managerIds.filter((id) => !activeAccounts.has(id)) } },
-      ],
-    };
+  if (query.noRosterToday) where = await addIncompleteFilter(where, ctx.actor, "noRosterToday");
+  if (query.withoutManager) where = await addIncompleteFilter(where, ctx.actor, "withoutManager");
+  if (query.missingKtp) {
+    // KTP terisi/kosong = data bagian pribadi → hanya yang boleh pivot data pribadi (D-065).
+    if (!policy.canPivotPersonal(ctx.actor)) throw new ForbiddenError();
+    where = await addIncompleteFilter(where, ctx.actor, "missingKtp");
   }
+  if (query.managerWithoutAccount)
+    where = await addIncompleteFilter(where, ctx.actor, "managerWithoutAccount");
   const [sortField, sortDirection] = query.sort.split(":") as [string, "asc" | "desc"];
   const { rows, total } =
     sortField === "thlStreak"
@@ -674,6 +778,21 @@ export async function getDashboard(
     repository.listForDashboard(scopeWhere(ctx.actor)),
   ]);
   const active = rows.filter((row) => row.isActive);
+  const activeWhere = { AND: [scopeWhere(ctx.actor), { isActive: true }] };
+  const incomplete = await Promise.all(
+    (["noRosterToday", "withoutManager", "managerWithoutAccount", "missingKtp"] as const).map(
+      async (key) =>
+        [
+          key,
+          // KTP kosong = data bagian pribadi: tanpa grant pivot pribadi (D-065) → null (baris disembunyikan).
+          key === "missingKtp" && !policy.canPivotPersonal(ctx.actor)
+            ? null
+            : await repository.countEmployees(
+                await addIncompleteFilter(activeWhere, ctx.actor, key, now),
+              ),
+        ] as const,
+    ),
+  );
   const today = toDate(todayInJakarta(now)).getTime();
 
   const tally = <K>(keys: K[]) => {
@@ -758,6 +877,7 @@ export async function getDashboard(
       inactive: rows.length - active.length,
       avgTenureYears,
     },
+    incomplete: Object.fromEntries(incomplete) as EmployeeDashboard["incomplete"],
     byCategory,
     byLocation,
     byDepartment,
@@ -1306,7 +1426,18 @@ export async function createEmployee(
       if (profile) await writeProfile(tx, created.id, profile);
       return created.id;
     })
-    .catch(rethrowUnique);
+    .catch((error) =>
+      rethrowUnique(error, {
+        actor: ctx.actor,
+        companyId: input.companyId,
+        values: {
+          employeeNumber: input.employeeNumber,
+          workEmail: input.workEmail?.toLowerCase(),
+          personalEmail: profile?.personal?.personalEmail?.toLowerCase(),
+          ktpNumber: profile?.personal?.ktpNumber,
+        },
+      }),
+    );
   return loadListItem(id, ctx);
 }
 
@@ -1392,7 +1523,17 @@ export async function updateEmployeeProfile(ctx: RequestContext, id: string, raw
       );
       return changed;
     })
-    .catch(rethrowUnique);
+    .catch((error) =>
+      rethrowUnique(error, {
+        actor: ctx.actor,
+        selfId: id,
+        companyId: row.companyId,
+        values: {
+          personalEmail: input.personal?.personalEmail?.toLowerCase(),
+          ktpNumber: input.personal?.ktpNumber,
+        },
+      }),
+    );
   if (bankChanged) {
     const [account] = await getEmployeeAccountStates([id]);
     if (account?.isActive && account.accountId !== ctx.actor.accountId) {
@@ -1418,6 +1559,8 @@ export async function updateEmployee(
 ): Promise<EmployeeListItem> {
   assertCanManage(ctx.actor);
   const lookup = await getMasterLookup();
+  // EMP-D11 T10: PT tujuan untuk pesan bentrok unik (diisi di dalam transaksi).
+  let targetCompanyId: string | undefined = input.companyId;
   await repository
     .withTransaction(async (tx) => {
       const before = await loadInScope(ctx, id, tx);
@@ -1455,6 +1598,7 @@ export async function updateEmployee(
       // D-051/D-052: jabatan sesuai PT; pos ikut jabatan & PT (pindah jabatan/PT tanpa pos baru →
       // pos lama dilepas); atasan otomatis dihitung ulang (D-053).
       const companyId = input.companyId ?? before.companyId;
+      targetCompanyId = companyId;
       const positionChanged =
         input.positionId !== undefined && input.positionId !== before.positionId;
       if (positionChanged || companyChanged) {
@@ -1560,7 +1704,17 @@ export async function updateEmployee(
         tx,
       );
     })
-    .catch(rethrowUnique);
+    .catch((error) =>
+      rethrowUnique(error, {
+        actor: ctx.actor,
+        selfId: id,
+        companyId: targetCompanyId,
+        values: {
+          employeeNumber: input.employeeNumber,
+          workEmail: input.workEmail?.toLowerCase(),
+        },
+      }),
+    );
   return loadListItem(id, ctx);
 }
 

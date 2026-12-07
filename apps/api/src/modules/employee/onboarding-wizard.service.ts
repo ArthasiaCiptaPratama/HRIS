@@ -4,6 +4,9 @@ import {
   type DocumentType,
   emergencySectionSchema,
   familySectionSchema,
+  IDENTITY_CHECK_MAX_ATTEMPTS,
+  type IdentityCheckState,
+  identityCheckInputSchema,
   type MissingItem,
   type OnboardingSection,
   type OnboardingSnapshot,
@@ -41,6 +44,15 @@ import {
 } from "./document-storage.ts";
 import * as employeeRepo from "./employee.repository.ts";
 import { diffSnapshots, fieldSnapshot, recordFieldChanges } from "./field-change.ts";
+import {
+  type IdentityRow,
+  identityCheckApplies,
+  identityStateOf,
+  isIdentityCheckLocked,
+  isIdentityCheckPending,
+  matchesIdentity,
+  methodOf,
+} from "./identity-check.ts";
 import * as onboardingRepo from "./onboarding.repository.ts";
 import * as repo from "./onboarding-wizard.repository.ts";
 
@@ -123,12 +135,41 @@ async function loadMine(ctx: WizardContext) {
     throw new NotFoundError("Akun ini tidak tertaut data karyawan.");
   const row = await repo.loadSelf(ctx.actor.employeeId);
   if (!row) throw new NotFoundError("Data karyawan tidak ditemukan.");
-  return { row, ...modeOf(row), revision: activeRevision(row) };
+  const identity = identityRowOf(row);
+  return {
+    row,
+    ...modeOf(row),
+    revision: activeRevision(row),
+    identity,
+    identityPending: isIdentityCheckPending(identity),
+  };
 }
+
+const identityRowOf = (row: {
+  onboardingStatus: string;
+  completionRequired: boolean;
+  employeeNumber: string | null;
+  identityVerifiedAt: Date | null;
+  identityCheckFailures: number;
+  personal: { birthDate: Date | null } | null;
+}): IdentityRow => ({
+  onboardingStatus: row.onboardingStatus,
+  completionRequired: row.completionRequired,
+  employeeNumber: row.employeeNumber,
+  identityVerifiedAt: row.identityVerifiedAt,
+  identityCheckFailures: row.identityCheckFailures,
+  birthDate: row.personal?.birthDate ?? null,
+});
 
 type MineState = Awaited<ReturnType<typeof loadMine>>;
 
+const IDENTITY_FIRST = "Verifikasi identitas Anda terlebih dahulu.";
+const IDENTITY_LOCKED =
+  "Verifikasi identitas terkunci karena terlalu banyak percobaan yang tidak cocok. Hubungi HR untuk membukanya.";
+
 function assertEditable(state: MineState, section?: ReviewSection) {
+  // EMP-D11: sebelum identitas terverifikasi tidak ada yang boleh ditulis.
+  if (state.identityPending) throw new ForbiddenError(IDENTITY_FIRST);
   if (!state.mode) throw new ForbiddenError("Tidak ada data onboarding yang perlu dilengkapi.");
   if (!state.editable) {
     throw new BusinessRuleError("Data sudah dikirim dan sedang direview; tidak bisa diubah.");
@@ -221,8 +262,126 @@ export function snapshotOf(row: repo.SelfRow): OnboardingSnapshot {
 }
 
 export async function getMyOnboarding(ctx: WizardContext) {
-  const { row } = await loadMine(ctx);
-  return describeOnboarding(row, storageOf(ctx), ctx.actor.accountId);
+  const state = await loadMine(ctx);
+  if (state.identityPending) return redactedOnboarding(state);
+  return {
+    ...(await describeOnboarding(state.row, storageOf(ctx), ctx.actor.accountId)),
+    identityCheck: identityStateOf(state.identity),
+  };
+}
+
+/**
+ * EMP-D11: tampilan wizard sebelum identitas terverifikasi — bentuk sama, tetapi semua data pribadi
+ * (NIK, KK, tanggal lahir, alamat, rekening, keluarga, kontak darurat, pendidikan, dokumen, foto)
+ * dikosongkan. Hanya nama lengkap (ketikan HR) yang tampil supaya pemilik mengenali undangannya.
+ */
+function redactedOnboarding(
+  state: MineState,
+): MyOnboarding & { identityCheck: IdentityCheckState } {
+  const { row } = state;
+  const personal: ReturnType<typeof personalOf> = {
+    fullName: row.fullName,
+    gender: null,
+    birthPlace: null,
+    birthDate: null,
+    ktpNumber: null,
+    kkNumber: null,
+    religion: null,
+    maritalStatus: null,
+    ktpAddress: null,
+    domicileAddress: null,
+    originCity: null,
+    phoneNumber: null,
+    npwpNumber: null,
+    npwpAbsent: false,
+    bpjsEmploymentNumber: null,
+    bpjsEmploymentAbsent: false,
+    bpjsHealthNumber: null,
+    bpjsHealthAbsent: false,
+  };
+  return {
+    employeeId: row.id,
+    status: row.onboardingStatus,
+    mode: state.mode,
+    editable: false,
+    submittedAt: null,
+    revision: null,
+    personal,
+    emergency: { name: null, relationship: null, phone: null },
+    family: [],
+    bank: { bankName: null, accountNumber: null, accountHolder: null },
+    educations: [],
+    trainings: [],
+    workExperiences: [],
+    documents: [],
+    photoUrl: null,
+    missing: [],
+    identityCheck: identityStateOf(state.identity),
+  };
+}
+
+/**
+ * EMP-D11: karyawan existing yang diundang membuktikan identitas (NIP atau tanggal lahir). Gagal
+ * dihitung di baris karyawan (terkunci setelah IDENTITY_CHECK_MAX_ATTEMPTS, dibuka HR) dan diaudit
+ * tanpa nilai yang diketik. Berhasil → penghitung kembali 0 dan data wizard dikirim utuh.
+ */
+export async function verifyMyIdentity(ctx: WizardContext, body: unknown, now = new Date()) {
+  const input = parseSection(identityCheckInputSchema, body);
+  const state = await loadMine(ctx);
+  if (!identityCheckApplies(state.identity)) {
+    throw new ForbiddenError("Akun ini tidak memerlukan verifikasi identitas.");
+  }
+  const employeeId = state.row.id;
+  const outcome = await employeeRepo.withTransaction(async (tx) => {
+    await employeeRepo.lockEmployee(tx, employeeId);
+    const fresh = await repo.findIdentityRef(tx, employeeId);
+    if (!fresh) throw new NotFoundError("Data karyawan tidak ditemukan.");
+    const identity = identityRowOf(fresh);
+    if (identity.identityVerifiedAt !== null) return "verified" as const;
+    if (isIdentityCheckLocked(identity)) return "locked" as const;
+    if (matchesIdentity(identity, input)) {
+      await repo.setIdentityState(tx, employeeId, {
+        identityVerifiedAt: now,
+        identityCheckFailures: 0,
+      });
+      await writeAudit(
+        {
+          ...auditBase(ctx, employeeId),
+          action: "employee.onboarding.identity_verified",
+          before: { failures: identity.identityCheckFailures },
+          after: { method: methodOf(input) },
+        },
+        tx,
+      );
+      return "verified" as const;
+    }
+    const failures = identity.identityCheckFailures + 1;
+    await repo.setIdentityState(tx, employeeId, { identityCheckFailures: failures });
+    await writeAudit(
+      {
+        ...auditBase(ctx, employeeId),
+        action: "employee.onboarding.identity_check_failed",
+        // Nilai yang diketik TIDAK pernah dicatat (PROMPT §3.7) — hanya metode & urutan percobaan.
+        after: {
+          method: methodOf(input),
+          attempt: failures,
+          locked: failures >= IDENTITY_CHECK_MAX_ATTEMPTS,
+        },
+      },
+      tx,
+    );
+    return failures >= IDENTITY_CHECK_MAX_ATTEMPTS
+      ? ("locked" as const)
+      : ({ left: IDENTITY_CHECK_MAX_ATTEMPTS - failures } as const);
+  });
+  // Dilempar SETELAH transaksi selesai supaya penghitung gagal tetap tersimpan.
+  if (outcome === "locked") throw new BusinessRuleError(IDENTITY_LOCKED);
+  if (outcome !== "verified") {
+    throw new BusinessRuleError(
+      `Data yang Anda masukkan tidak cocok dengan data kami. Sisa percobaan: ${outcome.left}.`,
+    );
+  }
+  return getMyOnboarding(ctx);
 }
 
 /**
