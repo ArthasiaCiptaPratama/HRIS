@@ -149,6 +149,10 @@ export async function writePhoto(
     photoPurgedAt: null,
   };
   const existing = await repository.findLocationPhotoOf(parent, tx);
+  // TM-D101: satu objek foto hanya untuk satu pengajuan/laporan (path lama tidak bisa dipakai ulang).
+  if (await repository.photoPathTaken(tx, photo.storagePath, existing?.id)) {
+    throw new BusinessRuleError("Foto lokasi ini sudah dipakai. Ambil foto baru.");
+  }
   if (existing) {
     await repository.updateLocationPhoto(tx, existing.id, { ...data, ...parent });
     return {

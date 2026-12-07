@@ -37,7 +37,10 @@ export function configureLeaveDraft(next: { storage: StorageAdmin; storagePathPr
 
 const DAY_MS = 86_400_000;
 
-/** TM-D82: kedaluwarsa = min(diubah + 30 hari, tanggal mulai + 7 hari [00.00 UTC]). */
+/**
+ * TM-D82: kedaluwarsa = min(diubah + 30 hari, tanggal mulai + 7 hari pukul 07.00 WIB). 07.00 WIB = 00.00 UTC
+ * (`toDate`), bukan tengah malam WIB.
+ */
 export function draftExpiresAt(updatedAt: Date, startDate: string | null | undefined): Date {
   const ttl = updatedAt.getTime() + LEAVE_DRAFT_TTL_DAYS * DAY_MS;
   if (!startDate) return new Date(ttl);
@@ -187,7 +190,10 @@ export async function updateLeaveDraft(
   const now = new Date();
   const row = await draftFor(ctx, id, now);
   const data = await draftData(row.employeeId, input, now);
-  const updated = await repository.updateDraft(id, data);
+  // Draf terkirim/dihapus/kedaluwarsa di antara baca & tulis → 404 (bukan 500 dari update).
+  const { count } = await repository.updateDraft(id, row.employeeId, now, data);
+  const updated = count === 1 ? await repository.findDraft(id, now) : null;
+  if (!updated) throw new NotFoundError();
   if (row.attachmentPath !== data.attachmentPath) {
     await removeUnusedAttachments([row.attachmentPath]);
   }

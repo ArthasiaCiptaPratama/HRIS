@@ -230,6 +230,14 @@ describe("draf: simpan, validasi, kedaluwarsa (TM-D81/D82)", () => {
     );
     const soon = await newDraft("a", { leaveTypeId: t.plain, startDate: addDays(today, 2) });
     expect(soon.expiresAt).toBe(D(addDays(today, 9)).toISOString());
+    // Batas mulai + 7 hari jatuh pukul 07.00 WIB (bukan tengah malam WIB).
+    expect(
+      new Date(soon.expiresAt).toLocaleTimeString("en-GB", {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    ).toBe("07:00");
     const far = await newDraft("a", { startDate: addDays(today, 60) });
     expect(Date.parse(far.expiresAt) - Date.parse(far.updatedAt)).toBeWithin(
       30 * DAY - 1000,
@@ -274,6 +282,30 @@ describe("draf: simpan, validasi, kedaluwarsa (TM-D81/D82)", () => {
   test("batas 10 draf per karyawan → 422 LEAVE_DRAFT_LIMIT", async () => {
     for (let i = 0; i < 10; i++) await newDraft("c", { reason: `Draf ${i}` });
     await expectError(await call("POST", "/leave-drafts", h.c, {}), 422, "LEAVE_DRAFT_LIMIT");
+  });
+});
+
+describe("ubah draf yang hilang di antara baca & tulis", () => {
+  test("draf terkirim/dihapus saat PUT diproses → 404, bukan 500", async () => {
+    const d = await newDraft("a", { reason: "Awal" });
+    const delegate = prisma.leaveRequestDraft;
+    const original = delegate.findFirst.bind(delegate);
+    let raced = false;
+    // Baca pertama (draftFor) melihat draf; draf lalu dihapus sebelum tulis.
+    (delegate as { findFirst: unknown }).findFirst = async (args: unknown) => {
+      const row = await original(args as Parameters<typeof original>[0]);
+      if (!raced) {
+        raced = true;
+        await prisma.leaveRequestDraft.deleteMany({ where: { id: d.id } });
+      }
+      return row;
+    };
+    try {
+      await expectError(await call("PUT", `/leave-drafts/${d.id}`, h.a, { reason: "Ubah" }), 404);
+    } finally {
+      (delegate as { findFirst: unknown }).findFirst = original;
+    }
+    expect(raced).toBe(true);
   });
 });
 

@@ -4,6 +4,7 @@ import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { settingsToday } from "../../../src/modules/attendance/index.ts";
 import { chargeCollectiveLeave } from "../../../src/modules/leave/leave.service.ts";
+import { runQuickReportDaily } from "../../../src/modules/leave/leave-report.service.ts";
 import { deleteAttendanceData, patchAttendanceSettings } from "../../helpers/attendance.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
@@ -378,5 +379,145 @@ describe("lapor cepat pada hari cuti bersama (TM-D94)", () => {
       where: { id: (await data<{ id: string }>(plain)).id },
     });
     expect(row?.leaveTypeId).toBeNull();
+  });
+});
+
+// TM-D98: cuti bersama tidak pernah terpotong dua kali (cron + pengajuan/laporan).
+describe("cuti bersama tidak dipotong dua kali (TM-D98)", () => {
+  const yearOf = (iso: string) => Number(iso.slice(0, 4));
+  const balanceIn = async (employeeId: string, year: number) =>
+    (await prisma.leaveLedger.aggregate({ where: { employeeId, year }, _sum: { days: true } }))._sum
+      .days ?? 0;
+  const net = async (employeeId: string, date: string, kind: "COLLECTIVE" | "EXPIRE") =>
+    (
+      await prisma.leaveLedger.aggregate({
+        where: { employeeId, kind, workDate: D(date) },
+        _sum: { days: true },
+      })
+    )._sum.days ?? 0;
+  const labelsOn = async (employeeId: string, date: string) =>
+    (
+      await prisma.attendanceDay.findUnique({
+        where: { employeeId_workDate: { employeeId, workDate: D(date) } },
+      })
+    )?.labels ?? [];
+  const reports = {} as Record<"c" | "d", string>;
+  const before = {} as Record<"c" | "d", number>;
+
+  test("laporan cepat terbuka → cron melewati karyawan itu", async () => {
+    for (const k of ["c", "d"] as const) {
+      before[k] = await balanceIn(emp[k], yearOf(reportDay));
+      const res = await call("POST", "/leave-reports", h[k], {
+        startDate: reportDay,
+        endDate: reportDay,
+      });
+      expect(res.status).toBe(200);
+      reports[k] = (await data<{ id: string }>(res)).id;
+    }
+    await chargeCollectiveLeave(reportDay);
+    for (const k of ["c", "d"] as const) {
+      expect(await net(emp[k], reportDay, "COLLECTIVE")).toBe(0);
+      expect(await balanceIn(emp[k], yearOf(reportDay))).toBe(before[k]);
+    }
+  });
+
+  test("laporan dilengkapi → total −1, tanpa LEAVE_NO_REQUEST", async () => {
+    const done = await call("POST", `/leave-reports/${reports.c}/complete`, h.c, {
+      leaveTypeId: types.CUTI_BERSAMA,
+      reason: "Cuti bersama",
+    });
+    expect(done.status).toBe(200);
+    expect(await balanceIn(emp.c, yearOf(reportDay))).toBe(before.c - 1);
+    expect(await labelsOn(emp.c, reportDay)).not.toContain("LEAVE_NO_REQUEST");
+  });
+
+  test("cron sempat memotong (balapan) lalu laporan diputus otomatis → potongan dibatalkan, total −1", async () => {
+    const year = yearOf(reportDay);
+    await prisma.leaveLedger.create({
+      data: {
+        employeeId: emp.d,
+        companyId: ids.company,
+        year,
+        kind: "COLLECTIVE",
+        days: -1,
+        workDate: D(reportDay),
+        note: `Cuti bersama ${TAG}`,
+      },
+    });
+    await prisma.attendanceDay.create({
+      data: {
+        employeeId: emp.d,
+        companyId: ids.company,
+        workDate: D(reportDay),
+        status: "LEAVE",
+        labels: ["LEAVE_NO_REQUEST"],
+      },
+    });
+    const later = new Date(Date.now() + 8 * 86_400_000);
+    expect(await runQuickReportDaily(later, [emp.d])).toMatchObject({ autoDecided: 1, failed: 0 });
+    expect((await prisma.leaveReport.findUnique({ where: { id: reports.d } }))?.status).toBe(
+      "AUTO_DECIDED",
+    );
+    expect(await net(emp.d, reportDay, "COLLECTIVE")).toBe(0);
+    expect(await balanceIn(emp.d, year)).toBe(before.d - 1);
+    expect(await labelsOn(emp.d, reportDay)).not.toContain("LEAVE_NO_REQUEST");
+  });
+
+  test("pengajuan Cuti bersama susulan setelah cron → −1 saja, label hilang; ditolak → cron membebankan lagi", async () => {
+    // b dipotong cron di X (test TM-D97 di atas).
+    expect(await balance(emp.b)).toBe(-1);
+    const res = await call("POST", "/leave-requests", h.b, {
+      leaveTypeId: types.CUTI_BERSAMA,
+      startDate: X,
+      endDate: X,
+    });
+    expect(res.status).toBe(200);
+    const req = await data<{ id: string; approval: { id: string } }>(res);
+    expect(await balance(emp.b)).toBe(-1);
+    expect(await net(emp.b, X, "COLLECTIVE")).toBe(0);
+    expect(await labelsOn(emp.b, X)).not.toContain("LEAVE_NO_REQUEST");
+    // Pembalik tercatat (buku besar tidak dihapus).
+    expect(
+      await prisma.leaveLedger.count({
+        where: { employeeId: emp.b, kind: "COLLECTIVE", workDate: D(X) },
+      }),
+    ).toBe(2);
+    expect(
+      (
+        await call("POST", `/approvals/${req.approval.id}/decision`, h.boss, {
+          decision: "REJECTED",
+          note: "Tidak disetujui",
+        })
+      ).status,
+    ).toBe(200);
+    expect(await balance(emp.b)).toBe(0);
+    await chargeCollectiveLeave(X);
+    expect(await balance(emp.b)).toBe(-1);
+    expect(await labelsOn(emp.b, X)).toContain("LEAVE_NO_REQUEST");
+  });
+
+  test("pasangan EXPIRE (TM-D9) ikut dibalik", async () => {
+    // e dipotong cron di X; simulasikan potongan itu diambil dari sisa yang hangus.
+    await prisma.leaveLedger.create({
+      data: {
+        employeeId: emp.e,
+        companyId: ids.company,
+        year: Y,
+        kind: "EXPIRE",
+        days: 1,
+        workDate: D(X),
+        note: `Cuti bersama ${TAG}`,
+      },
+    });
+    const start = await balance(emp.e);
+    const res = await call("POST", "/leave-requests", h.e, {
+      leaveTypeId: types.CUTI_BERSAMA,
+      startDate: X,
+      endDate: X,
+    });
+    expect(res.status).toBe(200);
+    expect(await net(emp.e, X, "COLLECTIVE")).toBe(0);
+    expect(await net(emp.e, X, "EXPIRE")).toBe(0);
+    expect(await balance(emp.e)).toBe(start - 1);
   });
 });

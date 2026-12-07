@@ -18,6 +18,14 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-07 — Perbaikan review cuti sebelum merge ke develop (TM-D98–D102) (backend-worker)
+- **Dikerjakan:** (1) BLOCKER cuti bersama dipotong 2×: `chargeCollectiveLeave` membaca cek di transaksi setelah `lockEmployeeYear` + lewati laporan cepat terbuka; `insertLeaveRequest` mengunci tahun rentang (urut) lalu `cancelCollectiveCharges` (entri pembalik COLLECTIVE/EXPIRE) + `releaseNoRequestLeaveDays` (attendance bridge, baru). (2) `importBalances` mencatat ADJUST 0 untuk selisih 0. (3) `grantAnnual` advisory lock per tahun + baca ulang di transaksi (`lockGrantYear`, `employeesWithGrantOrImport(..., tx)`); commit import ikut mengunci. (4) env `LEAVE_DAILY_GRANT_ENABLED` (`env.ts`, `.env.example`); `runLeaveDaily(now, grantEnabled)`; job `grant` 422 saat mati. (5) `writePhoto` menolak path foto yang sudah dipakai baris lain; `updateDraft` → `updateMany` (id + pemilik + belum kedaluwarsa) → 404 bila 0; komentar `draftExpiresAt` diperjelas (perilaku sudah 00.00Z = 07.00 WIB, tidak berubah).
+- **Keputusan:** TM-D98 (pembalik, bukan hapus), TM-D99, TM-D100, TM-D101, TM-D102.
+- **Susulan (disetujui pengguna):** simpan import saldo membaca ulang saldo di dalam kunci grant → import serentak dengan grant tidak dobel (test baru di `leave-grant-late.test.ts`). Verifikasi: time-management + leave + env 433 pass / 0 fail, typecheck ✔, biome area leave ✔.
+- **Verifikasi:** `bun run typecheck` lulus; `bun run lint` hanya temuan lama (`.mcp.json` format, `roster-edit.service.ts:584`); `check:boundaries` lulus (713 modul); `tests/integration/time-management` + unit leave + `env.test` 432/0 (42 file). Test baru gagal di kode lama (5 TM-D98 + 1 TM-D99; grant serentak dobel bila dijalankan sendiri).
+- **Masalah / catatan:** `importBalances` masih menghitung selisih dari saldo yang dibaca sebelum transaksi (grant yang commit di antara pratinjau-baca & simpan masih bisa dobel; jarang, cron sekali sehari). Hari LEAVE yang dihapus TM-D98 kehilangan jejak verifikasi Alpha lamanya (bila ada). `runLeaveDaily` membaca env langsung lewat `getEnv()` (bukan injeksi `createApp`).
+- **Berikutnya:** commit (izin pengguna), antrean RELEASE #139, kabari: env baru di staging/produksi.
+
 ### 2026-12-07 — QA lokal cuti (TC-TM-114, 122..162) (ui-worker)
 - **Dikerjakan:** QA lokal di `9687a75` sesuai TM-OD27 (b), OD28 (a), OD29 (a). Plan `docs/qa/plans/2026-12-07-cuti-lokal.md`, run `docs/qa/runs/2026-12-07-cuti-lokal.md`; `cases/time-management.md` +TC-TM-160..162 (jatah susulan TM-D87..D89) dan kolom Otomasi diperbarui dengan bukti browser/API; indeks `docs/qa/README.md`; bagian QA README fitur.
 - **Keputusan:** TM-OD27 (b), TM-OD28 (a), TM-OD29 (a) terjawab. Tidak ada keputusan baru.

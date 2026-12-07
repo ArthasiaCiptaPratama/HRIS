@@ -96,8 +96,8 @@ export const hasEntry = (where: Prisma.LeaveLedgerWhereInput, tx?: LeaveTx) =>
     .then((n) => n > 0);
 
 /** TM-D88/D89: karyawan yang sudah punya GRANT atau ADJUST hasil import saldo pada tahun itu (satu query). */
-export const employeesWithGrantOrImport = (year: number, importNotePrefix: string) =>
-  getPrisma()
+export const employeesWithGrantOrImport = (year: number, importNotePrefix: string, tx?: LeaveTx) =>
+  db(tx)
     .leaveLedger.findMany({
       where: {
         year,
@@ -261,6 +261,26 @@ export async function expiredDays(tx: LeaveTx, employeeId: string, year: number)
 export const lockEmployeeYear = (tx: LeaveTx, employeeId: string, year: number) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`leave:${employeeId}:${year}`}))`;
 
+/** TM-D100: grant per tahun berurutan (dua grant serentak tidak sama-sama mencatat GRANT). */
+export const lockGrantYear = (tx: LeaveTx, year: number) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`leave-grant:${year}`}))`;
+
+/**
+ * TM-D98: jumlah bersih potongan cron cuti bersama (COLLECTIVE) & pasangan EXPIRE-nya (TM-D9) per
+ * (tanggal, tahun, PT) pada rentang — entri tanpa pengajuan yang punya `workDate`.
+ */
+export const collectiveCharges = (tx: LeaveTx, employeeId: string, from: Date, to: Date) =>
+  tx.leaveLedger.groupBy({
+    by: ["workDate", "year", "companyId", "kind"],
+    where: {
+      employeeId,
+      requestId: null,
+      kind: { in: ["COLLECTIVE", "EXPIRE"] satisfies LeaveLedgerKind[] },
+      workDate: { gte: from, lte: to },
+    },
+    _sum: { days: true },
+  });
+
 /** Kunci baris pengajuan asal (pengajuan ulang serentak dari penolakan yang sama diproses berurutan). */
 export const lockRequest = (tx: LeaveTx, id: string) =>
   tx.$executeRaw`SELECT id FROM leave.leave_requests WHERE id = ${id}::uuid FOR UPDATE`;
@@ -379,6 +399,11 @@ export const updateLocationPhoto = (
   id: string,
   data: Prisma.LeaveLocationPhotoUncheckedUpdateInput,
 ) => tx.leaveLocationPhoto.update({ where: { id }, data });
+/** TM-D101: path foto lokasi yang sudah dipakai baris foto lain (pengajuan/laporan lain). */
+export const photoPathTaken = (tx: LeaveTx, storagePath: string, exceptId?: string) =>
+  tx.leaveLocationPhoto
+    .count({ where: { storagePath, ...(exceptId ? { id: { not: exceptId } } : {}) } })
+    .then((n) => n > 0);
 /** TM-D68: foto dari lapor cepat ikut ke pengajuan hasil pelengkapan / keputusan otomatis. */
 export const carryReportPhoto = (tx: LeaveTx, reportId: string, requestId: string) =>
   tx.leaveLocationPhoto.updateMany({
@@ -506,8 +531,17 @@ export const countDrafts = (tx: LeaveTx, employeeId: string, now: Date) =>
   tx.leaveRequestDraft.count({ where: { employeeId, expiresAt: { gt: now } } });
 export const createDraft = (tx: LeaveTx, data: Prisma.LeaveRequestDraftUncheckedCreateInput) =>
   tx.leaveRequestDraft.create({ data });
-export const updateDraft = (id: string, data: Prisma.LeaveRequestDraftUncheckedUpdateInput) =>
-  getPrisma().leaveRequestDraft.update({ where: { id }, data });
+/** Hanya draf yang masih ada & berlaku (dikirim/dihapus/kedaluwarsa di antara baca & tulis → count 0). */
+export const updateDraft = (
+  id: string,
+  employeeId: string,
+  now: Date,
+  data: Prisma.LeaveRequestDraftUncheckedUpdateManyInput,
+) =>
+  getPrisma().leaveRequestDraft.updateMany({
+    where: { id, employeeId, expiresAt: { gt: now } },
+    data,
+  });
 export const deleteDraft = (id: string, employeeId: string) =>
   getPrisma().leaveRequestDraft.deleteMany({ where: { id, employeeId } });
 export const expiredDrafts = (now: Date, employeeIds?: string[]) =>

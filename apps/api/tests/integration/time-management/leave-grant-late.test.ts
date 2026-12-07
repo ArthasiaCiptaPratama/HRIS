@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
+import { createLogger } from "../../../src/core/logger.ts";
 import { grantAnnual, importNotePrefix } from "../../../src/modules/leave/leave.service.ts";
+import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
+import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
 
 // TM-D87..D89: jatah harian untuk karyawan yang dibuat setelah grant, lewati import saldo, tanpa dobel.
@@ -8,6 +12,19 @@ import { acpCompanyId } from "../../helpers/company.ts";
 const YEAR = 2093;
 const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
 const prisma = getPrisma();
+const auth = createAuthFixture(RUN.toLowerCase());
+const app = createApp({
+  logger: createLogger("error", () => {}),
+  tokenVerifier: testVerifier,
+  authAdmin: createFakeAuthAdmin().admin,
+  appUrl: "http://localhost:5173",
+});
+const post = (path: string, headers: Record<string, string>, body: unknown) =>
+  app.request(`/api/v1${path}`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 let companyId = "";
 const ids = { status: "", department: "", position: "", employees: [] as string[] };
 
@@ -40,6 +57,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await auth.cleanup();
   await prisma.leaveLedger.deleteMany({ where: { year: YEAR } });
   await prisma.leaveYear.deleteMany({ where: { year: YEAR } });
   await prisma.employee.deleteMany({ where: { id: { in: ids.employees } } });
@@ -84,4 +102,64 @@ test("grant harian: karyawan susulan dapat jatah, import dilewati, tanpa dobel, 
   expect(
     (await prisma.leaveYear.findUniqueOrThrow({ where: { year: YEAR } })).grantedAt?.getTime(),
   ).toBe(grantedAt?.getTime());
+});
+
+test("TM-D99: import saldo dengan selisih 0 tetap mencatat penanda → grant melewatinya", async () => {
+  const zero = await mk("ZERO", "2020-01-01");
+  const sa = (await auth.loginAs("SUPER_ADMIN")).headers;
+  const number = `LG-${RUN}-ZERO`;
+  const res = await post("/leave-balances/import/commit", sa, {
+    companyId,
+    year: YEAR,
+    rows: [{ employeeNumber: number, balance: 0 }],
+  });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { data: { changed: number; saved: number } };
+  expect(body.data).toMatchObject({ changed: 0, saved: 0 });
+  const marks = await prisma.leaveLedger.findMany({
+    where: { employeeId: zero, year: YEAR, kind: "ADJUST" },
+  });
+  expect(marks.map((m) => [m.days, m.note])).toEqual([[0, `${importNotePrefix(YEAR)} 0 → 0`]]);
+  await grantAnnual(YEAR);
+  expect(await grants(zero)).toEqual([]);
+  const sum = await prisma.leaveLedger.aggregate({
+    where: { employeeId: zero, year: YEAR },
+    _sum: { days: true },
+  });
+  expect(sum._sum.days ?? 0).toBe(0);
+});
+
+test("TM-D100: dua grant serentak → satu GRANT per karyawan", async () => {
+  const fresh = await mk("CONC", "2020-01-01");
+  await Promise.all([grantAnnual(YEAR), grantAnnual(YEAR), grantAnnual(YEAR)]);
+  expect((await grants(fresh)).map((g) => g.days)).toEqual([12]);
+});
+
+test("TM-D100: import saldo serentak dengan grant → saldo akhir = angka import (tidak dobel)", async () => {
+  const both = await mk("RACE", "2020-01-01");
+  const sa = (await auth.loginAs("SUPER_ADMIN")).headers;
+  const [res] = await Promise.all([
+    post("/leave-balances/import/commit", sa, {
+      companyId,
+      year: YEAR,
+      rows: [{ employeeNumber: `LG-${RUN}-RACE`, balance: 5 }],
+    }),
+    grantAnnual(YEAR),
+  ]);
+  expect(res.status).toBe(200);
+  const sum = await prisma.leaveLedger.aggregate({
+    where: { employeeId: both, year: YEAR },
+    _sum: { days: true },
+  });
+  expect(sum._sum.days ?? 0).toBe(5);
+});
+
+test("TM-D102: saklar LEAVE_DAILY_GRANT_ENABLED mati (bawaan) → job grant SA 422; HR 403", async () => {
+  const sa = (await auth.loginAs("SUPER_ADMIN")).headers;
+  const hr = (await auth.loginAs("HR_ADMIN", { companies: [companyId] })).headers;
+  const res = await post("/leave-jobs", sa, { job: "grant", value: String(YEAR) });
+  expect(res.status).toBe(422);
+  expect(JSON.stringify(await res.json())).toContain("LEAVE_DAILY_GRANT_ENABLED");
+  expect((await post("/leave-jobs", hr, { job: "grant", value: String(YEAR) })).status).toBe(403);
+  expect((await post("/leave-jobs", {}, { job: "grant", value: String(YEAR) })).status).toBe(401);
 });

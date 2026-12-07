@@ -463,6 +463,45 @@ describe("saklar MENYALA (TM-OD4 b)", () => {
     await expect422(await call("PUT", path, h.a, { ...GPS, photoPath: missing.path }));
   });
 
+  test("TM-D101: path foto yang sudah dipakai baris lain → 422; path sendiri boleh diulang", async () => {
+    const path = `/leave-requests/${duringId}/location-photo`;
+    const own = await prisma.leaveLocationPhoto.findUniqueOrThrow({
+      where: { leaveRequestId: duringId },
+    });
+    expect((await call("PUT", path, h.a, { ...GPS, photoPath: own.storagePath })).status).toBe(200);
+    // Pengajuan lain (dibatalkan, dibuat langsung) yang fotonya memakai objek yang sama.
+    const {
+      id: _id,
+      createdAt: _c,
+      updatedAt: _u,
+      ...copy
+    } = await prisma.leaveRequest.findUniqueOrThrow({ where: { id: duringId } });
+    const otherRequest = await prisma.leaveRequest.create({
+      data: { ...copy, status: "CANCELLED", idempotencyKey: null },
+    });
+    const reused = await photoBody("a");
+    const other = await prisma.leaveLocationPhoto.create({
+      data: {
+        leaveRequestId: otherRequest.id,
+        employeeId: emp.a,
+        companyId: ids.company,
+        storagePath: reused.photoPath,
+        latitude: GPS.latitude,
+        longitude: GPS.longitude,
+        accuracyM: 12,
+        capturedAt: new Date(),
+        workDate: new Date(`${today}T00:00:00Z`),
+      },
+    });
+    try {
+      const body = await expect422(await call("PUT", path, h.a, reused));
+      expect(body.error.message).toContain("sudah dipakai");
+    } finally {
+      await prisma.leaveLocationPhoto.delete({ where: { id: other.id } });
+      await prisma.leaveRequest.delete({ where: { id: otherRequest.id } });
+    }
+  });
+
   test("sebelum masa cuti: boleh tanpa foto (Belum); foto sekarang 422 (baru bisa saat cuti)", async () => {
     const res = await submit("b", t.away, addDays(today, 3), addDays(today, 4));
     expect(res.status).toBe(200);

@@ -1,5 +1,6 @@
 import { LEAVE_YEAR_END_EXPIRY_FROM } from "@hris/shared";
-import { ForbiddenError } from "../../core/errors.ts";
+import { BusinessRuleError, ForbiddenError } from "../../core/errors.ts";
+import { getEnv } from "../../env.ts";
 import { holidaysBetween, type RequestContext, settingsToday } from "../attendance/index.ts";
 import * as policy from "./leave.policy.ts";
 import {
@@ -38,7 +39,10 @@ export interface LeaveDailyResult {
   drafts: { purged: number };
 }
 
-export async function runLeaveDaily(now = new Date()): Promise<LeaveDailyResult> {
+export async function runLeaveDaily(
+  now = new Date(),
+  grantEnabled = getEnv().LEAVE_DAILY_GRANT_ENABLED,
+): Promise<LeaveDailyResult> {
   const today = await settingsToday(now);
   const year = Number(today.slice(0, 4));
   const monthDay = today.slice(5);
@@ -58,7 +62,8 @@ export async function runLeaveDaily(now = new Date()): Promise<LeaveDailyResult>
   }
   result.collective = { charged };
   // TM-D89: setiap hari (idempoten), karyawan baru setelah 1 Januari tetap mendapat jatah.
-  result.grant = await grantAnnual(year);
+  // TM-D102: hanya bila LEAVE_DAILY_GRANT_ENABLED=true (bawaan mati sampai saldo awal diimpor).
+  if (grantEnabled) result.grant = await grantAnnual(year);
   const expireFrom = year - 1 >= LEAVE_YEAR_END_EXPIRY_FROM ? "01-01" : "04-01";
   if (monthDay >= expireFrom && !master.expiredAt) result.expire = await expireCarry(year);
   if (monthDay >= "01-31" && !master.settledAt) result.settle = await settleDebts(year);
@@ -74,6 +79,11 @@ export async function runLeaveJob(
   value: string,
 ) {
   if (!policy.canRunLeaveJobs(ctx.actor)) throw new ForbiddenError();
+  if (job === "grant" && !getEnv().LEAVE_DAILY_GRANT_ENABLED) {
+    throw new BusinessRuleError(
+      "Jatah cuti otomatis dimatikan di server (LEAVE_DAILY_GRANT_ENABLED). Nyalakan dulu sebelum menjalankan grant.",
+    );
+  }
   const result =
     job === "grant"
       ? await grantAnnual(Number(value))
