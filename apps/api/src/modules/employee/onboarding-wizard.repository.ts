@@ -1,4 +1,5 @@
 import { getPrisma } from "../../core/db.ts";
+import { BusinessRuleError, ValidationError } from "../../core/errors.ts";
 import type {
   EducationLevel,
   EmployeeDocumentType,
@@ -12,8 +13,8 @@ import type { EmployeeTx } from "./employee.repository.ts";
 
 // D-045 b: query wizard onboarding (data milik karyawan aktor sendiri). Aturan di service.
 
-export async function loadSelf(employeeId: string) {
-  return getPrisma().employee.findUnique({
+export async function loadSelf(employeeId: string, db: EmployeeTx = getPrisma()) {
+  return db.employee.findUnique({
     where: { id: employeeId },
     select: {
       id: true,
@@ -133,6 +134,36 @@ export async function upsertBank(
   });
 }
 
+/** Pembanding isi baris wizard: teks tanpa beda huruf besar/kecil & spasi, kosong = null. */
+export const normalizeWizardValue = (value: unknown) =>
+  typeof value === "string"
+    ? value.trim().toLowerCase().replace(/\s+/g, " ") || null
+    : value instanceof Date
+      ? value.toISOString().slice(0, 10)
+      : (value ?? null);
+export const sameWizardContent = (
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+) =>
+  Object.keys(incoming).every(
+    (key) => normalizeWizardValue(existing[key]) === normalizeWizardValue(incoming[key]),
+  );
+const isFilled = (value: unknown) => value !== null && value !== undefined && value !== "";
+/**
+ * Mode lengkapi (`onlyEmpty`): untuk baris lama yang cocok, tulis hanya kolom yang di DB masih kosong, supaya
+ * beda huruf/spasi pun tidak mengubah isian hasil import/HR.
+ */
+const writable = <T extends Record<string, unknown>>(
+  existing: Record<string, unknown>,
+  data: T,
+  onlyEmpty: boolean | undefined,
+): Partial<T> =>
+  onlyEmpty
+    ? (Object.fromEntries(
+        Object.entries(data).filter(([key]) => !isFilled(existing[key])),
+      ) as Partial<T>)
+    : data;
+
 /**
  * Ganti daftar keluarga dari wizard / pengajuan (hanya nama, hubungan, tgl lahir, HP). Anggota yang sama
  * (hubungan + nama, huruf besar/kecil & spasi diabaikan) **diperbarui**, bukan dihapus-buat-ulang, supaya kolom
@@ -142,68 +173,201 @@ export async function replaceFamily(
   tx: EmployeeTx,
   employeeId: string,
   members: {
+    id?: string;
     name: string;
     relationship: FamilyRelationship;
     birthDate: Date | null;
     phoneNumber: string | null;
   }[],
+  options: { keepUnsent?: boolean; onlyEmpty?: boolean } = {},
 ) {
   const key = (relationship: string, name: string) =>
     `${relationship}:${name.trim().toLowerCase().replace(/\s+/g, " ")}`;
   const existing = await tx.familyMember.findMany({
     where: { employeeId },
-    select: { id: true, name: true, relationship: true },
+    select: { id: true, name: true, relationship: true, birthDate: true, phoneNumber: true },
     orderBy: { createdAt: "asc" },
   });
   const kept = new Set<string>();
-  const fresh: typeof members = [];
+  const fresh: (typeof members)[number][] = [];
+  // Baris ber-id diklaim lebih dulu, supaya baris tanpa id (mis. kiriman ulang setelah gagal) tidak merebut
+  // baris lama yang sebenarnya dikirim dengan id di posisi lain.
+  for (const [index, m] of members.entries()) {
+    if (!m.id) continue;
+    const match = existing.find((e) => e.id === m.id);
+    if (!match || kept.has(m.id)) {
+      throw new ValidationError([
+        { path: `members.${index}.id`, message: "Baris tidak ditemukan; muat ulang halaman." },
+      ]);
+    }
+    kept.add(match.id);
+    const data = writable(
+      match,
+      {
+        name: m.name,
+        relationship: m.relationship,
+        birthDate: m.birthDate,
+        phoneNumber: m.phoneNumber,
+      },
+      options.onlyEmpty,
+    );
+    if (Object.keys(data).length > 0)
+      await tx.familyMember.update({ where: { id: match.id }, data });
+  }
   for (const m of members) {
+    if (m.id) continue;
     const match = existing.find(
       (e) => !kept.has(e.id) && key(e.relationship, e.name) === key(m.relationship, m.name),
     );
     if (match) {
       kept.add(match.id);
-      await tx.familyMember.update({ where: { id: match.id }, data: m });
+      const { id: _id, ...fields } = m;
+      const data = writable(match, fields, options.onlyEmpty);
+      if (Object.keys(data).length > 0)
+        await tx.familyMember.update({ where: { id: match.id }, data });
     } else fresh.push(m);
   }
-  await tx.familyMember.deleteMany({
-    where: { employeeId, id: { notIn: [...kept] } },
-  });
+  if (!options.keepUnsent) {
+    await tx.familyMember.deleteMany({
+      where: { employeeId, id: { notIn: [...kept] } },
+    });
+  }
   if (fresh.length > 0) {
-    await tx.familyMember.createMany({ data: fresh.map((m) => ({ employeeId, ...m })) });
+    await tx.familyMember.createMany({
+      data: fresh.map(({ id: _id, ...m }) => ({ employeeId, ...m })),
+    });
   }
 }
 
-export async function replaceProfessional(
+/**
+ * ONB-D3: simpan bagian profesional per baris. Baris ber-id diperbarui; baris tanpa id yang isinya sama persis
+ * (huruf besar/kecil & spasi diabaikan) dengan baris lama yang belum diklaim dianggap baris itu (mis. kiriman
+ * ulang setelah respons hilang), sisanya dibuat baru. Baris lama yang tidak dikirim dihapus kecuali
+ * `keepUnsent` (mode lengkapi). `trainings` tidak dikirim = bagian pelatihan tidak disentuh.
+ */
+export async function upsertProfessional(
   tx: EmployeeTx,
   employeeId: string,
   data: {
     educations: {
+      id?: string;
       level: EducationLevel;
       schoolName: string;
       major: string | null;
       graduationYear: number | null;
     }[];
-    trainings: { trainingField: string; organizer: string | null; trainingYear: number | null }[];
+    trainings?: {
+      id?: string;
+      trainingField: string;
+      organizer: string | null;
+      trainingYear: number | null;
+    }[];
     workExperiences: {
+      id?: string;
       companyName: string;
       position: string;
       startYear: number;
       endYear: number | null;
     }[];
   },
+  options: { keepUnsent?: boolean; onlyEmpty?: boolean } = {},
 ) {
-  await tx.education.deleteMany({ where: { employeeId } });
-  await tx.training.deleteMany({ where: { employeeId } });
-  await tx.workExperience.deleteMany({ where: { employeeId } });
-  if (data.educations.length > 0)
-    await tx.education.createMany({ data: data.educations.map((e) => ({ employeeId, ...e })) });
-  if (data.trainings.length > 0)
-    await tx.training.createMany({ data: data.trainings.map((t) => ({ employeeId, ...t })) });
-  if (data.workExperiences.length > 0)
-    await tx.workExperience.createMany({
-      data: data.workExperiences.map((w) => ({ employeeId, ...w })),
+  const upsertRows = async <T extends { id?: string }, E extends { id: string }>(
+    rows: T[],
+    existing: E[],
+    paths: string,
+    update: (id: string, data: Partial<Omit<T, "id">>) => Promise<unknown>,
+    create: (data: Omit<T, "id">) => Promise<unknown>,
+    remove: (ids: string[]) => Promise<unknown>,
+  ) => {
+    const kept = new Set<string>();
+    for (const [index, row] of rows.entries()) {
+      const { id, ...wizardData } = row;
+      if (!id) continue;
+      if (!existing.some((e) => e.id === id) || kept.has(id)) {
+        throw new ValidationError([
+          { path: `${paths}.${index}.id`, message: "Baris tidak ditemukan; muat ulang halaman." },
+        ]);
+      }
+      kept.add(id);
+      const current = existing.find((e) => e.id === id) as Record<string, unknown>;
+      const data = writable(current, wizardData as Record<string, unknown>, options.onlyEmpty);
+      if (Object.keys(data).length > 0) await update(id, data as Partial<Omit<T, "id">>);
+    }
+    for (const row of rows) {
+      if (row.id) continue;
+      const { id: _id, ...wizardData } = row;
+      const twin = existing.find(
+        (e) => !kept.has(e.id) && sameWizardContent(e as Record<string, unknown>, wizardData),
+      );
+      if (twin) {
+        kept.add(twin.id);
+        const data = writable(
+          twin as Record<string, unknown>,
+          wizardData as Record<string, unknown>,
+          options.onlyEmpty,
+        );
+        if (Object.keys(data).length > 0) await update(twin.id, data as Partial<Omit<T, "id">>);
+      } else await create(wizardData);
+    }
+    if (!options.keepUnsent) {
+      const removedIds = existing.map((e) => e.id).filter((id) => !kept.has(id));
+      if (removedIds.length > 0) await remove(removedIds);
+    }
+  };
+  await upsertRows(
+    data.educations,
+    await tx.education.findMany({
+      where: { employeeId },
+      select: { id: true, level: true, schoolName: true, major: true, graduationYear: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    "educations",
+    (id, row) => tx.education.update({ where: { id }, data: row }),
+    (row) => tx.education.create({ data: { employeeId, ...row } }),
+    (ids) => tx.education.deleteMany({ where: { employeeId, id: { in: ids } } }),
+  );
+  if (data.trainings) {
+    const trainings = await tx.training.findMany({
+      where: { employeeId },
+      select: { id: true, trainingField: true, organizer: true, trainingYear: true },
+      orderBy: { createdAt: "asc" },
     });
+    await upsertRows(
+      data.trainings,
+      trainings,
+      "trainings",
+      (id, row) => tx.training.update({ where: { id }, data: row }),
+      (row) => tx.training.create({ data: { employeeId, ...row } }),
+      async (ids) => {
+        for (const id of ids) {
+          const training = trainings.find((item) => item.id === id);
+          const linkedDocument = await tx.employeeDocument.findFirst({
+            where: { trainingId: id, deletedAt: null },
+            select: { id: true },
+          });
+          if (linkedDocument) {
+            throw new BusinessRuleError(
+              `Pelatihan "${training?.trainingField ?? ""}" punya dokumen sertifikat; hapus dokumennya dulu atau hubungi HR.`,
+            );
+          }
+        }
+        return tx.training.deleteMany({ where: { employeeId, id: { in: ids } } });
+      },
+    );
+  }
+  await upsertRows(
+    data.workExperiences,
+    await tx.workExperience.findMany({
+      where: { employeeId },
+      select: { id: true, companyName: true, position: true, startYear: true, endYear: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    "workExperiences",
+    (id, row) => tx.workExperience.update({ where: { id }, data: row }),
+    (row) => tx.workExperience.create({ data: { employeeId, ...row } }),
+    (ids) => tx.workExperience.deleteMany({ where: { employeeId, id: { in: ids } } }),
+  );
 }
 
 /** D-055: jenis dokumen (master data) dipetakan dari enum lama wizard. */

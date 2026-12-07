@@ -614,6 +614,7 @@ async function apply(
     }
     case "FAMILY": {
       const members = payload.members as {
+        id?: string;
         name: string;
         relationship: Parameters<typeof wizard.replaceFamily>[2][number]["relationship"];
         birthDate: string | null;
@@ -622,7 +623,9 @@ async function apply(
       await wizard.replaceFamily(
         tx,
         row.employeeId,
-        members.map((m) => ({ ...m, birthDate: dateOrNull(m.birthDate) })),
+        // W0: pengajuan tetap dicocokkan per nama + hubungan seperti sebelumnya; `id` dari payload dibuang
+        // supaya pengajuan lama yang anggotanya sudah berubah tidak menggagalkan persetujuan HR.
+        members.map(({ id: _id, ...m }) => ({ ...m, birthDate: dateOrNull(m.birthDate) })),
       );
       return { members: familyCurrent(self) };
     }

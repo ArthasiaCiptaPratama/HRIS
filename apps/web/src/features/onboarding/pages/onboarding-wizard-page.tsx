@@ -29,7 +29,18 @@ import {
   TriangleAlert,
   Upload,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  cloneElement,
+  createContext,
+  isValidElement,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { AccountLengthHint } from "@/components/account-length-hint";
@@ -37,12 +48,21 @@ import { BrandLogo } from "@/components/brand-logo";
 import { FormSelect } from "@/components/form-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/features/auth/api";
 import { useAuth } from "@/features/auth/auth-provider";
 import { EmployeePhotoControl } from "@/features/employee/components/employee-photo-control";
+import { ApiError } from "@/lib/api-client";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import {
@@ -109,6 +129,7 @@ export function OnboardingWizardPage() {
   const { signOut } = useAuth();
   const mine = useMyOnboarding();
   const [step, setStep] = useState<StepKey>("personal");
+  const { store: drafts, dirty } = useDraftStore();
 
   const header = (
     <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
@@ -247,6 +268,7 @@ export function OnboardingWizardPage() {
               // Revisi: bagian bercatatan HR tetap ditandai sampai dikirim ulang.
               const flagged = Boolean(revision?.notes[s.key as ReviewSection]);
               const incomplete = s.key !== "summary" && (missingIn(s.key).length > 0 || flagged);
+              const unsaved = dirty.has(s.key);
               const active = s.key === current;
               const status = s.key === "summary" ? null : incomplete ? "perlu" : "lengkap";
               return (
@@ -283,7 +305,11 @@ export function OnboardingWizardPage() {
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate">{s.label}</span>
-                      {incomplete ? (
+                      {unsaved ? (
+                        <span className="text-brand sr-only text-xs font-normal lg:not-sr-only lg:block">
+                          Belum disimpan
+                        </span>
+                      ) : incomplete ? (
                         <span className="text-warning-soft-foreground sr-only text-xs font-normal lg:not-sr-only lg:block">
                           {flagged ? "Perlu diperbaiki" : "Perlu dilengkapi"}
                         </span>
@@ -308,6 +334,12 @@ export function OnboardingWizardPage() {
             <p className="text-muted-foreground mt-0.5 text-sm">{currentStep?.description}</p>
           </header>
           <div className="space-y-5 px-5 py-5 sm:px-6">
+            {dirty.has(current) ? (
+              <p className="text-muted-foreground text-xs">
+                Ada isian yang belum disimpan di langkah ini. Isian tetap ada saat Anda pindah
+                langkah, tetapi baru tersimpan setelah menekan Simpan.
+              </p>
+            ) : null}
             {note ? (
               <div className="border-warning/40 bg-warning-soft text-warning-soft-foreground flex gap-3 rounded-xl border px-4 py-3 text-sm">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -316,21 +348,23 @@ export function OnboardingWizardPage() {
                 </p>
               </div>
             ) : null}
-            {current === "personal" ? <PersonalStep data={data} onDone={next} /> : null}
-            {current === "emergency" ? (
-              <EmergencyStep data={data} onDone={next} onBack={back} />
-            ) : null}
-            {current === "family" ? <FamilyStep data={data} onDone={next} onBack={back} /> : null}
-            {current === "bank" ? <BankStep data={data} onDone={next} onBack={back} /> : null}
-            {current === "professional" ? (
-              <ProfessionalStep data={data} onDone={next} onBack={back} />
-            ) : null}
-            {current === "documents" ? (
-              <DocumentsStep data={data} onDone={next} onBack={back} />
-            ) : null}
-            {current === "summary" ? (
-              <SummaryStep data={data} onBack={back} onGoTo={setStep} />
-            ) : null}
+            <DraftContext.Provider value={drafts}>
+              {current === "personal" ? <PersonalStep data={data} onDone={next} /> : null}
+              {current === "emergency" ? (
+                <EmergencyStep data={data} onDone={next} onBack={back} />
+              ) : null}
+              {current === "family" ? <FamilyStep data={data} onDone={next} onBack={back} /> : null}
+              {current === "bank" ? <BankStep data={data} onDone={next} onBack={back} /> : null}
+              {current === "professional" ? (
+                <ProfessionalStep data={data} onDone={next} onBack={back} />
+              ) : null}
+              {current === "documents" ? (
+                <DocumentsStep data={data} onDone={next} onBack={back} />
+              ) : null}
+              {current === "summary" ? (
+                <SummaryStep data={data} onBack={back} onGoTo={setStep} />
+              ) : null}
+            </DraftContext.Provider>
           </div>
         </section>
       </div>
@@ -492,6 +526,75 @@ const REQUIRED_FIELDS = new Set([
   "ed-school-0",
 ]);
 
+// ── W0: error per field & draf antar langkah ─────────────────────────────────────────────────────
+
+/** Pesan error per id field (`p-ktpNumber`, `ed-year-2`, …) untuk langkah yang sedang tampil. */
+const FieldErrorsContext = createContext<Record<string, string>>({});
+
+interface DraftStore {
+  read: (key: string) => unknown;
+  write: (key: string, value: unknown) => void;
+  clearStep: (step: StepKey) => void;
+}
+const DraftContext = createContext<DraftStore | null>(null);
+const stepOfDraft = (key: string) => key.split(".")[0] as StepKey;
+
+/**
+ * Isian langkah disimpan di induk (bukan hanya state komponen langkah) supaya tidak hilang saat pindah
+ * langkah tanpa menyimpan. Dibersihkan setelah langkah itu tersimpan.
+ */
+function useDraft<T>(key: string, initial: () => T): [T, (update: T | ((prev: T) => T)) => void] {
+  const store = useContext(DraftContext);
+  const [value, setValue] = useState<T>(() => (store?.read(key) as T | undefined) ?? initial());
+  const touched = useRef(false);
+  useEffect(() => {
+    if (touched.current) store?.write(key, value);
+  }, [store, key, value]);
+  const update = useCallback((next: T | ((prev: T) => T)) => {
+    touched.current = true;
+    setValue(next);
+  }, []);
+  return [value, update];
+}
+
+function useDraftStore() {
+  const drafts = useRef(new Map<string, unknown>());
+  const [dirty, setDirty] = useState<ReadonlySet<StepKey>>(new Set());
+  const store = useMemo<DraftStore>(
+    () => ({
+      read: (key) => drafts.current.get(key),
+      write: (key, value) => {
+        drafts.current.set(key, value);
+        const step = stepOfDraft(key);
+        setDirty((d) => (d.has(step) ? d : new Set([...d, step])));
+      },
+      clearStep: (step) => {
+        for (const key of [...drafts.current.keys()])
+          if (stepOfDraft(key) === step) drafts.current.delete(key);
+        setDirty((d) => {
+          if (!d.has(step)) return d;
+          const next = new Set(d);
+          next.delete(step);
+          return next;
+        });
+      },
+    }),
+    [],
+  );
+  // Peringatan bawaan browser bila menutup/memuat ulang halaman dengan isian belum tersimpan.
+  useEffect(() => {
+    if (dirty.size === 0) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      // Browser lama (Safari < 17 dll.) hanya memunculkan dialog bila returnValue diisi.
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  return { store, dirty };
+}
+
 function Field({
   id,
   label,
@@ -504,6 +607,12 @@ function Field({
   hint?: string | undefined;
 }) {
   const required = REQUIRED_FIELDS.has(id);
+  const error = useContext(FieldErrorsContext)[id];
+  const errorId = `${id}-error`;
+  const control =
+    error && isValidElement<Record<string, unknown>>(children)
+      ? cloneElement(children, { "aria-invalid": true, "aria-describedby": errorId })
+      : children;
   return (
     <div className="space-y-1.5">
       <Label
@@ -512,27 +621,131 @@ function Field({
       >
         {label}
       </Label>
-      {children}
-      {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
+      {control}
+      {error ? (
+        <p id={errorId} className="text-destructive text-xs">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="text-muted-foreground text-xs">{hint}</p>
+      ) : null}
     </div>
   );
 }
 
-function useSection(section: OnboardingSection, onDone: () => void) {
+type PathToField = (path: string) => string | null;
+interface FieldIssue {
+  fieldId: string | null;
+  message: string;
+}
+
+/** Ringkasan error di atas form; tiap butir memindahkan fokus ke field-nya. */
+function ErrorSummary({ issues }: { issues: FieldIssue[] }) {
+  if (issues.length === 0) return null;
+  return (
+    <Alert variant="destructive" role="alert">
+      <CircleAlert />
+      <AlertDescription>
+        <p className="font-medium">Periksa lagi isian berikut:</p>
+        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+          {issues.map((issue) => (
+            <li key={`${issue.fieldId ?? ""}:${issue.message}`}>
+              {issue.fieldId ? (
+                <button
+                  type="button"
+                  className="text-left underline underline-offset-2"
+                  onClick={() => document.getElementById(issue.fieldId as string)?.focus()}
+                >
+                  {issue.message}
+                </button>
+              ) : (
+                issue.message
+              )}
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function issuesOf(error: unknown, toField: PathToField): FieldIssue[] {
+  if (!(error instanceof ApiError) || !error.details?.length) return [];
+  return error.details.flatMap((d) => {
+    const detail = d as { path?: unknown; message?: unknown };
+    if (typeof detail.message !== "string") return [];
+    const path = typeof detail.path === "string" ? detail.path : "";
+    return [{ fieldId: path ? toField(path) : null, message: detail.message }];
+  });
+}
+
+function useSection(section: OnboardingSection, onDone: () => void, toField: PathToField) {
   const save = useSaveOnboardingSection();
+  const drafts = useContext(DraftContext);
+  const [issues, setIssues] = useState<FieldIssue[]>([]);
+  const errors = useMemo(
+    () =>
+      Object.fromEntries(
+        issues.flatMap((i) => (i.fieldId ? [[i.fieldId, i.message] as const] : [])),
+      ),
+    [issues],
+  );
+  const show = (next: FieldIssue[]) => {
+    const seen = new Set<string>();
+    setIssues(
+      next.filter((i) => {
+        const key = `${i.fieldId ?? ""}:${i.message}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }),
+    );
+    const first = next.find((i) => i.fieldId)?.fieldId;
+    if (first) requestAnimationFrame(() => document.getElementById(first)?.focus());
+  };
   return {
     pending: save.isPending,
+    errors,
+    issues,
+    /** Error yang ditemukan di browser sebelum dikirim (format tahun, wajib isi). */
+    fail: show,
     submit: async (body: unknown) => {
       try {
         await save.mutateAsync({ section, body });
+        setIssues([]);
+        drafts?.clearStep(section);
         toast.success("Draf tersimpan.");
         onDone();
       } catch (error) {
-        toast.error(errorMessage(error));
+        const next = issuesOf(error, toField);
+        if (next.length > 0) show(next);
+        else {
+          // Error tanpa rincian per field: tanda merah lama sudah tidak berlaku.
+          setIssues([]);
+          toast.error(errorMessage(error));
+        }
       }
     },
   };
 }
+
+const byMap =
+  (prefix: string, names: Record<string, string> = {}): PathToField =>
+  (path) =>
+    names[path] ?? (path.includes(".") ? null : `${prefix}${path}`);
+
+const YEAR = /^\d{4}$/;
+
+/** Baris berulang: path API `educations.2.graduationYear` → id field baris tampilan ke-`rows[2]`. */
+const rowPath =
+  (list: string, rows: number[], fields: Record<string, string>, fallback: string): PathToField =>
+  (path) => {
+    const m = new RegExp(`^${list}\\.(\\d+)(?:\\.(\\w+))?`).exec(path);
+    if (!m) return null;
+    const row = rows[Number(m[1])];
+    if (row === undefined) return null;
+    return `${fields[m[2] ?? ""] ?? fallback}-${row}`;
+  };
 
 function StepActions({
   onBack,
@@ -565,7 +778,7 @@ const nn = (v: string) => (v.trim() === "" ? null : v.trim());
 
 function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void }) {
   const p = data.personal;
-  const [v, setV] = useState({
+  const [v, setV] = useDraft("personal", () => ({
     fullName: p.fullName,
     gender: p.gender ?? "",
     birthPlace: p.birthPlace ?? "",
@@ -584,8 +797,8 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
     bpjsEmploymentAbsent: p.bpjsEmploymentAbsent,
     bpjsHealthNumber: p.bpjsHealthNumber ?? "",
     bpjsHealthAbsent: p.bpjsHealthAbsent,
-  });
-  const { submit, pending } = useSection("personal", onDone);
+  }));
+  const { submit, pending, errors, issues } = useSection("personal", onDone, byMap("p-"));
   const set = (key: keyof typeof v) => (value: string | boolean) =>
     setV((s) => ({ ...s, [key]: value }));
   const lock = (key: keyof typeof p) => lockedIn(data, p[key]) && p[key] !== false;
@@ -639,104 +852,111 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
     </Field>
   );
   return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit({
-          fullName: nn(v.fullName) ?? undefined,
-          gender: v.gender || null,
-          birthPlace: nn(v.birthPlace),
-          birthDate: v.birthDate || null,
-          ktpNumber: nn(v.ktpNumber),
-          kkNumber: nn(v.kkNumber),
-          religion: v.religion || null,
-          maritalStatus: v.maritalStatus || null,
-          ktpAddress: nn(v.ktpAddress),
-          domicileAddress: nn(v.domicileAddress),
-          originCity: nn(v.originCity),
-          phoneNumber: nn(v.phoneNumber),
-          npwpNumber: nn(v.npwpNumber),
-          npwpAbsent: v.npwpAbsent,
-          bpjsEmploymentNumber: nn(v.bpjsEmploymentNumber),
-          bpjsEmploymentAbsent: v.bpjsEmploymentAbsent,
-          bpjsHealthNumber: nn(v.bpjsHealthNumber),
-          bpjsHealthAbsent: v.bpjsHealthAbsent,
-        });
-      }}
-    >
-      <div className="flex flex-col items-center gap-2 rounded-lg border p-4">
-        <EmployeePhotoControl
-          employeeId={data.employeeId}
-          name={data.personal.fullName}
-          photoUrl={data.photoUrl}
-          canEdit={!lockedIn(data, data.photoUrl)}
-        />
-        <p className="text-muted-foreground text-xs">Foto profil (wajib, rasio 3:4)</p>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {text("fullName", "Nama lengkap (sesuai KTP)")}
-        <Field id="p-gender" label="Jenis kelamin">
-          <FormSelect
-            id="p-gender"
-            value={v.gender}
-            onChange={set("gender")}
-            disabled={lock("gender")}
-            placeholder="Pilih"
-            options={GENDER_OPTIONS}
-          />
-        </Field>
-        {text("birthPlace", "Tempat lahir")}
-        {text("birthDate", "Tanggal lahir", { type: "date" })}
-        {text("ktpNumber", "NIK KTP (16 digit)", { inputMode: "numeric", maxLength: 16 })}
-        {text("kkNumber", "Nomor KK (16 digit)", { inputMode: "numeric", maxLength: 16 })}
-        <Field id="p-religion" label="Agama">
-          <FormSelect
-            id="p-religion"
-            value={v.religion}
-            onChange={set("religion")}
-            disabled={lock("religion")}
-            placeholder="Pilih"
-            options={RELIGIONS.map((r) => ({ value: r, label: RELIGION_LABELS[r] }))}
-          />
-        </Field>
-        <Field id="p-maritalStatus" label="Status pernikahan">
-          <FormSelect
-            id="p-maritalStatus"
-            value={v.maritalStatus}
-            onChange={set("maritalStatus")}
-            disabled={lock("maritalStatus")}
-            placeholder="Pilih"
-            options={MARITAL_STATUSES.map((m) => ({ value: m, label: MARITAL_STATUS_LABELS[m] }))}
-          />
-        </Field>
-        {text("originCity", "Kota asal")}
-        {text("phoneNumber", "No. HP", { inputMode: "tel", placeholder: "08…" })}
-      </div>
-      <Field id="p-ktpAddress" label="Alamat sesuai KTP">
-        <Textarea
-          id="p-ktpAddress"
-          rows={2}
-          value={v.ktpAddress}
-          disabled={lock("ktpAddress")}
-          onChange={(e) => set("ktpAddress")(e.target.value)}
-        />
-      </Field>
-      <Field id="p-domicileAddress" label="Alamat domisili">
-        <Textarea
-          id="p-domicileAddress"
-          rows={2}
-          value={v.domicileAddress}
-          disabled={lock("domicileAddress")}
-          onChange={(e) => set("domicileAddress")(e.target.value)}
-        />
-      </Field>
-      {optionalNumber("npwpNumber", "npwpAbsent", "NPWP")}
-      {optionalNumber("bpjsEmploymentNumber", "bpjsEmploymentAbsent", "BPJS Ketenagakerjaan")}
-      {optionalNumber("bpjsHealthNumber", "bpjsHealthAbsent", "BPJS Kesehatan")}
-      <StepActions pending={pending} />
-    </form>
+    <FieldErrorsContext.Provider value={errors}>
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit({
+            fullName: nn(v.fullName) ?? undefined,
+            gender: v.gender || null,
+            birthPlace: nn(v.birthPlace),
+            birthDate: v.birthDate || null,
+            ktpNumber: nn(v.ktpNumber),
+            kkNumber: nn(v.kkNumber),
+            religion: v.religion || null,
+            maritalStatus: v.maritalStatus || null,
+            ktpAddress: nn(v.ktpAddress),
+            domicileAddress: nn(v.domicileAddress),
+            originCity: nn(v.originCity),
+            phoneNumber: nn(v.phoneNumber),
+            npwpNumber: nn(v.npwpNumber),
+            npwpAbsent: v.npwpAbsent,
+            bpjsEmploymentNumber: nn(v.bpjsEmploymentNumber),
+            bpjsEmploymentAbsent: v.bpjsEmploymentAbsent,
+            bpjsHealthNumber: nn(v.bpjsHealthNumber),
+            bpjsHealthAbsent: v.bpjsHealthAbsent,
+          });
+        }}
+      >
+        <fieldset disabled={pending} className="space-y-4 min-w-0">
+          <ErrorSummary issues={issues} />
+          <div className="flex flex-col items-center gap-2 rounded-lg border p-4">
+            <EmployeePhotoControl
+              employeeId={data.employeeId}
+              name={data.personal.fullName}
+              photoUrl={data.photoUrl}
+              canEdit={!lockedIn(data, data.photoUrl)}
+            />
+            <p className="text-muted-foreground text-xs">Foto profil (wajib, rasio 3:4)</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {text("fullName", "Nama lengkap (sesuai KTP)")}
+            <Field id="p-gender" label="Jenis kelamin">
+              <FormSelect
+                id="p-gender"
+                value={v.gender}
+                onChange={set("gender")}
+                disabled={lock("gender")}
+                placeholder="Pilih"
+                options={GENDER_OPTIONS}
+              />
+            </Field>
+            {text("birthPlace", "Tempat lahir")}
+            {text("birthDate", "Tanggal lahir", { type: "date" })}
+            {text("ktpNumber", "NIK KTP (16 digit)", { inputMode: "numeric", maxLength: 16 })}
+            {text("kkNumber", "Nomor KK (16 digit)", { inputMode: "numeric", maxLength: 16 })}
+            <Field id="p-religion" label="Agama">
+              <FormSelect
+                id="p-religion"
+                value={v.religion}
+                onChange={set("religion")}
+                disabled={lock("religion")}
+                placeholder="Pilih"
+                options={RELIGIONS.map((r) => ({ value: r, label: RELIGION_LABELS[r] }))}
+              />
+            </Field>
+            <Field id="p-maritalStatus" label="Status pernikahan">
+              <FormSelect
+                id="p-maritalStatus"
+                value={v.maritalStatus}
+                onChange={set("maritalStatus")}
+                disabled={lock("maritalStatus")}
+                placeholder="Pilih"
+                options={MARITAL_STATUSES.map((m) => ({
+                  value: m,
+                  label: MARITAL_STATUS_LABELS[m],
+                }))}
+              />
+            </Field>
+            {text("originCity", "Kota asal")}
+            {text("phoneNumber", "No. HP", { inputMode: "tel", placeholder: "08…" })}
+          </div>
+          <Field id="p-ktpAddress" label="Alamat sesuai KTP">
+            <Textarea
+              id="p-ktpAddress"
+              rows={2}
+              value={v.ktpAddress}
+              disabled={lock("ktpAddress")}
+              onChange={(e) => set("ktpAddress")(e.target.value)}
+            />
+          </Field>
+          <Field id="p-domicileAddress" label="Alamat domisili">
+            <Textarea
+              id="p-domicileAddress"
+              rows={2}
+              value={v.domicileAddress}
+              disabled={lock("domicileAddress")}
+              onChange={(e) => set("domicileAddress")(e.target.value)}
+            />
+          </Field>
+          {optionalNumber("npwpNumber", "npwpAbsent", "NPWP")}
+          {optionalNumber("bpjsEmploymentNumber", "bpjsEmploymentAbsent", "BPJS Ketenagakerjaan")}
+          {optionalNumber("bpjsHealthNumber", "bpjsHealthAbsent", "BPJS Kesehatan")}
+          <StepActions pending={pending} />
+        </fieldset>
+      </form>
+    </FieldErrorsContext.Provider>
   );
 }
 
@@ -752,53 +972,64 @@ function EmergencyStep({
   onBack: () => void;
 }) {
   const e = data.emergency;
-  const [v, setV] = useState({
+  const [v, setV] = useDraft("emergency", () => ({
     name: e.name ?? "",
     relationship: e.relationship ?? "",
     phone: e.phone ?? "",
-  });
-  const { submit, pending } = useSection("emergency", onDone);
+  }));
+  const { submit, pending, errors, issues } = useSection(
+    "emergency",
+    onDone,
+    byMap("e-", { name: "e-name", relationship: "e-rel", phone: "e-phone" }),
+  );
   return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(ev) => {
-        ev.preventDefault();
-        void submit({ name: nn(v.name), relationship: nn(v.relationship), phone: nn(v.phone) });
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field id="e-name" label="Nama">
-          <Input
-            id="e-name"
-            value={v.name}
-            disabled={lockedIn(data, e.name)}
-            onChange={(x) => setV({ ...v, name: x.target.value })}
-          />
-        </Field>
-        <Field id="e-rel" label="Hubungan">
-          <Input
-            id="e-rel"
-            value={v.relationship}
-            placeholder="Ayah, Ibu, Suami…"
-            disabled={lockedIn(data, e.relationship)}
-            onChange={(x) => setV({ ...v, relationship: x.target.value })}
-          />
-        </Field>
-        <Field id="e-phone" label="No. HP">
-          <Input
-            id="e-phone"
-            inputMode="tel"
-            value={v.phone}
-            disabled={lockedIn(data, e.phone)}
-            onChange={(x) => setV({ ...v, phone: x.target.value })}
-          />
-        </Field>
-      </div>
-      <StepActions pending={pending} onBack={onBack} />
-    </form>
+    <FieldErrorsContext.Provider value={errors}>
+      <form
+        noValidate
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          void submit({ name: nn(v.name), relationship: nn(v.relationship), phone: nn(v.phone) });
+        }}
+      >
+        <fieldset disabled={pending} className="space-y-4 min-w-0">
+          <ErrorSummary issues={issues} />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field id="e-name" label="Nama">
+              <Input
+                id="e-name"
+                value={v.name}
+                disabled={lockedIn(data, e.name)}
+                onChange={(x) => setV({ ...v, name: x.target.value })}
+              />
+            </Field>
+            <Field id="e-rel" label="Hubungan">
+              <Input
+                id="e-rel"
+                value={v.relationship}
+                placeholder="Ayah, Ibu, Suami…"
+                disabled={lockedIn(data, e.relationship)}
+                onChange={(x) => setV({ ...v, relationship: x.target.value })}
+              />
+            </Field>
+            <Field id="e-phone" label="No. HP">
+              <Input
+                id="e-phone"
+                inputMode="tel"
+                value={v.phone}
+                disabled={lockedIn(data, e.phone)}
+                onChange={(x) => setV({ ...v, phone: x.target.value })}
+              />
+            </Field>
+          </div>
+          <StepActions pending={pending} onBack={onBack} />
+        </fieldset>
+      </form>
+    </FieldErrorsContext.Provider>
   );
 }
+
+/** Mode lengkapi (W0): baris lama tetap; kolom yang sudah terisi dikunci, yang kosong boleh diisi. */
+const filledIn = (value: unknown) => value !== null && value !== undefined && value !== "";
 
 function FamilyStep({
   data,
@@ -809,124 +1040,142 @@ function FamilyStep({
   onDone: () => void;
   onBack: () => void;
 }) {
-  const locked = data.mode === "completion" && data.family.length > 0;
-  const [members, setMembers] = useState(
+  const completion = data.mode === "completion";
+  const [members, setMembers] = useDraft("family.members", () =>
     data.family.map((m) => ({
       uid: crypto.randomUUID(),
+      id: m.id,
       name: m.name,
       relationship: m.relationship,
       birthDate: m.birthDate ?? "",
       phoneNumber: m.phoneNumber ?? "",
+      locked: {
+        name: completion && Boolean(m.id) && filledIn(m.name),
+        relationship: completion && Boolean(m.id) && filledIn(m.relationship),
+        birthDate: completion && Boolean(m.id) && filledIn(m.birthDate),
+      },
     })),
   );
-  const { submit, pending } = useSection("family", onDone);
+  // Baris tampilan → indeks di daftar yang dikirim (semua baris dikirim, urutan sama).
+  const { submit, pending, errors, issues } = useSection(
+    "family",
+    onDone,
+    rowPath(
+      "members",
+      members.map((_, i) => i),
+      { name: "f-name", relationship: "f-rel", birthDate: "f-birth" },
+      "f-name",
+    ),
+  );
   const married = data.personal.maritalStatus === "MARRIED";
+  const setAt = (i: number, patch: Partial<(typeof members)[number]>) =>
+    setMembers((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (locked) return onDone();
-        void submit({
-          members: members.map((m) => ({
-            name: m.name,
-            relationship: m.relationship,
-            birthDate: m.birthDate || null,
-            phoneNumber: nn(m.phoneNumber),
-          })),
-        });
-      }}
-    >
-      {married ? (
-        <Alert>
-          <AlertDescription>Status Anda menikah: data suami/istri wajib diisi.</AlertDescription>
-        </Alert>
-      ) : null}
-      {locked ? (
-        <p className="text-muted-foreground text-sm">
-          Data keluarga sudah terisi; koreksi lewat HR.
-        </p>
-      ) : null}
-      {members.map((m, i) => (
-        <div
-          key={m.uid}
-          className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_10rem_10rem_auto] sm:items-end"
-        >
-          <Field id={`f-name-${i}`} label="Nama">
-            <Input
-              id={`f-name-${i}`}
-              value={m.name}
-              disabled={locked}
-              onChange={(e) =>
-                setMembers((l) => l.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))
-              }
-            />
-          </Field>
-          <Field id={`f-rel-${i}`} label="Hubungan">
-            <FormSelect
-              id={`f-rel-${i}`}
-              value={m.relationship}
-              disabled={locked}
-              onChange={(value) =>
-                setMembers((l) => l.map((x, j) => (j === i ? { ...x, relationship: value } : x)))
-              }
-              placeholder="Pilih"
-              options={FAMILY_RELATIONSHIPS.map((r) => ({
-                value: r,
-                label: FAMILY_RELATIONSHIP_LABELS[r],
-              }))}
-            />
-          </Field>
-          <Field id={`f-birth-${i}`} label="Tanggal lahir">
-            <Input
-              id={`f-birth-${i}`}
-              type="date"
-              value={m.birthDate}
-              disabled={locked}
-              onChange={(e) =>
-                setMembers((l) =>
-                  l.map((x, j) => (j === i ? { ...x, birthDate: e.target.value } : x)),
-                )
-              }
-            />
-          </Field>
-          {locked ? null : (
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label={`Hapus anggota keluarga ${i + 1}`}
-              onClick={() => setMembers((l) => l.filter((_, j) => j !== i))}
+    <FieldErrorsContext.Provider value={errors}>
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit({
+            members: members.map((m) => ({
+              ...(m.id ? { id: m.id } : {}),
+              name: m.name,
+              relationship: m.relationship,
+              birthDate: m.birthDate || null,
+              phoneNumber: nn(m.phoneNumber),
+            })),
+          });
+        }}
+      >
+        <fieldset disabled={pending} className="space-y-4 min-w-0">
+          <ErrorSummary issues={issues} />
+          {married ? (
+            <Alert>
+              <AlertDescription>
+                Status Anda menikah: data suami/istri wajib diisi.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {completion && data.family.length > 0 ? (
+            <p className="text-muted-foreground text-sm">
+              Data keluarga yang sudah ada tidak bisa dihapus atau diubah (koreksi lewat HR). Anda
+              bisa melengkapi kolom yang masih kosong dan menambah anggota keluarga.
+            </p>
+          ) : null}
+          {members.map((m, i) => (
+            <div
+              key={m.uid}
+              className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_10rem_10rem_auto] sm:items-start"
             >
-              <Trash2 />
-            </Button>
-          )}
-        </div>
-      ))}
-      {locked ? null : (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            setMembers((l) => [
-              ...l,
-              {
-                uid: crypto.randomUUID(),
-                name: "",
-                relationship:
-                  married && !l.some((x) => x.relationship === "SPOUSE") ? "SPOUSE" : "CHILD",
-                birthDate: "",
-                phoneNumber: "",
-              },
-            ])
-          }
-        >
-          <Plus /> Tambah anggota keluarga
-        </Button>
-      )}
-      <StepActions pending={pending} onBack={onBack} />
-    </form>
+              <Field id={`f-name-${i}`} label="Nama">
+                <Input
+                  id={`f-name-${i}`}
+                  value={m.name}
+                  disabled={m.locked.name}
+                  onChange={(e) => setAt(i, { name: e.target.value })}
+                />
+              </Field>
+              <Field id={`f-rel-${i}`} label="Hubungan">
+                <FormSelect
+                  id={`f-rel-${i}`}
+                  value={m.relationship}
+                  disabled={m.locked.relationship}
+                  onChange={(value) => setAt(i, { relationship: value })}
+                  placeholder="Pilih"
+                  options={FAMILY_RELATIONSHIPS.map((r) => ({
+                    value: r,
+                    label: FAMILY_RELATIONSHIP_LABELS[r],
+                  }))}
+                />
+              </Field>
+              <Field id={`f-birth-${i}`} label="Tanggal lahir">
+                <Input
+                  id={`f-birth-${i}`}
+                  type="date"
+                  value={m.birthDate}
+                  disabled={m.locked.birthDate}
+                  onChange={(e) => setAt(i, { birthDate: e.target.value })}
+                />
+              </Field>
+              {completion && m.id ? null : (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="sm:mt-7"
+                  aria-label={`Hapus anggota keluarga ${i + 1}`}
+                  onClick={() => setMembers((l) => l.filter((_, j) => j !== i))}
+                >
+                  <Trash2 />
+                </Button>
+              )}
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              setMembers((l) => [
+                ...l,
+                {
+                  uid: crypto.randomUUID(),
+                  id: undefined,
+                  name: "",
+                  relationship:
+                    married && !l.some((x) => x.relationship === "SPOUSE") ? "SPOUSE" : "CHILD",
+                  birthDate: "",
+                  phoneNumber: "",
+                  locked: { name: false, relationship: false, birthDate: false },
+                },
+              ])
+            }
+          >
+            <Plus /> Tambah anggota keluarga
+          </Button>
+          <StepActions pending={pending} onBack={onBack} />
+        </fieldset>
+      </form>
+    </FieldErrorsContext.Provider>
   );
 }
 
@@ -941,57 +1190,65 @@ function BankStep({
 }) {
   const b = data.bank;
   const locked = data.mode === "completion" && Boolean(b.accountNumber);
-  const [v, setV] = useState({
+  const [v, setV] = useDraft("bank", () => ({
     bankName: b.bankName ?? "",
     accountNumber: b.accountNumber ?? "",
     accountHolder: b.accountHolder ?? data.personal.fullName,
-  });
-  const { submit, pending } = useSection("bank", onDone);
+  }));
+  const { submit, pending, errors, issues } = useSection(
+    "bank",
+    onDone,
+    byMap("b-", { bankName: "b-bank", accountNumber: "b-number", accountHolder: "b-holder" }),
+  );
   return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (locked) return onDone();
-        void submit({
-          bankName: nn(v.bankName),
-          accountNumber: nn(v.accountNumber),
-          accountHolder: nn(v.accountHolder),
-        });
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field id="b-bank" label="Nama bank">
-          <Input
-            id="b-bank"
-            value={v.bankName}
-            disabled={locked}
-            placeholder="BRI, BCA, Mandiri…"
-            onChange={(e) => setV({ ...v, bankName: e.target.value })}
-          />
-        </Field>
-        <Field id="b-number" label="Nomor rekening">
-          <Input
-            id="b-number"
-            inputMode="numeric"
-            value={v.accountNumber}
-            disabled={locked}
-            onChange={(e) => setV({ ...v, accountNumber: e.target.value })}
-          />
-          <AccountLengthHint bankName={v.bankName} accountNumber={v.accountNumber} />
-        </Field>
-        <Field id="b-holder" label="Nama pemilik rekening">
-          <Input
-            id="b-holder"
-            value={v.accountHolder}
-            disabled={locked}
-            onChange={(e) => setV({ ...v, accountHolder: e.target.value })}
-          />
-        </Field>
-      </div>
-      <StepActions pending={pending} onBack={onBack} />
-    </form>
+    <FieldErrorsContext.Provider value={errors}>
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (locked) return onDone();
+          void submit({
+            bankName: nn(v.bankName),
+            accountNumber: nn(v.accountNumber),
+            accountHolder: nn(v.accountHolder),
+          });
+        }}
+      >
+        <fieldset disabled={pending} className="space-y-4 min-w-0">
+          <ErrorSummary issues={issues} />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field id="b-bank" label="Nama bank">
+              <Input
+                id="b-bank"
+                value={v.bankName}
+                disabled={locked}
+                placeholder="BRI, BCA, Mandiri…"
+                onChange={(e) => setV({ ...v, bankName: e.target.value })}
+              />
+            </Field>
+            <Field id="b-number" label="Nomor rekening">
+              <Input
+                id="b-number"
+                inputMode="numeric"
+                value={v.accountNumber}
+                disabled={locked}
+                onChange={(e) => setV({ ...v, accountNumber: e.target.value })}
+              />
+              <AccountLengthHint bankName={v.bankName} accountNumber={v.accountNumber} />
+            </Field>
+            <Field id="b-holder" label="Nama pemilik rekening">
+              <Input
+                id="b-holder"
+                value={v.accountHolder}
+                disabled={locked}
+                onChange={(e) => setV({ ...v, accountHolder: e.target.value })}
+              />
+            </Field>
+          </div>
+          <StepActions pending={pending} onBack={onBack} />
+        </fieldset>
+      </form>
+    </FieldErrorsContext.Provider>
   );
 }
 
@@ -1006,214 +1263,331 @@ function ProfessionalStep({
   onDone: () => void;
   onBack: () => void;
 }) {
-  const locked = data.mode === "completion" && data.educations.length > 0;
-  const [educations, setEducations] = useState(
+  const completion = data.mode === "completion";
+  const lockOf = (id: string | undefined, value: unknown) =>
+    completion && Boolean(id) && filledIn(value);
+  const [educations, setEducations] = useDraft("professional.educations", () =>
     data.educations.length > 0
       ? data.educations.map((e) => ({
           uid: crypto.randomUUID(),
+          id: e.id,
           level: e.level ?? "",
           schoolName: e.schoolName,
           major: e.major ?? "",
           graduationYear: e.graduationYear ? String(e.graduationYear) : "",
+          locked: {
+            level: lockOf(e.id, e.level),
+            schoolName: lockOf(e.id, e.schoolName),
+            major: lockOf(e.id, e.major),
+            graduationYear: lockOf(e.id, e.graduationYear),
+          },
         }))
-      : [{ uid: crypto.randomUUID(), level: "", schoolName: "", major: "", graduationYear: "" }],
+      : [newEducation()],
   );
-  const [jobs, setJobs] = useState(
+  const [jobs, setJobs] = useDraft("professional.jobs", () =>
     data.workExperiences.map((w) => ({
       uid: crypto.randomUUID(),
+      id: w.id,
       companyName: w.companyName,
       position: w.position,
       startYear: String(w.startYear),
       endYear: w.endYear ? String(w.endYear) : "",
+      locked: {
+        companyName: lockOf(w.id, w.companyName),
+        position: lockOf(w.id, w.position),
+        startYear: lockOf(w.id, w.startYear),
+        endYear: lockOf(w.id, w.endYear),
+      },
     })),
   );
-  const { submit, pending } = useSection("professional", onDone);
-  const year = (v: string) => (v.trim() === "" ? null : Number(v));
-  return (
-    <form
-      className="space-y-5"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (locked) return onDone();
-        void submit({
-          educations: educations
-            .filter((x) => x.schoolName.trim() !== "")
-            .map((x) => ({
-              level: x.level || "OTHER",
-              schoolName: x.schoolName,
-              major: nn(x.major),
-              graduationYear: year(x.graduationYear),
-            })),
-          trainings: data.trainings,
-          workExperiences: jobs
-            .filter((j) => j.companyName.trim() !== "")
-            .map((j) => ({
-              companyName: j.companyName,
-              position: j.position,
-              startYear: Number(j.startYear),
-              endYear: year(j.endYear),
-            })),
-        });
-      }}
-    >
-      <section className="space-y-3">
-        <h2 className="font-medium">Pendidikan (yang pertama = pendidikan terakhir, wajib)</h2>
-        {educations.map((x, i) => (
-          <div key={x.uid} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-4">
-            <Field id={`ed-level-${i}`} label="Jenjang">
-              <FormSelect
-                id={`ed-level-${i}`}
-                value={x.level}
-                disabled={locked}
-                onChange={(value) =>
-                  setEducations((l) => l.map((y, j) => (j === i ? { ...y, level: value } : y)))
-                }
-                placeholder="Pilih"
-                options={EDUCATION_LEVELS.map((lv) => ({
-                  value: lv,
-                  label: EDUCATION_LABEL[lv] ?? lv,
-                }))}
-              />
-            </Field>
-            <Field id={`ed-school-${i}`} label="Sekolah / kampus">
-              <Input
-                id={`ed-school-${i}`}
-                value={x.schoolName}
-                disabled={locked}
-                onChange={(e) =>
-                  setEducations((l) =>
-                    l.map((y, j) => (j === i ? { ...y, schoolName: e.target.value } : y)),
-                  )
-                }
-              />
-            </Field>
-            <Field id={`ed-major-${i}`} label="Jurusan">
-              <Input
-                id={`ed-major-${i}`}
-                value={x.major}
-                disabled={locked}
-                onChange={(e) =>
-                  setEducations((l) =>
-                    l.map((y, j) => (j === i ? { ...y, major: e.target.value } : y)),
-                  )
-                }
-              />
-            </Field>
-            <Field id={`ed-year-${i}`} label="Tahun lulus">
-              <Input
-                id={`ed-year-${i}`}
-                inputMode="numeric"
-                value={x.graduationYear}
-                disabled={locked}
-                onChange={(e) =>
-                  setEducations((l) =>
-                    l.map((y, j) => (j === i ? { ...y, graduationYear: e.target.value } : y)),
-                  )
-                }
-              />
-            </Field>
-          </div>
-        ))}
-        {locked ? null : (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() =>
-              setEducations((l) => [
-                ...l,
-                {
-                  uid: crypto.randomUUID(),
-                  level: "",
-                  schoolName: "",
-                  major: "",
-                  graduationYear: "",
-                },
-              ])
-            }
-          >
-            <Plus /> Tambah pendidikan
-          </Button>
-        )}
-      </section>
-      <section className="space-y-3">
-        <h2 className="font-medium">Riwayat kerja (opsional)</h2>
-        {jobs.map((j, i) => (
-          <div key={j.uid} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-4">
-            <Field id={`job-co-${i}`} label="Perusahaan">
-              <Input
-                id={`job-co-${i}`}
-                value={j.companyName}
-                disabled={locked}
-                onChange={(e) =>
-                  setJobs((l) =>
-                    l.map((y, k) => (k === i ? { ...y, companyName: e.target.value } : y)),
-                  )
-                }
-              />
-            </Field>
-            <Field id={`job-pos-${i}`} label="Jabatan">
-              <Input
-                id={`job-pos-${i}`}
-                value={j.position}
-                disabled={locked}
-                onChange={(e) =>
-                  setJobs((l) =>
-                    l.map((y, k) => (k === i ? { ...y, position: e.target.value } : y)),
-                  )
-                }
-              />
-            </Field>
-            <Field id={`job-start-${i}`} label="Tahun mulai">
-              <Input
-                id={`job-start-${i}`}
-                inputMode="numeric"
-                value={j.startYear}
-                disabled={locked}
-                onChange={(e) =>
-                  setJobs((l) =>
-                    l.map((y, k) => (k === i ? { ...y, startYear: e.target.value } : y)),
-                  )
-                }
-              />
-            </Field>
-            <Field id={`job-end-${i}`} label="Tahun selesai">
-              <Input
-                id={`job-end-${i}`}
-                inputMode="numeric"
-                value={j.endYear}
-                disabled={locked}
-                onChange={(e) =>
-                  setJobs((l) => l.map((y, k) => (k === i ? { ...y, endYear: e.target.value } : y)))
-                }
-              />
-            </Field>
-          </div>
-        ))}
-        {locked ? null : (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() =>
-              setJobs((l) => [
-                ...l,
-                {
-                  uid: crypto.randomUUID(),
-                  companyName: "",
-                  position: "",
-                  startYear: "",
-                  endYear: "",
-                },
-              ])
-            }
-          >
-            <Plus /> Tambah riwayat kerja
-          </Button>
-        )}
-      </section>
-      <StepActions pending={pending} onBack={onBack} />
-    </form>
+  // Baris kosong total tidak dikirim; baris lama (ber-id) selalu dikirim. Indeks kiriman → baris tampilan.
+  const sentEducations = educations.flatMap((x, i) =>
+    x.id || x.level || x.schoolName.trim() || x.major.trim() || x.graduationYear.trim() ? [i] : [],
   );
+  const sentJobs = jobs.flatMap((j, i) =>
+    j.id || j.companyName.trim() || j.position.trim() || j.startYear.trim() || j.endYear.trim()
+      ? [i]
+      : [],
+  );
+  const educationPath = rowPath(
+    "educations",
+    sentEducations,
+    { level: "ed-level", schoolName: "ed-school", major: "ed-major", graduationYear: "ed-year" },
+    "ed-school",
+  );
+  const jobPath = rowPath(
+    "workExperiences",
+    sentJobs,
+    { companyName: "job-co", position: "job-pos", startYear: "job-start", endYear: "job-end" },
+    "job-co",
+  );
+  const { submit, pending, errors, issues, fail } = useSection(
+    "professional",
+    onDone,
+    (path) => educationPath(path) ?? jobPath(path),
+  );
+  const year = (v: string) => (v.trim() === "" ? null : Number(v.trim()));
+  const setEdu = (i: number, patch: Partial<(typeof educations)[number]>) =>
+    setEducations((l) => l.map((y, j) => (j === i ? { ...y, ...patch } : y)));
+  const setJob = (i: number, patch: Partial<(typeof jobs)[number]>) =>
+    setJobs((l) => l.map((y, k) => (k === i ? { ...y, ...patch } : y)));
+
+  /** Tahun baris lama yang tidak diubah tidak dicek (hasil import boleh janggal; API juga begitu). */
+  const keptYear = (
+    rows: { id?: string }[],
+    id: string | undefined,
+    key: string,
+    value: string,
+  ) => {
+    const original = id
+      ? (rows.find((r) => r.id === id) as Record<string, unknown> | undefined)
+      : null;
+    return original != null && String(original[key] ?? "") === value;
+  };
+  /** Cek di browser: tahun harus 4 digit, tahun mulai wajib. API tetap memeriksa ulang. */
+  const localIssues = (): FieldIssue[] => [
+    ...sentEducations.flatMap((i) => {
+      const value = educations[i]?.graduationYear.trim() ?? "";
+      return value &&
+        !YEAR.test(value) &&
+        !keptYear(data.educations, educations[i]?.id, "graduationYear", value)
+        ? [{ fieldId: `ed-year-${i}`, message: "Tahun lulus harus 4 digit, mis. 2015." }]
+        : [];
+    }),
+    ...sentJobs.flatMap((i) => {
+      const j = jobs[i];
+      if (!j) return [];
+      const out: FieldIssue[] = [];
+      if (!j.startYear.trim())
+        out.push({ fieldId: `job-start-${i}`, message: "Tahun mulai wajib diisi." });
+      else if (
+        !YEAR.test(j.startYear.trim()) &&
+        !keptYear(data.workExperiences, j.id, "startYear", j.startYear.trim())
+      )
+        out.push({ fieldId: `job-start-${i}`, message: "Tahun mulai harus 4 digit." });
+      if (
+        j.endYear.trim() &&
+        !YEAR.test(j.endYear.trim()) &&
+        !keptYear(data.workExperiences, j.id, "endYear", j.endYear.trim())
+      )
+        out.push({ fieldId: `job-end-${i}`, message: "Tahun selesai harus 4 digit." });
+      return out;
+    }),
+  ];
+
+  return (
+    <FieldErrorsContext.Provider value={errors}>
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          const local = localIssues();
+          if (local.length > 0) return fail(local);
+          void submit({
+            educations: sentEducations.flatMap((i) => {
+              const x = educations[i];
+              return x
+                ? [
+                    {
+                      ...(x.id ? { id: x.id } : {}),
+                      // Jenjang kosong tidak lagi diam-diam jadi "Lainnya": API meminta memilih.
+                      level: x.level || null,
+                      schoolName: x.schoolName,
+                      major: nn(x.major),
+                      graduationYear: year(x.graduationYear),
+                    },
+                  ]
+                : [];
+            }),
+            // Pelatihan tidak dikirim (tanpa isian di wizard) → API tidak menyentuhnya.
+            workExperiences: sentJobs.flatMap((i) => {
+              const j = jobs[i];
+              return j
+                ? [
+                    {
+                      ...(j.id ? { id: j.id } : {}),
+                      companyName: j.companyName,
+                      position: j.position,
+                      startYear: Number(j.startYear.trim()),
+                      endYear: year(j.endYear),
+                    },
+                  ]
+                : [];
+            }),
+          });
+        }}
+      >
+        <fieldset disabled={pending} className="space-y-5 min-w-0">
+          <ErrorSummary issues={issues} />
+          {completion && (data.educations.length > 0 || data.workExperiences.length > 0) ? (
+            <p className="text-muted-foreground text-sm">
+              Data yang sudah ada tidak bisa dihapus atau diubah (koreksi lewat HR). Anda bisa
+              melengkapi kolom yang masih kosong dan menambah baris baru.
+            </p>
+          ) : null}
+          <section className="space-y-3">
+            <h2 className="font-medium">Pendidikan (yang pertama = pendidikan terakhir, wajib)</h2>
+            {educations.map((x, i) => (
+              <div key={x.uid} className="relative grid gap-3 rounded-lg border p-3 sm:grid-cols-4">
+                <Field id={`ed-level-${i}`} label="Jenjang">
+                  <FormSelect
+                    id={`ed-level-${i}`}
+                    value={x.level}
+                    disabled={x.locked.level}
+                    onChange={(value) => setEdu(i, { level: value })}
+                    placeholder="Pilih"
+                    options={EDUCATION_LEVELS.map((lv) => ({
+                      value: lv,
+                      label: EDUCATION_LABEL[lv] ?? lv,
+                    }))}
+                  />
+                </Field>
+                <Field id={`ed-school-${i}`} label="Sekolah / kampus">
+                  <Input
+                    id={`ed-school-${i}`}
+                    value={x.schoolName}
+                    disabled={x.locked.schoolName}
+                    onChange={(e) => setEdu(i, { schoolName: e.target.value })}
+                  />
+                </Field>
+                <Field id={`ed-major-${i}`} label="Jurusan">
+                  <Input
+                    id={`ed-major-${i}`}
+                    value={x.major}
+                    disabled={x.locked.major}
+                    onChange={(e) => setEdu(i, { major: e.target.value })}
+                  />
+                </Field>
+                <Field id={`ed-year-${i}`} label="Tahun lulus">
+                  <Input
+                    id={`ed-year-${i}`}
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="2015"
+                    value={x.graduationYear}
+                    disabled={x.locked.graduationYear}
+                    onChange={(e) => setEdu(i, { graduationYear: e.target.value })}
+                  />
+                </Field>
+                {educations.length > 1 && !(completion && x.id) ? (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="absolute top-1 right-1"
+                    aria-label={`Hapus pendidikan ${i + 1}`}
+                    onClick={() => setEducations((l) => l.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 />
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEducations((l) => [...l, newEducation()])}
+            >
+              <Plus /> Tambah pendidikan
+            </Button>
+          </section>
+          <section className="space-y-3">
+            <h2 className="font-medium">Riwayat kerja (opsional)</h2>
+            {jobs.map((j, i) => (
+              <div key={j.uid} className="relative grid gap-3 rounded-lg border p-3 sm:grid-cols-4">
+                <Field id={`job-co-${i}`} label="Perusahaan">
+                  <Input
+                    id={`job-co-${i}`}
+                    value={j.companyName}
+                    disabled={j.locked.companyName}
+                    onChange={(e) => setJob(i, { companyName: e.target.value })}
+                  />
+                </Field>
+                <Field id={`job-pos-${i}`} label="Jabatan">
+                  <Input
+                    id={`job-pos-${i}`}
+                    value={j.position}
+                    disabled={j.locked.position}
+                    onChange={(e) => setJob(i, { position: e.target.value })}
+                  />
+                </Field>
+                <Field id={`job-start-${i}`} label="Tahun mulai">
+                  <Input
+                    id={`job-start-${i}`}
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={j.startYear}
+                    disabled={j.locked.startYear}
+                    onChange={(e) => setJob(i, { startYear: e.target.value })}
+                  />
+                </Field>
+                <Field id={`job-end-${i}`} label="Tahun selesai">
+                  <Input
+                    id={`job-end-${i}`}
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={j.endYear}
+                    disabled={j.locked.endYear}
+                    onChange={(e) => setJob(i, { endYear: e.target.value })}
+                  />
+                </Field>
+                {completion && j.id ? null : (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="absolute top-1 right-1"
+                    aria-label={`Hapus riwayat kerja ${i + 1}`}
+                    onClick={() => setJobs((l) => l.filter((_, k) => k !== i))}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setJobs((l) => [
+                  ...l,
+                  {
+                    uid: crypto.randomUUID(),
+                    id: undefined,
+                    companyName: "",
+                    position: "",
+                    startYear: "",
+                    endYear: "",
+                    locked: {
+                      companyName: false,
+                      position: false,
+                      startYear: false,
+                      endYear: false,
+                    },
+                  },
+                ])
+              }
+            >
+              <Plus /> Tambah riwayat kerja
+            </Button>
+          </section>
+          <StepActions pending={pending} onBack={onBack} />
+        </fieldset>
+      </form>
+    </FieldErrorsContext.Provider>
+  );
+}
+
+function newEducation() {
+  return {
+    uid: crypto.randomUUID(),
+    id: undefined as string | undefined,
+    level: "",
+    schoolName: "",
+    major: "",
+    graduationYear: "",
+    locked: { level: false, schoolName: false, major: false, graduationYear: false },
+  };
 }
 
 // ── Langkah 6: dokumen ─────────────────────────────────────────────────────────────────────────
@@ -1230,6 +1604,8 @@ function DocumentsStep({
   const upload = useUploadDocument();
   const remove = useDeleteDocument();
   const [busyType, setBusyType] = useState<DocumentType | null>(null);
+  // W0: hapus dokumen selalu dikonfirmasi dulu (tidak bisa dibatalkan).
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; label: string } | null>(null);
   const required = new Set<DocumentType>(REQUIRED_DOCUMENTS);
   if (data.personal.npwpNumber) required.add("NPWP");
   if (data.personal.bpjsEmploymentNumber) required.add("BPJS_EMPLOYMENT");
@@ -1355,7 +1731,9 @@ function DocumentsStep({
                           size="sm"
                           className="text-destructive h-8 px-2"
                           aria-label={`Hapus ${DOCUMENT_TYPE_LABELS[type]}`}
-                          onClick={() => remove.mutate(d.id)}
+                          onClick={() =>
+                            setConfirmDelete({ id: d.id, label: DOCUMENT_TYPE_LABELS[type] })
+                          }
                         >
                           <Trash2 />
                         </Button>
@@ -1397,6 +1775,36 @@ function DocumentsStep({
           Lanjut <ArrowRight />
         </Button>
       </div>
+      <Dialog open={confirmDelete !== null} onOpenChange={(o) => !o && setConfirmDelete(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus {confirmDelete?.label}?</DialogTitle>
+            <DialogDescription>
+              File yang sudah diunggah akan dihapus. Anda perlu mengunggah ulang bila dokumen ini
+              wajib.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmDelete(null)}>
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={() => {
+                if (!confirmDelete) return;
+                remove.mutate(confirmDelete.id, {
+                  onSuccess: () => setConfirmDelete(null),
+                  onError: (error) => toast.error(errorMessage(error)),
+                });
+              }}
+            >
+              Hapus
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -42,6 +42,7 @@ import {
   discardDocumentUpload,
   isDocumentPathConflict,
 } from "./document-storage.ts";
+import type { EmployeeTx } from "./employee.repository.ts";
 import * as employeeRepo from "./employee.repository.ts";
 import { diffSnapshots, fieldSnapshot, recordFieldChanges } from "./field-change.ts";
 import {
@@ -130,10 +131,12 @@ export function activeRevision(
   };
 }
 
-async function loadMine(ctx: WizardContext) {
+/** `tx` diberikan → baris karyawan dikunci (FOR UPDATE) lalu dibaca di dalam transaksi itu. */
+async function loadMine(ctx: WizardContext, tx?: EmployeeTx) {
   if (!ctx.actor.employeeId || isHiddenEmployee(ctx.actor, ctx.actor.employeeId))
     throw new NotFoundError("Akun ini tidak tertaut data karyawan.");
-  const row = await repo.loadSelf(ctx.actor.employeeId);
+  if (tx) await employeeRepo.lockEmployee(tx, ctx.actor.employeeId);
+  const row = await repo.loadSelf(ctx.actor.employeeId, tx);
   if (!row) throw new NotFoundError("Data karyawan tidak ditemukan.");
   const identity = identityRowOf(row);
   return {
@@ -198,7 +201,11 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : 
 const filled = (v: unknown) => v !== null && v !== undefined && v !== "";
 
 /** Mode lengkapi: field yang sudah terisi tidak boleh diubah (D-046 + keputusan 2026-10-02). */
-function assertOnlyEmpty(current: Record<string, unknown>, incoming: Record<string, unknown>) {
+function assertOnlyEmpty(
+  current: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+  pathPrefix = "",
+) {
   const changed = Object.entries(incoming).filter(
     ([key, value]) =>
       value !== undefined &&
@@ -208,7 +215,11 @@ function assertOnlyEmpty(current: Record<string, unknown>, incoming: Record<stri
   if (changed.length > 0) {
     throw new BusinessRuleError(
       "Data yang sudah terisi tidak bisa diubah sendiri. Hubungi HR untuk mengoreksinya.",
-      changed.map(([key]) => ({ path: key })),
+      // Pesan per field agar wizard bisa menandai isian yang tidak boleh diubah (W0).
+      changed.map(([key]) => ({
+        path: pathPrefix ? `${pathPrefix}.${key}` : key,
+        message: "Sudah terisi; koreksi lewat HR.",
+      })),
     );
   }
 }
@@ -423,6 +434,7 @@ export async function describeOnboarding(
       phone: row.emergencyPhone,
     },
     family: row.familyMembers.map((m) => ({
+      id: m.id,
       name: m.name,
       relationship: m.relationship,
       birthDate: iso(m.birthDate),
@@ -434,17 +446,20 @@ export async function describeOnboarding(
       accountHolder: row.bankAccount?.accountHolder ?? null,
     },
     educations: row.educations.map((e) => ({
+      id: e.id,
       level: e.level,
       schoolName: e.schoolName,
       major: e.major,
       graduationYear: e.graduationYear,
     })),
     trainings: row.trainings.map((t) => ({
+      id: t.id,
       trainingField: t.trainingField,
       organizer: t.organizer,
       trainingYear: t.trainingYear,
     })),
     workExperiences: row.workExperiences.map((w) => ({
+      id: w.id,
       companyName: w.companyName,
       position: w.position,
       startYear: w.startYear,
@@ -471,11 +486,13 @@ export type MyOnboarding = Awaited<ReturnType<typeof describeOnboarding>>;
 // ── Simpan draf per bagian ──────────────────────────────────────────────────────────────────
 
 export async function saveSection(ctx: WizardContext, section: OnboardingSection, body: unknown) {
-  const state = await loadMine(ctx);
-  assertEditable(state, section);
-  const { row, mode } = state;
-  const completion = mode === "completion";
   await employeeRepo.withTransaction(async (tx) => {
+    // Dibaca & dikunci di dalam transaksi: dua simpan bersamaan (dua tab) tidak saling menimpa hasil cek
+    // mode lengkapi / pencocokan baris.
+    const state = await loadMine(ctx, tx);
+    assertEditable(state, section);
+    const { row, mode } = state;
+    const completion = mode === "completion";
     const sections = [
       "WORK",
       "EMERGENCY",
@@ -527,18 +544,50 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
       }
       case "family": {
         const input = parseSection(familySectionSchema, body);
-        if (completion && row.familyMembers.length > 0) {
-          throw new BusinessRuleError("Data keluarga sudah terisi; koreksi lewat HR.");
+        if (completion) {
+          // Sama dengan repo.replaceFamily: baris ber-id diklaim dulu, lalu baris tanpa id dicocokkan nama +
+          // hubungan dengan baris lama yang belum diklaim. Nama dibandingkan tanpa beda huruf/spasi.
+          const normalize = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+          const claimed = new Set(input.members.flatMap((m) => (m.id ? [m.id] : [])));
+          for (const [index, member] of input.members.entries()) {
+            const current = member.id
+              ? row.familyMembers.find((item) => item.id === member.id)
+              : row.familyMembers.find(
+                  (item) =>
+                    !claimed.has(item.id) &&
+                    item.relationship === member.relationship &&
+                    normalize(item.name) === normalize(member.name),
+                );
+            if (!current) continue;
+            if (!member.id) claimed.add(current.id);
+            assertOnlyEmpty(
+              {
+                name: normalize(current.name),
+                relationship: current.relationship,
+                birthDate: iso(current.birthDate),
+                phoneNumber: current.phoneNumber,
+              },
+              {
+                name: normalize(member.name),
+                relationship: member.relationship,
+                birthDate: member.birthDate ?? null,
+                phoneNumber: member.phoneNumber ?? null,
+              },
+              `members.${index}`,
+            );
+          }
         }
         await repo.replaceFamily(
           tx,
           row.id,
           input.members.map((m) => ({
+            ...(m.id ? { id: m.id } : {}),
             name: m.name,
             relationship: m.relationship,
             birthDate: m.birthDate ? new Date(`${m.birthDate}T00:00:00.000Z`) : null,
             phoneNumber: m.phoneNumber ?? null,
           })),
+          { keepUnsent: completion, onlyEmpty: completion },
         );
         break;
       }
@@ -564,28 +613,166 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
       }
       case "professional": {
         const input = parseSection(professionalSectionSchema, body);
-        if (completion && row.educations.length > 0) {
-          throw new BusinessRuleError("Data pendidikan sudah terisi; koreksi lewat HR.");
+        // Tahun (1950–2100, selesai ≥ mulai) hanya ditegakkan untuk baris baru atau tahun yang diubah: baris
+        // lama hasil import yang kebetulan janggal tidak boleh mengunci penyimpanan bagian ini. Baris lama =
+        // sama id, atau (tanpa id) isinya sama persis dengan baris yang ada.
+        const matchOf = <T extends { id?: string }, C extends { id: string }>(
+          item: T,
+          rows: C[],
+        ) => {
+          const { id, ...fields } = item;
+          return id
+            ? rows.find((current) => current.id === id)
+            : rows.find((current) =>
+                repo.sameWizardContent(current as Record<string, unknown>, fields),
+              );
+        };
+        const yearIssues: { path: string; message: string }[] = [];
+        const checkYears = <T extends { id?: string }, C extends { id: string }>(
+          list: string,
+          items: T[],
+          rows: C[],
+          fields: (keyof T & keyof C & string)[],
+          message: (field: string) => string,
+        ) => {
+          for (const [index, item] of items.entries()) {
+            const match = matchOf(item, rows);
+            for (const field of fields) {
+              const value = item[field] as unknown;
+              if (value == null) continue;
+              if (match && (match[field] as unknown) === value) continue;
+              if (!Number.isInteger(value) || (value as number) < 1950 || (value as number) > 2100)
+                yearIssues.push({ path: `${list}.${index}.${field}`, message: message(field) });
+            }
+          }
+        };
+        const YEAR_MESSAGE = "Tahun harus 4 digit antara 1950–2100.";
+        checkYears(
+          "educations",
+          input.educations,
+          row.educations,
+          ["graduationYear"],
+          () => YEAR_MESSAGE,
+        );
+        checkYears(
+          "trainings",
+          input.trainings ?? [],
+          row.trainings,
+          ["trainingYear"],
+          () => YEAR_MESSAGE,
+        );
+        checkYears(
+          "workExperiences",
+          input.workExperiences,
+          row.workExperiences,
+          ["startYear", "endYear"],
+          (field) =>
+            field === "startYear" ? "Tahun mulai harus 4 digit antara 1950–2100." : YEAR_MESSAGE,
+        );
+        for (const [index, item] of input.workExperiences.entries()) {
+          if (item.endYear == null || item.endYear >= item.startYear) continue;
+          const match = matchOf(item, row.workExperiences);
+          if (match && match.startYear === item.startYear && match.endYear === item.endYear)
+            continue;
+          yearIssues.push({
+            path: `workExperiences.${index}.endYear`,
+            message: "Tahun selesai tidak boleh sebelum tahun mulai.",
+          });
         }
-        await repo.replaceProfessional(tx, row.id, {
-          educations: input.educations.map((e) => ({
-            level: e.level,
-            schoolName: e.schoolName,
-            major: e.major ?? null,
-            graduationYear: e.graduationYear ?? null,
-          })),
-          trainings: input.trainings.map((t) => ({
-            trainingField: t.trainingField,
-            organizer: t.organizer ?? null,
-            trainingYear: t.trainingYear ?? null,
-          })),
-          workExperiences: input.workExperiences.map((w) => ({
-            companyName: w.companyName,
-            position: w.position,
-            startYear: w.startYear,
-            endYear: w.endYear ?? null,
-          })),
-        });
+        if (yearIssues.length > 0) throw new ValidationError(yearIssues);
+        if (completion) {
+          const assertRows = <T extends { id?: string }, C extends { id: string }>(
+            rows: T[],
+            currentRows: C[],
+            values: (row: T) => Record<string, unknown>,
+            currentValues: (row: C) => Record<string, unknown>,
+            path: string,
+          ) => {
+            for (const [index, item] of rows.entries()) {
+              const current = item.id
+                ? currentRows.find((candidate) => candidate.id === item.id)
+                : null;
+              if (current)
+                assertOnlyEmpty(currentValues(current), values(item), `${path}.${index}`);
+            }
+          };
+          assertRows(
+            input.educations,
+            row.educations,
+            (item) => ({
+              level: item.level,
+              schoolName: item.schoolName,
+              major: item.major ?? null,
+              graduationYear: item.graduationYear ?? null,
+            }),
+            (item) => ({
+              level: item.level,
+              schoolName: item.schoolName,
+              major: item.major,
+              graduationYear: item.graduationYear,
+            }),
+            "educations",
+          );
+          assertRows(
+            input.trainings ?? [],
+            row.trainings,
+            (item) => ({
+              trainingField: item.trainingField,
+              organizer: item.organizer ?? null,
+              trainingYear: item.trainingYear ?? null,
+            }),
+            (item) => ({
+              trainingField: item.trainingField,
+              organizer: item.organizer,
+              trainingYear: item.trainingYear,
+            }),
+            "trainings",
+          );
+          assertRows(
+            input.workExperiences,
+            row.workExperiences,
+            (item) => ({
+              companyName: item.companyName,
+              position: item.position,
+              startYear: item.startYear,
+              endYear: item.endYear ?? null,
+            }),
+            (item) => ({
+              companyName: item.companyName,
+              position: item.position,
+              startYear: item.startYear,
+              endYear: item.endYear,
+            }),
+            "workExperiences",
+          );
+        }
+        await repo.upsertProfessional(
+          tx,
+          row.id,
+          {
+            educations: input.educations.map((e) => ({
+              ...(e.id ? { id: e.id } : {}),
+              level: e.level,
+              schoolName: e.schoolName,
+              major: e.major ?? null,
+              graduationYear: e.graduationYear ?? null,
+            })),
+            trainings: input.trainings?.map((t) => ({
+              ...(t.id ? { id: t.id } : {}),
+              trainingField: t.trainingField,
+              organizer: t.organizer ?? null,
+              trainingYear: t.trainingYear ?? null,
+            })),
+            workExperiences: input.workExperiences.map((w) => ({
+              ...(w.id ? { id: w.id } : {}),
+              companyName: w.companyName,
+              position: w.position,
+              startYear: w.startYear,
+              endYear: w.endYear ?? null,
+            })),
+          },
+          { keepUnsent: completion, onlyEmpty: completion },
+        );
         break;
       }
     }

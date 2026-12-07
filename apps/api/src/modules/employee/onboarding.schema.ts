@@ -207,6 +207,7 @@ export const myOnboardingSchema = z
     }),
     family: z.array(
       z.object({
+        id: z.uuid(),
         name: z.string(),
         relationship: z.string(),
         birthDate: nullableString,
@@ -220,6 +221,7 @@ export const myOnboardingSchema = z
     }),
     educations: z.array(
       z.object({
+        id: z.uuid(),
         level: nullableString,
         schoolName: z.string(),
         major: nullableString,
@@ -228,6 +230,7 @@ export const myOnboardingSchema = z
     ),
     trainings: z.array(
       z.object({
+        id: z.uuid(),
         trainingField: z.string(),
         organizer: nullableString,
         trainingYear: z.number().int().nullable(),
@@ -235,6 +238,7 @@ export const myOnboardingSchema = z
     ),
     workExperiences: z.array(
       z.object({
+        id: z.uuid(),
         companyName: z.string(),
         position: z.string(),
         startYear: z.number().int(),

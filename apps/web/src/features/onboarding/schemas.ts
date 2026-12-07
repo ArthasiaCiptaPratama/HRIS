@@ -132,12 +132,20 @@ export const myOnboardingSchema = z.object({
     bpjsHealthAbsent: z.boolean(),
   }),
   emergency: z.object({ name: ns, relationship: ns, phone: ns }),
+  // W0: `id` baris dikirim ulang saat simpan (upsert per id; opsional agar API lama tetap terbaca).
   family: z.array(
-    z.object({ name: z.string(), relationship: z.string(), birthDate: ns, phoneNumber: ns }),
+    z.object({
+      id: z.string().optional(),
+      name: z.string(),
+      relationship: z.string(),
+      birthDate: ns,
+      phoneNumber: ns,
+    }),
   ),
   bank: z.object({ bankName: ns, accountNumber: ns, accountHolder: ns }),
   educations: z.array(
     z.object({
+      id: z.string().optional(),
       level: ns,
       schoolName: z.string(),
       major: ns,
@@ -145,10 +153,16 @@ export const myOnboardingSchema = z.object({
     }),
   ),
   trainings: z.array(
-    z.object({ trainingField: z.string(), organizer: ns, trainingYear: z.number().nullable() }),
+    z.object({
+      id: z.string().optional(),
+      trainingField: z.string(),
+      organizer: ns,
+      trainingYear: z.number().nullable(),
+    }),
   ),
   workExperiences: z.array(
     z.object({
+      id: z.string().optional(),
       companyName: z.string(),
       position: z.string(),
       startYear: z.number(),

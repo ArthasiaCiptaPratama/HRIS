@@ -230,6 +230,10 @@ const wizardRoutes = {
     path: `${P}/onboarding/me/{section}`,
     tags: TAGS,
     summary: "Wizard: simpan draf satu bagian (calon: semua; existing: hanya field kosong)",
+    description:
+      "400 VALIDATION_ERROR = isian tidak valid, `details[].path` per field (termasuk `…N.id` baris yang " +
+      "bukan milik karyawan ini dan tahun baris baru/diubah). 422 BUSINESS_RULE_VIOLATION = aturan bisnis " +
+      "(kolom terisi di mode lengkapi, pelatihan yang masih punya dokumen sertifikat).",
     security,
     request: {
       params: sectionParamSchema,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EDUCATION_LEVELS, educationLevelSchema, genderSchema } from "./employee.ts";
+import { EDUCATION_LEVELS, genderSchema } from "./employee.ts";
 
 // D-045 bagian b: isian wizard onboarding (design §7). Skema per bagian dipakai API (simpan draf —
 // semua field boleh kosong) dan web (form). Kelengkapan untuk KIRIM dicek onboardingCompleteness().
@@ -43,7 +43,9 @@ export const FAMILY_RELATIONSHIPS = [
   "SIBLING",
   "OTHER",
 ] as const;
-export const familyRelationshipSchema = z.enum(FAMILY_RELATIONSHIPS);
+export const familyRelationshipSchema = z.enum(FAMILY_RELATIONSHIPS, {
+  error: "Pilih hubungan keluarga.",
+});
 export type FamilyRelationshipValue = z.infer<typeof familyRelationshipSchema>;
 export const FAMILY_RELATIONSHIP_LABELS: Record<FamilyRelationshipValue, string> = {
   SPOUSE: "Suami/Istri",
@@ -120,7 +122,13 @@ const phone = z
   .transform((v) => (v === "" ? null : v))
   .nullable()
   .optional();
-const year = z.number().int().min(1950).max(2100).nullable().optional();
+// Rentang 1950–2100 dicek di service hanya untuk baris baru/tahun yang diubah (ONB-D3): baris lama hasil import
+// yang tahunnya janggal tidak boleh mengunci penyimpanan.
+const year = z
+  .number({ error: "Tahun harus 4 digit antara 1950–2100." })
+  .int("Tahun harus 4 digit antara 1950–2100.")
+  .nullable()
+  .optional();
 
 export const personalSectionSchema = z
   .object({
@@ -176,6 +184,7 @@ export const emergencySectionSchema = z.object({
 export type EmergencySection = z.input<typeof emergencySectionSchema>;
 
 export const familyMemberSchema = z.object({
+  id: z.uuid().optional(),
   name: z.string().trim().min(1, "Nama wajib diisi.").max(150),
   relationship: familyRelationshipSchema,
   birthDate: isoDate,
@@ -199,25 +208,33 @@ export const bankSectionSchema = z.object({
 export type BankSection = z.input<typeof bankSectionSchema>;
 
 export const educationEntrySchema = z.object({
-  level: educationLevelSchema,
+  id: z.uuid().optional(),
+  level: z.enum(EDUCATION_LEVELS, { error: "Pilih jenjang pendidikan." }),
   schoolName: z.string().trim().min(1, "Nama sekolah/kampus wajib diisi.").max(150),
   major: text(100),
   graduationYear: year,
 });
 export const trainingEntrySchema = z.object({
+  id: z.uuid().optional(),
   trainingField: z.string().trim().min(1, "Bidang pelatihan wajib diisi.").max(150),
   organizer: text(150),
   trainingYear: year,
 });
+// Urutan tahun (selesai ≥ mulai) dan rentangnya dicek di service hanya untuk baris baru/yang diubah (ONB-D3), bukan di sini:
+// baris lama hasil import yang kebetulan terbalik tidak boleh mengunci penyimpanan.
 export const workExperienceEntrySchema = z.object({
+  id: z.uuid().optional(),
   companyName: z.string().trim().min(1, "Nama perusahaan wajib diisi.").max(150),
   position: z.string().trim().min(1, "Jabatan wajib diisi.").max(100),
-  startYear: z.number().int().min(1950).max(2100),
+  startYear: z
+    .number({ error: "Tahun mulai wajib diisi." })
+    .int("Tahun mulai harus 4 digit antara 1950–2100."),
   endYear: year,
 });
 export const professionalSectionSchema = z.object({
   educations: z.array(educationEntrySchema).max(10),
-  trainings: z.array(trainingEntrySchema).max(30),
+  // Opsional: wizard tidak lagi mengirim pelatihan (tanpa isian di wizard); tidak dikirim = tidak disentuh.
+  trainings: z.array(trainingEntrySchema).max(30).optional(),
   workExperiences: z.array(workExperienceEntrySchema).max(30),
 });
 export type ProfessionalSection = z.input<typeof professionalSectionSchema>;

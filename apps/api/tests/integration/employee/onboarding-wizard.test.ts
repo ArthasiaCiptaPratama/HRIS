@@ -372,7 +372,7 @@ describe("calon: draf, dokumen, kirim", () => {
 });
 
 describe("karyawan existing: hanya mengisi field kosong", () => {
-  test("field terisi tidak bisa diubah; field kosong boleh; keluarga terisi terkunci", async () => {
+  test("field terisi tidak bisa diubah; field kosong boleh; keluarga lama tetap dan anggota baru ditambahkan", async () => {
     expect(
       await code(
         await call("PUT", "/onboarding/me/personal", existing.headers, {
@@ -391,12 +391,13 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
     });
     expect(ok.mode).toBe("completion");
     expect(
-      await code(
+      (
         await call("PUT", "/onboarding/me/family", existing.headers, {
           members: [{ name: "Ayah Baru", relationship: "FATHER" }],
-        }),
-      ),
-    ).toBe("BUSINESS_RULE_VIOLATION");
+        })
+      ).status,
+    ).toBe(200);
+    expect(await prisma.familyMember.count({ where: { employeeId: ids.existing } })).toBe(2);
   });
 
   test("kirim (lengkapi data) mencatat waktu kirim; status tetap Disetujui & tetap tampil", async () => {
