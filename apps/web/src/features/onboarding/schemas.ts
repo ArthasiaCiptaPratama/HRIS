@@ -1,4 +1,5 @@
 import {
+  identityCheckStateSchema,
   ONBOARDING_DECISIONS,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
@@ -69,6 +70,11 @@ export const candidateSchema = z.object({
     .object({ cancelledAt: z.string(), restorableUntil: z.string() })
     .nullable()
     .default(null),
+  // EMP-D11: verifikasi identitas karyawan existing (null = tidak berlaku).
+  identityCheck: z
+    .object({ verified: z.boolean(), locked: z.boolean(), failures: z.number() })
+    .nullable()
+    .default(null),
 });
 export type OnboardingCandidateRow = z.infer<typeof candidateSchema>;
 
@@ -126,12 +132,20 @@ export const myOnboardingSchema = z.object({
     bpjsHealthAbsent: z.boolean(),
   }),
   emergency: z.object({ name: ns, relationship: ns, phone: ns }),
+  // W0: `id` baris dikirim ulang saat simpan (upsert per id; opsional agar API lama tetap terbaca).
   family: z.array(
-    z.object({ name: z.string(), relationship: z.string(), birthDate: ns, phoneNumber: ns }),
+    z.object({
+      id: z.string().optional(),
+      name: z.string(),
+      relationship: z.string(),
+      birthDate: ns,
+      phoneNumber: ns,
+    }),
   ),
   bank: z.object({ bankName: ns, accountNumber: ns, accountHolder: ns }),
   educations: z.array(
     z.object({
+      id: z.string().optional(),
       level: ns,
       schoolName: z.string(),
       major: ns,
@@ -139,10 +153,16 @@ export const myOnboardingSchema = z.object({
     }),
   ),
   trainings: z.array(
-    z.object({ trainingField: z.string(), organizer: ns, trainingYear: z.number().nullable() }),
+    z.object({
+      id: z.string().optional(),
+      trainingField: z.string(),
+      organizer: ns,
+      trainingYear: z.number().nullable(),
+    }),
   ),
   workExperiences: z.array(
     z.object({
+      id: z.string().optional(),
       companyName: z.string(),
       position: z.string(),
       startYear: z.number(),
@@ -161,6 +181,8 @@ export const myOnboardingSchema = z.object({
   ),
   photoUrl: ns,
   missing: z.array(z.object({ section: z.string(), field: z.string(), message: z.string() })),
+  // EMP-D11: verifikasi identitas karyawan existing yang diundang (data pribadi kosong sebelum lolos).
+  identityCheck: identityCheckStateSchema.optional(),
 });
 export type MyOnboarding = z.infer<typeof myOnboardingSchema>;
 

@@ -1,5 +1,9 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { onboardingBatchInputSchema, onboardingStatusSchema } from "@hris/shared";
+import {
+  identityCheckInputSchema,
+  onboardingBatchInputSchema,
+  onboardingStatusSchema,
+} from "@hris/shared";
 import type { Context, MiddlewareHandler } from "hono";
 import { API_BASE_PATH, BEARER_SCHEME } from "../../core/openapi.ts";
 import { dataEnvelope, ERROR_RESPONSES, ok } from "../../core/response.ts";
@@ -16,6 +20,7 @@ import {
   documentUploadUrlBodySchema,
   documentUploadUrlSchema,
   employeeIdParamSchema,
+  identityResetResultSchema,
   invitationCancelResultSchema,
   invitationEmailBodySchema,
   invitationEmailResultSchema,
@@ -168,6 +173,19 @@ const routes = {
       ...errors(401, 403, 404, 422, 500),
     },
   }),
+  resetIdentityCheck: createRoute({
+    method: "post",
+    path: `${P}/onboarding/{employeeId}/identity-reset`,
+    operationId: "resetOnboardingIdentityCheck",
+    tags: TAGS,
+    summary: "Buka kunci verifikasi identitas karyawan existing yang diundang (EMP-D11)",
+    security,
+    request: { params: employeeIdParamSchema },
+    responses: {
+      200: json("Dibuka", dataEnvelope(identityResetResultSchema)),
+      ...errors(401, 403, 404, 422, 500),
+    },
+  }),
   inviteExisting: createRoute({
     method: "post",
     path: `${P}/onboarding/invite-existing`,
@@ -194,11 +212,28 @@ const wizardRoutes = {
       ...errors(401, 403, 404, 500),
     },
   }),
+  verifyIdentity: createRoute({
+    method: "post",
+    path: `${P}/onboarding/me/verify-identity`,
+    operationId: "verifyMyOnboardingIdentity",
+    tags: TAGS,
+    summary: "Wizard: verifikasi identitas dengan NIP atau tanggal lahir (EMP-D11)",
+    security,
+    request: body(identityCheckInputSchema),
+    responses: {
+      200: json("Terverifikasi; data wizard utuh", dataEnvelope(myOnboardingSchema)),
+      ...errors(400, 401, 403, 404, 422, 500),
+    },
+  }),
   save: createRoute({
     method: "put",
     path: `${P}/onboarding/me/{section}`,
     tags: TAGS,
     summary: "Wizard: simpan draf satu bagian (calon: semua; existing: hanya field kosong)",
+    description:
+      "400 VALIDATION_ERROR = isian tidak valid, `details[].path` per field (termasuk `…N.id` baris yang " +
+      "bukan milik karyawan ini dan tahun baris baru/diubah). 422 BUSINESS_RULE_VIOLATION = aturan bisnis " +
+      "(kolom terisi di mode lengkapi, pelatihan yang masih punya dokumen sertifikat).",
     security,
     request: {
       params: sectionParamSchema,
@@ -384,6 +419,9 @@ export function registerOnboardingRoutes(
       200,
     ),
   );
+  app.openapi(guard(routes.resetIdentityCheck), async (c) =>
+    c.json(ok(await service.resetIdentityCheck(ctx(c), c.req.valid("param").employeeId)), 200),
+  );
   app.openapi(guard(routes.inviteExisting), async (c) =>
     c.json(ok(await service.inviteExisting(ctx(c), c.req.valid("json"))), 200),
   );
@@ -396,6 +434,9 @@ export function registerOnboardingRoutes(
   });
   app.openapi(guard(wizardRoutes.me), async (c) =>
     c.json(ok(await wizard.getMyOnboarding(wctx(c))), 200),
+  );
+  app.openapi(guard(wizardRoutes.verifyIdentity), async (c) =>
+    c.json(ok(await wizard.verifyMyIdentity(wctx(c), c.req.valid("json"))), 200),
   );
   app.openapi(guard(wizardRoutes.save), async (c) =>
     c.json(

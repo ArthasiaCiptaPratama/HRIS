@@ -10,7 +10,8 @@ import { acpCompanyId } from "../../helpers/company.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // D-045 bagian b: wizard onboarding milik sendiri — kunci akses calon, simpan draf, dokumen, kirim;
-// karyawan existing (lengkapi data) hanya mengisi field kosong & tidak dikunci.
+// karyawan existing (lengkapi data) hanya mengisi field kosong & tidak dikunci setelah identitasnya
+// terverifikasi (EMP-D11).
 const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
 const auth = createAuthFixture(`wz${RUN.toLowerCase()}`);
 const storage = createFakeStorage();
@@ -98,6 +99,8 @@ beforeAll(async () => {
         employeeNumber: `WZ-${RUN}-2`,
         fullName: `Lama Wizard ${RUN}`,
         completionRequired: true,
+        // EMP-D11: sudah lolos verifikasi identitas (kunci sebelum lolos diuji identity-check.test.ts).
+        identityVerifiedAt: new Date(),
         personal: { create: { ktpNumber: "6271010101000099" } },
         familyMembers: { create: [{ name: "Ibu Lama", relationship: "MOTHER" }] },
       },
@@ -118,7 +121,7 @@ afterAll(async () => {
 });
 
 describe("kunci akses (design §12)", () => {
-  test("calon: hanya endpoint wizard; existing (lengkapi data) tidak dikunci", async () => {
+  test("calon: hanya endpoint wizard; existing (lengkapi data, terverifikasi) tidak dikunci", async () => {
     expect(await code(await call("GET", "/org-structure", candidate.headers))).toBe("FORBIDDEN");
     expect((await call("GET", "/onboarding/me", candidate.headers)).status).toBe(200);
     expect((await call("GET", "/master-data", candidate.headers)).status).toBe(200);
@@ -369,7 +372,7 @@ describe("calon: draf, dokumen, kirim", () => {
 });
 
 describe("karyawan existing: hanya mengisi field kosong", () => {
-  test("field terisi tidak bisa diubah; field kosong boleh; keluarga terisi terkunci", async () => {
+  test("field terisi tidak bisa diubah; field kosong boleh; keluarga lama tetap dan anggota baru ditambahkan", async () => {
     expect(
       await code(
         await call("PUT", "/onboarding/me/personal", existing.headers, {
@@ -388,12 +391,13 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
     });
     expect(ok.mode).toBe("completion");
     expect(
-      await code(
+      (
         await call("PUT", "/onboarding/me/family", existing.headers, {
           members: [{ name: "Ayah Baru", relationship: "FATHER" }],
-        }),
-      ),
-    ).toBe("BUSINESS_RULE_VIOLATION");
+        })
+      ).status,
+    ).toBe(200);
+    expect(await prisma.familyMember.count({ where: { employeeId: ids.existing } })).toBe(2);
   });
 
   test("kirim (lengkapi data) mencatat waktu kirim; status tetap Disetujui & tetap tampil", async () => {

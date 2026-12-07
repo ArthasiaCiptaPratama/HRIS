@@ -11,6 +11,7 @@ import {
   type PayslipImportInput,
   type PayslipImportIssueCode,
   type PayslipPeriodInput,
+  payslipAccountLengthWarning,
   payslipPdfPassword,
   REPORT_TOTAL_LABELS,
   type Role,
@@ -574,25 +575,38 @@ async function prepareImport(
     const digits = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "");
     const fileAccount = digits(r.accountNumber);
     const systemAccount = digits(banks.get(employeeId)?.accountNumber);
+    let hasAccountWarning = false;
     // PAY-D38: tiga jenis dibedakan; data karyawan tidak pernah ditulis dari file (slip memakai rekening sistem).
-    if (fileAccount && !systemAccount)
+    if (fileAccount && !systemAccount) {
+      hasAccountWarning = true;
       warn(
         "Nomor Rekening",
         "Rekening belum ada di HRIS; slip tanpa nomor rekening.",
         "ACCOUNT_MISSING",
       );
-    else if (sameAccountIgnoringLeadingZeros(fileAccount, systemAccount))
+    } else if (sameAccountIgnoringLeadingZeros(fileAccount, systemAccount)) {
+      hasAccountWarning = true;
       warn(
         "Nomor Rekening",
         "Angka 0 di depan nomor rekening hilang di data HRIS. Perbaiki di profil karyawan; slip memakai rekening sistem.",
         "ACCOUNT_LEADING_ZERO",
       );
-    else if (fileAccount && fileAccount !== systemAccount)
+    } else if (fileAccount && fileAccount !== systemAccount) {
+      hasAccountWarning = true;
       warn(
         "Nomor Rekening",
         `Berbeda dengan rekening di HRIS (HRIS ${maskAccountNumber(systemAccount)}, file ${maskAccountNumber(fileAccount)}); slip memakai rekening sistem.`,
         "ACCOUNT_DIFFERENT",
       );
+    }
+    if (!hasAccountWarning && systemAccount) {
+      const lengthWarning = payslipAccountLengthWarning(
+        banks.get(employeeId)?.bankName,
+        banks.get(employeeId)?.accountNumber,
+        hasAccountWarning,
+      );
+      if (lengthWarning) warn("Nomor Rekening", lengthWarning.message, lengthWarning.code);
+    }
   }
   const changes = [...planned].map(([employeeId, values]) => {
     const old = current.get(employeeId);

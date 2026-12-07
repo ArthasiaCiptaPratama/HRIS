@@ -76,6 +76,14 @@ function mockFetch(role: Record<string, unknown>, onboarding: Record<string, unk
     if (path === "/notifications")
       return json(200, { data: [], meta: { page: 1, pageSize: 20, total: 0, unreadCount: 0 } });
     if (path === "/onboarding/me" && method === "GET") return json(200, { data: onboarding });
+    if (path === "/onboarding/me/verify-identity")
+      return json(422, {
+        error: {
+          code: "BUSINESS_RULE_VIOLATION",
+          message: "Data yang Anda masukkan tidak cocok dengan data kami. Sisa percobaan: 4.",
+          requestId: "r",
+        },
+      });
     if (path.startsWith("/onboarding/me/") && method === "PUT")
       return json(200, { data: { ...onboarding, missing: [] } });
     if (path === "/employees/summary")
@@ -200,5 +208,83 @@ describe("Wizard onboarding (D-045 b)", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["1RekeningPerlu diperbaiki", "2Ringkasan & kirim"]);
+  });
+});
+
+// EMP-D11 (audit PM T7): karyawan existing yang diundang memverifikasi identitas sebelum data tampil.
+describe("Verifikasi identitas (EMP-D11)", () => {
+  const pendingMe = {
+    ...me("EMPLOYEE", false, EMP),
+    onboarding: {
+      status: "APPROVED",
+      completionRequired: true,
+      submitted: false,
+      locked: true,
+      identityPending: true,
+    },
+  };
+  const pending = (over: Record<string, unknown> = {}) =>
+    mine({
+      status: "APPROVED",
+      mode: "completion",
+      editable: false,
+      missing: [],
+      personal: { ...mine().personal, fullName: "Budi Lama", phoneNumber: null },
+      identityCheck: {
+        required: true,
+        verified: false,
+        locked: false,
+        attemptsLeft: 5,
+        methods: ["employeeNumber", "birthDate"],
+        ...over,
+      },
+    });
+
+  it("diarahkan ke wizard dan hanya kartu verifikasi yang tampil", async () => {
+    mockFetch(pendingMe, pending());
+    renderAt("/");
+    expect(
+      await screen.findByRole("heading", { name: "Verifikasi identitas" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Budi Lama")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Lengkapi data karyawan" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/Sisa percobaan: 5/)).toBeInTheDocument();
+  });
+
+  it("kirim NIP → POST verify-identity; gagal menampilkan pesan dari API", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(pendingMe, pending());
+    renderAt("/onboarding");
+    await user.type(await screen.findByLabelText("NIP (nomor induk karyawan)"), "ACP-001");
+    await user.click(screen.getByRole("button", { name: /Verifikasi/ }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/onboarding/me/verify-identity")?.body).toEqual({
+        employeeNumber: "ACP-001",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("tidak cocok");
+  });
+
+  it("pilih tanggal lahir → body birthDate", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(pendingMe, pending());
+    renderAt("/onboarding");
+    await user.click(await screen.findByRole("button", { name: "Tanggal lahir" }));
+    await user.type(screen.getByLabelText("Tanggal lahir"), "1990-04-05");
+    await user.click(screen.getByRole("button", { name: /Verifikasi/ }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/onboarding/me/verify-identity")?.body).toEqual({
+        birthDate: "1990-04-05",
+      }),
+    );
+  });
+
+  it("terkunci: tanpa formulir, arahkan ke HR", async () => {
+    mockFetch(pendingMe, pending({ locked: true, attemptsLeft: 0 }));
+    renderAt("/onboarding");
+    expect(await screen.findByText(/Verifikasi terkunci/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Verifikasi$/ })).not.toBeInTheDocument();
   });
 });

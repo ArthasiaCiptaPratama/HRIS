@@ -88,6 +88,21 @@ export const listEmployeesQuerySchema = z.object({
     .openapi("EmployeeManagerWithoutAccountFilter")
     .transform((value) => value === "true")
     .optional(),
+  noRosterToday: z
+    .enum(["true", "false"])
+    .openapi("EmployeeNoRosterTodayFilter")
+    .transform((v) => v === "true")
+    .optional(),
+  withoutManager: z
+    .enum(["true", "false"])
+    .openapi("EmployeeWithoutManagerFilter")
+    .transform((v) => v === "true")
+    .optional(),
+  missingKtp: z
+    .enum(["true", "false"])
+    .openapi("EmployeeMissingKtpFilter")
+    .transform((v) => v === "true")
+    .optional(),
   sort: z
     .enum(SORTS as [string, ...string[]])
     .openapi("EmployeeSort")
@@ -555,6 +570,13 @@ export const dashboardSchema = z
       inactive: z.number().int(),
       /** Rata-rata masa kerja karyawan aktif (tahun, 1 desimal); null bila belum ada karyawan aktif. */
       avgTenureYears: z.number().nullable(),
+    }),
+    incomplete: z.object({
+      noRosterToday: z.number().int(),
+      withoutManager: z.number().int(),
+      managerWithoutAccount: z.number().int(),
+      /** Null bila aktor tanpa grant data pribadi (D-065). */
+      missingKtp: z.number().int().nullable(),
     }),
     /** Semua agregat di bawah hanya karyawan AKTIF. */
     byCategory: z.array(countRow.extend({ category: employmentCategorySchema.nullable() })),

@@ -21,6 +21,8 @@ export const meSchema = z.object({
       completionRequired: z.boolean(),
       submitted: z.boolean(),
       locked: z.boolean(),
+      // EMP-D11: karyawan existing belum lolos verifikasi identitas.
+      identityPending: z.boolean().optional(),
     })
     .nullable()
     .optional(),

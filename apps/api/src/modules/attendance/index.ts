@@ -46,6 +46,7 @@ export {
 export { exitWageBasis, syncOvertimeForDay } from "./overtime.service.ts";
 export { alphaDaysByEmployee, overtimeHoursByEmployee } from "./payroll-facts.ts";
 export { alphaDaysForEvidence, isDateClosed, type StatementRow } from "./period.service.ts";
+export { employeesWithRosterOn } from "./roster.repository.ts";
 export { extendAllRosters } from "./roster.service.ts";
 export { approvedAttendanceDates, countAttendanceByMonth } from "./thl-attendance.service.ts";
 export {

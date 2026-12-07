@@ -14,6 +14,7 @@ import {
 import { Plus, Send, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { AccountLengthHint } from "@/components/account-length-hint";
 import { FilePicker } from "@/components/file-picker";
 import { FormScreen } from "@/components/form-screen";
 import { FormSelect } from "@/components/form-select";
@@ -315,6 +316,7 @@ export function DataChangeDialog({
       <>
         {text("bankName")}
         {text("accountNumber", { hint: "Isi lengkap nomor rekening baru." })}
+        <AccountLengthHint bankName={values.bankName} accountNumber={values.accountNumber} />
         {text("accountHolder", { wide: true, optional: true })}
         {fileInput(
           "Buku tabungan / bukti rekening",

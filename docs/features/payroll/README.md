@@ -25,6 +25,7 @@ Dokumen fitur ini: **README** (status, checklist, keputusan) · [rumus.md](rumus
 Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditunda. Langkah baru: sub-item `(tambahan YYYY-MM-DD) alasan`.
 
 ### Jalur impor E1 — Slip Gaji impor (jalur pertama, 2026-11-30)
+- [x] (tambahan 2026-12-04) Pratinjau memberi peringatan rekening sistem yang panjangnya tak biasa untuk bank dikenal, kecuali baris sudah memiliki peringatan rekening lain.
 - [x] Rencana + keputusan PAY-D1–D8 (grill Q1–Q5, Q9, Q15; 2026-11-30) → [ESS design §4](../ess/design.md#4-slip-gaji-e1)
 - [x] Keputusan terbuka yang memblokir E1 — ✔ PAY-OD2/OD5 → PAY-D9/D10, PAY-OD1/OD4 → PAY-D11/D12 (2026-11-30); PAY-OD3 (retensi) tetap terbuka bersama OD-11, hanya memblokir produksi
 - [x] Skema `payroll` (`payroll_periods`, `payroll_runs`, `payslips`, `payslip_items` — PAY-D24, kompatibel rancangan Mat) + grant `payroll.payslip.manage` + migrasi — ✔ E1a 2026-11-30: migrasi `20261130084845_payroll_e1_payslip_import` (lokal, `db:check` tanpa selisih; unik parsial satu slip aktif), shared `payroll.ts` + izin

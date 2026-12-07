@@ -57,9 +57,9 @@ const FIELD_OPTIONS = IMPORT_FIELD_KEYS.map((key) => {
     // Label lengkap ("Ayah: Usia") supaya kolom terpilih tetap jelas di tabel pemetaan.
     label: def.label,
     hint: def.group ? undefined : SECTION_HINT[def.section],
-    group: def.group ?? "Data karyawan",
+    group: def.autoOnly ? "Metadata Form" : (def.group ?? "Data karyawan"),
   };
-});
+}).sort((a, b) => Number(a.group === "Metadata Form") - Number(b.group === "Metadata Form"));
 const PICKER_OPTIONS = [{ value: IGNORE, label: "Abaikan kolom ini" }, ...FIELD_OPTIONS];
 
 function sampleOf(rows: DataRow[], column: number, field: ImportFieldKey | null): string {
@@ -153,8 +153,11 @@ export function MappingStep({
   sheetIndex,
   onSheetChange,
   headerRow,
+  gridRowCount,
+  onHeaderRowChange,
   rows,
   suggestions,
+  profileColumns,
   mapping,
   onMappingChange,
   savedProfile,
@@ -169,8 +172,11 @@ export function MappingStep({
   sheetIndex: number;
   onSheetChange: (index: number) => void;
   headerRow: number;
+  gridRowCount: number;
+  onHeaderRowChange: (row: number) => void;
   rows: DataRow[];
   suggestions: ColumnSuggestion[];
+  profileColumns: ReadonlySet<number>;
   mapping: (ImportFieldKey | null)[];
   onMappingChange: Dispatch<SetStateAction<(ImportFieldKey | null)[]>>;
   savedProfile: boolean;
@@ -181,6 +187,7 @@ export function MappingStep({
   busy: boolean;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [headerRowOpen, setHeaderRowOpen] = useState(false);
   const detailsId = useId();
   const mapped = mapping.filter(Boolean).length;
   const fieldCount = useMemo(() => {
@@ -191,8 +198,8 @@ export function MappingStep({
   // D-063: karyawan dikenali lewat NIP atau NIK KTP — salah satu kolom harus dipetakan.
   const hasNumber = mappingHasIdentity(mapping);
   const reviewColumns = useMemo(
-    () => mappingReviewColumns(suggestions, mapping, rows),
-    [suggestions, mapping, rows],
+    () => mappingReviewColumns(suggestions, mapping, rows, profileColumns),
+    [suggestions, mapping, rows, profileColumns],
   );
   const orderedSuggestions = useMemo(
     () =>
@@ -249,8 +256,40 @@ export function MappingStep({
         <div>
           <p className="text-muted-foreground text-xs">Isi file</p>
           <p className="text-sm font-medium">
-            {rows.length} baris data · judul kolom di baris {headerRow}
+            {rows.length} baris data
+            {headerRow !== 1 ? (
+              <>
+                {" · "}judul kolom di baris {headerRow}{" "}
+                <button
+                  type="button"
+                  className="text-primary underline underline-offset-4"
+                  onClick={() => setHeaderRowOpen((open) => !open)}
+                >
+                  ubah
+                </button>
+              </>
+            ) : null}
           </p>
+          {headerRowOpen ? (
+            <div className="mt-2 grid gap-1.5">
+              <Label
+                htmlFor="import-header-row"
+                className="text-muted-foreground text-xs font-normal"
+              >
+                Baris judul kolom
+              </Label>
+              <FormSelect
+                id="import-header-row"
+                value={String(headerRow)}
+                onChange={(value) => onHeaderRowChange(Number(value))}
+                placeholder="Pilih baris judul"
+                options={Array.from({ length: Math.min(10, gridRowCount) }, (_, i) => ({
+                  value: String(i + 1),
+                  label: `Baris ${i + 1}`,
+                }))}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -379,9 +418,11 @@ export function mappingReviewColumns(
   suggestions: readonly ColumnSuggestion[],
   mapping: readonly (ImportFieldKey | null)[],
   rows: readonly DataRow[],
+  profileColumns: ReadonlySet<number> = new Set(),
 ): Set<number> {
   const columns = new Set<number>();
   for (const s of suggestions) {
+    if (s.formMeta || profileColumns.has(s.column)) continue;
     const field = mapping[s.column] ?? null;
     // Pilihan manual (termasuk mengabaikan saran) tidak perlu diperiksa lagi.
     if (field !== s.field) continue;

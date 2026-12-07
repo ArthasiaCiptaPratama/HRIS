@@ -277,11 +277,19 @@ export function PreviewSheet({
           if (!column.key.startsWith("f:")) continue;
           const field = column.key.slice(2) as ImportFieldKey;
           const isEdited = field in changed;
-          const value = isEdited ? (changed[field] ?? "") : displayRaw(raw[field]);
+          const formFallback =
+            field === "personalEmail" && r.personalEmailFromForm
+              ? normalizeImportRow(raw).row.personalEmail
+              : undefined;
+          const value = isEdited
+            ? (changed[field] ?? "")
+            : (formFallback ?? displayRaw(raw[field]));
           cells[column.key] = {
             text: locked.has(field) && value ? maskValue(value) : value,
             value,
             edited: isEdited,
+            muted: formFallback !== undefined && !isEdited,
+            hint: formFallback !== undefined && !isEdited ? "dari Email Address Form" : undefined,
             error: locked.has(field) ? undefined : errorText(issuesFor(r, field)),
           };
         }

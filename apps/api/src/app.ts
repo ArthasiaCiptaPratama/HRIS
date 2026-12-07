@@ -45,6 +45,7 @@ import { registerAssetRoutes, runAssetDaily } from "./modules/asset/index.ts";
 import {
   closeOverdueDays,
   countAttendanceByMonth,
+  employeesWithRosterOn,
   extendAllRosters,
   markNoAttendanceAlpha,
   purgeSelfies,
@@ -68,6 +69,7 @@ import {
   promoteEmployee,
   purgeCancelledCandidates,
   registerEmployeeRoutes,
+  registerRosterCoverage,
   remindStaleInvitations,
   scopeRequestActor,
   setEmployeeDailyWage,
@@ -205,6 +207,9 @@ function errorJson(
 
 export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
   registerThlAttendanceCounter(countAttendanceByMonth);
+  registerRosterCoverage(async (ids, isoDate) =>
+    employeesWithRosterOn(ids, new Date(`${isoDate}T00:00:00.000Z`)),
+  );
   const logger = overrides.logger ?? createLogger(getEnv().LOG_LEVEL);
   // DEV-only: client Supabase dibangun ulang saat tombol switch menukar target (core/dev.ts).
   const live = <T extends object>(build: () => T): T =>

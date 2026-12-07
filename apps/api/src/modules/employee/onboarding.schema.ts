@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import {
   documentTypeSchema,
+  identityCheckStateSchema,
   ONBOARDING_MAX_ROWS,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
@@ -91,6 +92,10 @@ export const candidateSchema = z
     /** D-045 d: calon Dibatalkan — kapan dibatalkan & batas pemulihan (lalu dihapus permanen). */
     cancellation: z
       .object({ cancelledAt: z.iso.datetime(), restorableUntil: z.iso.datetime() })
+      .nullable(),
+    /** EMP-D11: verifikasi identitas karyawan existing (null = tidak berlaku). */
+    identityCheck: z
+      .object({ verified: z.boolean(), locked: z.boolean(), failures: z.number().int() })
       .nullable(),
   })
   .openapi("OnboardingCandidate");
@@ -202,6 +207,7 @@ export const myOnboardingSchema = z
     }),
     family: z.array(
       z.object({
+        id: z.uuid(),
         name: z.string(),
         relationship: z.string(),
         birthDate: nullableString,
@@ -215,6 +221,7 @@ export const myOnboardingSchema = z
     }),
     educations: z.array(
       z.object({
+        id: z.uuid(),
         level: nullableString,
         schoolName: z.string(),
         major: nullableString,
@@ -223,6 +230,7 @@ export const myOnboardingSchema = z
     ),
     trainings: z.array(
       z.object({
+        id: z.uuid(),
         trainingField: z.string(),
         organizer: nullableString,
         trainingYear: z.number().int().nullable(),
@@ -230,6 +238,7 @@ export const myOnboardingSchema = z
     ),
     workExperiences: z.array(
       z.object({
+        id: z.uuid(),
         companyName: z.string(),
         position: z.string(),
         startYear: z.number().int(),
@@ -248,8 +257,17 @@ export const myOnboardingSchema = z
     ),
     photoUrl: nullableString,
     missing: z.array(z.object({ section: z.string(), field: z.string(), message: z.string() })),
+    /**
+     * EMP-D11: status verifikasi identitas (hanya wizard pemilik). Selama `required && !verified`,
+     * semua data pribadi dikosongkan dari respons ini.
+     */
+    identityCheck: identityCheckStateSchema.optional(),
   })
   .openapi("MyOnboarding");
+
+export const identityResetResultSchema = z
+  .object({ employeeId: z.uuid(), reset: z.boolean() })
+  .openapi("OnboardingIdentityReset");
 
 export const sectionParamSchema = z.object({
   section: z.enum(["personal", "emergency", "family", "bank", "professional"]),

@@ -1,5 +1,26 @@
 # Log — Import data karyawan
 
+### 2026-12-04 — Perbaikan IMP-D7: penyaring Sudah/Belum & profil lama tidak mematikan data pasangan (Oatse)
+- **Dikerjakan:** temuan saat cek "kolom dikenali" staging gel. 50. (1) "Sudah Memiliki Anak?" dijawab Sudah/Belum (bukan Ya/Tidak) → tidak dikenali penyaring → tanpa profil tersimpan Pemetaan muncul lagi; penyaring kini dua pilihan umum (ya/tidak, yes/no, sudah/belum, ada/tidak ada, punya/tidak punya), tetap hanya ekspor Form + judul "?". (2) Profil Form Kandidat staging (24 Nov, sebelum IMP-D7) menandai Pekerjaan/Alamat Kerja/Tempat Lahir 2/Tanggal Lahir 2 "diabaikan" → data pasangan terbuang diam-diam; kini "diabaikan" di profil tidak menimpa kolom yang dikenali kelompok Form (`ColumnSuggestion.formGroup`, pola D-060). "Diabaikan" manual pada kolom di luar kelompok tetap dihormati.
+- **Keputusan:** bagian IMP-D7 (persetujuan supervisor atas nama pengguna).
+- **Verifikasi:** test regresi shared memakai kunci profil staging (tanpa data) + isi Sudah/Belum; file asli lokal (tidak di-commit): kedua Form 0 kolom meragukan tanpa profil, Kandidat dengan profil staging 163/167 terpetakan. Hasil cek lengkap di RELEASE §2 #136.
+- **Masalah / catatan:** fixture awal IMP-D7 memakai isi palsu Ya/Tidak untuk semua penyaring sehingga bug (1) lolos test.
+- **Berikutnya:** rilis susulan (butuh kata pengguna); usulan isi ulang data pasangan staging dengan mode "Isi yang kosong saja".
+
+### 2026-12-04 — Ekspor Form ACP otomatis melewati Pemetaan (IMP-D7)
+- **Dikerjakan:** deteksi ekspor Form di posisi Timestamp mana pun; metadata pertanyaan filter/email/Timestamp tak ditandai kuning; kolom kembar hanya bersaing dengan field yang belum dikenali sebagai kelompok/keluarga/lampiran; alias alamat domisili/KTP memakai sinonim kamus biasa; `spouseGender` tersimpan pada anggota pasangan; nama keluarga numerik dan teks keluarga/kontak darurat yang hanya berisi nol dianggap kosong; profil menandai kolom yang telah dikonfirmasi; panel Pemetaan memungkinkan memilih baris judul.
+- **Keputusan:** IMP-D7 mengganti butir D-061 “Jenis Kelamin 2 = Anak 1” menjadi gender pasangan.
+- Profil tersimpan tidak mengubah kolom metadata Form. Email Address/Alamat email dipetakan sebagai sumber fallback untuk Email pribadi; fallback valid dipakai hanya saat Email Pribadi kosong, dan fallback duplikat atau sudah digunakan dikosongkan dengan peringatan.
+- Pratinjau menandai email fallback dengan gaya muted dan hint sumber. Pengeditan manual mengalahkan fallback; mode Isi yang kosong saja tetap menjaga email yang sudah ada.
+- **Verifikasi:** shared typecheck + 560 test ✔; web 4 file terkait + 54 test dan typecheck alias sementara ✔; API integrasi `employee/import.test.ts` pada PostgreSQL lokal 50 test dan typecheck alias sementara ✔; boundaries ✔; Biome seluruh repo ✔ (47 peringatan); `git diff --check` ✔.
+
+### 2026-12-04 — Lindungi nomor identitas dan rekening saat import (Oatse, via Codex luna-high)
+- **Dikerjakan:** shared `bank-account.ts` memusatkan alias dan panjang rekening; `normalizeImportRow` memperingatkan sel identitas/rekening numerik dan panjang rekening tak biasa; form bank menampilkan hint; template publik berformat Teks dan kini memiliki No. KK.
+- **Keputusan:** aturan panjang hanya peringatan; bank tak dikenal tidak diperiksa. Sumber panjang rekening dicatat sebagai indikasi media dan data staging, belum dikonfirmasi resmi.
+- **Sumber panjang rekening:** media (Bisnis.com 2022-01-23, Metro TV) + pola data staging 2026-12-04; belum dikonfirmasi resmi bank/HR (persetujuan supervisor atas nama pengguna, 2026-12-04).
+- **Verifikasi (tree utama):** `bun run typecheck` ✔ · `bunx biome ci .` ✔ · `check:boundaries` ✔ · shared 551 ✔ · web 21 berkas/156 test ✔ (import-template, employee-import, import-*, data-changes, payroll, onboarding, employee-create) · API contract/import 138 ✔.
+- **Berikutnya:** RELEASE #133 kandidat gel. 49.
+
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```

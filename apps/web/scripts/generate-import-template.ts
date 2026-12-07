@@ -45,6 +45,7 @@ const HEADERS = [
   "PENDIDIKAN",
   "NO. TLP HP",
   "NO. KTP",
+  "NO. KK",
   "NO. NPWP",
   "ID BPJS KETENAGAKERJAAN",
   "ID BPJS KESEHATAN",
@@ -78,6 +79,7 @@ interface DummyRow {
   education?: string;
   phone?: string;
   ktp?: string;
+  kk?: string;
   npwp?: string;
   bpjsTk?: string | number;
   bpjsKes?: string;
@@ -137,6 +139,7 @@ const ROWS: DummyRow[] = [
     education: "S2",
     phone: "081200009001",
     ktp: "6271011205800001",
+    kk: "6271010101010001",
     npwp: "09.901.901.1-017.000", // format lama 15 digit bertitik
     bpjsTk: 99000000001,
     bpjsKes: "Terdaftar di BPJS 0009990000001",
@@ -166,6 +169,7 @@ const ROWS: DummyRow[] = [
     education: "S1",
     phone: "6281200009002", // awalan 62
     ktp: "6371016108940002",
+    kk: "6371010101010002",
     npwp: "6371016108940002", // NPWP 16 digit = NIK
     bpjsTk: "99000000002",
     bpjsKes: "Terdaftar di BPJS (Mandiri) = 0009990000002",
@@ -299,7 +303,7 @@ const colName = (n: number) => {
 const TODAY = d(new Date().toISOString().slice(0, 10));
 const serial = (date: Date) => (date.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000;
 
-function cell(ref: string, value: Value, header = false): string {
+function cell(ref: string, value: Value, header = false, textNumber = false): string {
   if (value === null || value === "") return "";
   if (value instanceof Date) return `<c r="${ref}" s="1"><v>${serial(value)}</v></c>`;
   if (typeof value === "number") return `<c r="${ref}"><v>${value}</v></c>`;
@@ -309,7 +313,8 @@ function cell(ref: string, value: Value, header = false): string {
       ? `<c r="${ref}"><f>${esc(value.f)}</f><v>${v}</v></c>`
       : `<c r="${ref}" t="str"><f>${esc(value.f)}</f><v>${esc(v)}</v></c>`;
   }
-  return `<c r="${ref}" t="inlineStr"${header ? ' s="2"' : ""}><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
+  const style = header ? 2 : textNumber ? 3 : 0;
+  return `<c r="${ref}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
 }
 
 const years = (from: Date) =>
@@ -357,6 +362,7 @@ function dataRow(r: number, row: DummyRow): { cells: Value[]; hidden: boolean } 
       row.education ?? null,
       row.phone ?? null,
       row.ktp ?? null,
+      row.kk ?? null,
       row.npwp ?? null,
       row.bpjsTk ?? null,
       row.bpjsKes ?? null,
@@ -367,7 +373,7 @@ function dataRow(r: number, row: DummyRow): { cells: Value[]; hidden: boolean } 
       row.domicileSame === false
         ? "Mess Karyawan Site Contoh, Kalimantan Tengah"
         : row.address
-          ? { f: `AL${r}`, v: row.address }
+          ? { f: `${colName(HEADERS.indexOf("ALAMAT KTP") + 1)}${r}`, v: row.address }
           : null,
     ],
   };
@@ -376,6 +382,9 @@ function dataRow(r: number, row: DummyRow): { cells: Value[]; hidden: boolean } 
 function sheetXml(): string {
   const rows: string[] = [];
   rows.push(`<row r="2">${cell("C2", "MASTER DATA KARYAWAN PT. CONTOH GRUP (DATA DUMMY)")}</row>`);
+  rows.push(
+    `<row r="3">${cell("C3", "Kolom nomor (KTP, KK, NPWP, BPJS, HP, rekening) berformat Teks — jangan diubah jadi Angka; angka 0 di depan bisa hilang.")}</row>`,
+  );
   // Baris "Control": rasio keterisian per kolom (formula agregat — harus dilewati mesin import).
   const last = 5 + ROWS.length;
   const control = [cell("B4", "Control")];
@@ -390,17 +399,24 @@ function sheetXml(): string {
   ROWS.forEach((row, i) => {
     const r = 6 + i;
     const { cells, hidden } = dataRow(r, row);
-    const xml = cells.map((v, c) => cell(`${colName(c + 1)}${r}`, v)).join("");
+    const xml = cells
+      .map((v, c) => cell(`${colName(c + 1)}${r}`, v, false, isTextNumberColumn(c)))
+      .join("");
     rows.push(`<row r="${r}"${hidden ? ' hidden="1"' : ""}>${xml}</row>`);
   });
   // Baris bernomor tanpa data (hanya formula NO) seperti file asli — harus dianggap kosong.
   for (let r = 6 + ROWS.length; r <= 30; r++)
     rows.push(`<row r="${r}">${cell(`C${r}`, { f: "ROW()-5", v: r - 5 })}</row>`);
   const widths = HEADERS.map(
-    (_, i) => `<col min="${i + 1}" max="${i + 1}" width="${i === 3 ? 26 : 16}" customWidth="1"/>`,
+    (_, i) =>
+      `<col min="${i + 1}" max="${i + 1}" width="${i === 3 ? 26 : 16}"${isTextNumberColumn(i) ? ' style="3"' : ""} customWidth="1"/>`,
   ).join("");
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="5" ySplit="5" topLeftCell="F6" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols>${widths}</cols><sheetData>${rows.join("")}</sheetData></worksheet>`;
+}
+
+function isTextNumberColumn(index: number): boolean {
+  return /\b(KTP|KK|NPWP|BPJS|TELP|TLP HP|REKENING)\b/i.test(HEADERS[index] ?? "");
 }
 
 const files: Record<string, string> = {
@@ -412,9 +428,9 @@ const files: Record<string, string> = {
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="ACP" sheetId="1" r:id="rId1"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>`,
   "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-  // s=1: tanggal dd-mmm-yy (numFmt bawaan 15); s=2: header tebal + wrap (header multi-baris).
+  // s=1: tanggal; s=2: header; s=3: Teks (@) untuk nomor identitas/kontak/rekening.
   "xl/styles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf numFmtId="15" applyNumberFormat="1"/><xf fontId="1" applyFont="1" applyAlignment="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf numFmtId="15" applyNumberFormat="1"/><xf fontId="1" applyFont="1" applyAlignment="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf><xf numFmtId="49" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
   "xl/worksheets/sheet1.xml": sheetXml(),
 };
 

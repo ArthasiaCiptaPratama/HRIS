@@ -23,12 +23,14 @@ const CODE_TITLES: Partial<Record<PayslipImportIssueCode, string>> = {
   ACCOUNT_LEADING_ZERO: "Angka 0 di depan nomor rekening hilang di HRIS",
   ACCOUNT_DIFFERENT: "Rekening berbeda dengan HRIS",
   ACCOUNT_MISSING: "Rekening belum ada di HRIS",
+  ACCOUNT_LENGTH: "Panjang rekening tidak biasa untuk banknya",
 };
 /** Peringatan rekening: diperbaiki di profil karyawan (data karyawan tidak ditulis dari file). */
 const PROFILE_CODES = new Set<PayslipImportIssueCode>([
   "ACCOUNT_LEADING_ZERO",
   "ACCOUNT_DIFFERENT",
   "ACCOUNT_MISSING",
+  "ACCOUNT_LENGTH",
 ]);
 const stripDetails = (message: string) => message.replace(/\s*\([^)]*\)/g, "").trim();
 /** Kalimat sesudah kalimat pertama ("Penyebab. Tindakan." → "Tindakan."); null bila tidak ada. */

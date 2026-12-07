@@ -39,6 +39,8 @@ export const meResponseSchema = z
         completionRequired: z.boolean(),
         submitted: z.boolean(),
         locked: z.boolean(),
+        // EMP-D11: karyawan existing belum lolos verifikasi identitas (ikut `locked`).
+        identityPending: z.boolean().optional(),
       })
       .nullable()
       .optional(),
