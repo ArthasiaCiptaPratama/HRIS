@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { FormSelect } from "@/components/form-select";
@@ -82,11 +83,13 @@ function DayDot({
   sunday,
   holiday,
   today,
+  large,
 }: {
   date: string;
   sunday: boolean;
   holiday: Holiday | undefined;
   today: boolean;
+  large?: boolean;
 }) {
   return (
     <span
@@ -96,6 +99,7 @@ function DayDot({
         holiday?.kind === "NATIONAL" && "bg-red-600 font-semibold text-white",
         holiday?.kind === "COLLECTIVE_LEAVE" && "bg-amber-400 font-semibold text-amber-950",
         today && "ring-brand ring-2 ring-offset-1",
+        large && "max-w-10 text-sm",
       )}
     >
       {Number(date.slice(8))}
@@ -107,6 +111,14 @@ export function HolidaysPage() {
   const me = useMe().data as Me;
   const manage = tmAccess.manageHolidays(me);
   const [year, setYear] = useState(() => new Date().getFullYear());
+  // /absen (HP): satu bulan + navigasi; /time/kalender (admin): 12 bulan.
+  const absen = useLocation().pathname.startsWith("/absen");
+  const [month, setMonth] = useState(() => new Date().getMonth());
+  const shiftMonth = (d: number) => {
+    const next = month + d;
+    if (next < 0 || next > 11) setYear(year + d);
+    setMonth((next + 12) % 12);
+  };
   const holidays = useHolidays(year);
   const officialYears = useOfficialHolidayYears();
   const importOfficial = useImportOfficialHolidays();
@@ -133,10 +145,14 @@ export function HolidaysPage() {
     <div>
       <PageHeader
         title="Kalender Libur"
-        description="Tanggal merah nasional dan cuti bersama sesuai SKB 3 Menteri. Cuti bersama pada hari kerja jadwal tanpa absen dihitung sebagai cuti."
+        description={
+          absen
+            ? "Cuti bersama di hari kerja tanpa absen dihitung cuti."
+            : "Tanggal merah nasional dan cuti bersama sesuai SKB 3 Menteri. Cuti bersama pada hari kerja jadwal tanpa absen dihitung sebagai cuti."
+        }
         actions={
           <>
-            <div className="flex items-center gap-1">
+            <div className={cn("flex items-center gap-1", absen && "hidden")}>
               <Button
                 size="icon-sm"
                 variant="outline"
@@ -234,14 +250,48 @@ export function HolidaysPage() {
               </div>
             ) : null}
             <div className="@container min-w-0">
-              <div className="grid min-w-0 grid-cols-1 items-start gap-4 @[34rem]:grid-cols-2 @[52rem]:grid-cols-3 @[72rem]:grid-cols-4">
-                {MONTHS.map((monthName, m) => (
+              <div
+                className={cn(
+                  "grid min-w-0 grid-cols-1 items-start gap-4",
+                  !absen && "@[34rem]:grid-cols-2 @[52rem]:grid-cols-3 @[72rem]:grid-cols-4",
+                )}
+              >
+                {(absen ? [month] : MONTHS.map((_, m) => m)).map((m) => (
                   <section
-                    key={monthName}
+                    key={MONTHS[m]}
                     className="bg-card min-w-0 rounded-xl border p-2.5 sm:p-3"
                   >
-                    <h2 className="mb-2 text-sm font-semibold">{monthName}</h2>
-                    <div className="grid grid-cols-7 gap-y-1 text-center text-[10px] sm:text-[11px]">
+                    {absen ? (
+                      <div className="mb-2 flex items-center justify-between">
+                        <Button
+                          variant="ghost"
+                          className="size-12"
+                          aria-label="Bulan sebelumnya"
+                          onClick={() => shiftMonth(-1)}
+                        >
+                          <ChevronLeft className="size-5" />
+                        </Button>
+                        <h2 className="text-base font-semibold">
+                          {MONTHS[m]} {year}
+                        </h2>
+                        <Button
+                          variant="ghost"
+                          className="size-12"
+                          aria-label="Bulan berikutnya"
+                          onClick={() => shiftMonth(1)}
+                        >
+                          <ChevronRight className="size-5" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <h2 className="mb-2 text-sm font-semibold">{MONTHS[m]}</h2>
+                    )}
+                    <div
+                      className={cn(
+                        "grid grid-cols-7 gap-y-1 text-center",
+                        absen ? "text-xs" : "text-[10px] sm:text-[11px]",
+                      )}
+                    >
                       {WEEK.map((w, i) => (
                         <span
                           key={w}
@@ -271,6 +321,7 @@ export function HolidaysPage() {
                               sunday={i % 7 === 0}
                               holiday={h}
                               today={date === today}
+                              large={absen}
                             />
                           </button>
                         ) : (
@@ -280,6 +331,7 @@ export function HolidaysPage() {
                               sunday={i % 7 === 0}
                               holiday={h}
                               today={date === today}
+                              large={absen}
                             />
                           </span>
                         );
@@ -289,7 +341,13 @@ export function HolidaysPage() {
                       {rows
                         .filter((h) => Number(h.date.slice(5, 7)) === m + 1)
                         .map((h) => (
-                          <li key={h.id} className="flex min-w-0 gap-1.5 text-[11px] leading-snug">
+                          <li
+                            key={h.id}
+                            className={cn(
+                              "flex min-w-0 gap-1.5 leading-snug",
+                              absen ? "text-sm" : "text-[11px]",
+                            )}
+                          >
                             <span
                               className={cn(
                                 "w-5 shrink-0 text-right font-semibold tabular-nums",

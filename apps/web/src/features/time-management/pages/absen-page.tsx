@@ -523,8 +523,11 @@ function TodayCard({
             title={data.next === "DONE" ? DONE_TEXT : undefined}
             onClick={() => onPunch("IN")}
             className={cn(
-              "flex h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl bg-emerald-600 text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40",
-              data.next !== "IN" && "opacity-70",
+              "flex h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-emerald-600 shadow-sm transition active:scale-[0.98] disabled:opacity-40",
+              // Bukan giliran: outline (tetap terbaca di bawah matahari), bukan diredupkan.
+              data.next === "IN"
+                ? "bg-emerald-600 text-white"
+                : "bg-card text-emerald-700 dark:text-emerald-300",
             )}
           >
             <span className="flex items-center gap-2 text-base font-semibold">
@@ -542,8 +545,10 @@ function TodayCard({
           title={data.next === "DONE" ? DONE_TEXT : undefined}
           onClick={() => onPunch("OUT")}
           className={cn(
-            "flex h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl bg-blue-600 text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40",
-            data.next !== "OUT" && "opacity-70",
+            "flex h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-blue-600 shadow-sm transition active:scale-[0.98] disabled:opacity-40",
+            data.next === "OUT"
+              ? "bg-blue-600 text-white"
+              : "bg-card text-blue-700 dark:text-blue-300",
           )}
         >
           <span className="flex items-center gap-2 text-base font-semibold">
