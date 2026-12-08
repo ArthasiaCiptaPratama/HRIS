@@ -95,27 +95,42 @@ export const hasEntry = (where: Prisma.LeaveLedgerWhereInput, tx?: LeaveTx) =>
     .leaveLedger.count({ where })
     .then((n) => n > 0);
 
-/** TM-D88/D89: karyawan yang sudah punya GRANT atau ADJUST hasil import saldo pada tahun itu (satu query). */
-export const employeesWithGrantOrImport = (year: number, importNotePrefix: string, tx?: LeaveTx) =>
-  db(tx)
-    .leaveLedger.findMany({
-      where: {
-        year,
-        OR: [{ kind: "GRANT" }, { kind: "ADJUST", note: { startsWith: importNotePrefix } }],
-      },
-      select: { employeeId: true },
-      distinct: ["employeeId"],
-    })
-    .then((rows) => new Set(rows.map((r) => r.employeeId)));
+/**
+ * TM-D88/D89/D103: total GRANT per karyawan pada tahun itu (untuk top-up prorata) + karyawan yang punya
+ * ADJUST hasil import saldo (dilewati seluruhnya).
+ */
+export async function grantStateOf(year: number, importNotePrefix: string, tx?: LeaveTx) {
+  const grants = await db(tx).leaveLedger.groupBy({
+    by: ["employeeId"],
+    where: { year, kind: "GRANT" },
+    _sum: { days: true },
+  });
+  const imports = await db(tx).leaveLedger.findMany({
+    where: { year, kind: "ADJUST", note: { startsWith: importNotePrefix } },
+    select: { employeeId: true },
+    distinct: ["employeeId"],
+  });
+  return {
+    granted: new Map(grants.map((r) => [r.employeeId, r._sum.days ?? 0])),
+    imported: new Set(imports.map((r) => r.employeeId)),
+  };
+}
 
 export const addEntries = (tx: LeaveTx, data: Prisma.LeaveLedgerCreateManyInput[]) =>
   data.length ? tx.leaveLedger.createMany({ data }) : Promise.resolve({ count: 0 });
 
-/** Tahanan per tahun milik satu pengajuan (HOLD + RELEASE ≠ 0 = masih ditahan). */
-export async function heldByYear(tx: LeaveTx, requestId: string): Promise<Map<number, number>> {
+/**
+ * Tahanan per tahun milik satu pengajuan (HOLD + RELEASE ≠ 0 = masih ditahan). `kinds` = ["USE"] → hari
+ * terpakai per tahun (pembalik konsekuensi lapor cepat, TM-D104: bisa dua tahun).
+ */
+export async function heldByYear(
+  tx: LeaveTx,
+  requestId: string,
+  kinds: LeaveLedgerKind[] = ["HOLD", "RELEASE"],
+): Promise<Map<number, number>> {
   const rows = await tx.leaveLedger.groupBy({
     by: ["year"],
-    where: { requestId, kind: { in: ["HOLD", "RELEASE"] satisfies LeaveLedgerKind[] } },
+    where: { requestId, kind: { in: kinds } },
     _sum: { days: true },
   });
   return new Map(rows.map((r) => [r.year, -(r._sum.days ?? 0)]));
@@ -219,23 +234,24 @@ export async function activeResubmissions(
 }
 
 /**
- * TM-D9 hak keluar: hari yang sudah dibebankan ke saldo `year` tetapi jatuh SETELAH tanggal keluar
+ * TM-D9 hak keluar: hari yang sudah dibebankan ke saldo `years` tetapi jatuh SETELAH tanggal keluar
  * (cuti/izin disetujui — bagian yang memotong cuti — dan cuti bersama), untuk dikembalikan ke sisa.
+ * TM-D104: `years` bisa mencakup tahun lalu (sisa yang masih berlaku s.d. 31 Maret).
  */
-export async function chargesAfter(employeeId: string, year: number, exitDate: Date) {
+export async function chargesAfter(employeeId: string, years: number[], exitDate: Date) {
   const [approved, collective] = await Promise.all([
     getPrisma().leaveRequest.findMany({
       where: { employeeId, status: "APPROVED", endDate: { gt: exitDate } },
       select: { id: true, workDates: true },
     }),
     getPrisma().leaveLedger.aggregate({
-      where: { employeeId, year, kind: "COLLECTIVE", workDate: { gt: exitDate } },
+      where: { employeeId, year: { in: years }, kind: "COLLECTIVE", workDate: { gt: exitDate } },
       _sum: { days: true },
     }),
   ]);
   const charged = await getPrisma().leaveLedger.groupBy({
     by: ["requestId"],
-    where: { requestId: { in: approved.map((r) => r.id) }, year, kind: "USE" },
+    where: { requestId: { in: approved.map((r) => r.id) }, year: { in: years }, kind: "USE" },
     _sum: { days: true },
   });
   const usedBy = new Map(charged.map((c) => [c.requestId, -(c._sum.days ?? 0)]));

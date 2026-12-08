@@ -154,9 +154,9 @@ export type LedgerEntry = z.infer<typeof ledgerEntrySchema>;
 const myLeaveSchema = z.object({
   year: z.number(),
   balances: z.array(summarySchema),
-  /** null mulai saldo 2026 (TM-D9): sisa tahun lalu tidak dibawa. */
+  /** TM-D104: sisa tahun lalu berlaku s.d. tanggal ini (31 Maret). API lama bisa null. */
   carryUntil: z.string().nullable(),
-  /** TM-D9 — saldo tahun berjalan hangus pada tanggal ini (API lama → null). */
+  /** TM-D104 — saldo tahun berjalan berlaku s.d. tanggal ini (31 Maret tahun depan; API lama → null). */
   expiresOn: z.string().nullable().default(null),
   ledger: z.array(ledgerEntrySchema),
   requests: z.array(leaveRequestSchema),

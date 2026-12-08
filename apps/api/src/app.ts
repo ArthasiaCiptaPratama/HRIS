@@ -405,8 +405,8 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
         ...(await runApprovalDigest()),
         leaveLocation: await runLeaveLocationDaily(),
       }),
-      // D-072 + TM-D9: cuti bersama tanpa absen, jatah 1 Jan, sisa hangus 31 Des (lama: 31 Mar),
-      // pelunasan hutang akhir Jan, hak cuti karyawan keluar.
+      // D-072 + TM-D9/D103/D104: cuti bersama tanpa absen, jatah (saat tanggal masuk tiba), sisa tahun
+      // lalu hangus setelah 31 Mar, pelunasan hutang akhir Jan, hak cuti karyawan keluar.
       "leave-daily": () => runLeaveDaily(),
       // ARS-D5/D6: pinjaman terlambat, APD jatuh tempo ganti, aset karyawan keluar.
       "asset-daily": () => runAssetDaily(),

@@ -1,5 +1,6 @@
 import {
   DAILY_WAGE_DIVISOR,
+  isLeaveYearExpired,
   type LeaveExitStatus,
   leaveCompensation,
   type OvertimeFormula,
@@ -48,12 +49,21 @@ export async function computeExit(
   const year = Number(exitDate.slice(0, 4));
   const rows = await repository.ledgerOf(employee.id, [year - 1, year]);
   const ofYear = (y: number) => rows.filter((r) => r.year === y);
-  // Hangus 31 Des selalu terjadi pada/sesudah tanggal keluar → EXPIRE tahun keluar tidak mengurangi hak.
+  // Hangus saldo tahun keluar (31 Mar berikutnya) selalu sesudah tanggal keluar → EXPIRE tahun keluar
+  // tidak mengurangi hak. TM-D104: keluar s.d. 31 Maret → sisa positif tahun lalu masih berlaku & ikut
+  // dibayar; sesudahnya sudah hangus. Hutang tahun lalu yang belum lunas selalu ikut.
+  const carryOpen = !isLeaveYearExpired(year - 1, exitDate);
   // Cuti disetujui & cuti bersama yang jatuh SETELAH tanggal keluar tidak dijalani → dikembalikan.
-  const refund = await repository.chargesAfter(employee.id, year, toDate(exitDate));
-  const current = realBalance(ofYear(year).filter((r) => r.kind !== "EXPIRE")) + refund;
+  const refund = await repository.chargesAfter(
+    employee.id,
+    carryOpen ? [year - 1, year] : [year],
+    toDate(exitDate),
+  );
   const previous = realBalance(ofYear(year - 1));
-  // Sisa positif tahun lalu sudah hangus (TM-D9) → tidak dibayar; hutang tahun lalu yang belum lunas ikut.
+  const current =
+    realBalance(ofYear(year).filter((r) => r.kind !== "EXPIRE")) +
+    (carryOpen ? Math.max(0, previous) : 0) +
+    refund;
   const remainingDays = Math.max(0, current);
   const debtDays = Math.max(0, -current) + Math.max(0, -previous);
   const pendingDays = -ofYear(year)

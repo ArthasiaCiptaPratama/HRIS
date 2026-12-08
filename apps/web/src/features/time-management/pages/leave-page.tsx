@@ -112,8 +112,8 @@ import {
 } from "../leave-report-api";
 
 // D-072/TM-D50: cuti tahunan (memotong saldo; tanpa hutang baru — saldo tidak cukup = tidak bisa dikirim), izin & sakit (tidak memotong). Approval paralel
-// Atasan + HR. TM-D9: mulai saldo 2026 sisa cuti hangus 31 Desember tahun itu (tidak dibawa ke tahun
-// berikutnya); pengajuan yang ditolak boleh diajukan ulang ≤ 6 bulan, hanya untuk tanggal ke depan.
+// Atasan + HR. TM-D104: sisa cuti tahun lalu dipakai lebih dulu s.d. 31 Maret lalu hangus; TM-D9:
+// pengajuan yang ditolak boleh diajukan ulang ≤ 6 bulan, hanya untuk tanggal ke depan.
 
 // Dipertahankan agar import lama tetap jalan; sumber tunggal ada di components/leave-status.tsx.
 export { LeaveStatusBadge };
@@ -252,7 +252,7 @@ export function LeavePage() {
   const data = mine.data;
   const carry = data?.balances.find((b) => b.year === data.year - 1);
   const current = data?.balances.find((b) => b.year === data.year);
-  // TM-D9: sisa tahun lalu hanya tampil selama masih berlaku (aturan lama, saldo sebelum 2026).
+  // TM-D104: sisa tahun lalu hanya tampil selama masih berlaku (s.d. 31 Maret).
   const carryUntil = data?.carryUntil ?? null;
   const carryOpen = carryUntil !== null && todayIn() <= carryUntil;
 
@@ -308,11 +308,7 @@ export function LeavePage() {
               <BalanceCard
                 summary={current}
                 title={`Saldo cuti ${data.year}`}
-                hint={
-                  data.expiresOn
-                    ? `Hangus ${formatDate(data.expiresOn)}, sisa tidak dibawa`
-                    : undefined
-                }
+                hint={data.expiresOn ? `Berlaku s.d. ${formatDate(data.expiresOn)}` : undefined}
               />
             ) : null}
             {carry && carryOpen ? (
@@ -1192,8 +1188,9 @@ function RequestDialog({
   const expired = p?.expiredYear ?? null;
   // TM-D50: saldo cuti tahunan tidak cukup → tidak bisa dikirim (tanpa hutang baru).
   const shortfall = p?.shortfallDays ?? 0;
-  const chargeYear = p?.charges[0]?.year;
-  const available = p?.balances.find((b) => b.year === chargeYear)?.balance ?? 0;
+  // TM-D104: pengajuan Jan–Mar bisa dibebankan ke dua tahun (sisa tahun lalu dulu).
+  const chargeYear = p?.charges.at(-1)?.year;
+  const available = (p?.balances ?? []).reduce((t, b) => t + b.balance, 0);
   const busy = create.isPending || submitDraft.isPending || sync.status === "saving";
   const valid =
     Boolean(type && p && p.days > 0 && p.conflicts.length === 0 && !tooMany) &&

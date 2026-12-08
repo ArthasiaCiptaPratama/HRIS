@@ -14,13 +14,14 @@ import {
   timeSettingsSchema,
 } from "../src/index.ts";
 
-// TM-D9 (grill pemilik projek 2026-10-21): hangus 31 Desember, ajukan ulang ≤ 6 bulan, uang pengganti.
+// TM-D9 (grill pemilik projek 2026-10-21) + TM-D104 (hangus 31 Maret berikutnya), ajukan ulang ≤ 6 bulan, uang pengganti.
 describe("hangus saldo cuti", () => {
-  test("saldo ≥ 2026 hangus 31 Desember tahunnya; saldo lama (2025) 31 Maret berikutnya", () => {
-    expect(leaveBalanceLastDay(2026)).toBe("2026-12-31");
+  test("TM-D104: semua saldo (termasuk 2026) masih berlaku s.d. 31 Maret tahun berikutnya", () => {
+    expect(leaveBalanceLastDay(2026)).toBe("2027-03-31");
     expect(leaveBalanceLastDay(2025)).toBe("2026-03-31");
-    expect(isLeaveYearExpired(2026, "2026-12-31")).toBe(false);
-    expect(isLeaveYearExpired(2026, "2027-01-01")).toBe(true);
+    expect(isLeaveYearExpired(2026, "2027-01-01")).toBe(false);
+    expect(isLeaveYearExpired(2026, "2027-03-31")).toBe(false);
+    expect(isLeaveYearExpired(2026, "2027-04-01")).toBe(true);
     expect(isLeaveYearExpired(2025, "2026-03-31")).toBe(false);
     expect(isLeaveYearExpired(2025, "2026-04-01")).toBe(true);
   });

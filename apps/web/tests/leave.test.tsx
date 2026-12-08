@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase", async () => ({
   supabase: (await import("./supabase-mock")).supabaseMock,
 }));
 
-// TM-D9 — cuti: sisa hangus 31 Desember, pengajuan ulang yang ditolak, hak cuti karyawan keluar.
+// TM-D9/TM-D104 — cuti: sisa tahun lalu s.d. 31 Maret, pengajuan ulang yang ditolak, hak cuti karyawan keluar.
 
 type Role = Omit<ReturnType<typeof me>, "grants"> & {
   grants: { permission: string; expiresAt: string | null }[];
@@ -138,8 +138,8 @@ function mockFetch(
           data: {
             year: 2026,
             balances: [summary(2025, 3), summary(2026, 8)],
-            carryUntil: null,
-            expiresOn: "2026-12-31",
+            carryUntil: "2026-03-31",
+            expiresOn: "2027-03-31",
             ledger: [],
             requests: [rejected],
           },
@@ -261,11 +261,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe.skipIf(!FEATURES.timeManagement)("Time Management › Cuti (TM-D9)", () => {
-  it("saldo hangus 31 Des; sisa tahun lalu tidak tampil bila carryUntil null", async () => {
+  it("TM-D104: saldo berlaku s.d. 31 Mar tahun depan; sisa tahun lalu tidak tampil setelah 31 Mar", async () => {
     mockFetch(employee());
     renderAt("/time/cuti");
     expect(await screen.findByText("Saldo cuti 2026")).toBeInTheDocument();
-    expect(screen.getByText(/Hangus 31 Des 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Berlaku s\.d\. 31 Mar 2027/)).toBeInTheDocument();
     expect(screen.queryByText("Sisa 2025")).not.toBeInTheDocument();
   });
 

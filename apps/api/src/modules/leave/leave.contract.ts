@@ -207,7 +207,7 @@ export const leaveMeSchema = z
   .object({
     year: z.number().int(),
     balances: z.array(leaveBalanceSummarySchema),
-    carryUntil: z.iso.date().nullable(),
+    carryUntil: z.iso.date(),
     expiresOn: z.iso.date(),
     ledger: z.array(
       z.object({

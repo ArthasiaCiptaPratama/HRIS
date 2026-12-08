@@ -692,7 +692,7 @@ export function LeaveBalancesPage() {
     <div>
       <PageHeader
         title="Saldo Cuti"
-        description="Sisa hangus 31 Desember. Saldo minus adalah hutang, dilunasi akhir Januari."
+        description="Sisa tahun lalu dipakai lebih dulu s.d. 31 Maret, lalu hangus. Saldo minus adalah hutang, dilunasi akhir Januari."
         actions={
           tab === "balances" ? (
             <Button variant="outline" onClick={() => setImportOpen(true)} disabled={!companyId}>
@@ -1248,7 +1248,7 @@ export function LeaveMasterPage() {
     <div>
       <PageHeader
         title="Master Cuti"
-        description="Kuota cuti tahunan dibagikan otomatis 1 Januari, prorata untuk karyawan baru"
+        description="Kuota cuti tahunan dibagikan otomatis per tahun; karyawan baru prorata sejak bulan masuk, diberikan saat tanggal masuk tiba"
       />
       <Tabs defaultValue="years">
         <TabsList>

@@ -584,17 +584,14 @@ export const LEAVE_LEDGER_KIND_LABELS: Record<LeaveLedgerKind, string> = {
 
 /** Kuota penuh bawaan Master Cuti (§7.2). */
 export const DEFAULT_ANNUAL_QUOTA = 12;
-/** D-072 (lama): sisa jatah tahun lalu berlaku sampai tanggal ini (MM-DD) tahun berikutnya. */
-export const LEAVE_CARRY_UNTIL = "03-31";
 /**
- * TM-D9: mulai saldo tahun ini, sisa cuti hangus 31 Desember tahun itu sendiri (tanpa uang, tanpa
- * dibawa ke tahun berikutnya). Saldo sebelum tahun ini mengikuti aturan lama (hangus 31 Maret berikutnya).
+ * D-072/TM-D104: sisa jatah tahun lalu masih bisa dipakai sampai tanggal ini (MM-DD) tahun berikutnya,
+ * lalu hangus. Berlaku untuk semua tahun (menggantikan "hangus 31 Desember" TM-D9).
  */
-export const LEAVE_YEAR_END_EXPIRY_FROM = 2026;
+export const LEAVE_CARRY_UNTIL = "03-31";
 
 /** Tanggal terakhir saldo tahun jatah `year` masih bisa dipakai (YYYY-MM-DD). */
-export const leaveBalanceLastDay = (year: number) =>
-  year >= LEAVE_YEAR_END_EXPIRY_FROM ? `${year}-12-31` : `${year + 1}-${LEAVE_CARRY_UNTIL}`;
+export const leaveBalanceLastDay = (year: number) => `${year + 1}-${LEAVE_CARRY_UNTIL}`;
 /** Saldo tahun jatah `year` sudah hangus pada `today` (YYYY-MM-DD)? */
 export const isLeaveYearExpired = (year: number, today: string) =>
   today > leaveBalanceLastDay(year);

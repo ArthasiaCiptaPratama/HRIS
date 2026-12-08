@@ -4,6 +4,7 @@ import * as audit from "../../../src/core/audit.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { leaveExitSettlementSchema as exitSettlementSchema } from "../../../src/modules/leave/leave.contract.ts";
+import { computeExit } from "../../../src/modules/leave/leave-exit.service.ts";
 import { deleteAttendanceData } from "../../helpers/attendance.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
@@ -219,7 +220,7 @@ describe("master jenis & saldo", () => {
 });
 
 describe("pengajuan cuti tahunan", () => {
-  test("pratinjau: hanya hari kerja roster (OFF & tanggal merah tidak); TM-D9: seluruhnya saldo tahun mulai", async () => {
+  test("pratinjau: hanya hari kerja roster (OFF & tanggal merah tidak); TM-D104: s.d. 31 Mar sisa tahun lalu dulu", async () => {
     const preview = await data<{ dates: string[]; charges: { year: number; days: number }[] }>(
       await call("POST", "/leave/preview", h.a, {
         leaveTypeId: types.CUTI_TAHUNAN,
@@ -228,8 +229,11 @@ describe("pengajuan cuti tahunan", () => {
       }),
     );
     expect(preview.dates).toEqual(["2098-03-30", "2098-04-02"]);
-    // Sisa 2097 tidak lagi dipakai lebih dulu (D-072 lama) — hangus 31 Des 2097 (TM-D9).
-    expect(preview.charges).toEqual([{ year: 2098, days: 2 }]);
+    // 30 Mar memakai sisa 2097 (berlaku s.d. 31 Mar 2098); 2 Apr memakai saldo 2098.
+    expect(preview.charges).toEqual([
+      { year: 2097, days: 1 },
+      { year: 2098, days: 1 },
+    ]);
   });
 
   test("ajukan → saldo ditahan; bentrok rentang 409; Atasan + HR setuju → terpakai & hari LEAVE", async () => {
@@ -244,8 +248,8 @@ describe("pengajuan cuti tahunan", () => {
     const created = await data<{ id: string; days: number; status: string }>(res);
     approvedId = created.id;
     expect(created).toMatchObject({ days: 2, status: "PENDING" });
-    expect(await balance(emp.a, 2097)).toBe(2);
-    expect(await balance(emp.a, 2098)).toBe(10);
+    expect(await balance(emp.a, 2097)).toBe(1);
+    expect(await balance(emp.a, 2098)).toBe(11);
     expect(
       (
         await call("POST", "/leave-requests", h.a, {
@@ -265,8 +269,8 @@ describe("pengajuan cuti tahunan", () => {
       await call("GET", `/leave-requests/${created.id}`, h.a),
     );
     expect(done.status).toBe("APPROVED");
-    expect(await balance(emp.a, 2097)).toBe(2);
-    expect(await balance(emp.a, 2098)).toBe(10);
+    expect(await balance(emp.a, 2097)).toBe(1);
+    expect(await balance(emp.a, 2098)).toBe(11);
     const used = await prisma.leaveLedger.aggregate({
       where: { requestId: created.id, kind: "USE" },
       _sum: { days: true },
@@ -294,7 +298,7 @@ describe("pengajuan cuti tahunan", () => {
       }),
     );
     rejectedId = created.id;
-    expect(await balance(emp.a, 2098)).toBe(9);
+    expect(await balance(emp.a, 2098)).toBe(10);
     const req = await data<{ approval: { id: string } }>(
       await call("GET", `/leave-requests/${created.id}`, h.mgr),
     );
@@ -313,12 +317,12 @@ describe("pengajuan cuti tahunan", () => {
       500,
     );
     spy.mockRestore();
-    expect(await balance(emp.a, 2098)).toBe(9);
+    expect(await balance(emp.a, 2098)).toBe(10);
     expect(await decided()).toBe(0);
     expect((await decide({ decision: "REJECTED", note: "Jadwal produksi padat" })).status).toBe(
       200,
     );
-    expect(await balance(emp.a, 2098)).toBe(10);
+    expect(await balance(emp.a, 2098)).toBe(11);
     expect(await decided()).toBe(1);
   });
 });
@@ -355,7 +359,7 @@ describe("sakit & pembatalan", () => {
     expect(res.status).toBe(200);
     const created = await data<{ id: string }>(res);
     // Sakit tidak memotong saldo cuti.
-    expect(await balance(emp.a, 2098)).toBe(10);
+    expect(await balance(emp.a, 2098)).toBe(11);
     expect((await call("POST", `/leave-requests/${created.id}/cancel`, h.b)).status).toBe(404);
     const cancelled = await data<{ status: string }>(
       await call("POST", `/leave-requests/${created.id}/cancel`, h.a),
@@ -471,19 +475,20 @@ describe("pekerjaan cuti", () => {
     expect(entries[0]?.year).toBe(2098);
   });
 
-  test("pelunasan hutang akhir Januari dari jatah baru; sisa tahun lalu hangus (TM-D9: 31 Desember)", async () => {
+  test("pelunasan hutang akhir Januari dari jatah baru; sisa tahun lalu hangus (TM-D104: 31 Maret)", async () => {
     // emp.b: 2097 = −3; 2098 = 2 − 1 (cuti bersama) = 1 → lunas 1, sisa hutang 2.
     await call("POST", "/leave-jobs", h.sa, { job: "settle", value: "2098" });
     expect(await balance(emp.b, 2098)).toBe(0);
     expect(await balance(emp.b, 2097)).toBe(-2);
-    // emp.a: sisa 2097 = 2 → hangus 31 Desember 2097.
+    // emp.a: sisa 2097 = 2 − 1 (dipakai 30 Mar 2098) = 1 → hangus 31 Maret 2098.
     await call("POST", "/leave-jobs", h.sa, { job: "expire", value: "2098" });
     expect(await balance(emp.a, 2097)).toBe(0);
     expect(await balance(emp.b, 2097)).toBe(-2);
     const expire = await prisma.leaveLedger.findFirst({
       where: { employeeId: emp.a, year: 2097, kind: "EXPIRE" },
     });
-    expect(expire?.note).toBe("Sisa 2097 hangus 31 Desember 2097");
+    expect(expire?.days).toBe(-1);
+    expect(expire?.note).toBe("Sisa 2097 hangus 31 Maret 2098");
   });
 
   test("tabel saldo per PT (HR) & saldo saya", async () => {
@@ -491,7 +496,7 @@ describe("pekerjaan cuti", () => {
       await call("GET", `/leave-balances?companyId=${companyId}&year=2098&q=Cuti ${RUN}`, h.hr),
     );
     const rowA = table.find((r) => r.employee.id === emp.a);
-    expect(rowA).toMatchObject({ balance: 10, used: 2 });
+    expect(rowA).toMatchObject({ balance: 11, used: 1 });
     expect(
       (await call("GET", `/leave-balances?companyId=${companyId}&year=2098`, h.a)).status,
     ).toBe(403);
@@ -623,13 +628,39 @@ describe("keterangan & berkas per jenis izin", () => {
   });
 });
 
-// TM-D9 (grill pemilik projek 2026-10-21): hangus 31 Des, saldo tahun mulai, pengajuan ulang ≤ 6 bulan,
+// TM-D9 (grill pemilik projek 2026-10-21; hangus diganti TM-D104 = 31 Mar berikutnya), pengajuan ulang ≤ 6 bulan,
 // tahanan dilepas setelah hangus, pelunasan tanpa tahanan, cuti disetujui setelah tutup periode, hak keluar.
 describe("TM-D9 aturan cuti tahunan baru", () => {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
   const lastYear = Number(today.slice(0, 4)) - 1;
 
-  test("cuti lintas tahun 30 Des – 4 Jan seluruhnya memakai saldo tahun mulai", async () => {
+  test("TM-D104: keluar s.d. 31 Maret → sisa positif tahun lalu ikut dihitung; sesudahnya sudah hangus", async () => {
+    const id = (
+      await prisma.employee.create({
+        data: {
+          employeeNumber: `LV-${RUN}-EX3`,
+          fullName: `Cuti ${RUN} EX3`,
+          joinDate: new Date("2020-01-01T00:00:00Z"),
+          companyId,
+          employmentStatusId: ids.status,
+          positionId: ids.position,
+        },
+      })
+    ).id;
+    ids.employees.push(id);
+    await prisma.leaveLedger.createMany({
+      data: [
+        { employeeId: id, companyId, year: 2097, kind: "ADJUST", days: 3, note: "uji" },
+        { employeeId: id, companyId, year: 2098, kind: "GRANT", days: 12 },
+        { employeeId: id, companyId, year: 2098, kind: "USE", days: -2 },
+      ],
+    });
+    const who = { id, gradeId: null };
+    expect((await computeExit(who, "2098-03-31")).remainingDays).toBe(13);
+    expect((await computeExit(who, "2098-04-01")).remainingDays).toBe(10);
+  });
+
+  test("cuti lintas tahun 30 Des – 4 Jan: Januari memakai sisa tahun mulai selama masih ada (TM-D104)", async () => {
     await prisma.rosterDay.createMany({
       data: ["2098-12-30", "2098-12-31", "2099-01-04"].map((date) => ({
         employeeId: emp.a,

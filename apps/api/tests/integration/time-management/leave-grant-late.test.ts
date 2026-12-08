@@ -7,7 +7,7 @@ import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
 
-// TM-D87..D89: jatah harian untuk karyawan yang dibuat setelah grant, lewati import saldo, tanpa dobel.
+// TM-D87..D89/D103: jatah harian (saat tanggal masuk tiba), top-up prorata, lewati import saldo, tanpa dobel.
 // Tahun 2093 khusus test ini; grant juga menyentuh karyawan aktif lain, jadi seluruh buku besar 2093 dihapus.
 const YEAR = 2093;
 const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
@@ -45,7 +45,10 @@ const mk = async (n: string, joinDate: string) => {
   return id;
 };
 const grants = (employeeId: string) =>
-  prisma.leaveLedger.findMany({ where: { employeeId, year: YEAR, kind: "GRANT" } });
+  prisma.leaveLedger.findMany({
+    where: { employeeId, year: YEAR, kind: "GRANT" },
+    orderBy: { createdAt: "asc" },
+  });
 
 beforeAll(async () => {
   companyId = await acpCompanyId();
@@ -82,26 +85,51 @@ test("grant harian: karyawan susulan dapat jatah, import dilewati, tanpa dobel, 
     },
   });
 
-  await grantAnnual(YEAR);
+  // TM-D103: tanggal masuk belum tiba → belum dapat jatah.
+  await grantAnnual(YEAR, `${YEAR}-02-01`);
   const grantedAt = (await prisma.leaveYear.findUniqueOrThrow({ where: { year: YEAR } })).grantedAt;
   expect(grantedAt).not.toBeNull();
   expect((await grants(early)).map((g) => g.days)).toEqual([12]);
   expect(await grants(imported)).toEqual([]);
   expect(await grants(thisYear)).toEqual([]);
 
-  // Karyawan dibuat setelah grantedAt terisi → dapat GRANT pada jalan berikutnya (prorata 2 bulan).
-  const late = await mk("LATE", `${YEAR - 1}-11-10`);
-  const second = await grantAnnual(YEAR);
-  expect(second.granted).toBeGreaterThanOrEqual(1);
-  expect((await grants(late)).map((g) => g.days)).toEqual([2]);
+  // Tanggal masuk tiba → prorata langsung di tahun masuk (1 Mar → Mar–Des = 10).
+  await grantAnnual(YEAR, `${YEAR}-03-01`);
+  expect((await grants(thisYear)).map((g) => g.days)).toEqual([10]);
 
-  await grantAnnual(YEAR);
+  // Karyawan dibuat setelah grantedAt terisi, masuk tahun lalu → kuota penuh pada jalan berikutnya.
+  const late = await mk("LATE", `${YEAR - 1}-11-10`);
+  const second = await grantAnnual(YEAR, `${YEAR}-03-02`);
+  expect(second.granted).toBeGreaterThanOrEqual(1);
+  expect((await grants(late)).map((g) => g.days)).toEqual([12]);
+
+  await grantAnnual(YEAR, `${YEAR}-03-03`);
   expect((await grants(early)).length).toBe(1);
   expect((await grants(late)).length).toBe(1);
+  expect((await grants(thisYear)).length).toBe(1);
   expect(await grants(imported)).toEqual([]);
   expect(
     (await prisma.leaveYear.findUniqueOrThrow({ where: { year: YEAR } })).grantedAt?.getTime(),
   ).toBe(grantedAt?.getTime());
+});
+
+test("TM-D103: GRANT lama di bawah target prorata → ditambah selisihnya, tidak pernah dikurangi", async () => {
+  const low = await mk("LOW", `${YEAR}-02-10`);
+  const high = await mk("HIGH", `${YEAR}-06-20`);
+  await prisma.leaveLedger.createMany({
+    data: [
+      { employeeId: low, companyId, year: YEAR, kind: "GRANT", days: 2, note: "aturan lama" },
+      { employeeId: high, companyId, year: YEAR, kind: "GRANT", days: 12, note: "aturan lama" },
+    ],
+  });
+  await grantAnnual(YEAR, `${YEAR}-07-01`);
+  await grantAnnual(YEAR, `${YEAR}-07-02`);
+  // 10 Feb → Feb–Des = 11: +9 sekali saja.
+  expect((await grants(low)).map((g) => [g.days, g.note])).toEqual([
+    [2, "aturan lama"],
+    [9, "Penyesuaian TM-D103: +9"],
+  ]);
+  expect((await grants(high)).map((g) => g.days)).toEqual([12]);
 });
 
 test("TM-D99: import saldo dengan selisih 0 tetap mencatat penanda → grant melewatinya", async () => {
