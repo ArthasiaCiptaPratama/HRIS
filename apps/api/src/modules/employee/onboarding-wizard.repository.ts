@@ -13,6 +13,41 @@ import type { EmployeeTx } from "./employee.repository.ts";
 
 // D-045 b: query wizard onboarding (data milik karyawan aktor sendiri). Aturan di service.
 
+/**
+ * ONB-D5 (B1): apakah pemilik pernah menyimpan bagian wizard ini **dalam siklus onboarding sekarang**.
+ * Turunan audit `employee.onboarding.self_update` (`after.section`), bukan sumber kebenaran — jangan dipakai
+ * untuk aturan kirim/setuju. Awal siklus = undangan onboarding terbaru (`onboarding_invitations.created_at`;
+ * undang ulang / kirim ulang memulai siklus baru → pertanyaan ditanyakan lagi). Filter `entityType` +
+ * `entityId` memakai index `audit_logs_entity_type_entity_id_idx`; undangan memakai index `employeeId`.
+ */
+export async function hasSavedSection(
+  employeeId: string,
+  section: string,
+  db: EmployeeTx = getPrisma(),
+): Promise<boolean> {
+  const invitation = await db.onboardingInvitation.findFirst({
+    where: { employeeId },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  const row = await db.auditLog.findFirst({
+    where: {
+      entityType: "employee.employee",
+      entityId: employeeId,
+      action: "employee.onboarding.self_update",
+      after: { path: ["section"], equals: section },
+      ...(invitation ? { occurredAt: { gte: invitation.createdAt } } : {}),
+    },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
+/** ONB-D5: calon yang status perkawinannya bukan menikah tidak menyimpan data suami/istri. */
+export async function deleteSpouses(tx: EmployeeTx, employeeId: string) {
+  await tx.familyMember.deleteMany({ where: { employeeId, relationship: "SPOUSE" } });
+}
+
 export async function loadSelf(employeeId: string, db: EmployeeTx = getPrisma()) {
   return db.employee.findUnique({
     where: { id: employeeId },
@@ -97,6 +132,11 @@ export async function updateEmployeeBasics(
 }
 
 export interface PersonalData {
+  emergencyContactAddress?: string | null;
+  emergencyContact2Name?: string | null;
+  emergencyContact2Relationship?: string | null;
+  emergencyContact2Phone?: string | null;
+  emergencyContact2Address?: string | null;
   ktpNumber?: string | null;
   npwpNumber?: string | null;
   kkNumber?: string | null;
@@ -170,14 +210,18 @@ const writable = <T extends Record<string, unknown>>(
 ): Partial<T> =>
   onlyEmpty
     ? (Object.fromEntries(
-        Object.entries(data).filter(([key]) => !isFilled(existing[key])),
+        Object.entries(data).filter(([key]) =>
+          key === "isDeceased" ? existing[key] !== true : !isFilled(existing[key]),
+        ),
       ) as Partial<T>)
     : data;
 
 /**
- * Ganti daftar keluarga dari wizard / pengajuan (hanya nama, hubungan, tgl lahir, HP). Anggota yang sama
- * (hubungan + nama, huruf besar/kecil & spasi diabaikan) **diperbarui**, bukan dihapus-buat-ulang, supaya kolom
- * lain hasil Import/HR (jenis kelamin, pendidikan, pekerjaan, almarhum, …) tidak hilang (perbaikan 2026-10-19).
+ * Ganti daftar keluarga dari wizard / pengajuan. Pengajuan ESS hanya mengirim nama, hubungan, tgl lahir, HP;
+ * wizard (ONB-D5) juga kolom Form ACP (jenis kelamin, tempat lahir, pendidikan, pekerjaan, usia, alamat kerja,
+ * kakak/adik, almarhum). Kolom yang tidak dikirim (`undefined`) tidak disentuh. Anggota yang sama (hubungan +
+ * nama, huruf besar/kecil & spasi diabaikan) **diperbarui**, bukan dihapus-buat-ulang, supaya kolom lain hasil
+ * Import/HR tidak hilang (perbaikan 2026-10-19).
  */
 export async function replaceFamily(
   tx: EmployeeTx,
@@ -186,8 +230,16 @@ export async function replaceFamily(
     id?: string;
     name: string;
     relationship: FamilyRelationship;
-    birthDate: Date | null;
-    phoneNumber: string | null;
+    birthDate?: Date | null;
+    phoneNumber?: string | null;
+    gender?: Gender | null;
+    birthPlace?: string | null;
+    education?: string | null;
+    occupation?: string | null;
+    ageAtEntry?: number | null;
+    workAddress?: string | null;
+    relationDetail?: string | null;
+    isDeceased?: boolean;
   }[],
   options: { keepUnsent?: boolean; onlyEmpty?: boolean } = {},
 ) {
@@ -195,7 +247,21 @@ export async function replaceFamily(
     `${relationship}:${name.trim().toLowerCase().replace(/\s+/g, " ")}`;
   const existing = await tx.familyMember.findMany({
     where: { employeeId },
-    select: { id: true, name: true, relationship: true, birthDate: true, phoneNumber: true },
+    select: {
+      id: true,
+      name: true,
+      relationship: true,
+      birthDate: true,
+      phoneNumber: true,
+      gender: true,
+      birthPlace: true,
+      education: true,
+      occupation: true,
+      ageAtEntry: true,
+      workAddress: true,
+      relationDetail: true,
+      isDeceased: true,
+    },
     orderBy: { createdAt: "asc" },
   });
   const kept = new Set<string>();
@@ -216,8 +282,16 @@ export async function replaceFamily(
       {
         name: m.name,
         relationship: m.relationship,
-        birthDate: m.birthDate,
-        phoneNumber: m.phoneNumber,
+        ...(m.birthDate !== undefined ? { birthDate: m.birthDate } : {}),
+        ...(m.phoneNumber !== undefined ? { phoneNumber: m.phoneNumber } : {}),
+        gender: m.gender,
+        birthPlace: m.birthPlace,
+        education: m.education,
+        occupation: m.occupation,
+        ageAtEntry: m.ageAtEntry,
+        workAddress: m.workAddress,
+        relationDetail: m.relationDetail,
+        isDeceased: m.isDeceased,
       },
       options.onlyEmpty,
     );
@@ -265,6 +339,7 @@ export async function upsertProfessional(
       schoolName: string;
       major: string | null;
       graduationYear: number | null;
+      entryYear?: number | null;
     }[];
     trainings?: {
       id?: string;
@@ -329,7 +404,14 @@ export async function upsertProfessional(
     data.educations,
     await tx.education.findMany({
       where: { employeeId },
-      select: { id: true, level: true, schoolName: true, major: true, graduationYear: true },
+      select: {
+        id: true,
+        level: true,
+        schoolName: true,
+        major: true,
+        graduationYear: true,
+        entryYear: true,
+      },
       orderBy: { createdAt: "asc" },
     }),
     "educations",

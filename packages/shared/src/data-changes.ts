@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
   bankSectionSchema,
-  emergencySectionSchema,
-  familySectionSchema,
+  emergencyChangeSchema,
+  familyChangeSectionSchema,
   personalSectionSchema,
 } from "./onboarding-form.ts";
 
@@ -100,8 +100,8 @@ const documentChangeSchema = z.object({
 
 export const dataChangeInputSchema = z.discriminatedUnion("section", [
   z.object({ section: z.literal("PERSONAL"), data: personalChangeSchema }),
-  z.object({ section: z.literal("EMERGENCY"), data: emergencySectionSchema }),
-  z.object({ section: z.literal("FAMILY"), data: familySectionSchema }),
+  z.object({ section: z.literal("EMERGENCY"), data: emergencyChangeSchema }),
+  z.object({ section: z.literal("FAMILY"), data: familyChangeSectionSchema }),
   z.object({ section: z.literal("BANK"), data: bankChangeSchema }),
   z.object({ section: z.literal("DOCUMENT"), data: documentChangeSchema }),
 ]);

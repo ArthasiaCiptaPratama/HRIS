@@ -214,6 +214,11 @@ export const myOnboardingSchema = z
       name: nullableString,
       relationship: nullableString,
       phone: nullableString,
+      address: nullableString,
+      contact2Name: nullableString,
+      contact2Relationship: nullableString,
+      contact2Phone: nullableString,
+      contact2Address: nullableString,
     }),
     family: z.array(
       z.object({
@@ -222,6 +227,14 @@ export const myOnboardingSchema = z
         relationship: z.string(),
         birthDate: nullableString,
         phoneNumber: nullableString,
+        gender: nullableString,
+        birthPlace: nullableString,
+        education: nullableString,
+        occupation: nullableString,
+        ageAtEntry: z.number().int().nullable(),
+        workAddress: nullableString,
+        relationDetail: nullableString,
+        isDeceased: z.boolean(),
       }),
     ),
     bank: z.object({
@@ -236,6 +249,7 @@ export const myOnboardingSchema = z
         schoolName: z.string(),
         major: nullableString,
         graduationYear: z.number().int().nullable(),
+        entryYear: z.number().int().nullable(),
       }),
     ),
     trainings: z.array(
@@ -272,6 +286,11 @@ export const myOnboardingSchema = z
      * semua data pribadi dikosongkan dari respons ini.
      */
     identityCheck: identityCheckStateSchema.optional(),
+    /**
+     * ONB-D5 (B1): langkah Keluarga pernah disimpan pemilik (turunan audit `employee.onboarding.self_update`,
+     * BUKAN sumber kebenaran; hanya untuk isian awal "Punya anak/saudara?" di wizard). Hanya wizard pemilik.
+     */
+    familySaved: z.boolean().optional(),
   })
   .openapi("MyOnboarding");
 

@@ -4,8 +4,7 @@ import {
   DOCUMENT_TYPES,
   type DocumentType,
   EDUCATION_LEVELS,
-  FAMILY_RELATIONSHIP_LABELS,
-  FAMILY_RELATIONSHIPS,
+  FAMILY_EDUCATION_OPTIONS,
   type IdentityCheckMethod,
   MARITAL_STATUS_LABELS,
   MARITAL_STATUSES,
@@ -96,7 +95,8 @@ const STEPS: { key: StepKey; label: string; description: string }[] = [
   {
     key: "family",
     label: "Keluarga",
-    description: "Suami/istri, anak, dan orang tua. Boleh dikosongkan bila tidak ada.",
+    description:
+      'Orang tua wajib diisi (boleh "sudah meninggal"); suami/istri bila menikah; anak dan saudara kandung bila ada.',
   },
   {
     key: "bank",
@@ -529,6 +529,9 @@ const REQUIRED_FIELDS = new Set([
   "e-name",
   "e-rel",
   "e-phone",
+  "e-address",
+  "f-has-children",
+  "f-has-siblings",
   "b-bank",
   "b-number",
   "b-holder",
@@ -1239,6 +1242,70 @@ function ChoiceRadios({
 
 // ── Langkah 2–4 ─────────────────────────────────────────────────────────────────────────────────
 
+/** Hubungan kontak darurat (W1b): pilihan umum + "Lainnya" (teks bebas). Disimpan sebagai teks apa adanya. */
+const EMERGENCY_RELATIONSHIPS = [
+  "Ayah",
+  "Ibu",
+  "Suami",
+  "Istri",
+  "Anak",
+  "Saudara kandung",
+  "Kerabat",
+  "Teman",
+] as const;
+const OTHER = "__other__";
+
+/** Pilih dari daftar + "Lainnya" → kotak teks. Nilai lama di luar daftar tampil sebagai "Lainnya" + teksnya. */
+function SelectOrOther({
+  id,
+  value,
+  options,
+  disabled,
+  otherLabel,
+  onChange,
+  ...aria
+}: {
+  id: string;
+  value: string;
+  options: readonly string[];
+  disabled?: boolean;
+  otherLabel: string;
+  onChange: (value: string) => void;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+}) {
+  const [other, setOther] = useState(value !== "" && !options.includes(value));
+  return (
+    <div className="space-y-2">
+      <FormSelect
+        id={id}
+        value={other ? OTHER : value}
+        disabled={disabled}
+        placeholder="Pilih"
+        onChange={(next) => {
+          setOther(next === OTHER);
+          onChange(next === OTHER ? "" : next);
+        }}
+        options={[
+          ...options.map((o) => ({ value: o, label: o })),
+          { value: OTHER, label: "Lainnya" },
+        ]}
+        invalid={aria["aria-invalid"]}
+      />
+      {other ? (
+        <Input
+          aria-label={otherLabel}
+          maxLength={50}
+          value={value}
+          disabled={disabled}
+          aria-invalid={aria["aria-invalid"]}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function EmergencyStep({
   data,
   onDone,
@@ -1253,51 +1320,124 @@ function EmergencyStep({
     name: e.name ?? "",
     relationship: e.relationship ?? "",
     phone: e.phone ?? "",
+    address: e.address ?? "",
+    contact2Name: e.contact2Name ?? "",
+    contact2Relationship: e.contact2Relationship ?? "",
+    contact2Phone: e.contact2Phone ?? "",
+    contact2Address: e.contact2Address ?? "",
   }));
+  const hasSecond = Boolean(
+    e.contact2Name || e.contact2Relationship || e.contact2Phone || e.contact2Address,
+  );
+  const [second, setSecond] = useState(
+    hasSecond ||
+      Boolean(v.contact2Name || v.contact2Phone || v.contact2Relationship || v.contact2Address),
+  );
   const { submit, pending, errors, issues } = useSection(
     "emergency",
     onDone,
-    byMap("e-", { name: "e-name", relationship: "e-rel", phone: "e-phone" }),
+    byMap("e-", {
+      name: "e-name",
+      relationship: "e-rel",
+      phone: "e-phone",
+      address: "e-address",
+      contact2Name: "e-name2",
+      contact2Relationship: "e-rel2",
+      contact2Phone: "e-phone2",
+      contact2Address: "e-address2",
+    }),
   );
+  type Key = keyof typeof v;
+  const locked = (key: Key) => lockedIn(data, e[key]);
+  const set = (key: Key) => (value: string) => setV({ ...v, [key]: value });
+  const contact = (n: "" | "2") => {
+    const nameKey = n ? "contact2Name" : "name";
+    const relKey = n ? "contact2Relationship" : "relationship";
+    const phoneKey = n ? "contact2Phone" : "phone";
+    const addressKey = n ? "contact2Address" : "address";
+    return (
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field id={`e-name${n}`} label="Nama">
+          <Input
+            id={`e-name${n}`}
+            value={v[nameKey]}
+            disabled={locked(nameKey)}
+            onChange={(x) => set(nameKey)(x.target.value)}
+          />
+        </Field>
+        <Field id={`e-rel${n}`} label="Hubungan">
+          <SelectOrOther
+            id={`e-rel${n}`}
+            value={v[relKey]}
+            options={EMERGENCY_RELATIONSHIPS}
+            disabled={locked(relKey)}
+            otherLabel={`Hubungan lainnya${n ? " (kontak 2)" : ""}`}
+            onChange={set(relKey)}
+          />
+        </Field>
+        <Field id={`e-phone${n}`} label="No. HP">
+          <Input
+            id={`e-phone${n}`}
+            inputMode="tel"
+            placeholder="08…"
+            value={v[phoneKey]}
+            disabled={locked(phoneKey)}
+            onChange={(x) => set(phoneKey)(x.target.value)}
+          />
+        </Field>
+        <div className="sm:col-span-3">
+          <Field id={`e-address${n}`} label="Alamat lengkap">
+            <Textarea
+              id={`e-address${n}`}
+              rows={2}
+              value={v[addressKey]}
+              disabled={locked(addressKey)}
+              onChange={(x) => set(addressKey)(x.target.value)}
+            />
+          </Field>
+        </div>
+      </div>
+    );
+  };
   return (
     <FieldErrorsContext.Provider value={errors}>
       <form
         noValidate
         onSubmit={(ev) => {
           ev.preventDefault();
-          void submit({ name: nn(v.name), relationship: nn(v.relationship), phone: nn(v.phone) });
+          void submit({
+            name: nn(v.name),
+            relationship: nn(v.relationship),
+            phone: nn(v.phone),
+            address: nn(v.address),
+            // Kontak 2 opsional: blok ditutup tanpa data lama → tidak dikirim (tidak disentuh).
+            ...(second || hasSecond
+              ? {
+                  contact2Name: nn(v.contact2Name),
+                  contact2Relationship: nn(v.contact2Relationship),
+                  contact2Phone: nn(v.contact2Phone),
+                  contact2Address: nn(v.contact2Address),
+                }
+              : {}),
+          });
         }}
       >
-        <fieldset disabled={pending} className="space-y-4 min-w-0">
+        <fieldset disabled={pending} className="space-y-5 min-w-0">
           <ErrorSummary issues={issues} />
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field id="e-name" label="Nama">
-              <Input
-                id="e-name"
-                value={v.name}
-                disabled={lockedIn(data, e.name)}
-                onChange={(x) => setV({ ...v, name: x.target.value })}
-              />
-            </Field>
-            <Field id="e-rel" label="Hubungan">
-              <Input
-                id="e-rel"
-                value={v.relationship}
-                placeholder="Ayah, Ibu, Suami…"
-                disabled={lockedIn(data, e.relationship)}
-                onChange={(x) => setV({ ...v, relationship: x.target.value })}
-              />
-            </Field>
-            <Field id="e-phone" label="No. HP">
-              <Input
-                id="e-phone"
-                inputMode="tel"
-                value={v.phone}
-                disabled={lockedIn(data, e.phone)}
-                onChange={(x) => setV({ ...v, phone: x.target.value })}
-              />
-            </Field>
-          </div>
+          <section className="space-y-3">
+            <h2 className="font-medium">Kontak darurat 1</h2>
+            {contact("")}
+          </section>
+          {second ? (
+            <section className="space-y-3">
+              <h2 className="font-medium">Kontak darurat 2 (opsional)</h2>
+              {contact("2")}
+            </section>
+          ) : (
+            <Button type="button" variant="outline" onClick={() => setSecond(true)}>
+              <Plus /> Tambah kontak darurat ke-2 (opsional)
+            </Button>
+          )}
           <StepActions pending={pending} onBack={onBack} />
         </fieldset>
       </form>
@@ -1308,6 +1448,85 @@ function EmergencyStep({
 /** Mode lengkapi (W0): baris lama tetap; kolom yang sudah terisi dikunci, yang kosong boleh diisi. */
 const filledIn = (value: unknown) => value !== null && value !== undefined && value !== "";
 
+type FamilyField =
+  | "name"
+  | "gender"
+  | "birthPlace"
+  | "birthDate"
+  | "education"
+  | "occupation"
+  | "ageAtEntry"
+  | "workAddress"
+  | "relationDetail"
+  | "isDeceased";
+const FAMILY_FIELD_IDS: Record<FamilyField, string> = {
+  name: "f-name",
+  gender: "f-gender",
+  birthPlace: "f-bplace",
+  birthDate: "f-birth",
+  education: "f-edu",
+  occupation: "f-job",
+  ageAtEntry: "f-age",
+  workAddress: "f-work",
+  relationDetail: "f-rel",
+  isDeceased: "f-dead",
+};
+type FamilyRow = {
+  uid: string;
+  id: string | undefined;
+  relationship: string;
+  phoneNumber: string;
+  name: string;
+  gender: string;
+  birthPlace: string;
+  birthDate: string;
+  education: string;
+  occupation: string;
+  ageAtEntry: string;
+  workAddress: string;
+  relationDetail: string;
+  isDeceased: boolean;
+  locked: Partial<Record<FamilyField, boolean>>;
+};
+const emptyFamilyRow = (relationship: string): FamilyRow => ({
+  uid: crypto.randomUUID(),
+  id: undefined,
+  relationship,
+  phoneNumber: "",
+  name: "",
+  gender: "",
+  birthPlace: "",
+  birthDate: "",
+  education: "",
+  occupation: "",
+  ageAtEntry: "",
+  workAddress: "",
+  relationDetail: "",
+  isDeceased: false,
+  locked: {},
+});
+/** Baris tanpa id yang belum diisi apa pun (mis. kartu ayah/ibu otomatis) tidak dikirim. */
+const blankRow = (r: FamilyRow) =>
+  !r.id &&
+  ![
+    r.name,
+    r.gender,
+    r.birthPlace,
+    r.birthDate,
+    r.education,
+    r.occupation,
+    r.ageAtEntry,
+    r.workAddress,
+    r.relationDetail,
+  ].some((x) => x.trim()) &&
+  !r.isDeceased;
+
+/**
+ * W1b (ONB-D5, G4/G7): keluarga bersyarat seperti Form ACP — pasangan bila menikah, "Punya anak?" terpisah dari
+ * status, ayah & ibu selalu (boleh "sudah meninggal"), "Punya saudara kandung?". Jawaban ya/belum tidak disimpan
+ * (B1): diturunkan dari ada-tidaknya baris. Pasangan tidak dikirim bila status bukan menikah (calon: terhapus;
+ * mode lengkapi: baris lama tetap). Baris hubungan "Lainnya" dikirim apa adanya supaya tidak terhapus.
+ */
 function FamilyStep({
   data,
   onDone,
@@ -1318,137 +1537,397 @@ function FamilyStep({
   onBack: () => void;
 }) {
   const completion = data.mode === "completion";
-  const [members, setMembers] = useDraft("family.members", () =>
-    data.family.map((m) => ({
-      uid: crypto.randomUUID(),
-      id: m.id,
-      name: m.name,
-      relationship: m.relationship,
-      birthDate: m.birthDate ?? "",
-      phoneNumber: m.phoneNumber ?? "",
-      locked: {
-        name: completion && Boolean(m.id) && filledIn(m.name),
-        relationship: completion && Boolean(m.id) && filledIn(m.relationship),
-        birthDate: completion && Boolean(m.id) && filledIn(m.birthDate),
-      },
-    })),
+  const married = data.personal.maritalStatus === "MARRIED";
+  const [rows, setRows] = useDraft("family.members", () => {
+    const list: FamilyRow[] = data.family.map((m) => {
+      const lock = (value: unknown) => completion && Boolean(m.id) && filledIn(value);
+      return {
+        uid: crypto.randomUUID(),
+        id: m.id,
+        relationship: m.relationship,
+        phoneNumber: m.phoneNumber ?? "",
+        name: m.name,
+        gender: m.gender ?? "",
+        birthPlace: m.birthPlace ?? "",
+        birthDate: m.birthDate ?? "",
+        education: m.education ?? "",
+        occupation: m.occupation ?? "",
+        ageAtEntry: m.ageAtEntry == null ? "" : String(m.ageAtEntry),
+        workAddress: m.workAddress ?? "",
+        relationDetail: m.relationDetail ?? "",
+        isDeceased: m.isDeceased,
+        locked: {
+          name: lock(m.name),
+          gender: lock(m.gender),
+          birthPlace: lock(m.birthPlace),
+          birthDate: lock(m.birthDate),
+          education: lock(m.education),
+          occupation: lock(m.occupation),
+          ageAtEntry: lock(m.ageAtEntry),
+          workAddress: lock(m.workAddress),
+          relationDetail: lock(m.relationDetail),
+          // "Belum meninggal" (false) dianggap kosong: boleh dicentang di mode lengkapi.
+          isDeceased: completion && Boolean(m.id) && m.isDeceased,
+        },
+      };
+    });
+    if (married && !list.some((r) => r.relationship === "SPOUSE"))
+      list.unshift(emptyFamilyRow("SPOUSE"));
+    for (const parent of ["FATHER", "MOTHER"])
+      if (!list.some((r) => r.relationship === parent)) list.push(emptyFamilyRow(parent));
+    return list;
+  });
+  const has = (relationship: string) => data.family.some((m) => m.relationship === relationship);
+  // B1: jawaban tidak disimpan. Urutan isian awal: draf antar langkah (useDraft) → "Ya" bila ada barisnya →
+  // "Belum" bila langkah Keluarga pernah disimpan (familySaved, turunan audit) → kosong (wajib dijawab).
+  const initialAnswer = (relationship: string): "" | "yes" | "no" =>
+    has(relationship) ? "yes" : data.familySaved ? "no" : "";
+  const [children, setChildren] = useDraft<"" | "yes" | "no">("family.hasChildren", () =>
+    initialAnswer("CHILD"),
   );
-  // Baris tampilan → indeks di daftar yang dikirim (semua baris dikirim, urutan sama).
-  const { submit, pending, errors, issues } = useSection(
+  const [siblings, setSiblings] = useDraft<"" | "yes" | "no">("family.hasSiblings", () =>
+    initialAnswer("SIBLING"),
+  );
+  // Baris lama ber-id di mode lengkapi tidak bisa dihapus → jawaban "belum" tidak tersedia.
+  const keepsChildren = completion && data.family.some((m) => m.relationship === "CHILD" && m.id);
+  const keepsSiblings = completion && data.family.some((m) => m.relationship === "SIBLING" && m.id);
+
+  // Pasangan hanya bila status menikah (status diubah di langkah Pribadi → data dimuat ulang).
+  useEffect(() => {
+    if (married && !rows.some((r) => r.relationship === "SPOUSE"))
+      setRows((l) => [emptyFamilyRow("SPOUSE"), ...l]);
+  }, [married, rows, setRows]);
+  const shown = (r: FamilyRow) =>
+    r.relationship === "CHILD"
+      ? children === "yes"
+      : r.relationship === "SIBLING"
+        ? siblings === "yes"
+        : r.relationship === "SPOUSE"
+          ? married
+          : true;
+  // Indeks kiriman → indeks baris tampilan (untuk memetakan error API ke field).
+  const sent = rows.flatMap((r, i) => (shown(r) && !blankRow(r) ? [i] : []));
+  const { submit, pending, errors, issues, fail } = useSection(
     "family",
     onDone,
-    rowPath(
-      "members",
-      members.map((_, i) => i),
-      { name: "f-name", relationship: "f-rel", birthDate: "f-birth" },
-      "f-name",
-    ),
+    rowPath("members", sent, FAMILY_FIELD_IDS, "f-name"),
   );
-  const married = data.personal.maritalStatus === "MARRIED";
-  const setAt = (i: number, patch: Partial<(typeof members)[number]>) =>
-    setMembers((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const setAt = (i: number, patch: Partial<FamilyRow>) =>
+    setRows((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const add = (relationship: string) => setRows((l) => [...l, emptyFamilyRow(relationship)]);
+  const remove = (i: number) => setRows((l) => l.filter((_, j) => j !== i));
+
+  const educationOptions = (current: string) => [
+    ...FAMILY_EDUCATION_OPTIONS.map((o) => ({ value: o, label: o })),
+    // Nilai lama di luar daftar (mis. hasil import) tetap tampil & tersimpan apa adanya.
+    ...(current && !FAMILY_EDUCATION_OPTIONS.includes(current as never)
+      ? [{ value: current, label: current }]
+      : []),
+  ];
+  const text = (i: number, r: FamilyRow, field: FamilyField, label: string, props = {}) => (
+    <Field id={`${FAMILY_FIELD_IDS[field]}-${i}`} label={label}>
+      <Input
+        id={`${FAMILY_FIELD_IDS[field]}-${i}`}
+        value={String(r[field])}
+        disabled={r.locked[field]}
+        onChange={(e) => setAt(i, { [field]: e.target.value })}
+        {...props}
+      />
+    </Field>
+  );
+  const education = (i: number, r: FamilyRow) => (
+    <Field id={`f-edu-${i}`} label="Pendidikan">
+      <FormSelect
+        id={`f-edu-${i}`}
+        value={r.education}
+        disabled={r.locked.education}
+        placeholder="Pilih"
+        onChange={(value) => setAt(i, { education: value })}
+        options={educationOptions(r.education)}
+      />
+    </Field>
+  );
+  const gender = (i: number, r: FamilyRow) => (
+    <Field id={`f-gender-${i}`} label="Jenis kelamin" group>
+      <ChoiceRadios
+        id={`f-gender-${i}`}
+        value={r.gender}
+        disabled={r.locked.gender}
+        onChange={(value) => setAt(i, { gender: value })}
+        options={GENDER_OPTIONS}
+      />
+    </Field>
+  );
+  const age = (i: number, r: FamilyRow) =>
+    text(i, r, "ageAtEntry", "Usia (tahun)", { inputMode: "numeric", maxLength: 3 });
+  const birthDate = (i: number, r: FamilyRow) => (
+    <Field id={`f-birth-${i}`} label="Tanggal lahir">
+      <Input
+        id={`f-birth-${i}`}
+        type="date"
+        value={r.birthDate}
+        disabled={r.locked.birthDate}
+        onChange={(e) => setAt(i, { birthDate: e.target.value })}
+      />
+    </Field>
+  );
+  const removeButton = (i: number, r: FamilyRow, label: string) =>
+    completion && r.id ? null : (
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        className="absolute top-1 right-1"
+        aria-label={label}
+        onClick={() => remove(i)}
+      >
+        <Trash2 />
+      </Button>
+    );
+  const card = (key: string, children: ReactNode) => (
+    <div key={key} className="relative grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+      {children}
+    </div>
+  );
+  const indexed = rows.map((r, i) => ({ r, i }));
+  const of = (relationship: string) => indexed.filter(({ r }) => r.relationship === relationship);
+  const yesNo = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: "yes" | "no") => void,
+    keep: boolean,
+  ) => (
+    <Field id={id} label={label} group>
+      <ChoiceRadios
+        id={id}
+        value={value}
+        onChange={(next) => onChange(next as "yes" | "no")}
+        options={[
+          { value: "yes", label: "Ya" },
+          ...(keep ? [] : [{ value: "no", label: "Belum / tidak" }]),
+        ]}
+      />
+    </Field>
+  );
+
+  /** Baris yang benar-benar terkirim (kartu kosong dibuang saat simpan). */
+  const filled = (relationship: string) => of(relationship).filter(({ r }) => !blankRow(r)).length;
+  /** Cek di browser: usia angka, jawaban ya/belum. API & syarat kirim tetap memeriksa ulang. */
+  const localIssues = (): FieldIssue[] => [
+    ...(children === ""
+      ? [{ fieldId: "f-has-children", message: "Jawab: punya anak?" }]
+      : children === "yes" && filled("CHILD") === 0
+        ? [{ fieldId: "f-has-children", message: 'Tambahkan data anak, atau pilih "Belum".' }]
+        : []),
+    ...(siblings === ""
+      ? [{ fieldId: "f-has-siblings", message: "Jawab: punya saudara kandung?" }]
+      : siblings === "yes" && filled("SIBLING") === 0
+        ? [
+            {
+              fieldId: "f-has-siblings",
+              message: 'Tambahkan data saudara kandung, atau pilih "Tidak".',
+            },
+          ]
+        : []),
+    ...sent.flatMap((i) => {
+      // Usia terkunci (mode lengkapi, hasil import/HR) tidak bisa diubah → tidak diperiksa ulang.
+      if (rows[i]?.locked.ageAtEntry) return [];
+      const value = rows[i]?.ageAtEntry.trim() ?? "";
+      return value && !/^\d{1,3}$/.test(value)
+        ? [{ fieldId: `f-age-${i}`, message: "Usia diisi angka, mis. 52." }]
+        : [];
+    }),
+  ];
+
   return (
     <FieldErrorsContext.Provider value={errors}>
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
+          const local = localIssues();
+          if (local.length > 0) return fail(local);
           void submit({
-            members: members.map((m) => ({
-              ...(m.id ? { id: m.id } : {}),
-              name: m.name,
-              relationship: m.relationship,
-              birthDate: m.birthDate || null,
-              phoneNumber: nn(m.phoneNumber),
-            })),
+            members: sent.flatMap((i) => {
+              const r = rows[i];
+              if (!r) return [];
+              return [
+                {
+                  ...(r.id ? { id: r.id } : {}),
+                  name: r.name,
+                  relationship: r.relationship,
+                  birthDate: r.birthDate || null,
+                  phoneNumber: nn(r.phoneNumber),
+                  gender: r.gender || null,
+                  birthPlace: nn(r.birthPlace),
+                  education: nn(r.education),
+                  occupation: nn(r.occupation),
+                  ageAtEntry: r.ageAtEntry.trim() ? Number(r.ageAtEntry.trim()) : null,
+                  workAddress: nn(r.workAddress),
+                  relationDetail: nn(r.relationDetail),
+                  isDeceased: r.isDeceased,
+                },
+              ];
+            }),
           });
         }}
       >
-        <fieldset disabled={pending} className="space-y-4 min-w-0">
+        <fieldset disabled={pending} className="space-y-6 min-w-0">
           <ErrorSummary issues={issues} />
-          {married ? (
-            <Alert>
-              <AlertDescription>
-                Status Anda menikah: data suami/istri wajib diisi.
-              </AlertDescription>
-            </Alert>
-          ) : null}
           {completion && data.family.length > 0 ? (
             <p className="text-muted-foreground text-sm">
               Data keluarga yang sudah ada tidak bisa dihapus atau diubah (koreksi lewat HR). Anda
               bisa melengkapi kolom yang masih kosong dan menambah anggota keluarga.
             </p>
           ) : null}
-          {members.map((m, i) => (
-            <div
-              key={m.uid}
-              className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_10rem_10rem_auto] sm:items-start"
-            >
-              <Field id={`f-name-${i}`} label="Nama">
-                <Input
-                  id={`f-name-${i}`}
-                  value={m.name}
-                  disabled={m.locked.name}
-                  onChange={(e) => setAt(i, { name: e.target.value })}
-                />
-              </Field>
-              <Field id={`f-rel-${i}`} label="Hubungan">
-                <FormSelect
-                  id={`f-rel-${i}`}
-                  value={m.relationship}
-                  disabled={m.locked.relationship}
-                  onChange={(value) => setAt(i, { relationship: value })}
-                  placeholder="Pilih"
-                  options={FAMILY_RELATIONSHIPS.map((r) => ({
-                    value: r,
-                    label: FAMILY_RELATIONSHIP_LABELS[r],
-                  }))}
-                />
-              </Field>
-              <Field id={`f-birth-${i}`} label="Tanggal lahir">
-                <Input
-                  id={`f-birth-${i}`}
-                  type="date"
-                  value={m.birthDate}
-                  disabled={m.locked.birthDate}
-                  onChange={(e) => setAt(i, { birthDate: e.target.value })}
-                />
-              </Field>
-              {completion && m.id ? null : (
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  className="sm:mt-7"
-                  aria-label={`Hapus anggota keluarga ${i + 1}`}
-                  onClick={() => setMembers((l) => l.filter((_, j) => j !== i))}
-                >
-                  <Trash2 />
-                </Button>
+          <p className="text-muted-foreground text-sm">
+            Data keluarga adalah data pribadi: hanya HR berwenang yang bisa melihatnya. Dipakai
+            untuk pendataan karyawan, tanggungan (BPJS/PTKP), dan keadaan darurat.
+          </p>
+
+          {married ? (
+            <section className="space-y-3">
+              <h2 className="font-medium">Suami/istri</h2>
+              {of("SPOUSE").map(({ r, i }) =>
+                card(
+                  r.uid,
+                  <>
+                    {text(i, r, "name", "Nama")}
+                    {r.isDeceased ? (
+                      <p className="text-muted-foreground text-xs sm:col-span-2">
+                        Tercatat sudah meninggal; kolom lain tidak wajib.
+                      </p>
+                    ) : null}
+                    {gender(i, r)}
+                    {text(i, r, "birthPlace", "Tempat lahir")}
+                    {birthDate(i, r)}
+                    {text(i, r, "occupation", "Pekerjaan")}
+                    {text(i, r, "workAddress", "Alamat kerja (opsional)")}
+                  </>,
+                ),
               )}
-            </div>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() =>
-              setMembers((l) => [
-                ...l,
-                {
-                  uid: crypto.randomUUID(),
-                  id: undefined,
-                  name: "",
-                  relationship:
-                    married && !l.some((x) => x.relationship === "SPOUSE") ? "SPOUSE" : "CHILD",
-                  birthDate: "",
-                  phoneNumber: "",
-                  locked: { name: false, relationship: false, birthDate: false },
-                },
-              ])
-            }
-          >
-            <Plus /> Tambah anggota keluarga
-          </Button>
+            </section>
+          ) : null}
+
+          <section className="space-y-3">
+            {yesNo("f-has-children", "Punya anak?", children, setChildren, keepsChildren)}
+            {children === "yes" ? (
+              <>
+                {of("CHILD").map(({ r, i }, n) =>
+                  card(
+                    r.uid,
+                    <>
+                      {removeButton(i, r, `Hapus anak ${n + 1}`)}
+                      {text(i, r, "name", `Nama anak ${n + 1}`)}
+                      {r.isDeceased ? (
+                        <p className="text-muted-foreground text-xs sm:col-span-2">
+                          Tercatat sudah meninggal; kolom lain tidak wajib.
+                        </p>
+                      ) : null}
+                      {gender(i, r)}
+                      {text(i, r, "birthPlace", "Tempat lahir")}
+                      {birthDate(i, r)}
+                      {education(i, r)}
+                      {text(i, r, "occupation", "Pekerjaan (opsional)", {
+                        placeholder: "Belum bekerja",
+                      })}
+                    </>,
+                  ),
+                )}
+                <Button type="button" variant="outline" onClick={() => add("CHILD")}>
+                  <Plus /> Tambah anak
+                </Button>
+              </>
+            ) : null}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-medium">Orang tua</h2>
+            {[...of("FATHER"), ...of("MOTHER")].map(({ r, i }) =>
+              card(
+                r.uid,
+                <>
+                  {text(i, r, "name", r.relationship === "FATHER" ? "Nama ayah" : "Nama ibu")}
+                  <label className="flex items-center gap-2 self-end text-sm sm:pb-2">
+                    <input
+                      id={`${FAMILY_FIELD_IDS.isDeceased}-${i}`}
+                      type="checkbox"
+                      className="accent-brand size-4"
+                      checked={r.isDeceased}
+                      disabled={r.locked.isDeceased}
+                      onChange={(e) => setAt(i, { isDeceased: e.target.checked })}
+                    />
+                    Sudah meninggal
+                  </label>
+                  {r.isDeceased ? null : (
+                    <>
+                      {age(i, r)}
+                      {education(i, r)}
+                      {text(i, r, "occupation", "Pekerjaan")}
+                    </>
+                  )}
+                </>,
+              ),
+            )}
+          </section>
+
+          <section className="space-y-3">
+            {yesNo(
+              "f-has-siblings",
+              "Punya saudara kandung?",
+              siblings,
+              setSiblings,
+              keepsSiblings,
+            )}
+            {siblings === "yes" ? (
+              <>
+                {of("SIBLING").map(({ r, i }, n) =>
+                  card(
+                    r.uid,
+                    <>
+                      {removeButton(i, r, `Hapus saudara ${n + 1}`)}
+                      {text(i, r, "name", `Nama saudara ${n + 1}`)}
+                      {r.isDeceased ? (
+                        <p className="text-muted-foreground text-xs sm:col-span-2">
+                          Tercatat sudah meninggal; kolom lain tidak wajib.
+                        </p>
+                      ) : null}
+                      <Field id={`f-rel-${i}`} label="Kakak / adik" group>
+                        <ChoiceRadios
+                          id={`f-rel-${i}`}
+                          value={r.relationDetail}
+                          disabled={r.locked.relationDetail}
+                          onChange={(value) => setAt(i, { relationDetail: value })}
+                          options={[
+                            { value: "Kakak", label: "Kakak" },
+                            { value: "Adik", label: "Adik" },
+                          ]}
+                        />
+                      </Field>
+                      {age(i, r)}
+                      {education(i, r)}
+                      {text(i, r, "occupation", "Pekerjaan")}
+                    </>,
+                  ),
+                )}
+                <Button type="button" variant="outline" onClick={() => add("SIBLING")}>
+                  <Plus /> Tambah saudara kandung
+                </Button>
+              </>
+            ) : null}
+          </section>
+
+          {of("OTHER").length > 0 ? (
+            <section className="space-y-1">
+              <h2 className="font-medium">Keluarga lain yang sudah tercatat</h2>
+              <ul className="text-muted-foreground list-disc pl-5 text-sm">
+                {of("OTHER").map(({ r }) => (
+                  <li key={r.uid}>{r.name}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <StepActions pending={pending} onBack={onBack} />
         </fieldset>
       </form>
@@ -1551,11 +2030,13 @@ function ProfessionalStep({
           level: e.level ?? "",
           schoolName: e.schoolName,
           major: e.major ?? "",
+          entryYear: e.entryYear ? String(e.entryYear) : "",
           graduationYear: e.graduationYear ? String(e.graduationYear) : "",
           locked: {
             level: lockOf(e.id, e.level),
             schoolName: lockOf(e.id, e.schoolName),
             major: lockOf(e.id, e.major),
+            entryYear: lockOf(e.id, e.entryYear),
             graduationYear: lockOf(e.id, e.graduationYear),
           },
         }))
@@ -1579,7 +2060,14 @@ function ProfessionalStep({
   );
   // Baris kosong total tidak dikirim; baris lama (ber-id) selalu dikirim. Indeks kiriman → baris tampilan.
   const sentEducations = educations.flatMap((x, i) =>
-    x.id || x.level || x.schoolName.trim() || x.major.trim() || x.graduationYear.trim() ? [i] : [],
+    x.id ||
+    x.level ||
+    x.schoolName.trim() ||
+    x.major.trim() ||
+    x.entryYear.trim() ||
+    x.graduationYear.trim()
+      ? [i]
+      : [],
   );
   const sentJobs = jobs.flatMap((j, i) =>
     j.id || j.companyName.trim() || j.position.trim() || j.startYear.trim() || j.endYear.trim()
@@ -1589,7 +2077,13 @@ function ProfessionalStep({
   const educationPath = rowPath(
     "educations",
     sentEducations,
-    { level: "ed-level", schoolName: "ed-school", major: "ed-major", graduationYear: "ed-year" },
+    {
+      level: "ed-level",
+      schoolName: "ed-school",
+      major: "ed-major",
+      entryYear: "ed-entry",
+      graduationYear: "ed-year",
+    },
     "ed-school",
   );
   const jobPath = rowPath(
@@ -1624,12 +2118,28 @@ function ProfessionalStep({
   /** Cek di browser: tahun harus 4 digit, tahun mulai wajib. API tetap memeriksa ulang. */
   const localIssues = (): FieldIssue[] => [
     ...sentEducations.flatMap((i) => {
-      const value = educations[i]?.graduationYear.trim() ?? "";
-      return value &&
-        !YEAR.test(value) &&
-        !keptYear(data.educations, educations[i]?.id, "graduationYear", value)
-        ? [{ fieldId: `ed-year-${i}`, message: "Tahun lulus harus 4 digit, mis. 2015." }]
-        : [];
+      const x = educations[i];
+      if (!x) return [];
+      const out: FieldIssue[] = [];
+      const entry = x.entryYear.trim();
+      const grad = x.graduationYear.trim();
+      const entryKept = keptYear(data.educations, x.id, "entryYear", entry);
+      const gradKept = keptYear(data.educations, x.id, "graduationYear", grad);
+      if (entry && !YEAR.test(entry) && !entryKept)
+        out.push({ fieldId: `ed-entry-${i}`, message: "Tahun masuk harus 4 digit, mis. 2011." });
+      if (grad && !YEAR.test(grad) && !gradKept)
+        out.push({ fieldId: `ed-year-${i}`, message: "Tahun lulus harus 4 digit, mis. 2015." });
+      if (
+        YEAR.test(entry) &&
+        YEAR.test(grad) &&
+        Number(grad) < Number(entry) &&
+        !(entryKept && gradKept)
+      )
+        out.push({
+          fieldId: `ed-year-${i}`,
+          message: "Tahun lulus tidak boleh sebelum tahun masuk.",
+        });
+      return out;
     }),
     ...sentJobs.flatMap((i) => {
       const j = jobs[i];
@@ -1671,6 +2181,7 @@ function ProfessionalStep({
                       level: x.level || null,
                       schoolName: x.schoolName,
                       major: nn(x.major),
+                      entryYear: year(x.entryYear),
                       graduationYear: year(x.graduationYear),
                     },
                   ]
@@ -1705,7 +2216,10 @@ function ProfessionalStep({
           <section className="space-y-3">
             <h2 className="font-medium">Pendidikan (yang pertama = pendidikan terakhir, wajib)</h2>
             {educations.map((x, i) => (
-              <div key={x.uid} className="relative grid gap-3 rounded-lg border p-3 sm:grid-cols-4">
+              <div
+                key={x.uid}
+                className="relative grid gap-3 rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-5"
+              >
                 <Field id={`ed-level-${i}`} label="Jenjang">
                   <FormSelect
                     id={`ed-level-${i}`}
@@ -1719,7 +2233,11 @@ function ProfessionalStep({
                     }))}
                   />
                 </Field>
-                <Field id={`ed-school-${i}`} label="Sekolah / kampus">
+                <Field
+                  id={`ed-school-${i}`}
+                  label="Sekolah / kampus"
+                  hint="Sertakan kota, mis. SMAN 1 Palangka Raya."
+                >
                   <Input
                     id={`ed-school-${i}`}
                     value={x.schoolName}
@@ -1733,6 +2251,17 @@ function ProfessionalStep({
                     value={x.major}
                     disabled={x.locked.major}
                     onChange={(e) => setEdu(i, { major: e.target.value })}
+                  />
+                </Field>
+                <Field id={`ed-entry-${i}`} label="Tahun masuk">
+                  <Input
+                    id={`ed-entry-${i}`}
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="2011"
+                    value={x.entryYear}
+                    disabled={x.locked.entryYear}
+                    onChange={(e) => setEdu(i, { entryYear: e.target.value })}
                   />
                 </Field>
                 <Field id={`ed-year-${i}`} label="Tahun lulus">
@@ -1862,8 +2391,15 @@ function newEducation() {
     level: "",
     schoolName: "",
     major: "",
+    entryYear: "",
     graduationYear: "",
-    locked: { level: false, schoolName: false, major: false, graduationYear: false },
+    locked: {
+      level: false,
+      schoolName: false,
+      major: false,
+      entryYear: false,
+      graduationYear: false,
+    },
   };
 }
 

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  emergencySectionSchema,
+  familySectionSchema,
   type OnboardingSnapshot,
   onboardingCompleteness,
   personalSectionSchema,
@@ -37,8 +39,23 @@ const complete: OnboardingSnapshot = {
     bpjsHealthNumber: null,
     bpjsHealthAbsent: true,
   },
-  emergency: { name: "Budi", relationship: "Ayah", phone: "081298765432" },
-  family: [],
+  emergency: { name: "Budi", relationship: "Ayah", phone: "081298765432", address: "Jl. Contoh" },
+  family: [
+    {
+      name: "Ayah",
+      relationship: "FATHER",
+      ageAtEntry: 60,
+      education: "SMA",
+      occupation: "Petani",
+    },
+    {
+      name: "Ibu",
+      relationship: "MOTHER",
+      ageAtEntry: 55,
+      education: "SMP",
+      occupation: "Ibu rumah tangga",
+    },
+  ],
   bank: { bankName: "BRI", accountNumber: "1234567890", accountHolder: "Ani Contoh" },
   educations: [{ level: "S1", schoolName: "Universitas Contoh" }],
   documents: ["KTP", "KK", "DIPLOMA", "BANK_BOOK", "BPJS_EMPLOYMENT"],
@@ -64,7 +81,20 @@ describe("onboardingCompleteness", () => {
     };
     expect(missingCodes(married)).toContain("family.spouse");
     expect(
-      missingCodes({ ...married, family: [{ name: "Suami", relationship: "SPOUSE" as const }] }),
+      missingCodes({
+        ...married,
+        family: [
+          ...married.family,
+          {
+            name: "Suami",
+            relationship: "SPOUSE" as const,
+            gender: "MALE",
+            birthPlace: "Jakarta",
+            birthDate: "1990-01-01",
+            occupation: "Pegawai",
+          },
+        ],
+      }),
     ).not.toContain("family.spouse");
   });
 
@@ -138,6 +168,111 @@ describe("onboardingCompleteness", () => {
     expect(onboardingCompleteness(legacy).map((item) => item.field)).toEqual(
       expect.arrayContaining(["ethnicity", "bloodType", "ktpProvince", "domicileVillage"]),
     );
+  });
+
+  test("orang tua wajib saat submit, tetapi tidak memblokir kiriman lama saat approve", () => {
+    const withoutParents = {
+      ...complete,
+      family: [],
+      emergency: { ...complete.emergency, address: null },
+    };
+    expect(missingCodes(withoutParents)).toEqual(
+      expect.arrayContaining(["family.father", "family.mother"]),
+    );
+    expect(onboardingCompleteness(withoutParents, { stage: "approve" })).toEqual([]);
+    const deceased = {
+      ...complete,
+      family: [
+        { name: "Ayah", relationship: "FATHER" as const, isDeceased: true },
+        {
+          name: "Ibu",
+          relationship: "MOTHER" as const,
+          ageAtEntry: 55,
+          education: "SMP",
+          occupation: "Ibu rumah tangga",
+        },
+      ],
+    };
+    expect(missingCodes(deceased).some((field) => field.startsWith("family.father."))).toBe(false);
+  });
+
+  test("anak dan saudara melaporkan kolom wajib per baris", () => {
+    const s = {
+      ...complete,
+      family: [
+        ...complete.family,
+        { name: "Anak", relationship: "CHILD" as const },
+        { name: "Kakak", relationship: "SIBLING" as const },
+      ],
+    };
+    expect(missingCodes(s)).toEqual(
+      expect.arrayContaining([
+        "family.members.2.gender",
+        "family.members.2.birthPlace",
+        "family.members.2.birthDate",
+        "family.members.2.education",
+        "family.members.3.relationDetail",
+        "family.members.3.ageAtEntry",
+        "family.members.3.education",
+        "family.members.3.occupation",
+      ]),
+    );
+  });
+
+  test("anak/saudara yang sudah meninggal (mis. import 'Alm.') tidak ditanyai kolom lain", () => {
+    const s = {
+      ...complete,
+      family: [
+        ...complete.family,
+        { name: "Anak", relationship: "CHILD" as const, isDeceased: true },
+        { name: "Kakak", relationship: "SIBLING" as const, isDeceased: true },
+      ],
+    };
+    expect(missingCodes(s).filter((code) => code.startsWith("family.members"))).toEqual([]);
+  });
+
+  test("suami/istri yang sudah meninggal cukup namanya", () => {
+    const s = {
+      ...complete,
+      personal: { ...complete.personal, maritalStatus: "MARRIED" as const },
+      family: [
+        ...complete.family,
+        { name: "Rina", relationship: "SPOUSE" as const, isDeceased: true },
+      ],
+    };
+    expect(missingCodes(s).filter((code) => code.startsWith("family.spouse"))).toEqual([]);
+  });
+
+  test("calon lajang dengan data suami/istri dilaporkan; mode lengkapi tidak", () => {
+    const s = {
+      ...complete,
+      family: [...complete.family, { name: "Rina", relationship: "SPOUSE" as const }],
+    };
+    const fields = (candidate: boolean) =>
+      onboardingCompleteness(s, { candidate }).map((m) => `${m.section}.${m.field}`);
+    expect(fields(true)).toContain("family.spouse");
+    expect(fields(false)).not.toContain("family.spouse");
+  });
+});
+
+describe("familySectionSchema", () => {
+  test("usia keluarga 0–130 (sama dengan import & profil HR)", () => {
+    const member = (ageAtEntry: number) => ({
+      members: [{ name: "Slamet", relationship: "FATHER", ageAtEntry }],
+    });
+    expect(familySectionSchema.safeParse(member(125)).success).toBe(true);
+    expect(familySectionSchema.safeParse(member(131)).success).toBe(false);
+  });
+});
+
+describe("emergencySectionSchema", () => {
+  test("kontak darurat 2 parsial mewajibkan nama dan HP", () => {
+    const result = emergencySectionSchema.safeParse({ contact2Address: "Jl. Kedua" });
+    expect(result.success).toBe(false);
+    if (!result.success)
+      expect(result.error.issues.map((issue) => issue.path.join("."))).toEqual(
+        expect.arrayContaining(["contact2Name", "contact2Phone"]),
+      );
   });
 });
 

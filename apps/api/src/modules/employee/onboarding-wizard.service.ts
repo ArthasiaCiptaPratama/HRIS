@@ -138,7 +138,8 @@ export function activeRevision(
  */
 function wizardMissing(row: repo.SelfRow): MissingItem[] {
   const snapshot = snapshotOf(row);
-  const submit = onboardingCompleteness(snapshot, { stage: "submit" });
+  const candidate = modeOf(row).mode === "candidate";
+  const submit = onboardingCompleteness(snapshot, { stage: "submit", candidate });
   const revision = activeRevision(row);
   if (!revision) return submit;
   const open = (section: string) => Boolean(revision.notes[section as ReviewSection]);
@@ -282,8 +283,20 @@ export function snapshotOf(row: repo.SelfRow): OnboardingSnapshot {
       name: row.emergencyContactName,
       relationship: row.emergencyContactRelationship,
       phone: row.emergencyPhone,
+      address: row.personal?.emergencyContactAddress ?? null,
     },
-    family: row.familyMembers.map((m) => ({ name: m.name, relationship: m.relationship })),
+    family: row.familyMembers.map((m) => ({
+      name: m.name,
+      relationship: m.relationship,
+      gender: m.gender,
+      birthPlace: m.birthPlace,
+      birthDate: iso(m.birthDate),
+      education: m.education,
+      occupation: m.occupation,
+      ageAtEntry: m.ageAtEntry,
+      isDeceased: m.isDeceased,
+      relationDetail: m.relationDetail,
+    })),
     bank: {
       bankName: row.bankAccount?.bankName ?? null,
       accountNumber: row.bankAccount?.accountNumber ?? null,
@@ -291,7 +304,7 @@ export function snapshotOf(row: repo.SelfRow): OnboardingSnapshot {
     },
     educations: row.educations
       .filter((e) => e.level !== null)
-      .map((e) => ({ level: e.level as string, schoolName: e.schoolName })),
+      .map((e) => ({ level: e.level as string, schoolName: e.schoolName, entryYear: e.entryYear })),
     documents: row.documents.map((d) => d.type),
     hasPhoto: row.photoPath !== null,
   };
@@ -303,7 +316,17 @@ export async function getMyOnboarding(ctx: WizardContext) {
   return {
     ...(await describeOnboarding(state.row, storageOf(ctx), ctx.actor.accountId)),
     identityCheck: identityStateOf(state.identity),
+    familySaved: await familySavedOf(state.row.id),
   };
+}
+
+/** ONB-D5 (B1): isian awal "Punya anak/saudara?". Audit gagal dibaca → false (wizard tidak boleh error). */
+async function familySavedOf(employeeId: string): Promise<boolean> {
+  try {
+    return await repo.hasSavedSection(employeeId, "family");
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -353,7 +376,16 @@ function redactedOnboarding(
     submittedAt: null,
     revision: null,
     personal,
-    emergency: { name: null, relationship: null, phone: null },
+    emergency: {
+      name: null,
+      relationship: null,
+      phone: null,
+      address: null,
+      contact2Name: null,
+      contact2Relationship: null,
+      contact2Phone: null,
+      contact2Address: null,
+    },
     family: [],
     bank: { bankName: null, accountNumber: null, accountHolder: null },
     educations: [],
@@ -473,6 +505,11 @@ export async function describeOnboarding(
       name: row.emergencyContactName,
       relationship: row.emergencyContactRelationship,
       phone: row.emergencyPhone,
+      address: row.personal?.emergencyContactAddress ?? null,
+      contact2Name: row.personal?.emergencyContact2Name ?? null,
+      contact2Relationship: row.personal?.emergencyContact2Relationship ?? null,
+      contact2Phone: row.personal?.emergencyContact2Phone ?? null,
+      contact2Address: row.personal?.emergencyContact2Address ?? null,
     },
     family: row.familyMembers.map((m) => ({
       id: m.id,
@@ -480,6 +517,14 @@ export async function describeOnboarding(
       relationship: m.relationship,
       birthDate: iso(m.birthDate),
       phoneNumber: m.phoneNumber,
+      gender: m.gender,
+      birthPlace: m.birthPlace,
+      education: m.education,
+      occupation: m.occupation,
+      ageAtEntry: m.ageAtEntry,
+      workAddress: m.workAddress,
+      relationDetail: m.relationDetail,
+      isDeceased: m.isDeceased,
     })),
     bank: {
       bankName: row.bankAccount?.bankName ?? null,
@@ -492,6 +537,7 @@ export async function describeOnboarding(
       schoolName: e.schoolName,
       major: e.major,
       graduationYear: e.graduationYear,
+      entryYear: e.entryYear,
     })),
     trainings: row.trainings.map((t) => ({
       id: t.id,
@@ -572,16 +618,53 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
             throw new ConflictError("NIK KTP sudah dipakai karyawan lain.");
           throw error;
         }
+        // ONB-D5: calon yang tidak (lagi) menikah tidak menyimpan suami/istri. Mode lengkapi: data import tetap.
+        if (!completion && input.maritalStatus !== undefined && input.maritalStatus !== "MARRIED")
+          await repo.deleteSpouses(tx, row.id);
         break;
       }
       case "emergency": {
         const input = parseSection(emergencySectionSchema, body);
+        // KD2 dinilai atas nilai tersimpan + kiriman (bukan body saja): ada yang terisi → nama & HP wajib.
+        const stored = row.personal;
+        const second = {
+          contact2Name:
+            input.contact2Name !== undefined ? input.contact2Name : stored?.emergencyContact2Name,
+          contact2Relationship:
+            input.contact2Relationship !== undefined
+              ? input.contact2Relationship
+              : stored?.emergencyContact2Relationship,
+          contact2Phone:
+            input.contact2Phone !== undefined
+              ? input.contact2Phone
+              : stored?.emergencyContact2Phone,
+          contact2Address:
+            input.contact2Address !== undefined
+              ? input.contact2Address
+              : stored?.emergencyContact2Address,
+        };
+        if (Object.values(second).some(filled)) {
+          const issues = [
+            ...(filled(second.contact2Name)
+              ? []
+              : [{ path: "contact2Name", message: "Nama kontak darurat 2 wajib diisi." }]),
+            ...(filled(second.contact2Phone)
+              ? []
+              : [{ path: "contact2Phone", message: "No. HP kontak darurat 2 wajib diisi." }]),
+          ];
+          if (issues.length > 0) throw new ValidationError(issues);
+        }
         if (completion)
           assertOnlyEmpty(
             {
               name: row.emergencyContactName,
               relationship: row.emergencyContactRelationship,
               phone: row.emergencyPhone,
+              address: row.personal?.emergencyContactAddress,
+              contact2Name: row.personal?.emergencyContact2Name,
+              contact2Relationship: row.personal?.emergencyContact2Relationship,
+              contact2Phone: row.personal?.emergencyContact2Phone,
+              contact2Address: row.personal?.emergencyContact2Address,
             },
             input,
           );
@@ -592,10 +675,36 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
             : {}),
           ...(input.phone !== undefined ? { emergencyPhone: input.phone } : {}),
         });
+        const personal: repo.PersonalData = {};
+        if (input.address !== undefined) personal.emergencyContactAddress = input.address;
+        if (input.contact2Name !== undefined) personal.emergencyContact2Name = input.contact2Name;
+        if (input.contact2Relationship !== undefined)
+          personal.emergencyContact2Relationship = input.contact2Relationship;
+        if (input.contact2Phone !== undefined)
+          personal.emergencyContact2Phone = input.contact2Phone;
+        if (input.contact2Address !== undefined)
+          personal.emergencyContact2Address = input.contact2Address;
+        if (Object.keys(personal).length) await repo.upsertPersonal(tx, row.id, personal);
         break;
       }
       case "family": {
         const input = parseSection(familySectionSchema, body);
+        // ONB-D5: calon tidak menikah → suami/istri ditolak per baris (status diubah di Data pribadi).
+        if (!completion && row.personal?.maritalStatus !== "MARRIED") {
+          const spouses = input.members.flatMap((m, index) =>
+            m.relationship === "SPOUSE"
+              ? [
+                  {
+                    path: `members.${index}.relationship`,
+                    message:
+                      "Status perkawinan bukan menikah; hapus data suami/istri atau ubah status di Data pribadi.",
+                  },
+                ]
+              : [],
+          );
+          if (spouses.length > 0)
+            throw new BusinessRuleError("Data suami/istri hanya untuk status menikah.", spouses);
+        }
         if (completion) {
           // Sama dengan repo.replaceFamily: baris ber-id diklaim dulu, lalu baris tanpa id dicocokkan nama +
           // hubungan dengan baris lama yang belum diklaim. Nama dibandingkan tanpa beda huruf/spasi.
@@ -612,19 +721,40 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
                 );
             if (!current) continue;
             if (!member.id) claimed.add(current.id);
+            const incoming: Record<string, unknown> = {
+              name: normalize(member.name),
+              relationship: member.relationship,
+            };
+            for (const field of [
+              "birthDate",
+              "phoneNumber",
+              "gender",
+              "birthPlace",
+              "education",
+              "occupation",
+              "ageAtEntry",
+              "workAddress",
+              "relationDetail",
+              "isDeceased",
+            ] as const) {
+              if (member[field] !== undefined) incoming[field] = member[field];
+            }
             assertOnlyEmpty(
               {
                 name: normalize(current.name),
                 relationship: current.relationship,
                 birthDate: iso(current.birthDate),
                 phoneNumber: current.phoneNumber,
+                gender: current.gender,
+                birthPlace: current.birthPlace,
+                education: current.education,
+                occupation: current.occupation,
+                ageAtEntry: current.ageAtEntry,
+                workAddress: current.workAddress,
+                relationDetail: current.relationDetail,
+                isDeceased: current.isDeceased ? true : null,
               },
-              {
-                name: normalize(member.name),
-                relationship: member.relationship,
-                birthDate: member.birthDate ?? null,
-                phoneNumber: member.phoneNumber ?? null,
-              },
+              incoming,
               `members.${index}`,
             );
           }
@@ -636,8 +766,18 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
             ...(m.id ? { id: m.id } : {}),
             name: m.name,
             relationship: m.relationship,
-            birthDate: m.birthDate ? new Date(`${m.birthDate}T00:00:00.000Z`) : null,
-            phoneNumber: m.phoneNumber ?? null,
+            ...(m.birthDate !== undefined
+              ? { birthDate: m.birthDate ? new Date(`${m.birthDate}T00:00:00.000Z`) : null }
+              : {}),
+            ...(m.phoneNumber !== undefined ? { phoneNumber: m.phoneNumber } : {}),
+            ...(m.gender !== undefined ? { gender: m.gender } : {}),
+            ...(m.birthPlace !== undefined ? { birthPlace: m.birthPlace } : {}),
+            ...(m.education !== undefined ? { education: m.education } : {}),
+            ...(m.occupation !== undefined ? { occupation: m.occupation } : {}),
+            ...(m.ageAtEntry !== undefined ? { ageAtEntry: m.ageAtEntry } : {}),
+            ...(m.workAddress !== undefined ? { workAddress: m.workAddress } : {}),
+            ...(m.relationDetail !== undefined ? { relationDetail: m.relationDetail } : {}),
+            ...(m.isDeceased !== undefined ? { isDeceased: m.isDeceased } : {}),
           })),
           { keepUnsent: completion, onlyEmpty: completion },
         );
@@ -707,6 +847,13 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
           () => YEAR_MESSAGE,
         );
         checkYears(
+          "educations",
+          input.educations,
+          row.educations,
+          ["entryYear"],
+          () => YEAR_MESSAGE,
+        );
+        checkYears(
           "trainings",
           input.trainings ?? [],
           row.trainings,
@@ -729,6 +876,25 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
           yearIssues.push({
             path: `workExperiences.${index}.endYear`,
             message: "Tahun selesai tidak boleh sebelum tahun mulai.",
+          });
+        }
+        for (const [index, item] of input.educations.entries()) {
+          if (
+            item.entryYear == null ||
+            item.graduationYear == null ||
+            item.graduationYear >= item.entryYear
+          )
+            continue;
+          const match = matchOf(item, row.educations);
+          if (
+            match &&
+            match.entryYear === item.entryYear &&
+            match.graduationYear === item.graduationYear
+          )
+            continue;
+          yearIssues.push({
+            path: `educations.${index}.graduationYear`,
+            message: "Tahun lulus tidak boleh sebelum tahun masuk.",
           });
         }
         if (yearIssues.length > 0) throw new ValidationError(yearIssues);
@@ -756,12 +922,14 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
               schoolName: item.schoolName,
               major: item.major ?? null,
               graduationYear: item.graduationYear ?? null,
+              ...(item.entryYear !== undefined ? { entryYear: item.entryYear } : {}),
             }),
             (item) => ({
               level: item.level,
               schoolName: item.schoolName,
               major: item.major,
               graduationYear: item.graduationYear,
+              entryYear: item.entryYear,
             }),
             "educations",
           );
@@ -808,6 +976,7 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
               schoolName: e.schoolName,
               major: e.major ?? null,
               graduationYear: e.graduationYear ?? null,
+              ...(e.entryYear !== undefined ? { entryYear: e.entryYear } : {}),
             })),
             trainings: input.trainings?.map((t) => ({
               ...(t.id ? { id: t.id } : {}),
