@@ -2,6 +2,7 @@ import {
   annualShortfall,
   isLeaveYearExpired,
   LEAVE_CARRY_UNTIL,
+  LEAVE_CARRY_UNTIL_MARCH,
   type LeaveLedgerKind,
 } from "@hris/shared";
 
@@ -56,39 +57,51 @@ export const chargeYearOf = (countedDates: string[]): number | null => {
   return first ? Number(first.slice(0, 4)) : null;
 };
 
-const carryWindow = (date: string) => date.slice(5) <= LEAVE_CARRY_UNTIL;
+/** Tanggal yang boleh memakai sisa tahun lalu (TM-D104); saklar mati (TM-D108) → tidak ada. */
+export const carryWindow = (date: string, carry = LEAVE_CARRY_UNTIL_MARCH) =>
+  carry && date.slice(5) <= LEAVE_CARRY_UNTIL;
 
-/** Tahun saldo yang mungkin menanggung `dates`: tahun tanggal itu + tahun lalu untuk tanggal s.d. 31 Maret. */
-export function chargeYears(dates: string[]): number[] {
+/**
+ * Tahun saldo yang mungkin menanggung `dates`: tahun tanggal itu + tahun lalu untuk tanggal s.d. 31 Maret.
+ * TM-D108 saklar mati → hanya tahun hari pertama (TM-D9).
+ */
+export function chargeYears(dates: string[], carry = LEAVE_CARRY_UNTIL_MARCH): number[] {
+  if (!carry) {
+    const first = chargeYearOf(dates);
+    return first === null ? [] : [first];
+  }
   const years = new Set<number>();
   for (const date of dates) {
     const year = Number(date.slice(0, 4));
     years.add(year);
-    if (carryWindow(date)) years.add(year - 1);
+    if (carryWindow(date, carry)) years.add(year - 1);
   }
   return [...years].sort((a, b) => a - b);
 }
 
 /**
  * D-072/TM-D104: tahun jatah yang menanggung tiap tanggal — tanggal s.d. 31 Maret memakai sisa tahun lalu
- * lebih dulu selama masih positif & belum hangus pada `today`, lalu saldo tahun tanggal itu. TM-D50: hutang
- * baru tidak dibolehkan (cek `chargeShortfall` di leave.service); cuti bersama & koreksi HR boleh minus.
+ * lebih dulu selama masih positif & belum hangus pada `today`, lalu saldo tahun tanggal itu. TM-D108 saklar
+ * mati → semua hari ke tahun hari pertama (TM-D9). TM-D50: hutang baru tidak dibolehkan (cek
+ * `chargeShortfall` di leave.service); cuti bersama & koreksi HR boleh minus.
  */
 export function allocateCharges(
   dates: string[],
   balances: Map<number, number>,
   today: string,
+  carry = LEAVE_CARRY_UNTIL_MARCH,
 ): { byYear: Map<number, number>; perDate: { date: string; year: number }[] } {
   const remaining = new Map(balances);
   const byYear = new Map<number, number>();
   const perDate: { date: string; year: number }[] = [];
+  const firstYear = chargeYearOf(dates);
   for (const date of [...dates].sort()) {
     const year = Number(date.slice(0, 4));
     const carryOpen =
-      carryWindow(date) &&
+      carryWindow(date, carry) &&
       (remaining.get(year - 1) ?? 0) > 0 &&
-      !isLeaveYearExpired(year - 1, today);
-    const charged = carryOpen ? year - 1 : year;
+      !isLeaveYearExpired(year - 1, today, carry);
+    const charged = !carry ? (firstYear as number) : carryOpen ? year - 1 : year;
     remaining.set(charged, (remaining.get(charged) ?? 0) - 1);
     byYear.set(charged, (byYear.get(charged) ?? 0) + 1);
     perDate.push({ date, year: charged });

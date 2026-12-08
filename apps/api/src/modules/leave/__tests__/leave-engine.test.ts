@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   allocateCharges,
+  carryWindow,
   chargeShortfall,
   chargeYearOf,
   chargeYears,
@@ -125,6 +126,24 @@ describe("pembebanan saldo (TM-D104: sisa tahun lalu dulu s.d. 31 Maret)", () =>
     ]);
     const { byYear } = allocateCharges(["2027-01-04", "2027-01-05", "2027-01-06"], balances, TODAY);
     expect(chargeShortfall(byYear, balances)).toBe(1);
+  });
+  test("TM-D108 saklar mati: semua hari ke tahun hari pertama (TM-D9), tanpa sisa tahun lalu", () => {
+    const balances = new Map([
+      [2026, 5],
+      [2027, 12],
+    ]);
+    expect(chargeYears(["2027-01-05", "2027-03-30"], false)).toEqual([2027]);
+    expect(allocateCharges(["2027-01-05"], balances, TODAY, false).byYear).toEqual(
+      new Map([[2027, 1]]),
+    );
+    // Lintas tahun 29 Des – 4 Jan: seluruhnya saldo tahun mulai.
+    expect(chargeYears(["2026-12-29", "2027-01-04"], false)).toEqual([2026]);
+    expect(allocateCharges(["2027-01-04", "2026-12-29"], balances, TODAY, false).byYear).toEqual(
+      new Map([[2026, 2]]),
+    );
+    expect(carryWindow("2027-03-31", false)).toBe(false);
+    expect(carryWindow("2027-03-31", true)).toBe(true);
+    expect(carryWindow("2027-04-01", true)).toBe(false);
   });
   test("tanpa hari terhitung → tanpa pembebanan", () => {
     expect(chargeYearOf([])).toBeNull();

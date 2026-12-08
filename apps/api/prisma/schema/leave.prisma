@@ -224,7 +224,8 @@ model LeaveLocationPhoto {
   companyId      String    @map("company_id") @db.Uuid
   leaveRequestId String?   @unique @map("leave_request_id") @db.Uuid
   leaveReportId  String?   @unique @map("leave_report_id") @db.Uuid
-  storagePath    String    @map("storage_path") @db.VarChar(300)
+  /// TM-D101: satu objek foto hanya untuk satu baris (unique = jaring pengaman validasi aplikasi).
+  storagePath    String    @unique @map("storage_path") @db.VarChar(300)
   latitude       Decimal   @db.Decimal(9, 6)
   longitude      Decimal   @db.Decimal(9, 6)
   accuracyM      Int       @map("accuracy_m")

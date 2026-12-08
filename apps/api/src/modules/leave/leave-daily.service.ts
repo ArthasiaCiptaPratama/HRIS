@@ -1,3 +1,4 @@
+import { leaveExpireFrom } from "@hris/shared";
 import { BusinessRuleError, ForbiddenError } from "../../core/errors.ts";
 import { getEnv } from "../../env.ts";
 import { holidaysBetween, type RequestContext, settingsToday } from "../attendance/index.ts";
@@ -23,7 +24,7 @@ import { type QuickReportDailyResult, runQuickReportDaily } from "./leave-report
  * Cron harian `leave-daily` (Vercel Hobby: satu kali sehari). Setiap langkah idempoten dan mengejar
  * ketertinggalan bila cron sempat tidak jalan: cuti bersama 62 hari terakhir (lebih dulu, supaya cuti
  * bersama dibebankan sebelum sisa hangus), jatah (setiap hari, TM-D89/D103), hangus sisa tahun lalu
- * (D-072/TM-D104: ≥ 1 Apr), pelunasan hutang (≥ 31 Jan), hak cuti karyawan keluar,
+ * (D-072/TM-D104: ≥ 1 Apr), pelunasan hutang (≥ 31 Jan; TM-D105 menunggu saldo tahun baru), hak cuti karyawan keluar,
  * lapor cepat (TM-D41: pengingat hari ke-5, keputusan otomatis hari ke-7).
  */
 export interface LeaveDailyResult {
@@ -32,7 +33,7 @@ export interface LeaveDailyResult {
   reports: QuickReportDailyResult;
   grant?: { granted: number };
   expire?: { expired: number };
-  settle?: { settled: number; remainingDebt: number };
+  settle?: { settled: number; remainingDebt: number; waiting: number };
   exits: { created: number; cancelled: number };
   /** TM-D82: draf pengajuan kedaluwarsa yang dihapus (+ file lampirannya). */
   drafts: { purged: number };
@@ -64,8 +65,8 @@ export async function runLeaveDaily(
   // TM-D102: hanya bila LEAVE_DAILY_GRANT_ENABLED=true (bawaan mati sampai saldo awal diimpor).
   // TM-D103: jatah baru diberikan saat tanggal masuk ≤ hari ini (zona pengaturan TM).
   if (grantEnabled) result.grant = await grantAnnual(year, today);
-  // D-072/TM-D104: sisa tahun lalu berlaku s.d. 31 Maret → hangus mulai 1 April.
-  if (monthDay >= "04-01" && !master.expiredAt) result.expire = await expireCarry(year);
+  // D-072/TM-D104: sisa tahun lalu berlaku s.d. 31 Maret → hangus mulai 1 April (TM-D108: saklar mati → 1 Jan).
+  if (monthDay >= leaveExpireFrom() && !master.expiredAt) result.expire = await expireCarry(year);
   if (monthDay >= "01-31" && !master.settledAt) result.settle = await settleDebts(year);
   result.exits = await syncExitSettlements();
   result.reports = await runQuickReportDaily(now);

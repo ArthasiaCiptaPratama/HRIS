@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
+import { mapPathConflict } from "../../../src/modules/leave/leave-location.ts";
 
-// TM-D66/D68/D73 (migrasi tm_d66_leave_location_photo): constraint skema foto lokasi cuti.
+// TM-D66/D68/D73/D101 (migrasi tm_d66_leave_location_photo, leave_location_photo_path_unique): constraint skema foto lokasi cuti.
 // Semua data bertanda __test + RUN (uuid karyawan acak, koordinat palsu 0,0); dihapus di afterAll.
 const RUN = crypto.randomUUID().slice(0, 8);
 const TAG = `__test-${RUN}`;
@@ -100,6 +101,24 @@ describe("foto lokasi cuti (TM-D66/D68/D73)", () => {
     expect(moved.leaveReportId).toBe(leaveReportId);
     expect(moved.leaveRequestId).toBe(leaveRequestId);
     await expect(attempt(() => photo({ leaveRequestId }))).rejects.toThrow();
+  });
+
+  test("TM-D101: storage_path unik (jaring pengaman) → dipetakan ke 422 yang sama", async () => {
+    // Baris dari test sebelumnya memakai `${TAG}/photo.jpg`; induk lain dengan path sama ditolak DB.
+    const other = await prisma.leaveReport.create({
+      data: {
+        employeeId,
+        companyId,
+        startDate: day("2026-11-03"),
+        endDate: day("2026-11-03"),
+        workDates: [day("2026-11-03")],
+        days: 1,
+        createdByEmployeeId: employeeId,
+      },
+    });
+    const error = await photo({ leaveReportId: other.id }).catch((e: unknown) => e);
+    expect((error as { code?: string }).code).toBe("P2002");
+    expect(() => mapPathConflict(error)).toThrow("Foto lokasi ini sudah dipakai. Ambil foto baru.");
   });
 
   test("RESTRICT: pengajuan yang punya foto tidak bisa dihapus", async () => {

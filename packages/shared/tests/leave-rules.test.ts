@@ -3,9 +3,11 @@ import {
   annualShortfall,
   DEFAULT_TIME_SETTINGS,
   isLeaveYearExpired,
+  LEAVE_CARRY_UNTIL_MARCH,
   LEAVE_LOCATION_STATUS_LABELS,
   leaveBalanceLastDay,
   leaveCompensation,
+  leaveExpireFrom,
   leaveLocationPhotoInputSchema,
   leaveRequestInputSchema,
   leaveResubmitDeadline,
@@ -24,6 +26,14 @@ describe("hangus saldo cuti", () => {
     expect(isLeaveYearExpired(2026, "2027-04-01")).toBe(true);
     expect(isLeaveYearExpired(2025, "2026-03-31")).toBe(false);
     expect(isLeaveYearExpired(2025, "2026-04-01")).toBe(true);
+  });
+  test("TM-D108: satu saklar; mati → kembali ke hangus 31 Desember tahunnya (TM-D9)", () => {
+    expect(LEAVE_CARRY_UNTIL_MARCH).toBe(true);
+    expect(leaveExpireFrom()).toBe("04-01");
+    expect(leaveBalanceLastDay(2026, false)).toBe("2026-12-31");
+    expect(isLeaveYearExpired(2026, "2026-12-31", false)).toBe(false);
+    expect(isLeaveYearExpired(2026, "2027-01-01", false)).toBe(true);
+    expect(leaveExpireFrom(false)).toBe("01-01");
   });
 });
 
@@ -66,6 +76,16 @@ describe("saldo cuti tidak cukup", () => {
     expect(
       leaveShortfallMessage({ category: "ANNUAL", year: 2098, available: -2, required: 1 }),
     ).toContain("sisa -2 hari (hutang)");
+    // TM-D104: memakai sisa tahun lalu → kedua tahun disebut.
+    expect(
+      leaveShortfallMessage({
+        category: "ANNUAL",
+        year: 2099,
+        fromYear: 2098,
+        available: 2,
+        required: 3,
+      }),
+    ).toStartWith("Saldo cuti tahunan 2098 + 2099 tidak cukup: sisa 2 hari");
     expect(
       leaveShortfallMessage({
         category: "PERMIT",

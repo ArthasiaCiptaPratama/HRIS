@@ -2,12 +2,16 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
-import { grantAnnual, importNotePrefix } from "../../../src/modules/leave/leave.service.ts";
+import {
+  grantAnnual,
+  importNotePrefix,
+  settleDebts,
+} from "../../../src/modules/leave/leave.service.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
 
-// TM-D87..D89/D103: jatah harian (saat tanggal masuk tiba), top-up prorata, lewati import saldo, tanpa dobel.
+// TM-D87..D89/D103/D105: jatah harian (saat tanggal masuk tiba), lewati GRANT/import, tanpa dobel, pelunasan.
 // Tahun 2093 khusus test ini; grant juga menyentuh karyawan aktif lain, jadi seluruh buku besar 2093 dihapus.
 const YEAR = 2093;
 const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
@@ -62,6 +66,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await auth.cleanup();
   await prisma.leaveLedger.deleteMany({ where: { year: YEAR } });
+  await prisma.leaveLedger.deleteMany({
+    where: { year: YEAR - 1, employeeId: { in: ids.employees } },
+  });
   await prisma.leaveYear.deleteMany({ where: { year: YEAR } });
   await prisma.employee.deleteMany({ where: { id: { in: ids.employees } } });
   await prisma.position.deleteMany({ where: { id: ids.position } });
@@ -113,23 +120,68 @@ test("grant harian: karyawan susulan dapat jatah, import dilewati, tanpa dobel, 
   ).toBe(grantedAt?.getTime());
 });
 
-test("TM-D103: GRANT lama di bawah target prorata → ditambah selisihnya, tidak pernah dikurangi", async () => {
+test("TM-D103 (diperbarui): GRANT yang sudah tercatat tidak ditambah/dikurangi otomatis", async () => {
   const low = await mk("LOW", `${YEAR}-02-10`);
-  const high = await mk("HIGH", `${YEAR}-06-20`);
-  await prisma.leaveLedger.createMany({
-    data: [
-      { employeeId: low, companyId, year: YEAR, kind: "GRANT", days: 2, note: "aturan lama" },
-      { employeeId: high, companyId, year: YEAR, kind: "GRANT", days: 12, note: "aturan lama" },
-    ],
+  await prisma.leaveLedger.create({
+    data: { employeeId: low, companyId, year: YEAR, kind: "GRANT", days: 2, note: "aturan lama" },
   });
   await grantAnnual(YEAR, `${YEAR}-07-01`);
-  await grantAnnual(YEAR, `${YEAR}-07-02`);
-  // 10 Feb → Feb–Des = 11: +9 sekali saja.
-  expect((await grants(low)).map((g) => [g.days, g.note])).toEqual([
-    [2, "aturan lama"],
-    [9, "Penyesuaian TM-D103: +9"],
-  ]);
-  expect((await grants(high)).map((g) => g.days)).toEqual([12]);
+  // Koreksi ke target prorata (11) hanya lewat import saldo HR.
+  expect((await grants(low)).map((g) => [g.days, g.note])).toEqual([[2, "aturan lama"]]);
+});
+
+// TM-D105: pelunasan hutang menunggu saldo tahun baru; import saldo dianggap sudah net hutang.
+test("TM-D105: settle melewati karyawan tanpa saldo tahun baru (settledAt kosong), import = net", async () => {
+  const debtor = await mk("DEBT", "2020-01-01");
+  const importer = await mk("DEBTIMP", "2020-01-01");
+  await prisma.leaveLedger.createMany({
+    data: [debtor, importer].map((employeeId) => ({
+      employeeId,
+      companyId,
+      year: YEAR - 1,
+      kind: "ADJUST" as const,
+      days: -3,
+      note: "hutang uji",
+    })),
+  });
+  await prisma.leaveLedger.create({
+    data: {
+      employeeId: importer,
+      companyId,
+      year: YEAR,
+      kind: "ADJUST",
+      days: 5,
+      note: `${importNotePrefix(YEAR)} 0 → 5`,
+    },
+  });
+  await prisma.leaveYear.updateMany({ where: { year: YEAR }, data: { settledAt: null } });
+  const balance = async (employeeId: string, year: number) =>
+    (await prisma.leaveLedger.aggregate({ where: { employeeId, year }, _sum: { days: true } }))._sum
+      .days ?? 0;
+
+  // Debtor belum punya GRANT/import 2093 → dilewati, hutang tetap, tahun belum ditandai lunas.
+  const first = await settleDebts(YEAR);
+  expect(first.waiting).toBe(1);
+  expect(await balance(debtor, YEAR - 1)).toBe(-3);
+  expect(
+    (await prisma.leaveYear.findUniqueOrThrow({ where: { year: YEAR } })).settledAt,
+  ).toBeNull();
+  // Importer: angka import (5) tetap, hutang 2092 ditutup tanpa memotong lagi.
+  expect(await balance(importer, YEAR)).toBe(5);
+  expect(await balance(importer, YEAR - 1)).toBe(0);
+
+  // Saldo debtor ada (GRANT) → dipotong; tidak ada lagi yang menunggu → settledAt terisi.
+  await prisma.leaveLedger.create({
+    data: { employeeId: debtor, companyId, year: YEAR, kind: "GRANT", days: 12, note: "uji" },
+  });
+  const second = await settleDebts(YEAR);
+  expect(await balance(debtor, YEAR)).toBe(9);
+  expect(await balance(debtor, YEAR - 1)).toBe(0);
+  expect(await balance(importer, YEAR)).toBe(5);
+  expect(second.waiting).toBe(0);
+  expect(
+    (await prisma.leaveYear.findUniqueOrThrow({ where: { year: YEAR } })).settledAt,
+  ).not.toBeNull();
 });
 
 test("TM-D99: import saldo dengan selisih 0 tetap mencatat penanda → grant melewatinya", async () => {

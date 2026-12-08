@@ -150,11 +150,11 @@ export async function writePhoto(
   };
   const existing = await repository.findLocationPhotoOf(parent, tx);
   // TM-D101: satu objek foto hanya untuk satu pengajuan/laporan (path lama tidak bisa dipakai ulang).
-  if (await repository.photoPathTaken(tx, photo.storagePath, existing?.id)) {
-    throw new BusinessRuleError("Foto lokasi ini sudah dipakai. Ambil foto baru.");
-  }
+  if (await repository.photoPathTaken(tx, photo.storagePath, existing?.id)) throw photoTaken();
   if (existing) {
-    await repository.updateLocationPhoto(tx, existing.id, { ...data, ...parent });
+    await repository
+      .updateLocationPhoto(tx, existing.id, { ...data, ...parent })
+      .catch(mapPathConflict);
     return {
       id: existing.id,
       replacedPath:
@@ -163,13 +163,26 @@ export async function writePhoto(
           : null,
     };
   }
-  const created = await repository.createLocationPhoto(tx, {
-    ...data,
-    ...parent,
-    employeeId: owner.employeeId,
-    companyId: owner.companyId,
-  });
+  const created = await repository
+    .createLocationPhoto(tx, {
+      ...data,
+      ...parent,
+      employeeId: owner.employeeId,
+      companyId: owner.companyId,
+    })
+    .catch(mapPathConflict);
   return { id: created.id, replacedPath: null };
+}
+
+const photoTaken = () => new BusinessRuleError("Foto lokasi ini sudah dipakai. Ambil foto baru.");
+
+/** TM-D101: unique index storage_path = jaring pengaman balapan dua simpan serentak → 422 yang sama. */
+export function mapPathConflict(error: unknown): never {
+  const e = error as { code?: string; meta?: unknown };
+  if (e?.code === "P2002" && JSON.stringify(e.meta ?? "").includes("storage_path")) {
+    throw photoTaken();
+  }
+  throw error;
 }
 
 /** Hapus objek foto lama setelah commit; gagal hapus tidak menggagalkan proses (sisa dibersihkan purge). */

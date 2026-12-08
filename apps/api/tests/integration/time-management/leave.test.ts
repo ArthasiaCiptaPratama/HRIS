@@ -204,7 +204,10 @@ describe("master jenis & saldo", () => {
     expect((await adjust(emp.a, 2097, 2)).status).toBe(200);
     expect((await adjust(emp.a, 2098, 12)).status).toBe(200);
     expect((await adjust(emp.b, 2097, -3)).status).toBe(200);
-    expect((await adjust(emp.b, 2098, 2)).status).toBe(200);
+    // TM-D105: saldo 2098 emp.b berupa GRANT (jatah) supaya pelunasan hutang Januari tidak menunggu.
+    await prisma.leaveLedger.create({
+      data: { employeeId: emp.b, companyId, year: 2098, kind: "GRANT", days: 2, note: "uji" },
+    });
     expect(
       (
         await call("POST", "/leave-balances/adjust", h.hr, {

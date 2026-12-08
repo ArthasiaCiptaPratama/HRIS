@@ -95,26 +95,27 @@ export const hasEntry = (where: Prisma.LeaveLedgerWhereInput, tx?: LeaveTx) =>
     .leaveLedger.count({ where })
     .then((n) => n > 0);
 
-/**
- * TM-D88/D89/D103: total GRANT per karyawan pada tahun itu (untuk top-up prorata) + karyawan yang punya
- * ADJUST hasil import saldo (dilewati seluruhnya).
- */
-export async function grantStateOf(year: number, importNotePrefix: string, tx?: LeaveTx) {
-  const grants = await db(tx).leaveLedger.groupBy({
-    by: ["employeeId"],
-    where: { year, kind: "GRANT" },
-    _sum: { days: true },
-  });
-  const imports = await db(tx).leaveLedger.findMany({
-    where: { year, kind: "ADJUST", note: { startsWith: importNotePrefix } },
-    select: { employeeId: true },
-    distinct: ["employeeId"],
-  });
-  return {
-    granted: new Map(grants.map((r) => [r.employeeId, r._sum.days ?? 0])),
-    imported: new Set(imports.map((r) => r.employeeId)),
-  };
-}
+const employeesWith = (year: number, where: Prisma.LeaveLedgerWhereInput, tx?: LeaveTx) =>
+  db(tx)
+    .leaveLedger.findMany({
+      where: { year, ...where },
+      select: { employeeId: true },
+      distinct: ["employeeId"],
+    })
+    .then((rows) => new Set(rows.map((r) => r.employeeId)));
+
+const importWhere = (importNotePrefix: string): Prisma.LeaveLedgerWhereInput => ({
+  kind: "ADJUST",
+  note: { startsWith: importNotePrefix },
+});
+
+/** TM-D88/D89/D105: karyawan yang sudah punya GRANT atau ADJUST hasil import saldo pada tahun itu. */
+export const employeesWithGrantOrImport = (year: number, importNotePrefix: string, tx?: LeaveTx) =>
+  employeesWith(year, { OR: [{ kind: "GRANT" }, importWhere(importNotePrefix)] }, tx);
+
+/** TM-D105: karyawan yang saldo tahun itu hasil import HR (dianggap sudah net hutang tahun lalu). */
+export const employeesWithImport = (year: number, importNotePrefix: string, tx?: LeaveTx) =>
+  employeesWith(year, importWhere(importNotePrefix), tx);
 
 export const addEntries = (tx: LeaveTx, data: Prisma.LeaveLedgerCreateManyInput[]) =>
   data.length ? tx.leaveLedger.createMany({ data }) : Promise.resolve({ count: 0 });

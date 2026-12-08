@@ -3,7 +3,11 @@ import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { settingsToday } from "../../../src/modules/attendance/index.ts";
-import { chargeCollectiveLeave } from "../../../src/modules/leave/leave.service.ts";
+import { findType, withTransaction } from "../../../src/modules/leave/leave.repository.ts";
+import {
+  chargeCollectiveLeave,
+  insertLeaveRequest,
+} from "../../../src/modules/leave/leave.service.ts";
 import { runQuickReportDaily } from "../../../src/modules/leave/leave-report.service.ts";
 import { deleteAttendanceData, patchAttendanceSettings } from "../../helpers/attendance.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
@@ -46,7 +50,7 @@ type ErrorBody = {
 };
 const errorOf = async (res: Response) => (await res.json()) as ErrorBody;
 
-const EMPLOYEES = ["a", "b", "c", "d", "e"] as const;
+const EMPLOYEES = ["a", "b", "c", "d", "e", "f", "g"] as const;
 type Emp = (typeof EMPLOYEES)[number];
 const ids = {
   company: "",
@@ -66,6 +70,7 @@ let reportDay = "";
 let plainDay = "";
 
 const X = "2096-06-04"; // cuti bersama
+const MAR31 = "2097-03-31"; // cuti bersama di jendela sisa tahun lalu (TM-D104/D106)
 const WORK = "2096-06-03"; // hari kerja biasa
 const Y = 2096;
 const balance = async (employeeId: string) =>
@@ -82,7 +87,7 @@ beforeAll(async () => {
   }
   if (free.length < 2) throw new Error("tidak ada hari kosong untuk uji lapor cepat");
   [reportDay, plainDay] = free as [string, string];
-  for (const date of [X, reportDay]) {
+  for (const date of [X, reportDay, MAR31]) {
     ids.holidays.push(
       (
         await prisma.holiday.create({
@@ -129,7 +134,7 @@ beforeAll(async () => {
   ).id;
   await prisma.rosterDay.createMany({
     data: ids.employees.flatMap((employeeId) =>
-      [WORK, X, reportDay, plainDay].map((date) => ({
+      [WORK, X, reportDay, plainDay, MAR31].map((date) => ({
         employeeId,
         workDate: D(date),
         shiftId: ids.shift,
@@ -520,4 +525,62 @@ describe("cuti bersama tidak dipotong dua kali (TM-D98)", () => {
     expect(await net(emp.e, X, "EXPIRE")).toBe(0);
     expect(await balance(emp.e)).toBe(start - 1);
   });
+});
+
+// TM-D107: hanya pengajuan yang memotong saldo cuti tahunan menggantikan potongan cron.
+test("TM-D107: sakit di hari cuti bersama setelah cron → potongan cron & label tetap", async () => {
+  // f dipotong cron di X (test TM-D97 di atas).
+  expect(await balance(emp.f)).toBe(-1);
+  const type = await findType(types.SAKIT as string);
+  if (!type) throw new Error("jenis SAKIT tidak ada");
+  await withTransaction((tx) =>
+    insertLeaveRequest(tx, {
+      employeeId: emp.f,
+      companyId: ids.company,
+      managerEmployeeId: emp.boss,
+      type,
+      dates: [X],
+      startDate: X,
+      endDate: X,
+      reason: `Sakit ${TAG}`,
+      attachmentPath: null,
+      accountId: null,
+    }),
+  );
+  expect(await balance(emp.f)).toBe(-1);
+  expect(
+    await prisma.leaveLedger.count({
+      where: { employeeId: emp.f, kind: "COLLECTIVE", workDate: D(X) },
+    }),
+  ).toBe(1);
+  const day = await prisma.attendanceDay.findUnique({
+    where: { employeeId_workDate: { employeeId: emp.f, workDate: D(X) } },
+  });
+  expect(day?.labels).toContain("LEAVE_NO_REQUEST");
+});
+
+// TM-D106: acuan pembebanan cuti bersama = tanggal liburnya, bukan hari cron jalan.
+test("TM-D106: cuti bersama 31 Maret memakai sisa tahun lalu, juga bila sisa itu sudah dihanguskan", async () => {
+  const ledgerOf = (year: number, kind: "COLLECTIVE" | "EXPIRE") =>
+    prisma.leaveLedger.aggregate({
+      where: { employeeId: emp.g, year, kind, workDate: D(MAR31) },
+      _sum: { days: true },
+    });
+  // Sisa 2096 = 2 sudah hangus (cron hangus sempat jalan lebih dulu), saldo 2097 = 12.
+  await prisma.leaveLedger.createMany({
+    data: [
+      { year: 2096, kind: "GRANT" as const, days: 2 },
+      { year: 2096, kind: "EXPIRE" as const, days: -2 },
+      { year: 2097, kind: "GRANT" as const, days: 12 },
+    ].map((r) => ({ ...r, employeeId: emp.g, companyId: ids.company, note: TAG })),
+  });
+  await chargeCollectiveLeave(MAR31);
+  expect((await ledgerOf(2096, "COLLECTIVE"))._sum.days).toBe(-1);
+  expect((await ledgerOf(2096, "EXPIRE"))._sum.days).toBe(1);
+  expect((await ledgerOf(2097, "COLLECTIVE"))._sum.days ?? 0).toBe(0);
+  const total2097 = await prisma.leaveLedger.aggregate({
+    where: { employeeId: emp.g, year: 2097 },
+    _sum: { days: true },
+  });
+  expect(total2097._sum.days).toBe(12);
 });

@@ -66,7 +66,8 @@ export async function computeExit(
     refund;
   const remainingDays = Math.max(0, current);
   const debtDays = Math.max(0, -current) + Math.max(0, -previous);
-  const pendingDays = -ofYear(year)
+  // Tahanan pengajuan menunggu di kedua tahun (TM-D104: tahanan bisa memakai sisa tahun lalu).
+  const pendingDays = -rows
     .filter((r) => r.kind === "HOLD" || r.kind === "RELEASE")
     .reduce((t, r) => t + r.days, 0);
   const basis = await exitWageBasis(employee.id, employee.gradeId, exitDate);

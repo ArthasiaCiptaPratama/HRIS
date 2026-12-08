@@ -585,16 +585,23 @@ export const LEAVE_LEDGER_KIND_LABELS: Record<LeaveLedgerKind, string> = {
 /** Kuota penuh bawaan Master Cuti (§7.2). */
 export const DEFAULT_ANNUAL_QUOTA = 12;
 /**
- * D-072/TM-D104: sisa jatah tahun lalu masih bisa dipakai sampai tanggal ini (MM-DD) tahun berikutnya,
- * lalu hangus. Berlaku untuk semua tahun (menggantikan "hangus 31 Desember" TM-D9).
+ * TM-D104/TM-D108: SATU saklar aturan sisa cuti. true = sisa jatah tahun lalu masih dipakai (lebih dulu)
+ * s.d. 31 Maret tahun berikutnya lalu hangus 1 April (D-072). false = kembali ke TM-D9: sisa hangus
+ * 31 Desember tahunnya, seluruh hari pengajuan dibebankan ke tahun hari pertama. Membalik TM-D104 = ubah
+ * nilai ini saja (semua cabang api/web membacanya lewat helper di bawah).
  */
+export const LEAVE_CARRY_UNTIL_MARCH = true;
+/** Batas pemakaian sisa tahun lalu (MM-DD) bila `LEAVE_CARRY_UNTIL_MARCH`. */
 export const LEAVE_CARRY_UNTIL = "03-31";
 
 /** Tanggal terakhir saldo tahun jatah `year` masih bisa dipakai (YYYY-MM-DD). */
-export const leaveBalanceLastDay = (year: number) => `${year + 1}-${LEAVE_CARRY_UNTIL}`;
+export const leaveBalanceLastDay = (year: number, carry = LEAVE_CARRY_UNTIL_MARCH) =>
+  carry ? `${year + 1}-${LEAVE_CARRY_UNTIL}` : `${year}-12-31`;
 /** Saldo tahun jatah `year` sudah hangus pada `today` (YYYY-MM-DD)? */
-export const isLeaveYearExpired = (year: number, today: string) =>
-  today > leaveBalanceLastDay(year);
+export const isLeaveYearExpired = (year: number, today: string, carry = LEAVE_CARRY_UNTIL_MARCH) =>
+  today > leaveBalanceLastDay(year, carry);
+/** MM-DD mulai cron menghanguskan sisa tahun lalu (hari setelah `leaveBalanceLastDay`). */
+export const leaveExpireFrom = (carry = LEAVE_CARRY_UNTIL_MARCH) => (carry ? "04-01" : "01-01");
 
 /**
  * TM-D50 (ratifikasi pemilik projek via Oatse 2026-12-01): hutang cuti baru tidak dibolehkan. Pengajuan
@@ -621,16 +628,22 @@ export function leaveShortfallMessage(input: {
   maxDaysPerRequest?: number | null;
   /** Nama jenis (dipakai untuk izin tanpa jatah, mis. "Izin keluar kota"). */
   typeName?: string;
+  /** TM-D104: tahun sisa lalu yang ikut dipakai (< `year`) → saldo disebut "2025 + 2026". */
+  fromYear?: number;
 }): string {
   const sisa = balanceLabel(input.available);
+  const tahun =
+    input.fromYear !== undefined && input.fromYear < input.year
+      ? `${input.fromYear} + ${input.year}`
+      : `${input.year}`;
   // TM-D67: izin dengan jatah 0 (mis. Izin keluar kota) — seluruh harinya memotong cuti tahunan.
   if (input.category === "PERMIT" && input.maxDaysPerRequest === 0) {
-    return `${input.typeName ?? "Izin ini"} memotong cuti tahunan untuk seluruh harinya (${input.required} hari), tetapi sisa saldo ${input.year} hanya ${sisa}.`;
+    return `${input.typeName ?? "Izin ini"} memotong cuti tahunan untuk seluruh harinya (${input.required} hari), tetapi sisa saldo ${tahun} hanya ${sisa}.`;
   }
   if (input.category === "PERMIT" && input.maxDaysPerRequest != null) {
-    return `Izin melebihi jatah ${input.maxDaysPerRequest} hari; kelebihan ${input.required} hari memotong cuti tahunan, tetapi sisa saldo ${input.year} hanya ${sisa}.`;
+    return `Izin melebihi jatah ${input.maxDaysPerRequest} hari; kelebihan ${input.required} hari memotong cuti tahunan, tetapi sisa saldo ${tahun} hanya ${sisa}.`;
   }
-  return `Saldo cuti tahunan ${input.year} tidak cukup: sisa ${sisa}, dibutuhkan ${input.required} hari. Kurangi jumlah hari atau pilih jenis lain.`;
+  return `Saldo cuti tahunan ${tahun} tidak cukup: sisa ${sisa}, dibutuhkan ${input.required} hari. Kurangi jumlah hari atau pilih jenis lain.`;
 }
 
 /** TM-D9: pengajuan yang ditolak boleh diajukan ulang dalam 6 bulan sejak penolakan pertama. */

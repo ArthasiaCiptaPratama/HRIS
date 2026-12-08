@@ -363,7 +363,13 @@ const leaveDailyResultSchema = z
     }),
     grant: z.object({ granted: z.number().int() }).optional(),
     expire: z.object({ expired: z.number().int() }).optional(),
-    settle: z.object({ settled: z.number().int(), remainingDebt: z.number().int() }).optional(),
+    settle: z
+      .object({
+        settled: z.number().int(),
+        remainingDebt: z.number().int(),
+        waiting: z.number().int(),
+      })
+      .optional(),
     exits: z.object({ created: z.number().int(), cancelled: z.number().int() }),
     drafts: z.object({ purged: z.number().int() }),
   })
@@ -373,7 +379,11 @@ assertExact<z.infer<typeof leaveDailyResultSchema>, LeaveDailyResult>(true);
 export const leaveJobResultSchema = z
   .union([
     z.object({ granted: z.number().int() }),
-    z.object({ settled: z.number().int(), remainingDebt: z.number().int() }),
+    z.object({
+      settled: z.number().int(),
+      remainingDebt: z.number().int(),
+      waiting: z.number().int(),
+    }),
     z.object({ expired: z.number().int() }),
     z.object({ charged: z.number().int() }),
     leaveDailyResultSchema,
