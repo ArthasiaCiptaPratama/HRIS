@@ -206,7 +206,7 @@ describe("Wizard onboarding W0", () => {
       within(screen.getByRole("radiogroup", { name: "Punya saudara kandung?" })).getByRole(
         "radio",
         {
-          name: /Belum/,
+          name: "Tidak",
         },
       ),
     );

@@ -54,7 +54,7 @@ export const PIVOT_DIMENSION_LABELS: Record<PivotDimension, string> = {
   tenure: "Masa kerja",
   status: "Status aktif",
   religion: "Agama",
-  maritalStatus: "Status pernikahan",
+  maritalStatus: "Status perkawinan",
   age: "Kelompok umur",
 };
 

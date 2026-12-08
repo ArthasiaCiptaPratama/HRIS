@@ -204,11 +204,12 @@ describe("Wizard onboarding (D-045 b)", () => {
     renderAt("/onboarding");
     expect(await screen.findByText("Nomor rekening salah")).toBeInTheDocument();
     const steps = screen.getByRole("list", { name: "Langkah pengisian" });
+    // Ringkasan memakai ikon daftar, bukan nomor (penomoran = 6 bagian data, 2026-12-08).
     expect(
       within(steps)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["1RekeningPerlu diperbaiki", "2Ringkasan & kirim"]);
+    ).toEqual(["1RekeningPerlu diperbaiki", "Ringkasan & kirim"]);
   });
 });
 

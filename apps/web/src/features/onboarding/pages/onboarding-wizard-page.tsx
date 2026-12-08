@@ -18,10 +18,13 @@ import {
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
   CircleAlert,
   Clock,
   ExternalLink,
   FileText,
+  ListChecks,
+  Lock,
   LogOut,
   Plus,
   ShieldCheck,
@@ -58,6 +61,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/features/auth/api";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -131,6 +142,17 @@ export function OnboardingWizardPage() {
   const { signOut } = useAuth();
   const mine = useMyOnboarding();
   const [step, setStep] = useState<StepKey>("personal");
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // Lembar langkah hanya untuk < lg. Layar melebar saat lembar terbuka (tablet diputar) → tutup, supaya
+  // overlay modal Radix tidak tertinggal tanpa panel dan mengunci halaman.
+  useEffect(() => {
+    const wide = window.matchMedia?.("(min-width: 1024px)");
+    if (!wide) return;
+    const close = () => wide.matches && setSheetOpen(false);
+    close();
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
   const { store: drafts, dirty } = useDraftStore();
 
   const header = (
@@ -208,6 +230,100 @@ export function OnboardingWizardPage() {
   const formSteps = steps.filter((s) => s.key !== "summary");
   const doneCount = formSteps.filter((s) => missingIn(s.key).length === 0).length;
   const currentStep = steps[index];
+  const formIndex = formSteps.findIndex((s) => s.key === current);
+  const position =
+    formIndex >= 0 ? `Langkah ${formIndex + 1} dari ${formSteps.length}` : "Langkah terakhir";
+
+  const stepList = (where: "nav" | "sheet") => (
+    <ol
+      className={cn(
+        "flex flex-col gap-1",
+        where === "nav"
+          ? "mt-4"
+          : "overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]",
+      )}
+      aria-label="Langkah pengisian"
+    >
+      {steps.map((s, i) => {
+        // Revisi: bagian bercatatan HR tetap ditandai sampai dikirim ulang.
+        const flagged = Boolean(revision?.notes[s.key as ReviewSection]);
+        const incomplete = s.key !== "summary" && (missingIn(s.key).length > 0 || flagged);
+        const unsaved = dirty.has(s.key);
+        const active = s.key === current;
+        const status = s.key === "summary" ? null : incomplete ? "perlu" : "lengkap";
+        return (
+          <li key={s.key} className="relative shrink-0">
+            <button
+              type="button"
+              aria-current={active ? "step" : undefined}
+              onClick={() => {
+                // Draf langkah lain tetap di DraftContext; pindah langkah tidak menghapusnya.
+                setStep(s.key);
+                setSheetOpen(false);
+              }}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
+                where === "sheet" && "min-h-11",
+                active ? "bg-brand-soft text-brand-soft-foreground font-medium" : "hover:bg-muted",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "grid size-6 shrink-0 place-items-center rounded-full border text-[11px] font-semibold tabular-nums",
+                  active && "border-brand bg-brand text-brand-foreground",
+                  !active &&
+                    status === "lengkap" &&
+                    "border-success/40 text-success-soft-foreground",
+                  !active && incomplete && "border-warning/50 text-warning-soft-foreground",
+                )}
+              >
+                {!active && status === "lengkap" ? (
+                  <CheckCircle2 className="size-3.5" />
+                ) : !active && incomplete ? (
+                  <CircleAlert className="size-3.5" />
+                ) : s.key === "summary" ? (
+                  <ListChecks className="size-3.5" />
+                ) : (
+                  i + 1
+                )}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate">{s.label}</span>
+                {unsaved ? (
+                  <span className="text-brand block text-xs font-normal">Belum disimpan</span>
+                ) : incomplete ? (
+                  <span className="text-warning-soft-foreground block text-xs font-normal">
+                    {flagged ? "Perlu diperbaiki" : "Perlu dilengkapi"}
+                  </span>
+                ) : null}
+              </span>
+              {status === "lengkap" ? <span className="sr-only">(lengkap)</span> : null}
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+
+  /**
+   * HP (< lg, permintaan pengguna 2026-12-08): kartu progres disembunyikan; tombol "3/6 ▾" di kiri footer membuka
+   * daftar langkah di lembar bawah (status + lompat, termasuk Ringkasan). Radix mengembalikan fokus ke tombol.
+   */
+  const stepButton = (
+    <SheetTrigger asChild>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-11 min-w-11 gap-1 px-3 tabular-nums lg:hidden"
+        data-step-trigger=""
+        aria-label={`${position}${currentStep ? `: ${currentStep.label}` : ""}. Buka daftar langkah`}
+      >
+        {formIndex >= 0 ? `${formIndex + 1}/${formSteps.length}` : <ListChecks />}
+        <ChevronDown className="size-4" aria-hidden />
+      </Button>
+    </SheetTrigger>
+  );
 
   return (
     <Shell header={header}>
@@ -241,9 +357,9 @@ export function OnboardingWizardPage() {
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <nav
           aria-label="Navigasi pengisian"
-          className="bg-card min-w-0 rounded-2xl border p-4 lg:sticky lg:top-20"
+          className="bg-card hidden min-w-0 rounded-2xl border p-4 lg:sticky lg:top-20 lg:block"
         >
-          <div className="flex items-baseline justify-between gap-2 lg:block">
+          <div>
             <p className="text-sm font-medium">Progres pengisian</p>
             <p className="text-muted-foreground text-xs tabular-nums">
               {doneCount} dari {formSteps.length} bagian lengkap
@@ -262,113 +378,102 @@ export function OnboardingWizardPage() {
               style={{ width: `${formSteps.length ? (doneCount / formSteps.length) * 100 : 0}%` }}
             />
           </div>
-          <ol
-            className="-mx-1 mt-4 flex gap-1 overflow-x-auto pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:pb-0"
-            aria-label="Langkah pengisian"
-          >
-            {steps.map((s, i) => {
-              // Revisi: bagian bercatatan HR tetap ditandai sampai dikirim ulang.
-              const flagged = Boolean(revision?.notes[s.key as ReviewSection]);
-              const incomplete = s.key !== "summary" && (missingIn(s.key).length > 0 || flagged);
-              const unsaved = dirty.has(s.key);
-              const active = s.key === current;
-              const status = s.key === "summary" ? null : incomplete ? "perlu" : "lengkap";
-              return (
-                <li key={s.key} className="relative shrink-0">
-                  <button
-                    type="button"
-                    aria-current={active ? "step" : undefined}
-                    onClick={() => setStep(s.key)}
-                    className={cn(
-                      "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm whitespace-nowrap transition-colors",
-                      active
-                        ? "bg-brand-soft text-brand-soft-foreground font-medium"
-                        : "hover:bg-muted",
-                    )}
-                  >
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "grid size-6 shrink-0 place-items-center rounded-full border text-[11px] font-semibold tabular-nums",
-                        active && "border-brand bg-brand text-brand-foreground",
-                        !active &&
-                          status === "lengkap" &&
-                          "border-success/40 text-success-soft-foreground",
-                        !active && incomplete && "border-warning/50 text-warning-soft-foreground",
-                      )}
-                    >
-                      {!active && status === "lengkap" ? (
-                        <CheckCircle2 className="size-3.5" />
-                      ) : !active && incomplete ? (
-                        <CircleAlert className="size-3.5" />
-                      ) : (
-                        i + 1
-                      )}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate">{s.label}</span>
-                      {unsaved ? (
-                        <span className="text-brand sr-only text-xs font-normal lg:not-sr-only lg:block">
-                          Belum disimpan
-                        </span>
-                      ) : incomplete ? (
-                        <span className="text-warning-soft-foreground sr-only text-xs font-normal lg:not-sr-only lg:block">
-                          {flagged ? "Perlu diperbaiki" : "Perlu dilengkapi"}
-                        </span>
-                      ) : null}
-                    </span>
-                    {status === "lengkap" ? <span className="sr-only">(lengkap)</span> : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+          {stepList("nav")}
         </nav>
 
-        <section aria-labelledby="step-title" className="bg-card min-w-0 rounded-2xl border">
-          <header className="border-b px-5 py-4 sm:px-6">
-            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              Langkah {index + 1} dari {steps.length}
-            </p>
-            <h2 id="step-title" className="mt-0.5 text-lg font-semibold">
-              {currentStep?.label}
-            </h2>
-            <p className="text-muted-foreground mt-0.5 text-sm">{currentStep?.description}</p>
-          </header>
-          <div className="space-y-5 px-5 py-5 sm:px-6">
-            {dirty.has(current) ? (
-              <p className="text-muted-foreground text-xs">
-                Ada isian yang belum disimpan di langkah ini. Isian tetap ada saat Anda pindah
-                langkah, tetapi baru tersimpan setelah menekan Simpan.
+        <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+          <section
+            aria-labelledby="step-title"
+            className={cn(
+              "bg-card min-w-0 rounded-2xl border",
+              data.mode === "completion" && LOCKED_CONTROLS,
+            )}
+          >
+            <header className="border-b px-5 py-4 sm:px-6">
+              <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                {position}
               </p>
-            ) : null}
-            {note ? (
-              <div className="border-warning/40 bg-warning-soft text-warning-soft-foreground flex gap-3 rounded-xl border px-4 py-3 text-sm">
-                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <p>
-                  <span className="font-medium">Catatan HR:</span> {note}
+              <h2
+                id="step-title"
+                tabIndex={-1}
+                className="mt-0.5 text-lg font-semibold outline-none"
+              >
+                {currentStep?.label}
+              </h2>
+              <p className="text-muted-foreground mt-0.5 text-sm">{currentStep?.description}</p>
+            </header>
+            <div className="space-y-5 px-5 py-5 sm:px-6">
+              {dirty.has(current) ? (
+                <p className="text-muted-foreground text-xs">
+                  Ada isian yang belum disimpan di langkah ini. Isian tetap ada saat Anda pindah
+                  langkah, tetapi baru tersimpan setelah menekan Simpan.
                 </p>
-              </div>
-            ) : null}
-            <DraftContext.Provider value={drafts}>
-              {current === "personal" ? <PersonalStep data={data} onDone={next} /> : null}
-              {current === "emergency" ? (
-                <EmergencyStep data={data} onDone={next} onBack={back} />
               ) : null}
-              {current === "family" ? <FamilyStep data={data} onDone={next} onBack={back} /> : null}
-              {current === "bank" ? <BankStep data={data} onDone={next} onBack={back} /> : null}
-              {current === "professional" ? (
-                <ProfessionalStep data={data} onDone={next} onBack={back} />
+              {note ? (
+                <div className="border-warning/40 bg-warning-soft text-warning-soft-foreground flex gap-3 rounded-xl border px-4 py-3 text-sm">
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <p>
+                    <span className="font-medium">Catatan HR:</span> {note}
+                  </p>
+                </div>
               ) : null}
-              {current === "documents" ? (
-                <DocumentsStep data={data} onDone={next} onBack={back} />
+              {data.mode === "completion" && hasLockedValues(data, current) ? (
+                <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <Lock className="size-3.5 shrink-0" aria-hidden /> Kolom bergembok sudah terisi
+                  dari data HR dan tidak bisa diubah di sini; koreksi lewat HR.
+                </p>
               ) : null}
-              {current === "summary" ? (
-                <SummaryStep data={data} onBack={back} onGoTo={setStep} />
-              ) : null}
-            </DraftContext.Provider>
-          </div>
-        </section>
+              <LockedModeContext.Provider value={data.mode === "completion"}>
+                <StepButtonContext.Provider value={stepButton}>
+                  <DraftContext.Provider value={drafts}>
+                    {current === "personal" ? <PersonalStep data={data} onDone={next} /> : null}
+                    {current === "emergency" ? (
+                      <EmergencyStep data={data} onDone={next} onBack={back} />
+                    ) : null}
+                    {current === "family" ? (
+                      <FamilyStep data={data} onDone={next} onBack={back} />
+                    ) : null}
+                    {current === "bank" ? (
+                      <BankStep data={data} onDone={next} onBack={back} />
+                    ) : null}
+                    {current === "professional" ? (
+                      <ProfessionalStep data={data} onDone={next} onBack={back} />
+                    ) : null}
+                    {current === "documents" ? (
+                      <DocumentsStep data={data} onDone={next} onBack={back} />
+                    ) : null}
+                    {current === "summary" ? (
+                      <SummaryStep data={data} onBack={back} onGoTo={setStep} />
+                    ) : null}
+                  </DraftContext.Provider>
+                </StepButtonContext.Provider>
+              </LockedModeContext.Provider>
+            </div>
+          </section>
+          <SheetContent
+            side="bottom"
+            className="lg:hidden"
+            // Lompat langkah merender ulang footer → tombol lama hilang; fokuskan tombol "n/6 ▾" yang baru.
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              setTimeout(() => {
+                const trigger = document.querySelector<HTMLButtonElement>("[data-step-trigger]");
+                // Lembar tertutup karena layar melebar: tombol "n/6 ▾" tersembunyi (lg) → fokus ke judul langkah.
+                if (trigger && trigger.offsetParent !== null) trigger.focus();
+                else document.getElementById("step-title")?.focus();
+              });
+            }}
+          >
+            <SheetHeader className="pr-12">
+              <SheetTitle>Langkah pengisian</SheetTitle>
+              <SheetDescription>
+                {doneCount} dari {formSteps.length} bagian lengkap. Isian yang belum disimpan tetap
+                ada saat pindah langkah.
+              </SheetDescription>
+            </SheetHeader>
+            {stepList("sheet")}
+          </SheetContent>
+        </Sheet>
       </div>
     </Shell>
   );
@@ -544,6 +649,84 @@ const REQUIRED_FIELDS = new Set([
 /** Pesan error per id field (`p-ktpNumber`, `ed-year-2`, …) untuk langkah yang sedang tampil. */
 const FieldErrorsContext = createContext<Record<string, string>>({});
 
+/**
+ * UX audit #1 (mode lengkapi, D-046): kolom yang terkunci dulu tampak pudar seperti placeholder. Sekarang nilainya
+ * berwarna teks normal di latar abu, dan labelnya diberi ikon gembok. `[disabled]` (atribut), bukan `:disabled`:
+ * fieldset yang dinonaktifkan sementara saat menyimpan tidak ikut berubah gaya.
+ */
+const LockedModeContext = createContext(false);
+/** Kolom Data pribadi yang tampil dengan ikon gembok bila terkunci (tanpa KK/kota asal/BPJS, NPWP, foto). */
+const PERSONAL_LOCK_KEYS = [
+  "fullName",
+  "gender",
+  "birthPlace",
+  "birthDate",
+  "ktpNumber",
+  "phoneNumber",
+  "religion",
+  "maritalStatus",
+  "ethnicity",
+  "bloodType",
+  "ktpAddress",
+  "ktpVillage",
+  "ktpDistrict",
+  "ktpCity",
+  "ktpProvince",
+  "domicileAddress",
+  "domicileVillage",
+  "domicileDistrict",
+  "domicileCity",
+  "domicileProvince",
+] as const;
+const FAMILY_LOCK_KEYS = [
+  "name",
+  "gender",
+  "birthPlace",
+  "birthDate",
+  "education",
+  "occupation",
+  "ageAtEntry",
+  "workAddress",
+  "relationDetail",
+] as const;
+/**
+ * Catatan "kolom bergembok" hanya bila langkah itu menampilkan kolom bergembok (mode lengkapi). Aturan kunci sama
+ * dengan langkahnya: `lock()` Pribadi, `locked()` Kontak darurat, rekening terkunci bila nomor ada, baris keluarga
+ * (pasangan hanya tampil bila menikah), `lockOf()` pendidikan & riwayat kerja (baris ber-id).
+ */
+function hasLockedValues(data: MyOnboarding, step: StepKey): boolean {
+  const locked = (v: unknown) => lockedIn(data, v) && v !== false;
+  switch (step) {
+    case "personal":
+      return PERSONAL_LOCK_KEYS.some((k) => locked(data.personal[k]));
+    case "emergency":
+      return Object.values(data.emergency).some(locked);
+    case "family":
+      return data.family.some(
+        (m) =>
+          (m.relationship !== "SPOUSE" || data.personal.maritalStatus === "MARRIED") &&
+          FAMILY_LOCK_KEYS.some((k) => locked(m[k])),
+      );
+    case "bank":
+      return locked(data.bank.accountNumber);
+    case "professional":
+      return (
+        data.educations.some((e) =>
+          [e.level, e.schoolName, e.major, e.entryYear, e.graduationYear].some(locked),
+        ) ||
+        data.workExperiences.some((w) =>
+          [w.companyName, w.position, w.startYear, w.endYear].some(locked),
+        )
+      );
+    default:
+      return false;
+  }
+}
+/** Tombol "3/6 ▾" (HP) yang ditaruh di kiri footer tiap langkah. */
+const StepButtonContext = createContext<ReactNode>(null);
+const LOCKED_CONTROLS =
+  "[&_:is([data-slot=input],[data-slot=textarea],[data-slot=select-trigger])[disabled]]:bg-muted/70 [&_:is([data-slot=input],[data-slot=textarea],[data-slot=select-trigger])[disabled]]:text-foreground [&_:is([data-slot=input],[data-slot=textarea],[data-slot=select-trigger])[disabled]]:opacity-100";
+
 interface DraftStore {
   read: (key: string) => unknown;
   write: (key: string, value: unknown) => void;
@@ -614,6 +797,7 @@ function Field({
   children,
   hint,
   group,
+  required: requiredProp,
 }: {
   id: string;
   label: string;
@@ -621,14 +805,22 @@ function Field({
   hint?: string | undefined;
   /** Kelompok radio: label hanya menamai grup (tanpa htmlFor, agar klik label tidak memilih opsi). */
   group?: boolean;
+  /** Wajib untuk field berindeks (baris keluarga) yang tidak ada di REQUIRED_FIELDS. */
+  required?: boolean;
 }) {
-  const required = REQUIRED_FIELDS.has(id);
+  const required = requiredProp ?? REQUIRED_FIELDS.has(id);
   const error = useContext(FieldErrorsContext)[id];
+  const locked =
+    useContext(LockedModeContext) &&
+    isValidElement<{ disabled?: unknown }>(children) &&
+    children.props.disabled === true;
   const errorId = `${id}-error`;
-  const control =
-    error && isValidElement<Record<string, unknown>>(children)
-      ? cloneElement(children, { "aria-invalid": true, "aria-describedby": errorId })
-      : children;
+  const control = isValidElement<Record<string, unknown>>(children)
+    ? cloneElement(children, {
+        ...(required && !group ? { "aria-required": true } : {}),
+        ...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {}),
+      })
+    : children;
   return (
     <div className="space-y-1.5">
       <Label
@@ -637,6 +829,8 @@ function Field({
         className={cn(required && "after:text-destructive after:-ml-1.5 after:content-['*']")}
       >
         {label}
+        {/* Nama aksesibel label tetap; status terkunci terbaca dari kontrol yang nonaktif + catatan langkah. */}
+        {locked ? <Lock className="text-muted-foreground order-last size-3.5" aria-hidden /> : null}
       </Label>
       {control}
       {error ? (
@@ -773,15 +967,17 @@ function StepActions({
   pending: boolean;
   label?: string;
 }) {
+  const stepButton = useContext(StepButtonContext);
   return (
-    <div className="-mx-5 mt-2 flex justify-between gap-2 border-t px-5 pt-4 sm:-mx-6 sm:px-6">
-      {onBack ? (
-        <Button type="button" variant="ghost" onClick={onBack}>
-          Kembali
-        </Button>
-      ) : (
-        <span />
-      )}
+    <div className="-mx-5 mt-2 flex items-center justify-between gap-2 border-t px-5 pt-4 sm:-mx-6 sm:px-6">
+      <div className="flex items-center gap-1">
+        {stepButton}
+        {onBack ? (
+          <Button type="button" variant="ghost" onClick={onBack}>
+            Kembali
+          </Button>
+        ) : null}
+      </div>
       <Button type="submit" variant="brand" disabled={pending}>
         {pending ? "Menyimpan…" : label}
       </Button>
@@ -793,7 +989,26 @@ const nn = (v: string) => (v.trim() === "" ? null : v.trim());
 
 // ── Langkah 1: data pribadi ────────────────────────────────────────────────────────────────────
 
-const BLOOD_TYPES = ["A", "B", "AB", "O"] as const;
+/**
+ * Golongan darah sebagai dropdown (permintaan pengguna 2026-12-08, ganti radio + "Lainnya"). Nilai yang disimpan
+ * tetap aturan lama (`BLOOD_TYPE_PATTERN`: "A", "A+", "A-"; "Belum tahu" = `BLOOD_TYPE_UNKNOWN`); label pakai minus "−".
+ */
+const BLOOD_TYPE_OPTIONS = [
+  ...["A", "B", "AB", "O"].flatMap((g) => [
+    { value: g, label: g },
+    { value: `${g}+`, label: `${g}+` },
+    { value: `${g}-`, label: `${g}\u2212` },
+  ]),
+  { value: BLOOD_TYPE_UNKNOWN, label: "Belum tahu" },
+];
+/** Nilai lama (huruf kecil, minus Unicode/en dash dari HP) tetap terpilih; nilai di luar daftar → kosong. */
+const bloodSelectValue = (raw: string) => {
+  const v = raw
+    .toUpperCase()
+    .replace(/\s+/g, "")
+    .replace(/[\u2212\u2013\u2014]/g, "-");
+  return BLOOD_TYPE_OPTIONS.some((o) => o.value === v) ? v : "";
+};
 const isRealDate = (iso: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
   const date = new Date(`${iso}T00:00:00Z`);
@@ -849,7 +1064,7 @@ function DateParts({
     onChange(iso);
   };
   const box = (key: keyof typeof parts, label: string, max: number, className: string) => (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <span className="text-muted-foreground block text-xs">{label}</span>
       <Input
         id={key === "d" ? id : `${id}-${key}`}
@@ -865,10 +1080,11 @@ function DateParts({
     </div>
   );
   return (
-    <div className="flex gap-2">
-      {box("d", "Tanggal", 2, "w-16")}
-      {box("m", "Bulan", 2, "w-16")}
-      {box("y", "Tahun", 4, "w-24")}
+    // Selebar kolom (permintaan pengguna 2026-12-08): tgl : bln : thn ≈ 1 : 1 : 1,5, tepi kanan sejajar input lain.
+    <div className="grid grid-cols-[1fr_1fr_1.5fr] gap-2">
+      {box("d", "Tanggal", 2, "")}
+      {box("m", "Bulan", 2, "")}
+      {box("y", "Tahun", 4, "")}
     </div>
   );
 }
@@ -912,11 +1128,6 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
   const set = (key: keyof typeof v) => (value: string | boolean) =>
     setV((s) => ({ ...s, [key]: value }));
   const lock = (key: keyof typeof p) => lockedIn(data, p[key]) && p[key] !== false;
-  const otherBlood =
-    v.bloodType !== "" &&
-    v.bloodType !== BLOOD_TYPE_UNKNOWN &&
-    !BLOOD_TYPES.includes(v.bloodType as never);
-  const [bloodOther, setBloodOther] = useState(otherBlood);
   const domicileLocked = ["domicileAddress", ...wilayahKeys("domicile")].some((k) =>
     lock(k as keyof typeof p),
   );
@@ -968,8 +1179,11 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
       )}
     />
   );
+  /** Nilai gol. darah tersimpan (tidak terkunci) yang tidak ada di 13 pilihan dan belum dipilih ulang. */
+  const bloodUnknown =
+    !lock("bloodType") && v.bloodType.trim() !== "" && bloodSelectValue(v.bloodType) === "";
   const SENSITIVE =
-    "Data pribadi sensitif: hanya HR berwenang yang bisa melihatnya. Dipakai untuk keadaan darurat medis dan pendataan karyawan.";
+    "Suku & golongan darah adalah data sensitif: hanya HR berwenang yang bisa melihatnya. Dipakai untuk keadaan darurat medis dan pendataan karyawan.";
   return (
     <FieldErrorsContext.Provider value={errors}>
       <form
@@ -1004,7 +1218,13 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
             religion: v.religion || null,
             maritalStatus: v.maritalStatus || null,
             ethnicity: nn(v.ethnicity),
-            bloodType: nn(v.bloodType),
+            // Nilai lama di luar 13 pilihan tampil "Pilih" → tidak dikirim ulang diam-diam (kecuali terkunci).
+            // Nilai lama di luar 13 pilihan yang belum dipilih ulang: tidak dikirim (tidak disentuh), bukan dihapus.
+            bloodType: lock("bloodType")
+              ? nn(v.bloodType)
+              : bloodUnknown
+                ? undefined
+                : nn(bloodSelectValue(v.bloodType)),
             ktpAddress: nn(v.ktpAddress),
             ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`ktp${k}`, nn(v[`ktp${k}`])])),
             ...domicile,
@@ -1016,19 +1236,26 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
       >
         <fieldset disabled={pending} className="space-y-6 min-w-0">
           <ErrorSummary issues={issues} />
-          <div className="flex flex-col items-center gap-2 rounded-lg border p-4">
+          {/* UX audit #11: foto + keterangan sebaris (HP: bertumpuk di tengah). */}
+          <div className="flex flex-col items-center gap-3 rounded-lg border p-4 text-center sm:flex-row sm:gap-5 sm:text-left">
             <EmployeePhotoControl
               employeeId={data.employeeId}
               name={data.personal.fullName}
               photoUrl={data.photoUrl}
               canEdit={!lockedIn(data, data.photoUrl)}
             />
-            <p className="text-muted-foreground text-xs">
-              Foto profil (wajib, rasio 3:4, kemeja putih/seragam)
-            </p>
+            <div className="space-y-1">
+              <p className="after:text-destructive text-sm font-medium after:ml-0.5 after:content-['*']">
+                Foto profil
+              </p>
+              <p className="text-muted-foreground text-xs">
+                Rasio 3:4, berlatar polos, memakai kemeja putih atau seragam.
+                {lockedIn(data, data.photoUrl) ? null : " Tekan ikon kamera untuk mengunggah."}
+              </p>
+            </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            {text("fullName", "Nama lengkap (sesuai KTP)")}
+            {text("fullName", "Nama lengkap (sesuai KTP)", { autoComplete: "name" })}
             <Field id="p-gender" label="Jenis kelamin" group>
               <ChoiceRadios
                 id="p-gender"
@@ -1047,8 +1274,17 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
                 onChange={set("birthDate")}
               />
             </Field>
-            {text("ktpNumber", "NIK KTP (16 digit)", { inputMode: "numeric", maxLength: 16 })}
-            {text("phoneNumber", "No. HP", { inputMode: "tel", placeholder: "08…" })}
+            {text(
+              "ktpNumber",
+              "NIK KTP (16 digit)",
+              { inputMode: "numeric", maxLength: 16 },
+              "Sesuai KTP, 16 angka tanpa spasi.",
+            )}
+            {text("phoneNumber", "No. HP", {
+              inputMode: "tel",
+              autoComplete: "tel",
+              placeholder: "08…",
+            })}
             <Field id="p-religion" label="Agama">
               <FormSelect
                 id="p-religion"
@@ -1072,35 +1308,29 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
                 }))}
               />
             </Field>
-            {text("ethnicity", "Suku", { maxLength: 50, placeholder: "mis. Jawa" }, SENSITIVE)}
-            <Field id="p-bloodType" label="Golongan darah" hint={SENSITIVE} group>
-              <div className="space-y-2">
-                <ChoiceRadios
+            {text("ethnicity", "Suku", { maxLength: 50, placeholder: "mis. Jawa" })}
+            <Field
+              id="p-bloodType"
+              label="Golongan darah"
+              hint={
+                bloodUnknown
+                  ? `Nilai tersimpan "${v.bloodType}" tidak dikenali; pilih ulang. ${SENSITIVE}`
+                  : SENSITIVE
+              }
+            >
+              {lock("bloodType") && bloodSelectValue(v.bloodType) === "" ? (
+                // Terkunci tetapi di luar daftar (data lama): tampil apa adanya, bukan "Pilih" kosong.
+                <Input id="p-bloodType" value={v.bloodType} disabled />
+              ) : (
+                <FormSelect
                   id="p-bloodType"
-                  value={bloodOther ? "OTHER" : v.bloodType}
+                  value={bloodSelectValue(v.bloodType)}
+                  onChange={set("bloodType")}
                   disabled={lock("bloodType")}
-                  onChange={(value) => {
-                    setBloodOther(value === "OTHER");
-                    set("bloodType")(value === "OTHER" ? "" : value);
-                  }}
-                  options={[
-                    ...BLOOD_TYPES.map((b) => ({ value: b, label: b })),
-                    { value: "OTHER", label: "Lainnya" },
-                    { value: BLOOD_TYPE_UNKNOWN, label: "Belum tahu" },
-                  ]}
+                  placeholder="Pilih"
+                  options={BLOOD_TYPE_OPTIONS}
                 />
-                {bloodOther ? (
-                  <Input
-                    aria-label="Golongan darah lainnya"
-                    aria-invalid={errors["p-bloodType"] ? true : undefined}
-                    placeholder="mis. AB+ atau O-"
-                    maxLength={3}
-                    value={v.bloodType}
-                    disabled={lock("bloodType")}
-                    onChange={(e) => set("bloodType")(e.target.value.toUpperCase())}
-                  />
-                ) : null}
-              </div>
+              )}
             </Field>
           </div>
 
@@ -1212,7 +1442,11 @@ function ChoiceRadios({
       id={id}
       tabIndex={-1}
       aria-labelledby={`${id}-label`}
-      className="flex flex-wrap gap-2"
+      // Selebar kolom: ≤ 3 pilihan sebaris sama lebar; lebih banyak → 2 kolom (HP) / 3 kolom.
+      className={cn(
+        "grid gap-2",
+        options.length <= 3 ? "auto-cols-fr grid-flow-col" : "grid-cols-2 sm:grid-cols-3",
+      )}
       {...aria}
     >
       {options.map((option) => (
@@ -1221,7 +1455,9 @@ function ChoiceRadios({
           className={cn(
             "flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm",
             value === option.value && "border-brand bg-brand/5",
-            disabled && "cursor-not-allowed opacity-60",
+            // Terkunci: pilihan tersimpan tetap jelas terbaca; yang tidak dipilih dipudarkan.
+            disabled && "cursor-not-allowed",
+            disabled && value !== option.value && "opacity-50",
           )}
         >
           <input
@@ -1262,6 +1498,7 @@ function SelectOrOther({
   options,
   disabled,
   otherLabel,
+  maxLength = 50,
   onChange,
   ...aria
 }: {
@@ -1270,9 +1507,11 @@ function SelectOrOther({
   options: readonly string[];
   disabled?: boolean;
   otherLabel: string;
+  maxLength?: number;
   onChange: (value: string) => void;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
+  "aria-required"?: boolean;
 }) {
   const [other, setOther] = useState(value !== "" && !options.includes(value));
   return (
@@ -1291,14 +1530,18 @@ function SelectOrOther({
           { value: OTHER, label: "Lainnya" },
         ]}
         invalid={aria["aria-invalid"]}
+        aria-describedby={aria["aria-describedby"]}
+        aria-required={aria["aria-required"]}
       />
       {other ? (
         <Input
           aria-label={otherLabel}
-          maxLength={50}
+          maxLength={maxLength}
           value={value}
           disabled={disabled}
           aria-invalid={aria["aria-invalid"]}
+          aria-required={aria["aria-required"]}
+          aria-describedby={aria["aria-describedby"]}
           onChange={(e) => onChange(e.target.value)}
         />
       ) : null}
@@ -1505,6 +1748,15 @@ const emptyFamilyRow = (relationship: string): FamilyRow => ({
   isDeceased: false,
   locked: {},
 });
+/** Kolom wajib kirim per hubungan (sama dengan `onboardingCompleteness` stage submit, ONB-D5). */
+const FAMILY_REQUIRED: Record<string, FamilyField[]> = {
+  FATHER: ["ageAtEntry", "education", "occupation"],
+  MOTHER: ["ageAtEntry", "education", "occupation"],
+  SPOUSE: ["gender", "birthPlace", "birthDate", "occupation"],
+  CHILD: ["gender", "birthPlace", "birthDate", "education"],
+  SIBLING: ["relationDetail", "ageAtEntry", "education", "occupation"],
+};
+
 /** Baris tanpa id yang belum diisi apa pun (mis. kartu ayah/ibu otomatis) tidak dikirim. */
 const blankRow = (r: FamilyRow) =>
   !r.id &&
@@ -1624,8 +1876,11 @@ function FamilyStep({
       ? [{ value: current, label: current }]
       : []),
   ];
+  /** Tanda * sama dengan syarat kirim (`onboardingCompleteness`): almarhum cukup nama. */
+  const req = (r: FamilyRow, field: FamilyField) =>
+    field === "name" || (!r.isDeceased && (FAMILY_REQUIRED[r.relationship] ?? []).includes(field));
   const text = (i: number, r: FamilyRow, field: FamilyField, label: string, props = {}) => (
-    <Field id={`${FAMILY_FIELD_IDS[field]}-${i}`} label={label}>
+    <Field id={`${FAMILY_FIELD_IDS[field]}-${i}`} label={label} required={req(r, field)}>
       <Input
         id={`${FAMILY_FIELD_IDS[field]}-${i}`}
         value={String(r[field])}
@@ -1636,7 +1891,7 @@ function FamilyStep({
     </Field>
   );
   const education = (i: number, r: FamilyRow) => (
-    <Field id={`f-edu-${i}`} label="Pendidikan">
+    <Field id={`f-edu-${i}`} label="Pendidikan" required={req(r, "education")}>
       <FormSelect
         id={`f-edu-${i}`}
         value={r.education}
@@ -1648,7 +1903,7 @@ function FamilyStep({
     </Field>
   );
   const gender = (i: number, r: FamilyRow) => (
-    <Field id={`f-gender-${i}`} label="Jenis kelamin" group>
+    <Field id={`f-gender-${i}`} label="Jenis kelamin" group required={req(r, "gender")}>
       <ChoiceRadios
         id={`f-gender-${i}`}
         value={r.gender}
@@ -1661,7 +1916,7 @@ function FamilyStep({
   const age = (i: number, r: FamilyRow) =>
     text(i, r, "ageAtEntry", "Usia (tahun)", { inputMode: "numeric", maxLength: 3 });
   const birthDate = (i: number, r: FamilyRow) => (
-    <Field id={`f-birth-${i}`} label="Tanggal lahir">
+    <Field id={`f-birth-${i}`} label="Tanggal lahir" required={req(r, "birthDate")}>
       <Input
         id={`f-birth-${i}`}
         type="date"
@@ -1697,18 +1952,22 @@ function FamilyStep({
     value: string,
     onChange: (value: "yes" | "no") => void,
     keep: boolean,
+    noLabel: string,
   ) => (
-    <Field id={id} label={label} group>
-      <ChoiceRadios
-        id={id}
-        value={value}
-        onChange={(next) => onChange(next as "yes" | "no")}
-        options={[
-          { value: "yes", label: "Ya" },
-          ...(keep ? [] : [{ value: "no", label: "Belum / tidak" }]),
-        ]}
-      />
-    </Field>
+    // Desktop: selebar satu kolom kartu (sejajar grid 2 kolom), tidak melebar ke seluruh kartu.
+    <div className="sm:max-w-[calc(50%-0.375rem)]">
+      <Field id={id} label={label} group>
+        <ChoiceRadios
+          id={id}
+          value={value}
+          onChange={(next) => onChange(next as "yes" | "no")}
+          options={[
+            { value: "yes", label: "Ya" },
+            ...(keep ? [] : [{ value: "no", label: noLabel }]),
+          ]}
+        />
+      </Field>
+    </div>
   );
 
   /** Baris yang benar-benar terkirim (kartu kosong dibuang saat simpan). */
@@ -1786,6 +2045,39 @@ function FamilyStep({
             untuk pendataan karyawan, tanggungan (BPJS/PTKP), dan keadaan darurat.
           </p>
 
+          {/* UX audit #6: urutan Form ACP — orang tua → suami/istri → anak → saudara kandung. */}
+          <section className="space-y-3">
+            <h2 className="font-medium">Orang tua</h2>
+            {[...of("FATHER"), ...of("MOTHER")].map(({ r, i }) =>
+              card(
+                r.uid,
+                <>
+                  {text(i, r, "name", r.relationship === "FATHER" ? "Nama ayah" : "Nama ibu")}
+                  <label className="flex items-center gap-2 self-end text-sm sm:pb-2">
+                    <input
+                      id={`${FAMILY_FIELD_IDS.isDeceased}-${i}`}
+                      type="checkbox"
+                      className="accent-brand size-4"
+                      checked={r.isDeceased}
+                      disabled={r.locked.isDeceased}
+                      onChange={(e) => setAt(i, { isDeceased: e.target.checked })}
+                    />
+                    Sudah meninggal
+                  </label>
+                  {r.isDeceased ? null : (
+                    <>
+                      {age(i, r)}
+                      {education(i, r)}
+                      {text(i, r, "occupation", "Pekerjaan", {
+                        placeholder: "mis. Petani, Pensiunan",
+                      })}
+                    </>
+                  )}
+                </>,
+              ),
+            )}
+          </section>
+
           {married ? (
             <section className="space-y-3">
               <h2 className="font-medium">Suami/istri</h2>
@@ -1811,7 +2103,7 @@ function FamilyStep({
           ) : null}
 
           <section className="space-y-3">
-            {yesNo("f-has-children", "Punya anak?", children, setChildren, keepsChildren)}
+            {yesNo("f-has-children", "Punya anak?", children, setChildren, keepsChildren, "Belum")}
             {children === "yes" ? (
               <>
                 {of("CHILD").map(({ r, i }, n) =>
@@ -1843,42 +2135,13 @@ function FamilyStep({
           </section>
 
           <section className="space-y-3">
-            <h2 className="font-medium">Orang tua</h2>
-            {[...of("FATHER"), ...of("MOTHER")].map(({ r, i }) =>
-              card(
-                r.uid,
-                <>
-                  {text(i, r, "name", r.relationship === "FATHER" ? "Nama ayah" : "Nama ibu")}
-                  <label className="flex items-center gap-2 self-end text-sm sm:pb-2">
-                    <input
-                      id={`${FAMILY_FIELD_IDS.isDeceased}-${i}`}
-                      type="checkbox"
-                      className="accent-brand size-4"
-                      checked={r.isDeceased}
-                      disabled={r.locked.isDeceased}
-                      onChange={(e) => setAt(i, { isDeceased: e.target.checked })}
-                    />
-                    Sudah meninggal
-                  </label>
-                  {r.isDeceased ? null : (
-                    <>
-                      {age(i, r)}
-                      {education(i, r)}
-                      {text(i, r, "occupation", "Pekerjaan")}
-                    </>
-                  )}
-                </>,
-              ),
-            )}
-          </section>
-
-          <section className="space-y-3">
             {yesNo(
               "f-has-siblings",
               "Punya saudara kandung?",
               siblings,
               setSiblings,
               keepsSiblings,
+              "Tidak",
             )}
             {siblings === "yes" ? (
               <>
@@ -1893,7 +2156,12 @@ function FamilyStep({
                           Tercatat sudah meninggal; kolom lain tidak wajib.
                         </p>
                       ) : null}
-                      <Field id={`f-rel-${i}`} label="Kakak / adik" group>
+                      <Field
+                        id={`f-rel-${i}`}
+                        label="Kakak / adik"
+                        group
+                        required={req(r, "relationDetail")}
+                      >
                         <ChoiceRadios
                           id={`f-rel-${i}`}
                           value={r.relationDetail}
@@ -1935,6 +2203,20 @@ function FamilyStep({
   );
 }
 
+/** UX audit #16: bank yang umum dipakai karyawan; lainnya diketik. Disimpan sebagai teks apa adanya. */
+const BANKS = [
+  "BRI",
+  "BCA",
+  "Mandiri",
+  "BNI",
+  "BSI (Bank Syariah Indonesia)",
+  "BTN",
+  "Bank Kalteng",
+  "CIMB Niaga",
+  "Danamon",
+  "Permata",
+] as const;
+
 function BankStep({
   data,
   onDone,
@@ -1974,12 +2256,14 @@ function BankStep({
           <ErrorSummary issues={issues} />
           <div className="grid gap-4 sm:grid-cols-3">
             <Field id="b-bank" label="Nama bank">
-              <Input
+              <SelectOrOther
                 id="b-bank"
                 value={v.bankName}
+                options={BANKS}
                 disabled={locked}
-                placeholder="BRI, BCA, Mandiri…"
-                onChange={(e) => setV({ ...v, bankName: e.target.value })}
+                otherLabel="Nama bank lainnya"
+                maxLength={100}
+                onChange={(bankName) => setV({ ...v, bankName })}
               />
             </Field>
             <Field id="b-number" label="Nomor rekening">
@@ -2214,7 +2498,10 @@ function ProfessionalStep({
             </p>
           ) : null}
           <section className="space-y-3">
-            <h2 className="font-medium">Pendidikan (yang pertama = pendidikan terakhir, wajib)</h2>
+            <h2 className="font-medium">Pendidikan</h2>
+            <p className="text-muted-foreground text-sm">
+              Isi pendidikan terakhir lebih dulu (wajib), lalu pendidikan sebelumnya bila perlu.
+            </p>
             {educations.map((x, i) => (
               <div
                 key={x.uid}
@@ -2253,28 +2540,31 @@ function ProfessionalStep({
                     onChange={(e) => setEdu(i, { major: e.target.value })}
                   />
                 </Field>
-                <Field id={`ed-entry-${i}`} label="Tahun masuk">
-                  <Input
-                    id={`ed-entry-${i}`}
-                    inputMode="numeric"
-                    maxLength={4}
-                    placeholder="2011"
-                    value={x.entryYear}
-                    disabled={x.locked.entryYear}
-                    onChange={(e) => setEdu(i, { entryYear: e.target.value })}
-                  />
-                </Field>
-                <Field id={`ed-year-${i}`} label="Tahun lulus">
-                  <Input
-                    id={`ed-year-${i}`}
-                    inputMode="numeric"
-                    maxLength={4}
-                    placeholder="2015"
-                    value={x.graduationYear}
-                    disabled={x.locked.graduationYear}
-                    onChange={(e) => setEdu(i, { graduationYear: e.target.value })}
-                  />
-                </Field>
+                {/* UX audit #13: tahun masuk & lulus selalu sebaris (HP: berdua selebar kolom). */}
+                <div className="grid grid-cols-2 gap-3 lg:col-span-2">
+                  <Field id={`ed-entry-${i}`} label="Tahun masuk">
+                    <Input
+                      id={`ed-entry-${i}`}
+                      inputMode="numeric"
+                      maxLength={4}
+                      placeholder="mis. 2011"
+                      value={x.entryYear}
+                      disabled={x.locked.entryYear}
+                      onChange={(e) => setEdu(i, { entryYear: e.target.value })}
+                    />
+                  </Field>
+                  <Field id={`ed-year-${i}`} label="Tahun lulus">
+                    <Input
+                      id={`ed-year-${i}`}
+                      inputMode="numeric"
+                      maxLength={4}
+                      placeholder="mis. 2015"
+                      value={x.graduationYear}
+                      disabled={x.locked.graduationYear}
+                      onChange={(e) => setEdu(i, { graduationYear: e.target.value })}
+                    />
+                  </Field>
+                </div>
                 {educations.length > 1 && !(completion && x.id) ? (
                   <Button
                     type="button"
@@ -2414,6 +2704,7 @@ function DocumentsStep({
   onDone: () => void;
   onBack: () => void;
 }) {
+  const stepButton = useContext(StepButtonContext);
   const upload = useUploadDocument();
   const remove = useDeleteDocument();
   const [busyType, setBusyType] = useState<DocumentType | null>(null);
@@ -2511,7 +2802,7 @@ function DocumentsStep({
                         ? `Terunggah · ${Math.ceil((docs[0]?.sizeBytes ?? 0) / 1024)} KB`
                         : isRequired
                           ? "Belum diunggah"
-                          : "Opsional"}
+                          : "Belum diunggah (boleh dilewati)"}
                     </p>
                   </div>
                 </div>
@@ -2578,10 +2869,13 @@ function DocumentsStep({
           );
         })}
       </ul>
-      <div className="-mx-5 flex justify-between gap-2 border-t px-5 pt-4 sm:-mx-6 sm:px-6">
-        <Button type="button" variant="ghost" onClick={onBack}>
-          Kembali
-        </Button>
+      <div className="-mx-5 flex items-center justify-between gap-2 border-t px-5 pt-4 sm:-mx-6 sm:px-6">
+        <div className="flex items-center gap-1">
+          {stepButton}
+          <Button type="button" variant="ghost" onClick={onBack}>
+            Kembali
+          </Button>
+        </div>
         <Button type="button" variant="brand" onClick={onDone}>
           Lanjut <ArrowRight />
         </Button>
@@ -2622,6 +2916,45 @@ function DocumentsStep({
 
 // ── Langkah 7: ringkasan & kirim ───────────────────────────────────────────────────────────────
 
+const ADDRESS_PARTS = [
+  ["Address", "jalan/RT/RW"],
+  ["Village", "kelurahan/desa"],
+  ["District", "kecamatan"],
+  ["City", "kabupaten/kota"],
+  ["Province", "provinsi"],
+] as const;
+
+/**
+ * UX audit #8: kekurangan alamat (jalan + 4 tingkat wilayah, KTP & domisili) tidak lagi 10 baris terpisah,
+ * tetapi satu baris per alamat: "Alamat KTP: kelurahan/desa, kecamatan belum diisi." Butir lain tidak berubah.
+ */
+function compactAddresses(items: MyOnboarding["missing"]): MyOnboarding["missing"] {
+  const out: MyOnboarding["missing"] = [];
+  for (const [prefix, title] of [
+    ["ktp", "Alamat KTP"],
+    ["domicile", "Alamat domisili"],
+  ] as const) {
+    const parts = ADDRESS_PARTS.filter(([key]) =>
+      items.some((m) => m.section === "personal" && m.field === `${prefix}${key}`),
+    );
+    if (parts.length > 0)
+      out.push({
+        section: "personal",
+        field: `${prefix}Address`,
+        message: `${title}: ${parts.map(([, label]) => label).join(", ")} belum diisi.`,
+      });
+  }
+  const isAddress = (m: MyOnboarding["missing"][number]) =>
+    m.section === "personal" &&
+    /^(ktp|domicile)(Address|Village|District|City|Province)$/.test(m.field);
+  const first = items.findIndex(isAddress);
+  if (first < 0) return items;
+  const rest = items.filter((m) => !isAddress(m));
+  // Baris alamat tetap di posisi butir alamat pertama (urutan kolom form).
+  const before = items.slice(0, first).filter((m) => !isAddress(m));
+  return [...before, ...out, ...rest.slice(before.length)];
+}
+
 function SummaryStep({
   data,
   onBack,
@@ -2632,6 +2965,7 @@ function SummaryStep({
   onGoTo: (step: StepKey) => void;
 }) {
   const submit = useSubmitOnboarding();
+  const stepButton = useContext(StepButtonContext);
   const [agreed, setAgreed] = useState(false);
   useEffect(() => setAgreed(false), []);
   const labelOf = (section: string) => STEPS.find((s) => s.key === section)?.label ?? "Dokumen";
@@ -2641,14 +2975,15 @@ function SummaryStep({
       acc[key] = [...(acc[key] ?? []), m];
       return acc;
     }, {}),
-  );
+  ).map(([section, items]) => [section, compactAddresses(items)] as const);
+  const total = groups.reduce((sum, [, items]) => sum + items.length, 0);
   return (
     <div className="space-y-4">
       {data.missing.length > 0 ? (
         <div className="border-warning/40 bg-warning-soft/60 rounded-xl border">
           <div className="text-warning-soft-foreground flex items-center gap-2 border-b border-warning/30 px-4 py-3">
             <TriangleAlert className="size-4 shrink-0" aria-hidden />
-            <p className="font-medium">Masih perlu dilengkapi ({data.missing.length})</p>
+            <p className="font-medium">Masih perlu dilengkapi ({total})</p>
           </div>
           <ul className="divide-warning/20 divide-y">
             {groups.map(([section, items]) => (
@@ -2697,10 +3032,13 @@ function SummaryStep({
         />
         Saya menyatakan data dan dokumen yang saya isi benar dan sesuai aslinya.
       </label>
-      <div className="-mx-5 flex justify-between gap-2 border-t px-5 pt-4 sm:-mx-6 sm:px-6">
-        <Button type="button" variant="ghost" onClick={onBack}>
-          Kembali
-        </Button>
+      <div className="-mx-5 flex items-center justify-between gap-2 border-t px-5 pt-4 sm:-mx-6 sm:px-6">
+        <div className="flex items-center gap-1">
+          {stepButton}
+          <Button type="button" variant="ghost" onClick={onBack}>
+            Kembali
+          </Button>
+        </div>
         <Button
           type="button"
           variant="brand"

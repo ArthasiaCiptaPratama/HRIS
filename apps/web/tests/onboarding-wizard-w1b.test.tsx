@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authState, me, renderAt } from "./helpers";
@@ -216,7 +216,7 @@ describe("Wizard onboarding W1b", () => {
     await openStep(user, /Keluarga/);
     expect(await screen.findByRole("radiogroup", { name: "Punya anak?" })).toBeInTheDocument();
     expect(radioIn("Punya anak?", /Belum/)).toBeChecked();
-    expect(radioIn("Punya saudara kandung?", /Belum/)).toBeChecked();
+    expect(radioIn("Punya saudara kandung?", "Tidak")).toBeChecked();
     // Jawaban di layar (draf) menang atas isian awal saat pindah langkah lalu kembali.
     await user.click(radioIn("Punya anak?", "Ya"));
     await openStep(user, /Rekening/);
@@ -269,7 +269,7 @@ describe("Wizard onboarding W1b", () => {
     expect(await screen.findByRole("radiogroup", { name: "Punya anak?" })).toBeInTheDocument();
     for (const group of ["Punya anak?", "Punya saudara kandung?"]) {
       expect(radioIn(group, "Ya")).not.toBeChecked();
-      expect(radioIn(group, /Belum/)).not.toBeChecked();
+      expect(radioIn(group, group === "Punya anak?" ? "Belum" : "Tidak")).not.toBeChecked();
     }
   });
 
@@ -326,7 +326,7 @@ describe("Wizard onboarding W1b", () => {
     await user.type(within(mom).getByLabelText("Usia (tahun)"), "55");
     await user.click(within(mom).getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: "SMA/SMK" }));
-    await user.click(radioIn("Punya saudara kandung?", /Belum/));
+    await user.click(radioIn("Punya saudara kandung?", "Tidak"));
     await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
     await waitFor(() => expect(putBody(calls)).toBeDefined());
     expect(putBody(calls)?.members).toEqual([
@@ -397,5 +397,166 @@ describe("Wizard onboarding W1b", () => {
     await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
     await waitFor(() => expect(putBody(calls)).toBeDefined());
     expect(putBody(calls)?.educations).toMatchObject([{ entryYear: 2012, graduationYear: 2015 }]);
+  });
+
+  it("UX #6: urutan Keluarga = Form ACP (orang tua → suami/istri → anak → saudara)", async () => {
+    const base = mine();
+    mockFetch(candidateMe, mine({ personal: { ...base.personal, maritalStatus: "MARRIED" } }));
+    renderAt("/onboarding");
+    await openStep(userEvent.setup(), /Keluarga/);
+    const order = ["Nama ayah", "Nama ibu", "Nama"].map(
+      (label) => screen.getAllByLabelText(label)[0],
+    );
+    const kids = screen.getByRole("radiogroup", { name: "Punya anak?" });
+    const sibs = screen.getByRole("radiogroup", { name: "Punya saudara kandung?" });
+    const seq = [...order, kids, sibs];
+    for (let n = 1; n < seq.length; n++)
+      expect(
+        (seq[n - 1] as Node).compareDocumentPosition(seq[n] as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+  });
+
+  it("UX #8: Ringkasan meringkas kekurangan alamat jadi satu baris per alamat", async () => {
+    mockFetch(
+      candidateMe,
+      mine({
+        missing: [
+          { section: "personal", field: "ktpNumber", message: "NIK KTP wajib diisi." },
+          {
+            section: "personal",
+            field: "ktpVillage",
+            message: "Kelurahan/desa (alamat KTP) wajib diisi.",
+          },
+          {
+            section: "personal",
+            field: "ktpDistrict",
+            message: "Kecamatan (alamat KTP) wajib diisi.",
+          },
+          {
+            section: "personal",
+            field: "domicileProvince",
+            message: "Provinsi (alamat domisili) wajib diisi.",
+          },
+        ],
+      }),
+    );
+    renderAt("/onboarding");
+    await openStep(userEvent.setup(), /Ringkasan/);
+    expect(screen.getByText("Masih perlu dilengkapi (3)")).toBeInTheDocument();
+    expect(screen.getByText("NIK KTP wajib diisi.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Alamat KTP: kelurahan/desa, kecamatan belum diisi."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Alamat domisili: provinsi belum diisi.")).toBeInTheDocument();
+    expect(screen.queryByText(/Kecamatan \(alamat KTP\)/)).toBeNull();
+  });
+
+  it("UX #16: nama bank dipilih dari daftar", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(candidateMe, mine());
+    renderAt("/onboarding");
+    await openStep(user, /Rekening/);
+    await user.click(screen.getByRole("combobox", { name: "Nama bank" }));
+    await user.click(await screen.findByRole("option", { name: "BCA" }));
+    await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
+    await waitFor(() => expect(putBody(calls)?.bankName).toBe("BCA"));
+  });
+
+  it("UX #16: bank lama di luar daftar → Lainnya + teks apa adanya", async () => {
+    mockFetch(
+      candidateMe,
+      mine({ bank: { bankName: "Bank Kalbar", accountNumber: null, accountHolder: null } }),
+    );
+    renderAt("/onboarding");
+    await openStep(userEvent.setup(), /Rekening/);
+    expect(screen.getByRole("combobox", { name: "Nama bank" })).toHaveTextContent("Lainnya");
+    expect(screen.getByLabelText("Nama bank lainnya")).toHaveValue("Bank Kalbar");
+  });
+
+  it("UX #1: mode lengkapi menampilkan catatan kolom bergembok", async () => {
+    const base = mine();
+    mockFetch(
+      existingMe,
+      mine({ mode: "completion", personal: { ...base.personal, birthPlace: "Sampit" } }),
+    );
+    renderAt("/onboarding");
+    expect(
+      await screen.findByText(/Kolom bergembok sudah terisi dari data HR/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Tempat lahir")).toBeDisabled();
+  });
+
+  it("HP: tombol 3/6 membuka lembar daftar langkah, bisa lompat (termasuk Ringkasan), draf tetap", async () => {
+    const user = userEvent.setup();
+    mockFetch(candidateMe, mine());
+    renderAt("/onboarding");
+    await user.type(await screen.findByLabelText("Tempat lahir"), "Sampit");
+    expect(screen.getByText("Langkah 1 dari 6")).toBeInTheDocument();
+    const trigger = screen.getByRole("button", {
+      name: "Langkah 1 dari 6: Data pribadi. Buka daftar langkah",
+    });
+    expect(trigger).toHaveTextContent("1/6");
+    await user.click(trigger);
+    const sheet = await screen.findByRole("dialog", { name: "Langkah pengisian" });
+    await user.click(within(sheet).getByRole("button", { name: /Keluarga/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("Langkah 3 dari 6")).toBeInTheDocument();
+    const familyTrigger = screen.getByRole("button", { name: /^Langkah 3 dari 6: Keluarga/ });
+    expect(familyTrigger).toHaveTextContent("3/6");
+    await user.click(familyTrigger);
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: /Ringkasan/ }),
+    );
+    expect(await screen.findByText("Langkah terakhir")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Langkah terakhir: .*Buka daftar langkah/ }),
+    ).not.toHaveTextContent(/\d\/\d/);
+    // Kembali ke Data pribadi lewat lembar: ketikan yang belum disimpan masih ada.
+    await user.click(screen.getByRole("button", { name: /Buka daftar langkah/ }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: /Data pribadi/ }),
+    );
+    expect(await screen.findByLabelText("Tempat lahir")).toHaveValue("Sampit");
+  });
+
+  it("HP: lembar langkah tertutup sendiri bila layar melebar ke ≥ 1024 px (overlay tidak tertinggal)", async () => {
+    const listeners = new Set<() => void>();
+    const mq = {
+      matches: false,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    };
+    vi.stubGlobal("matchMedia", () => mq);
+    const user = userEvent.setup();
+    mockFetch(candidateMe, mine());
+    renderAt("/onboarding");
+    await user.click(await screen.findByRole("button", { name: /Buka daftar langkah/ }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    mq.matches = true;
+    act(() => {
+      for (const fn of listeners) fn();
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("UX #1: catatan gembok hanya bila langkah itu menampilkan kolom terkunci", async () => {
+    const user = userEvent.setup();
+    const base = mine();
+    mockFetch(
+      existingMe,
+      mine({
+        mode: "completion",
+        // KK/BPJS terisi tetapi tidak tampil di wizard; rekening: nama bank ada, nomor kosong → tidak terkunci.
+        personal: { ...base.personal, fullName: "", kkNumber: "6271000000000001" },
+        bank: { bankName: "BRI", accountNumber: null, accountHolder: null },
+      }),
+    );
+    renderAt("/onboarding");
+    await screen.findByLabelText("Tempat lahir");
+    expect(screen.queryByText(/Kolom bergembok/)).toBeNull();
+    await openStep(user, /Rekening/);
+    expect(screen.queryByText(/Kolom bergembok/)).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Nama bank" })).not.toBeDisabled();
   });
 });

@@ -32,8 +32,20 @@ const useList = <T,>(path: string | null) =>
   });
 
 const norm = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
-const find = <T extends [string, string, ...unknown[]]>(list: T[] | undefined, name: string) =>
-  name ? list?.find((item) => norm(item[1]) === norm(name)) : undefined;
+/**
+ * Pencocokan longgar (UX audit #2): abaikan juga spasi dan tanda baca, mis. hasil import "Kota Palangka Raya" =
+ * daftar Kemendagri "Kota Palangkaraya". Hanya dipakai bila tidak ada yang cocok persis dan kandidatnya tunggal,
+ * supaya nama yang memang berbeda karena spasi ("Kota Baru" vs "Kotabaru") tidak tertukar.
+ */
+const loose = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const find = <T extends [string, string, ...unknown[]]>(list: T[] | undefined, name: string) => {
+  if (!name || !list) return undefined;
+  const exact = list.find((item) => norm(item[1]) === norm(name));
+  if (exact) return exact;
+  // Cocok longgar hanya bila kandidatnya tunggal; lebih dari satu (ambigu) → tidak cocok → ketik sendiri.
+  const candidates = list.filter((item) => loose(item[1]) === loose(name));
+  return candidates.length === 1 ? candidates[0] : undefined;
+};
 
 export interface WilayahValue {
   province: string;

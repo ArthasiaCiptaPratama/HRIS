@@ -108,13 +108,13 @@ describe("Wizard onboarding W1a: data pribadi", () => {
     renderAt("/onboarding");
     await user.type(await screen.findByLabelText("Suku"), "Dayak");
     // Klik label grup tidak diam-diam memilih opsi pertama; grup tetap bernama.
-    await user.click(screen.getByText("Golongan darah", { selector: "label" }));
     await user.click(screen.getByText("Jenis kelamin", { selector: "label" }));
-    expect(screen.getByRole("radio", { name: "A" })).not.toBeChecked();
     expect(screen.getByRole("radio", { name: "Laki-laki" })).not.toBeChecked();
-    expect(screen.getByRole("radiogroup", { name: "Golongan darah" })).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Lainnya" }));
-    await user.type(screen.getByLabelText("Golongan darah lainnya"), "ab+");
+    // Gol. darah = dropdown (tanpa "Lainnya"): 12 golongan + "Belum tahu".
+    await user.click(screen.getByRole("combobox", { name: "Golongan darah" }));
+    expect(await screen.findAllByRole("option")).toHaveLength(13);
+    expect(screen.queryByRole("option", { name: "Lainnya" })).toBeNull();
+    await user.click(screen.getByRole("option", { name: "AB+" }));
     await user.type(screen.getByLabelText("Tanggal lahir: tanggal"), "5");
     await user.type(screen.getByLabelText("Tanggal lahir: bulan"), "3");
     await user.type(screen.getByLabelText("Tanggal lahir: tahun"), "1990");
@@ -153,10 +153,38 @@ describe("Wizard onboarding W1a: data pribadi", () => {
     const user = userEvent.setup();
     const calls = mockFetch(candidateMe, mine());
     renderAt("/onboarding");
-    await user.click(await screen.findByRole("radio", { name: "Belum tahu" }));
-    expect(screen.queryByLabelText("Golongan darah lainnya")).toBeNull();
+    await user.click(await screen.findByRole("combobox", { name: "Golongan darah" }));
+    await user.click(await screen.findByRole("option", { name: "Belum tahu" }));
     await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
     await waitFor(() => expect(putOf(calls)?.bloodType).toBe("?"));
+  });
+
+  it('nilai gol. darah lama yang valid langsung terpilih (minus disimpan "-", tampil "−")', async () => {
+    const base = mine();
+    mockFetch(candidateMe, mine({ personal: { ...base.personal, bloodType: "O-" } }));
+    renderAt("/onboarding");
+    expect(await screen.findByRole("combobox", { name: "Golongan darah" })).toHaveTextContent(
+      "O\u2212",
+    );
+  });
+
+  it("gol. darah lama di luar daftar (tidak terkunci): petunjuk pilih ulang, tidak dikirim (tidak dihapus)", async () => {
+    const user = userEvent.setup();
+    const base = mine();
+    const calls = mockFetch(
+      candidateMe,
+      mine({ personal: { ...base.personal, bloodType: "AB0" } }),
+    );
+    renderAt("/onboarding");
+    expect(await screen.findByRole("combobox", { name: "Golongan darah" })).toHaveTextContent(
+      "Pilih",
+    );
+    expect(
+      screen.getByText(/Nilai tersimpan "AB0" tidak dikenali; pilih ulang\./),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
+    await waitFor(() => expect(putOf(calls)).toBeDefined());
+    expect(putOf(calls)).not.toHaveProperty("bloodType");
   });
 
   it("tanggal lahir tidak lengkap/tidak ada → error di field, tidak dikirim; error API wilayah per field", async () => {
