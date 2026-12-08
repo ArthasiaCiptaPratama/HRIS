@@ -431,7 +431,7 @@ export function SendLocationPhotoDialog({
           </DialogDescription>
         </DialogHeader>
         <LocationPhotoCapture value={photo} onChange={setPhoto} required={false} />
-        <DialogFooter>
+        <DialogFooter className="max-md:[&_button]:min-h-12 [&_button:disabled]:bg-muted [&_button:disabled]:text-muted-foreground [&_button:disabled]:opacity-100">
           <Button variant="outline" onClick={onClose}>
             Batal
           </Button>

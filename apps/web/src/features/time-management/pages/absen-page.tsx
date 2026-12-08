@@ -224,9 +224,15 @@ export function MobileShell() {
                 <BrandLogo className="h-9" decorative />
                 <div className="min-w-0 flex-1 leading-tight">
                   <p className="text-sm font-semibold">HRIS</p>
-                  <p className="text-muted-foreground text-[11px]">Attendance Online System</p>
+                  <p className="text-muted-foreground text-xs">Attendance Online System</p>
                 </div>
-                <Button size="icon-sm" variant="ghost" asChild aria-label="Notifikasi">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="-my-2 -mr-2 size-12"
+                  asChild
+                  aria-label="Notifikasi"
+                >
                   <Link to="/absen/notifikasi">
                     <Bell />
                   </Link>
@@ -235,7 +241,13 @@ export function MobileShell() {
             ) : isTabRoot ? (
               <>
                 <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h1>
-                <Button size="icon-sm" variant="ghost" asChild aria-label="Notifikasi">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="-my-2 -mr-2 size-12"
+                  asChild
+                  aria-label="Notifikasi"
+                >
                   <Link to="/absen/notifikasi">
                     <Bell />
                   </Link>
@@ -244,8 +256,9 @@ export function MobileShell() {
             ) : (
               <>
                 <Button
-                  size="icon-sm"
                   variant="ghost"
+                  size="icon"
+                  className="-my-2 -ml-2 size-12"
                   aria-label="Kembali"
                   onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/absen"))}
                 >
@@ -1210,7 +1223,13 @@ function PunchFlow({
     <div className="bg-background fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal>
       <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Tutup">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="-ml-2 size-12"
+            onClick={onClose}
+            aria-label="Tutup"
+          >
             <ArrowLeft />
           </Button>
           <h1 className="text-lg font-semibold">{FLOW_TEXT[kind].title}</h1>

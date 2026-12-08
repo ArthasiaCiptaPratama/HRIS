@@ -21,6 +21,7 @@ import {
   UserX,
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLocation } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -161,7 +162,9 @@ const desktopNow = () =>
   typeof matchMedia === "function" ? matchMedia(DESKTOP_QUERY).matches : true;
 /** Desktop = dialog dua kolom & tombol di header; HP = kartu besar & pemilih per langkah. */
 function useIsDesktop() {
-  return useSyncExternalStore(
+  // /absen selalu di bingkai HP (max-w-md), juga di layar lebar → tampilan HP.
+  const inPhoneFrame = useLocation().pathname.startsWith("/absen");
+  const wide = useSyncExternalStore(
     (cb) => {
       if (typeof matchMedia !== "function") return () => undefined;
       const mq = matchMedia(DESKTOP_QUERY);
@@ -171,6 +174,7 @@ function useIsDesktop() {
     desktopNow,
     () => true,
   );
+  return wide && !inPhoneFrame;
 }
 
 function StartCard({
@@ -279,7 +283,7 @@ export function LeavePage() {
       ) : mine.isError || !data ? (
         <EmptyState icon={Inbox} title="Gagal memuat" description={errorMessage(mine.error)} />
       ) : (
-        <div className="space-y-6">
+        <div className="@container space-y-6">
           {desktop ? null : (
             <div className="space-y-3">
               <StartCard
@@ -299,7 +303,7 @@ export function LeavePage() {
             </div>
           )}
           <CollectiveBanner blocks={openCollective} onStart={() => setCollective(true)} />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 @xl:grid-cols-2">
             {current ? (
               <BalanceCard
                 summary={current}
@@ -331,7 +335,11 @@ export function LeavePage() {
           <section>
             <h2 className="mb-2 text-sm font-medium">Pengajuan saya</h2>
             {data.requests.length === 0 && awaiting.length === 0 ? (
-              <EmptyState icon={FileText} title="Belum ada pengajuan" />
+              <EmptyState
+                icon={FileText}
+                title="Belum ada pengajuan"
+                className="rounded-xl border py-6"
+              />
             ) : (
               <ul className="space-y-3">
                 {awaiting.map((r) => (
@@ -775,7 +783,7 @@ function ReportDialog({
             <p className="text-muted-foreground text-xs">Bisa diganti saat melengkapi</p>
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="max-md:[&_button]:min-h-12 [&_button:disabled]:bg-muted [&_button:disabled]:text-muted-foreground [&_button:disabled]:opacity-100">
           <Button variant="outline" onClick={onClose}>
             Batal
           </Button>
@@ -913,7 +921,7 @@ function CompleteDialog({ report, onClose }: { report: LeaveReport; onClose: () 
           </div>
           <LocationPhotoField rule={rule} value={photo} onChange={setPhoto} carried={carried} />
         </div>
-        <DialogFooter>
+        <DialogFooter className="max-md:[&_button]:min-h-12 [&_button:disabled]:bg-muted [&_button:disabled]:text-muted-foreground [&_button:disabled]:opacity-100">
           <Button variant="outline" onClick={onClose}>
             Batal
           </Button>
@@ -1250,7 +1258,7 @@ function RequestDialog({
                   layout={desktop ? "split" : "steps"}
                   onConfirm={(t) => (isCollectiveType(t) ? onCollective?.() : setTypeId(t.id))}
                 />
-                <DialogFooter>
+                <DialogFooter className="max-md:[&_button]:min-h-12 [&_button:disabled]:bg-muted [&_button:disabled]:text-muted-foreground [&_button:disabled]:opacity-100">
                   <Button variant="outline" onClick={() => void requestClose()}>
                     {sync.id ? "Tutup" : "Batal"}
                   </Button>
@@ -1456,7 +1464,7 @@ function RequestDialog({
                   </div>
                   <LocationPhotoField rule={rule} value={photo} onChange={setPhoto} />
                 </div>
-                <DialogFooter>
+                <DialogFooter className="max-md:[&_button]:min-h-12 [&_button:disabled]:bg-muted [&_button:disabled]:text-muted-foreground [&_button:disabled]:opacity-100">
                   <Button variant="outline" onClick={() => void requestClose()}>
                     {sync.id ? "Tutup" : "Batal"}
                   </Button>

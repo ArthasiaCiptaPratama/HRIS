@@ -197,13 +197,12 @@ export function CollectiveDialog({
         {!type ? (
           <p className="text-destructive text-sm">Jenis Cuti bersama belum tersedia</p>
         ) : null}
-        <DialogFooter>
+        <DialogFooter className="max-md:[&_button]:min-h-12 [&_button:disabled]:bg-muted [&_button:disabled]:text-muted-foreground [&_button:disabled]:opacity-100">
           <Button variant="outline" onClick={onClose}>
             Batal
           </Button>
           <Button
             variant="brand"
-            className="min-h-12 md:min-h-8"
             disabled={!type || !block || create.isPending}
             onClick={() => void submit()}
           >

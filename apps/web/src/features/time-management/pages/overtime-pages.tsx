@@ -7,7 +7,7 @@ import {
 } from "@hris/shared";
 import { Check, Coffee, Eye, Inbox, Pencil, Timer, Wallet, X } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { FormSelect } from "@/components/form-select";
@@ -71,6 +71,8 @@ export function OvertimePage() {
   // `?tab=claims`: tautan notifikasi & ringkasan harian pengajuan lembur karyawan (TM-D27); tab
   // Pengajuan karyawan hanya untuk `decider` (SA/HR/MANAGER), atasan ORG-D9 tetap ke "Perlu keputusan".
   const [params] = useSearchParams();
+  // /absen/lembur-spl (frame HP): kartu per baris + kontrol 48 px; /time/lembur tetap tabel.
+  const absen = useLocation().pathname.startsWith("/absen");
   const [tab, setTab] = useState<Tab>(
     decider && params.get("tab") === "claims" ? "claims" : inboxDecider ? "inbox" : "me",
   );
@@ -92,13 +94,13 @@ export function OvertimePage() {
     <div>
       <PageHeader
         title="Lembur"
-        description="Lembur dijalani atas perintah lembur (SPL) dari atasan atau HR. Usulan dibuat otomatis dari absen di dalam rentang SPL, dikurangi telat & istirahat lebih, diakui bila ≥ 60 menit lalu dibulatkan ke atas per 30 menit. Disetujui Atasan dan HR."
+        description="Lembur dijalani atas perintah lembur (SPL). Usulan dihitung dari absen di dalam rentang SPL dikurangi telat & istirahat lebih, diakui bila ≥ 60 menit, dibulatkan ke atas per 30 menit, lalu disetujui Atasan dan HR."
         actions={
           <div className="flex items-center gap-2">
             {companies.length > 1 && decider ? (
               <FormSelect
                 aria-label="Perusahaan"
-                className="h-9 w-56"
+                className={absen ? "w-56 data-[size=default]:h-12" : "h-9 w-56"}
                 value={companyId}
                 onChange={setCompanyId}
                 placeholder="Perusahaan"
@@ -110,7 +112,7 @@ export function OvertimePage() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+        <Tabs className="max-w-full min-w-0" value={tab} onValueChange={(v) => setTab(v as Tab)}>
           <TabsList>
             {inboxDecider ? <TabsTrigger value="inbox">Perlu keputusan</TabsTrigger> : null}
             {decider ? <TabsTrigger value="all">Semua</TabsTrigger> : null}
@@ -124,7 +126,7 @@ export function OvertimePage() {
           <Input
             type="month"
             aria-label="Bulan"
-            className="h-9 w-44"
+            className={absen ? "h-12 w-44" : "h-9 w-44"}
             value={month}
             onChange={(e) => e.target.value && setMonth(e.target.value)}
           />
@@ -138,6 +140,7 @@ export function OvertimePage() {
           {...range}
           {...(company ? { companyId: company } : {})}
           canCreate={inboxDecider}
+          cards={absen}
         />
       ) : tab === "summary" ? (
         <SummaryView query={summary} />
@@ -151,6 +154,8 @@ export function OvertimePage() {
           title={tab === "inbox" ? "Tidak ada lembur yang perlu diputuskan" : "Belum ada lembur"}
           description="Usulan muncul setelah Clock Out bila kelebihan jam efektif minimal 60 menit."
         />
+      ) : absen ? (
+        <OvertimeCards rows={list.data ?? []} showSteps={tab !== "me"} onOpen={setOpen} />
       ) : (
         <OvertimeTable rows={list.data ?? []} showSteps={tab !== "me"} onOpen={setOpen} />
       )}
@@ -175,6 +180,95 @@ function FlagBadges({ row }: { row: Overtime }) {
         </Badge>
       ))}
     </div>
+  );
+}
+
+function StatusBadge({ row }: { row: Overtime }) {
+  const variant =
+    row.status === "APPROVED" ? "success" : row.status === "REJECTED" ? "destructive" : "muted";
+  return <Badge variant={variant}>{OVERTIME_STATUS_LABELS[row.status]}</Badge>;
+}
+
+/** /absen: satu kartu per lembur (tanggal, jam, status, aksi 48 px), tanpa gulir horizontal. */
+function OvertimeCards({
+  rows,
+  showSteps,
+  onOpen,
+}: {
+  rows: Overtime[];
+  showSteps: boolean;
+  onOpen: (row: Overtime) => void;
+}) {
+  const tz = useTimezone();
+  const decide = useDecideApproval();
+  return (
+    <ul className="bg-card divide-y rounded-xl border">
+      {rows.map((r) => {
+        const a = r.approval;
+        const quick = a?.status === "PENDING" && a.canDecide && r.flags.length === 0;
+        return (
+          <li key={r.id} className="space-y-3 p-4">
+            {showSteps ? <p className="font-medium">{r.employee.fullName}</p> : null}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-medium">{workDateLabel(r.workDate)}</p>
+              <DayTypeBadge row={r} />
+            </div>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Absen</dt>
+              <dd className="text-right tabular-nums">
+                {timeIn(r.checkIn, tz)}–{timeIn(r.checkOut, tz)}
+              </dd>
+              <dt className="text-muted-foreground">Diusulkan</dt>
+              <dd className="text-right font-semibold tabular-nums">
+                {formatMinutes(r.proposedMin)}
+              </dd>
+              {r.pay !== null ? (
+                <>
+                  <dt className="text-muted-foreground">Rupiah</dt>
+                  <dd className="text-right tabular-nums">{formatRupiah(r.pay)}</dd>
+                </>
+              ) : null}
+            </dl>
+            <FlagBadges row={r} />
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {showSteps ? (
+                <>
+                  <span className="text-muted-foreground">Atasan</span>
+                  <StepBadge approval={a} kind="MANAGER" />
+                  <span className="text-muted-foreground ml-2">HRD</span>
+                  <StepBadge approval={a} kind="HR" />
+                </>
+              ) : (
+                <StatusBadge row={r} />
+              )}
+            </div>
+            <div className="flex gap-2">
+              {quick ? (
+                <Button
+                  variant="outline"
+                  className="text-success h-12 flex-1"
+                  disabled={decide.isPending}
+                  onClick={() =>
+                    decide.mutate(
+                      { requestId: a.id, decision: "APPROVED" },
+                      {
+                        onSuccess: () => toast.success(`${r.employee.fullName}: disetujui.`),
+                        onError: (e) => toast.error(errorMessage(e)),
+                      },
+                    )
+                  }
+                >
+                  <Check /> Setujui
+                </Button>
+              ) : null}
+              <Button variant="outline" className="h-12 flex-1" onClick={() => onOpen(r)}>
+                <Eye /> Detail
+              </Button>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -273,17 +367,7 @@ function OvertimeTable({
                   </>
                 ) : (
                   <td className="px-3 py-2">
-                    <Badge
-                      variant={
-                        r.status === "APPROVED"
-                          ? "success"
-                          : r.status === "REJECTED"
-                            ? "destructive"
-                            : "muted"
-                      }
-                    >
-                      {OVERTIME_STATUS_LABELS[r.status]}
-                    </Badge>
+                    <StatusBadge row={r} />
                   </td>
                 )}
                 <td className="px-3 py-2">

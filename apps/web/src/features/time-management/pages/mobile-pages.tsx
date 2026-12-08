@@ -10,6 +10,7 @@ import {
   LogOut,
   Monitor,
   Paperclip,
+  SearchX,
   X,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -77,8 +78,9 @@ function MonthSwitcher({ month, onChange }: { month: string; onChange: (m: strin
   return (
     <div className="bg-card flex items-center justify-between rounded-xl border p-1.5">
       <Button
-        size="icon-sm"
         variant="ghost"
+        size="icon"
+        className="size-12"
         aria-label="Bulan sebelumnya"
         onClick={() => shift(-1)}
       >
@@ -87,7 +89,13 @@ function MonthSwitcher({ month, onChange }: { month: string; onChange: (m: strin
       <span className="text-sm font-semibold capitalize">
         {MONTH.format(new Date(`${month}-01T00:00:00Z`))}
       </span>
-      <Button size="icon-sm" variant="ghost" aria-label="Bulan berikutnya" onClick={() => shift(1)}>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-12"
+        aria-label="Bulan berikutnya"
+        onClick={() => shift(1)}
+      >
         <ChevronRight />
       </Button>
     </div>
@@ -125,7 +133,7 @@ export function MobileHistoryPage() {
         ).map(([label, value, tone]) => (
           <div key={label} className="bg-card rounded-xl border p-2">
             <p className={cn("text-lg font-semibold tabular-nums", value > 0 && tone)}>{value}</p>
-            <p className="text-muted-foreground text-[10px]">{label}</p>
+            <p className="text-muted-foreground text-xs">{label}</p>
           </div>
         ))}
       </div>
@@ -526,8 +534,7 @@ export function MobileNotificationsPage() {
       {(list.data?.meta.unreadCount ?? 0) > 0 ? (
         <Button
           variant="outline"
-          size="sm"
-          className="self-end"
+          className="h-12 self-end"
           disabled={markAll.isPending}
           onClick={() => markAll.mutate()}
         >
@@ -536,6 +543,12 @@ export function MobileNotificationsPage() {
       ) : null}
       {list.isPending ? (
         <Skeleton className="h-60 rounded-2xl" />
+      ) : list.isError ? (
+        <EmptyState
+          icon={SearchX}
+          title="Gagal memuat notifikasi"
+          description={errorMessage(list.error)}
+        />
       ) : rows.length === 0 ? (
         <EmptyState icon={Bell} title="Belum ada notifikasi" />
       ) : (
@@ -552,14 +565,15 @@ export function MobileNotificationsPage() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{n.title}</p>
                   {n.body ? <p className="text-muted-foreground text-xs">{n.body}</p> : null}
-                  <p className="text-muted-foreground mt-1 text-[11px]">
+                  <p className="text-muted-foreground mt-1 text-xs">
                     {formatDateTime(n.createdAt)}
                   </p>
                 </div>
                 {!n.readAt ? (
                   <Button
-                    size="icon-xs"
                     variant="ghost"
+                    size="icon"
+                    className="-my-2 -mr-2 size-12 shrink-0"
                     aria-label="Tandai dibaca"
                     onClick={() => markRead.mutate(n.id)}
                   >

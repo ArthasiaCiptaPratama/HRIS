@@ -1,5 +1,5 @@
 import { OVERTIME_CLAIM_STATUS_LABELS } from "@hris/shared";
-import { Check, ClipboardList, Plus, X } from "lucide-react";
+import { Check, ClipboardList, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
@@ -112,45 +112,50 @@ export function MyOvertimeClaims() {
   return (
     <div className="space-y-4">
       <section className="bg-card space-y-3 rounded-2xl border p-4 shadow-xs">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <Plus className="size-4" /> Ajukan lembur
-        </h2>
-        <p className="text-muted-foreground text-xs">
-          Jam setelah jadwal pulang tidak otomatis dihitung lembur. Ajukan di sini; HR menetapkan
-          jam yang diakui lalu menyetujui. Hari kerja: isi jam mulai lebih awal dan/atau selesai
-          lebih lambat. Hari libur: isi keduanya.
+        <h2 className="text-base font-semibold">Ajukan lembur</h2>
+        <p className="text-muted-foreground text-sm">
+          Pulang lewat jadwal tidak otomatis lembur. HR menetapkan jam yang diakui.
         </p>
-        <div className="grid grid-cols-3 gap-2">
-          <div className="space-y-1">
-            <Label htmlFor="oc-date">Tanggal kerja</Label>
-            <Input
-              id="oc-date"
-              type="date"
-              max={today}
-              value={form.workDate}
-              onChange={(e) => setForm({ ...form, workDate: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="oc-start">Mulai lebih awal</Label>
-            <Input
-              id="oc-start"
-              type="time"
-              value={form.startTime}
-              onChange={(e) => setForm({ ...form, startTime: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="oc-end">Selesai lebih lambat</Label>
-            <Input
-              id="oc-end"
-              type="time"
-              value={form.endTime}
-              onChange={(e) => setForm({ ...form, endTime: e.target.value })}
-            />
-          </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="oc-date">Tanggal kerja</Label>
+          <Input
+            id="oc-date"
+            type="date"
+            className="h-12"
+            max={today}
+            value={form.workDate}
+            onChange={(e) => setForm({ ...form, workDate: e.target.value })}
+          />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1.5">
+          {/* Label boleh pecah 2 baris di HP sempit; input tetap sejajar di bawah. */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col justify-between gap-1.5">
+              <Label htmlFor="oc-start">Mulai lebih awal</Label>
+              <Input
+                id="oc-start"
+                type="time"
+                className="h-12"
+                value={form.startTime}
+                onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+              />
+            </div>
+            <div className="flex flex-col justify-between gap-1.5">
+              <Label htmlFor="oc-end">Selesai lebih lambat</Label>
+              <Input
+                id="oc-end"
+                type="time"
+                className="h-12"
+                value={form.endTime}
+                onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+              />
+            </div>
+          </div>
+          <p className="text-muted-foreground text-xs">
+            Isi salah satu jam; hari libur isi keduanya.
+          </p>
+        </div>
+        <div className="space-y-1.5">
           <Label htmlFor="oc-reason">Alasan</Label>
           <Textarea
             id="oc-reason"
@@ -162,7 +167,8 @@ export function MyOvertimeClaims() {
         </div>
         <Button
           variant="brand"
-          className="w-full"
+          // Nonaktif tetap terbaca di HP (bukan hanya opacity rendah): outline + teks redup.
+          className="disabled:border-input disabled:text-muted-foreground h-12 w-full disabled:border-2 disabled:bg-transparent disabled:opacity-100 disabled:shadow-none"
           disabled={
             create.isPending || form.reason.trim().length < 3 || (!form.startTime && !form.endTime)
           }
@@ -172,11 +178,15 @@ export function MyOvertimeClaims() {
         </Button>
       </section>
       <section className="space-y-2">
-        <h2 className="px-1 text-sm font-semibold">Pengajuan saya (30 hari)</h2>
+        <h2 className="px-1 text-base font-semibold">Pengajuan 30 hari terakhir</h2>
         {list.isPending ? (
           <Skeleton className="h-24" />
         ) : (list.data ?? []).length === 0 ? (
-          <EmptyState icon={ClipboardList} title="Belum ada pengajuan lembur" />
+          <EmptyState
+            icon={ClipboardList}
+            title="Belum ada pengajuan lembur"
+            className="rounded-xl border py-6"
+          />
         ) : (
           <ul className="space-y-2">
             {(list.data ?? []).map((c) => (
@@ -188,8 +198,8 @@ export function MyOvertimeClaims() {
                 actions={
                   c.canCancel ? (
                     <Button
-                      size="sm"
                       variant="outline"
+                      className="h-12"
                       disabled={cancel.isPending}
                       onClick={() =>
                         cancel.mutate(c.id, {
@@ -229,9 +239,8 @@ export function OvertimeClaimsView({
   return (
     <div className="space-y-3">
       <p className="text-muted-foreground max-w-2xl text-sm">
-        Absen pulang bebas s.d. 24:00 dan tidak otomatis menjadi lembur. Karyawan mengajukan lembur;
-        HR menetapkan jam yang diakui lalu menyetujui — menjadi perintah lembur susulan dan usulan
-        lembur hari itu dihitung ulang.
+        Pulang lewat jadwal tidak otomatis lembur. Setelah HR menetapkan jam yang diakui dan
+        menyetujui, pengajuan menjadi perintah lembur susulan dan lembur hari itu dihitung ulang.
       </p>
       {rows.length === 0 ? (
         <EmptyState icon={ClipboardList} title="Belum ada pengajuan lembur karyawan" />
@@ -289,12 +298,12 @@ function DecideDialog({ claim, onClose }: { claim: OvertimeClaim; onClose: () =>
             Lembur {claim.employee.fullName} · {workDateLabel(claim.workDate)}
           </DialogTitle>
           <DialogDescription>
-            Tetapkan jam lembur yang diakui (boleh berbeda dari yang diajukan). Disetujui → perintah
-            lembur susulan; jam absen aktual di dalam rentang ini dihitung lembur.
+            Tetapkan jam yang diakui (boleh beda dari pengajuan). Bila disetujui, absen di dalam
+            rentang ini dihitung lembur.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col justify-between gap-1.5">
             <Label htmlFor="ocd-start">Mulai lebih awal</Label>
             <Input
               id="ocd-start"
@@ -303,7 +312,7 @@ function DecideDialog({ claim, onClose }: { claim: OvertimeClaim; onClose: () =>
               onChange={(e) => setStartTime(e.target.value)}
             />
           </div>
-          <div className="space-y-1">
+          <div className="flex flex-col justify-between gap-1.5">
             <Label htmlFor="ocd-end">Selesai lebih lambat</Label>
             <Input
               id="ocd-end"
@@ -313,7 +322,7 @@ function DecideDialog({ claim, onClose }: { claim: OvertimeClaim; onClose: () =>
             />
           </div>
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <Label htmlFor="ocd-note">Catatan (wajib bila ditolak)</Label>
           <Textarea id="ocd-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
         </div>

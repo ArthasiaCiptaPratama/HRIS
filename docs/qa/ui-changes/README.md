@@ -32,3 +32,8 @@ Satu file per tugas UI: `YYYY-MM-DD-<section>-<ringkas>.md` (section dari `.clau
 |---|---|---|---|
 | 2026-12-07 | tm-leave | [2026-12-07-tm-leave-teks-ringkas.md](2026-12-07-tm-leave-teks-ringkas.md) | ui-unslop |
 | 2026-12-07 | absen-mobile | [2026-12-07-absen-mobile-audit.md](2026-12-07-absen-mobile-audit.md) | ui-unslop |
+| 2026-12-07 | tm-overtime (/absen/lembur) | [2026-12-07-absen-tm-overtime.md](2026-12-07-absen-tm-overtime.md) | ui-unslop |
+| 2026-12-07 | tm-leave (/absen/cuti) | [2026-12-07-absen-tm-leave.md](2026-12-07-absen-tm-leave.md) | ui-unslop |
+| 2026-12-07 | ess-portal (/absen portal) | [2026-12-07-absen-ess-portal.md](2026-12-07-absen-ess-portal.md) | ui-unslop |
+| 2026-12-07 | tm-roster (/absen/tukar-shift) | [2026-12-07-absen-tm-roster.md](2026-12-07-absen-tm-roster.md) | ui-unslop |
+| 2026-12-07 | absen-mobile (notifikasi /absen) | [2026-12-07-absen-notifikasi.md](2026-12-07-absen-notifikasi.md) | ui-unslop |
