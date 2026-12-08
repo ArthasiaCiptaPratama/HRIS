@@ -18,7 +18,7 @@ import {
 import type { z } from "zod";
 import type { Actor } from "../../core/access/index.ts";
 import { isHiddenEmployee } from "../../core/access/index.ts";
-import { writeAudit } from "../../core/audit.ts";
+import { assertAuditRate, writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
   ConflictError,
@@ -56,6 +56,7 @@ import {
 } from "./identity-check.ts";
 import * as onboardingRepo from "./onboarding.repository.ts";
 import * as repo from "./onboarding-wizard.repository.ts";
+import { documentUploadRules, sanitizeUpload } from "./upload-sanitize.ts";
 
 // D-045 bagian b (design §7, D-046): wizard isi data oleh pemilik data sendiri.
 // - Calon (status Mengisi data / Perlu revisi): boleh menulis semua bagian; setelah Kirim terkunci.
@@ -81,6 +82,16 @@ const SINGLE_DOCUMENT: readonly DocumentType[] = [
   "BPJS_EMPLOYMENT",
   "BPJS_HEALTH",
 ];
+// ONB-D7 (K4): batas per akun per jam, dihitung dari audit log. Simpan bagian dibuat longgar karena
+// autosave (W2c) menyimpan saat pindah langkah dan 30 dtk setelah berhenti mengetik.
+const HOUR_MS = 60 * 60 * 1000;
+const UPLOADS_PER_HOUR = 30;
+const SAVE_PER_HOUR = 240;
+const UPLOAD_URL_ACTION = "employee.onboarding.upload_url";
+const DOCUMENT_UPLOAD_RULES = documentUploadRules(
+  EMPLOYEE_DOCUMENT_MIME_TYPES,
+  EMPLOYEE_DOCUMENT_MAX_BYTES,
+);
 const EXTENSION: Record<(typeof EMPLOYEE_DOCUMENT_MIME_TYPES)[number], string> = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
@@ -576,6 +587,12 @@ const isUniqueViolation = (error: unknown) =>
 // ── Simpan draf per bagian ──────────────────────────────────────────────────────────────────
 
 export async function saveSection(ctx: WizardContext, section: OnboardingSection, body: unknown) {
+  await assertAuditRate(
+    ctx.actor.accountId,
+    ["employee.onboarding.self_update"],
+    SAVE_PER_HOUR,
+    HOUR_MS,
+  );
   await employeeRepo.withTransaction(async (tx) => {
     // Dibaca & dikunci di dalam transaksi: dua simpan bersamaan (dua tab) tidak saling menimpa hasil cek
     // mode lengkapi / pencocokan baris.
@@ -1030,8 +1047,15 @@ export async function createDocumentUploadUrl(
 ) {
   const state = await loadMine(ctx);
   assertEditable(state, "documents");
+  await assertAuditRate(ctx.actor.accountId, [UPLOAD_URL_ACTION], UPLOADS_PER_HOUR, HOUR_MS);
   const path = `${documentDir(ctx, state.row.id)}${crypto.randomUUID()}.${EXTENSION[input.contentType]}`;
   const upload = await storageOf(ctx).createSignedUploadUrl(EMPLOYEE_DOCUMENT_BUCKET, path);
+  // Dicatat supaya bisa dihitung untuk batas frekuensi (tanpa path/isi file).
+  await writeAudit({
+    ...auditBase(ctx, state.row.id),
+    action: UPLOAD_URL_ACTION,
+    after: { type: input.type },
+  });
   return {
     bucket: EMPLOYEE_DOCUMENT_BUCKET,
     path,
@@ -1053,23 +1077,31 @@ export async function confirmDocument(
   assertOwnedPath(input.path, documentDir(ctx, row.id), "Dokumen tidak valid untuk karyawan ini.");
   await assertUnusedDocumentPath(input.path);
   const storage = storageOf(ctx);
-  const info = await storage.getObjectInfo(EMPLOYEE_DOCUMENT_BUCKET, input.path);
-  if (!info) throw new BusinessRuleError("Dokumen belum terunggah. Coba unggah ulang.");
-  const allowed = (EMPLOYEE_DOCUMENT_MIME_TYPES as readonly string[]).includes(
-    info.contentType ?? "",
+  const upload = await sanitizeUpload(
+    storage,
+    EMPLOYEE_DOCUMENT_BUCKET,
+    input.path,
+    DOCUMENT_UPLOAD_RULES,
+    () => discardDocumentUpload(storage, input.path),
   );
-  if (!allowed || info.size <= 0 || info.size > EMPLOYEE_DOCUMENT_MAX_BYTES) {
+  const discard = async () => {
+    await upload.rollback();
     await discardDocumentUpload(storage, input.path);
-    throw new BusinessRuleError("Dokumen harus PDF, JPG, atau PNG maksimal 5 MB.");
-  }
-  const replaced = SINGLE_DOCUMENT.includes(input.type)
-    ? await repo.findActiveDocuments(row.id, input.type)
-    : [];
-  if (replaced.some((d) => d.uploadedBy !== ctx.actor.accountId)) {
-    await discardDocumentUpload(storage, input.path);
-    throw new BusinessRuleError(
-      `${DOCUMENT_TYPE_LABELS[input.type]} sudah ada; penggantian dilakukan lewat HR.`,
-    );
+  };
+  let replaced: Awaited<ReturnType<typeof repo.findActiveDocuments>> = [];
+  try {
+    if (SINGLE_DOCUMENT.includes(input.type)) {
+      replaced = await repo.findActiveDocuments(row.id, input.type);
+    }
+    if (replaced.some((d) => d.uploadedBy !== ctx.actor.accountId)) {
+      throw new BusinessRuleError(
+        `${DOCUMENT_TYPE_LABELS[input.type]} sudah ada; penggantian dilakukan lewat HR.`,
+      );
+    }
+  } catch (error) {
+    // Gagal sebelum transaksi (termasuk galat DB) → hasil olahan & objek mentah tidak tertinggal.
+    await discard();
+    throw error;
   }
   const created = await employeeRepo
     .withTransaction(async (tx) => {
@@ -1081,9 +1113,9 @@ export async function confirmDocument(
       const doc = await repo.createDocument(tx, {
         employeeId: row.id,
         type: input.type,
-        storagePath: input.path,
-        mimeType: info.contentType ?? "application/octet-stream",
-        sizeBytes: info.size,
+        storagePath: upload.path,
+        mimeType: upload.contentType,
+        sizeBytes: upload.size,
         uploadedBy: ctx.actor.accountId,
       });
       if (state.mode === "completion")
@@ -1114,11 +1146,15 @@ export async function confirmDocument(
       return doc;
     })
     .catch(async (error: unknown) => {
-      if (await isDocumentPathConflict(error, input.path)) {
+      if (await isDocumentPathConflict(error, upload.path)) {
+        // Path turunan milik dokumen lain: hanya objek mentah (tak dirujuk siapa pun) yang dibuang.
+        if (upload.rewritten) await discardDocumentUpload(storage, input.path);
         throw new ConflictError("File sudah digunakan oleh dokumen lain. Unggah file baru.");
       }
+      await discard();
       throw error;
     });
+  await upload.commit();
   if (replaced.length > 0) {
     await storage.removeObjects(
       EMPLOYEE_DOCUMENT_BUCKET,

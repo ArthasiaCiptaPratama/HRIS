@@ -13,6 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { authKeys } from "@/features/auth/api";
 import { api } from "@/lib/api";
+import { prepareDocumentFile } from "@/lib/image";
 import { supabase } from "@/lib/supabase";
 import {
   batchSchema,
@@ -292,10 +293,16 @@ export class DocumentUploadError extends Error {}
 export function useUploadDocument() {
   const refresh = useRefreshMine();
   return useMutation({
-    mutationFn: async ({ type, file }: { type: DocumentType; file: File }) => {
-      if (!(DOCUMENT_MIME_TYPES as readonly string[]).includes(file.type)) {
+    mutationFn: async ({ type, file: picked }: { type: DocumentType; file: File }) => {
+      if (!(DOCUMENT_MIME_TYPES as readonly string[]).includes(picked.type)) {
         throw new DocumentUploadError("Format harus PDF, JPG, atau PNG.");
       }
+      // ONB-D7: gambar dikompres & dibersihkan dari EXIF/GPS dulu (server tetap memeriksa ulang).
+      const file = await prepareDocumentFile(picked).catch((error: unknown) => {
+        throw new DocumentUploadError(
+          error instanceof Error ? error.message : "Gambar tidak dapat dibaca.",
+        );
+      });
       if (file.size > DOCUMENT_MAX_BYTES) {
         throw new DocumentUploadError("Ukuran maksimal 5 MB.");
       }

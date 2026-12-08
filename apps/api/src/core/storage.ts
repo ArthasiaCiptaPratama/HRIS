@@ -50,9 +50,20 @@ export interface StorageAdmin {
   ): Promise<Map<string, string>>;
   /** null bila objek tidak ada. */
   getObjectInfo(bucket: string, path: string): Promise<StoredObjectInfo | null>;
+  /** ONB-D7: isi objek untuk diperiksa server (magic-byte, encode ulang). null bila tidak ada. */
+  downloadObject(bucket: string, path: string): Promise<Uint8Array | null>;
   removeObjects(bucket: string, paths: string[]): Promise<void>;
-  /** D-060: unggah dari server (lampiran Google Drive di Import); path dibuat server, tidak menimpa. */
-  uploadObject(bucket: string, path: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /**
+   * D-060: unggah dari server (lampiran Google Drive di Import); path dibuat server, bawaan tidak
+   * menimpa. ONB-D7: `upsert` untuk hasil olahan sanitasi (isi deterministik dari objek mentah).
+   */
+  uploadObject(
+    bucket: string,
+    path: string,
+    bytes: Uint8Array,
+    contentType: string,
+    options?: { upsert?: boolean },
+  ): Promise<void>;
   /** Idempoten: buat bucket private bila belum ada, lalu samakan batas ukuran & tipe. */
   ensurePrivateBucket(config: BucketConfig): Promise<"created" | "updated">;
 }
@@ -94,16 +105,26 @@ export function createSupabaseStorage(supabaseUrl: string, serviceRoleKey: strin
       return { size: data.size ?? 0, contentType: data.contentType ?? null };
     },
 
+    async downloadObject(bucket, path) {
+      const { data, error } = await storage.from(bucket).download(path);
+      if (error) {
+        const status = (error as { status?: number }).status;
+        if (status === 400 || status === 404 || /not found/i.test(error.message)) return null;
+        throw new Error(`Supabase storage download failed: ${error.message}`);
+      }
+      return new Uint8Array(await data.arrayBuffer());
+    },
+
     async removeObjects(bucket, paths) {
       if (paths.length === 0) return;
       const { error } = await storage.from(bucket).remove(paths);
       if (error) throw new Error(`Supabase storage remove failed: ${error.message}`);
     },
 
-    async uploadObject(bucket, path, bytes, contentType) {
+    async uploadObject(bucket, path, bytes, contentType, options) {
       const { error } = await storage
         .from(bucket)
-        .upload(path, bytes, { contentType, upsert: false });
+        .upload(path, bytes, { contentType, upsert: options?.upsert ?? false });
       if (error) throw new Error(`Supabase storage upload failed: ${error.message}`);
     },
 
@@ -133,6 +154,7 @@ export const UNCONFIGURED_STORAGE: StorageAdmin = {
     return new Map();
   },
   getObjectInfo: notConfigured,
+  downloadObject: notConfigured,
   removeObjects: notConfigured,
   uploadObject: notConfigured,
   ensurePrivateBucket: notConfigured,

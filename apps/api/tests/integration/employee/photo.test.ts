@@ -4,10 +4,11 @@ import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { EMPLOYEE_PHOTO_BUCKET as BUCKET } from "../../../src/core/storage.ts";
+import { derivedPath } from "../../../src/modules/employee/upload-sanitize.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
-import { createFakeStorage } from "../../helpers/storage.ts";
+import { createFakeStorage, webpSample } from "../../helpers/storage.ts";
 
 // D-037: foto profil pegawai — signed upload URL → unggah langsung → konfirmasi; akses PLAN §4.3.
 const RUN = crypto.randomUUID().slice(0, 8);
@@ -205,6 +206,23 @@ describe("POST /employees/:id/photo (konfirmasi) & DELETE", () => {
     expect(fake.removed).toContain(`${BUCKET}/${before}`);
   });
 
+  test("ONB-D7: WebP ber-EXIF dibersihkan ke path turunan; konfirmasi ulang path mentah = 200 tanpa ubahan", async () => {
+    const path = await uploaded(ids.other, hr.headers);
+    const bytes = webpSample([{ fourcc: "EXIF", data: new TextEncoder().encode("GPS") }]);
+    fake.putObject(BUCKET, path, { size: bytes.byteLength, contentType: "image/webp" }, bytes);
+    expect((await call("POST", `/employees/${ids.other}/photo`, hr.headers, { path })).status).toBe(
+      200,
+    );
+    const stored = derivedPath(path, "image/webp");
+    expect((await prisma.employee.findUnique({ where: { id: ids.other } }))?.photoPath).toBe(
+      stored,
+    );
+    expect(fake.has(BUCKET, path)).toBe(false);
+    const again = await call("POST", `/employees/${ids.other}/photo`, hr.headers, { path });
+    expect(again.status).toBe(200);
+    expect((await body(again)).data.photoUrl).toContain(stored);
+  });
+
   test("bukan gambar / > 2 MB → 422 dan objek dibuang; path pegawai lain 422; format path salah 400", async () => {
     const html = await uploaded(ids.other, hr.headers, { size: 1000, contentType: "text/html" });
     expect(
@@ -282,6 +300,36 @@ describe("POST /employees/:id/photo (konfirmasi) & DELETE", () => {
   });
 });
 
+describe("batas URL unggah foto (ONB-D7)", () => {
+  test("foto milik sendiri: ke-31 per jam → 429; HR untuk karyawan lain tidak dibatasi", async () => {
+    const action = "employee.photo.upload_url";
+    const self = emp;
+    const accountId = self.account.id;
+    const ask = (who: { headers: Headers }, id: string) =>
+      call("POST", `/employees/${id}/photo/upload-url`, who.headers, { contentType: "image/webp" });
+    await prisma.auditLog.deleteMany({ where: { actorAccountId: self.account.id, action } });
+    expect((await ask(self, ids.self)).status).toBe(200);
+    expect(await prisma.auditLog.count({ where: { actorAccountId: accountId, action } })).toBe(1);
+    await prisma.auditLog.createMany({
+      data: Array.from({ length: 29 }, () => ({
+        actorAccountId: accountId,
+        action,
+        entityType: "employee.employee",
+        occurredAt: new Date(Date.now() - 5 * 60_000),
+      })),
+    });
+    const limited = await ask(self, ids.self);
+    expect(limited.status).toBe(429);
+    expect(await code(limited)).toBe("RATE_LIMITED");
+    await prisma.auditLog.deleteMany({ where: { actorAccountId: accountId, action } });
+    // HR: tidak dicatat & tidak dihitung.
+    const hrCount = () =>
+      prisma.auditLog.count({ where: { actorAccountId: hr.account.id, action } });
+    expect((await ask(hr, ids.other)).status).toBe(200);
+    expect(await hrCount()).toBe(0);
+  });
+});
+
 describe("STORAGE_PATH_PREFIX (PLAN §3.3: file lokal di bucket staging dengan prefix)", () => {
   test("upload-url memberi path berprefix; konfirmasi berprefix 200 dan tersimpan", async () => {
     const res = await callOn(
@@ -299,10 +347,16 @@ describe("STORAGE_PATH_PREFIX (PLAN §3.3: file lokal di bucket staging dengan p
     fake.putObject(BUCKET, path, { size: 40_000, contentType: "image/png" });
     const ok = await callOn(devApp, "POST", `/employees/${ids.other}/photo`, hr.headers, { path });
     expect(ok.status).toBe(200);
-    expect((await prisma.employee.findUnique({ where: { id: ids.other } }))?.photoPath).toBe(path);
+    // ONB-D7: PNG di-encode ulang ke JPEG di path turunan (prefix & folder sama), mentahnya dihapus.
+    const stored = derivedPath(path, "image/jpeg");
+    expect(stored).toMatch(new RegExp(`^dev/qa-test/employees/${ids.other}/[0-9a-f-]{36}\\.jpg$`));
+    expect((await prisma.employee.findUnique({ where: { id: ids.other } }))?.photoPath).toBe(
+      stored,
+    );
+    expect(fake.has(BUCKET, path)).toBe(false);
     // Foto berprefix tetap terbaca oleh app tanpa prefix (path lengkap disimpan di DB).
     const detail = await body(await call("GET", `/employees/${ids.other}?view=work`, sa.headers));
-    expect(detail.data.photoUrl).toContain(path);
+    expect(detail.data.photoUrl).toContain(stored);
   });
 
   test("konfirmasi ditolak bila prefix tidak cocok dengan lingkungan (422)", async () => {

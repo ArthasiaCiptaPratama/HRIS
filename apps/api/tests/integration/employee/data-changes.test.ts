@@ -585,3 +585,47 @@ describe("Arsip › Data Keluarga & Data Bank", () => {
     expect((await call("GET", "/archive/families", emp.headers)).status).toBe(403);
   });
 });
+
+// ONB-D7 (W2a): lampiran ESS diperiksa isinya; URL unggah dibatasi 30/jam per akun.
+describe("keamanan unggah ESS (ONB-D7)", () => {
+  test("klaim PDF berisi HTML → 422 & objek dibuang; tidak ada pengajuan", async () => {
+    const res = await call("POST", "/self/documents/upload-url", empOther.headers, {
+      purpose: "BANK",
+      contentType: "application/pdf",
+    });
+    expect(res.status).toBe(200);
+    const { path } = (await body(res)).data as { path: string };
+    const html = new TextEncoder().encode("<html><script>x</script></html>");
+    fake.putObject(BUCKET, path, { size: html.byteLength, contentType: "application/pdf" }, html);
+    const submitted = await submit(empOther, "BANK", {
+      bankName: "Bank Uji",
+      accountNumber: "9988776655",
+      bankBookPath: path,
+    });
+    expect(submitted.status).toBe(422);
+    expect(fake.has(BUCKET, path)).toBe(false);
+  });
+
+  test("URL unggah ke-31 dalam satu jam → 429 RATE_LIMITED; tercatat di audit", async () => {
+    const action = "employee.data_change.upload_url";
+    const accountId = empOther.account.id;
+    const count = () => prisma.auditLog.count({ where: { actorAccountId: accountId, action } });
+    const before = await count();
+    expect(before).toBeGreaterThanOrEqual(1);
+    await prisma.auditLog.createMany({
+      data: Array.from({ length: 30 - before }, () => ({
+        actorAccountId: accountId,
+        action,
+        entityType: "employee.employee",
+        occurredAt: new Date(Date.now() - 5 * 60_000),
+      })),
+    });
+    const res = await call("POST", "/self/documents/upload-url", empOther.headers, {
+      purpose: "BANK",
+      contentType: "application/pdf",
+    });
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("RATE_LIMITED");
+    await prisma.auditLog.deleteMany({ where: { actorAccountId: accountId, action } });
+  });
+});

@@ -234,7 +234,8 @@ const wizardRoutes = {
       "400 VALIDATION_ERROR = isian tidak valid, `details[].path` per field (termasuk `…N.id` baris yang " +
       "bukan milik karyawan ini dan tahun baris baru/diubah). 422 BUSINESS_RULE_VIOLATION = aturan bisnis " +
       "(kolom terisi di mode lengkapi, pelatihan yang masih punya dokumen sertifikat). 409 CONFLICT = NIK KTP " +
-      "sudah dipakai karyawan lain (pesan tanpa nama/id pemilik).",
+      "sudah dipakai karyawan lain (pesan tanpa nama/id pemilik). 429 RATE_LIMITED = lebih dari 240 simpan " +
+      "per jam per akun (ONB-D7).",
     security,
     request: {
       params: sectionParamSchema,
@@ -245,7 +246,7 @@ const wizardRoutes = {
     },
     responses: {
       200: json("Onboarding", dataEnvelope(myOnboardingSchema)),
-      ...errors(400, 401, 403, 404, 409, 422, 500),
+      ...errors(400, 401, 403, 404, 409, 422, 429, 500),
     },
   }),
   uploadUrl: createRoute({
@@ -253,11 +254,12 @@ const wizardRoutes = {
     path: `${P}/onboarding/me/documents/upload-url`,
     tags: TAGS,
     summary: "Wizard: URL unggah dokumen (bucket private employee-documents)",
+    description: "429 RATE_LIMITED = lebih dari 30 URL unggah per jam per akun (ONB-D7).",
     security,
     request: body(documentUploadUrlBodySchema),
     responses: {
       200: json("URL unggah", dataEnvelope(documentUploadUrlSchema)),
-      ...errors(400, 401, 403, 404, 422, 500),
+      ...errors(400, 401, 403, 404, 422, 429, 500),
     },
   }),
   confirm: createRoute({
@@ -265,11 +267,14 @@ const wizardRoutes = {
     path: `${P}/onboarding/me/documents`,
     tags: TAGS,
     summary: "Wizard: konfirmasi dokumen terunggah (cek tipe & ukuran)",
+    description:
+      "ONB-D7: jenis file dari isi (magic-byte); JPG/PNG disimpan ulang tanpa EXIF/GPS di path baru. " +
+      "409 CONFLICT = unggahan yang sama dikonfirmasi dua kali.",
     security,
     request: body(documentConfirmBodySchema),
     responses: {
       201: json("Dokumen", dataEnvelope(z.object({ id: z.uuid() }))),
-      ...errors(400, 401, 403, 404, 422, 500),
+      ...errors(400, 401, 403, 404, 409, 422, 500),
     },
   }),
   removeDocument: createRoute({
