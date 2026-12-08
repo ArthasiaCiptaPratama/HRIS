@@ -2,6 +2,8 @@ import {
   bloodTypeLabel,
   DOCUMENT_TYPE_LABELS,
   type DocumentType,
+  DRIVING_LICENSE_LABELS,
+  type DrivingLicenseType,
   FAMILY_RELATIONSHIP_LABELS,
   MARITAL_STATUS_LABELS,
   ONBOARDING_STATUS_LABELS,
@@ -68,6 +70,9 @@ const DECISION_LABELS = {
 const GENDER_LABELS: Record<string, string> = { MALE: "Laki-laki", FEMALE: "Perempuan" };
 
 type DialogKind = "approve" | "revise" | "cancel" | null;
+
+const simLabel = (type: string) =>
+  `SIM ${DRIVING_LICENSE_LABELS[type as DrivingLicenseType] ?? type}`;
 
 export function OnboardingReviewPage() {
   const { employeeId = "" } = useParams();
@@ -213,8 +218,7 @@ export function OnboardingReviewPage() {
               </div>
             </SectionCard>
             <SectionCard title="Pendidikan & pengalaman" icon={GraduationCap}>
-              {data.educations.length + data.workExperiences.length + data.trainings.length ===
-              0 ? (
+              {data.educations.length + data.workExperiences.length === 0 ? (
                 <Empty>Belum diisi.</Empty>
               ) : null}
               <ul className="divide-y">
@@ -249,19 +253,6 @@ export function OnboardingReviewPage() {
                     </p>
                   </li>
                 ))}
-                {data.trainings.map((t) => (
-                  <li
-                    key={`${t.trainingField}-${t.trainingYear}`}
-                    className="py-2.5 first:pt-0 last:pb-0"
-                  >
-                    <p className="text-sm font-medium">{t.trainingField}</p>
-                    <p className="text-muted-foreground text-xs">
-                      Pelatihan
-                      {t.organizer ? ` · ${t.organizer}` : ""}
-                      {t.trainingYear ? ` · ${t.trainingYear}` : ""}
-                    </p>
-                  </li>
-                ))}
               </ul>
             </SectionCard>
           </div>
@@ -278,9 +269,46 @@ export function OnboardingReviewPage() {
               </span>
             }
           >
+            {/* ONB-D7 W2b: SIM & sertifikasi dinilai bersama dokumen (catatan revisi "Dokumen"). */}
+            <dl className="mb-3 space-y-2 text-sm">
+              <div>
+                <dt className="text-muted-foreground text-xs">SIM</dt>
+                <dd>
+                  {data.drivingLicenses.length === 0
+                    ? "Tidak ada"
+                    : data.drivingLicenses
+                        .map((l) => `${simLabel(l.type)}${l.number ? ` · ${l.number}` : ""}`)
+                        .join("; ")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground text-xs">Sertifikasi</dt>
+                {data.trainings.length === 0 ? (
+                  <dd>Tidak ada</dd>
+                ) : (
+                  data.trainings.map((t) => (
+                    <dd key={t.id ?? t.trainingField}>
+                      {t.trainingField}
+                      <span className="text-muted-foreground text-xs">
+                        {t.certificateNumber ? ` · No. ${t.certificateNumber}` : ""}
+                        {t.trainingYear ? ` · ${t.trainingYear}` : ""}
+                        {t.organizer ? ` · ${t.organizer}` : ""}
+                      </span>
+                    </dd>
+                  ))
+                )}
+              </div>
+            </dl>
             <ul className="space-y-1.5">
               {data.documents.map((d) => {
-                const label = DOCUMENT_TYPE_LABELS[d.type as DocumentType] ?? d.type;
+                const training = d.trainingId
+                  ? data.trainings.find((t) => t.id === d.trainingId)
+                  : undefined;
+                const label = d.licenseType
+                  ? `Berkas ${simLabel(d.licenseType)}`
+                  : training
+                    ? `Sertifikat ${training.trainingField}`
+                    : (DOCUMENT_TYPE_LABELS[d.type as DocumentType] ?? d.type);
                 const required = (REQUIRED_DOCUMENTS as readonly string[]).includes(d.type);
                 const body = (
                   <>

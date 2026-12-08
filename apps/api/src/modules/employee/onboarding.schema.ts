@@ -1,12 +1,14 @@
 import { z } from "@hono/zod-openapi";
 import {
   documentTypeSchema,
+  drivingLicenseTypeSchema,
   identityCheckStateSchema,
   ONBOARDING_MAX_ROWS,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
   ptkpStatusSchema,
   REVIEW_SECTIONS,
+  WIZARD_SAVE_SECTIONS,
 } from "@hris/shared";
 
 // D-045 bagian a: DTO penerimaan karyawan baru (pratinjau, batch, antrean undangan, daftar calon).
@@ -258,8 +260,11 @@ export const myOnboardingSchema = z
         trainingField: z.string(),
         organizer: nullableString,
         trainingYear: z.number().int().nullable(),
+        certificateNumber: nullableString,
       }),
     ),
+    /** ONB-D7 W2b: SIM per jenis (nomor per jenis; tanpa masa berlaku, K1). */
+    drivingLicenses: z.array(z.object({ type: z.string(), number: nullableString })),
     workExperiences: z.array(
       z.object({
         id: z.uuid(),
@@ -273,6 +278,12 @@ export const myOnboardingSchema = z
       z.object({
         id: z.uuid(),
         type: z.string(),
+        /** Kode jenis katalog (D-055), mis. KTP, SIM, CERT_POP. */
+        code: z.string(),
+        /** Dokumen SIM: jenis SIM dari catatannya. */
+        licenseType: nullableString,
+        /** Sertifikat: baris sertifikasi (Pelatihan) yang dilampiri. */
+        trainingId: z.uuid().nullable(),
         mimeType: z.string(),
         sizeBytes: z.number().int(),
         url: nullableString,
@@ -299,7 +310,7 @@ export const identityResetResultSchema = z
   .openapi("OnboardingIdentityReset");
 
 export const sectionParamSchema = z.object({
-  section: z.enum(["personal", "emergency", "family", "bank", "professional"]),
+  section: z.enum(WIZARD_SAVE_SECTIONS),
 });
 
 export const documentUploadUrlBodySchema = z
@@ -320,7 +331,18 @@ export const documentUploadUrlSchema = z
   .openapi("DocumentUploadUrl");
 
 export const documentConfirmBodySchema = z
-  .object({ type: documentTypeSchema, path: z.string().min(1).max(255) })
+  .object({
+    type: documentTypeSchema,
+    path: z.string().min(1).max(255),
+    /** ONB-D7 W2b: berkas SIM jenis ini (jenis SIM katalog; `type` diabaikan). */
+    licenseType: drivingLicenseTypeSchema.optional(),
+    /** ONB-D7 W2b: berkas sertifikat untuk baris sertifikasi ini (`type` diabaikan). */
+    trainingId: z.uuid().optional(),
+  })
+  .refine((b) => !(b.licenseType && b.trainingId), {
+    message: "Pilih salah satu: SIM atau sertifikat.",
+    path: ["trainingId"],
+  })
   .openapi("DocumentConfirmBody");
 
 export const documentIdParamSchema = z.object({ id: z.uuid() });

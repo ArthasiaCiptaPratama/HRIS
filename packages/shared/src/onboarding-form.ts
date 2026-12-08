@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { EDUCATION_LEVELS, genderSchema } from "./employee.ts";
-import { isBloodTypeValue } from "./personal-fields.ts";
+import {
+  DRIVING_LICENSE_LABELS,
+  type DrivingLicenseType,
+  drivingLicenseTypeSchema,
+  isBloodTypeValue,
+} from "./personal-fields.ts";
 
 // D-045 bagian b: isian wizard onboarding (design §7). Skema per bagian dipakai API (simpan draf —
 // semua field boleh kosong) dan web (form). Kelengkapan untuk KIRIM dicek onboardingCompleteness().
@@ -326,11 +331,37 @@ export const workExperienceEntrySchema = z.object({
 });
 export const professionalSectionSchema = z.object({
   educations: z.array(educationEntrySchema).max(10),
-  // Opsional: wizard tidak lagi mengirim pelatihan (tanpa isian di wizard); tidak dikirim = tidak disentuh.
-  trainings: z.array(trainingEntrySchema).max(30).optional(),
+  // Pelatihan/sertifikasi tidak lewat bagian ini (ONB-D7 W2b: bagian `credentials`); server menolak `trainings`.
   workExperiences: z.array(workExperienceEntrySchema).max(30),
 });
 export type ProfessionalSection = z.input<typeof professionalSectionSchema>;
+
+// ONB-D7 W2b: SIM & sertifikasi (setara Form ACP). Masa berlaku SIM tidak ditanya (K1, D-061 tetap);
+// sertifikasi opsional untuk semua karyawan (K3) dan disimpan sebagai baris Pelatihan (nama, nomor, tahun).
+export const licenseEntrySchema = z.object({
+  type: drivingLicenseTypeSchema,
+  number: text(30),
+});
+export const certificationEntrySchema = z.object({
+  id: z.uuid().optional(),
+  trainingField: z.string().trim().min(1, "Jenis sertifikasi wajib diisi.").max(150),
+  certificateNumber: text(60),
+  trainingYear: year,
+});
+export const credentialsSectionSchema = z.object({
+  drivingLicenses: z
+    .array(licenseEntrySchema)
+    .max(11)
+    .refine(
+      (list) => new Set(list.map((l) => l.type)).size === list.length,
+      "Jenis SIM tidak boleh dobel.",
+    ),
+  certifications: z.array(certificationEntrySchema).max(30),
+});
+export type CredentialsSection = z.input<typeof credentialsSectionSchema>;
+/** Catatan dokumen SIM per jenis (sama dengan awalan catatan hasil import, mis. "SIM A — …"). */
+export const drivingLicenseDocumentNote = (type: DrivingLicenseType) =>
+  `SIM ${DRIVING_LICENSE_LABELS[type]}`;
 
 export const ONBOARDING_SECTIONS = [
   "personal",
@@ -340,6 +371,9 @@ export const ONBOARDING_SECTIONS = [
   "professional",
 ] as const;
 export type OnboardingSection = (typeof ONBOARDING_SECTIONS)[number];
+/** Bagian yang disimpan wizard; `credentials` (SIM & sertifikasi) dinilai HR di bawah "Dokumen". */
+export const WIZARD_SAVE_SECTIONS = [...ONBOARDING_SECTIONS, "credentials"] as const;
+export type WizardSaveSection = (typeof WIZARD_SAVE_SECTIONS)[number];
 
 // ── Kelengkapan (wajib untuk KIRIM) ────────────────────────────────────────────────────────────
 

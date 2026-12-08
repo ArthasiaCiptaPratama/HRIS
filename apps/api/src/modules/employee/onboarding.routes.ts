@@ -233,7 +233,8 @@ const wizardRoutes = {
     description:
       "400 VALIDATION_ERROR = isian tidak valid, `details[].path` per field (termasuk `…N.id` baris yang " +
       "bukan milik karyawan ini dan tahun baris baru/diubah). 422 BUSINESS_RULE_VIOLATION = aturan bisnis " +
-      "(kolom terisi di mode lengkapi, pelatihan yang masih punya dokumen sertifikat). 409 CONFLICT = NIK KTP " +
+      "(kolom terisi di mode lengkapi, pelatihan/sertifikasi yang masih punya dokumen sertifikat dari HR). " +
+      "`credentials` = SIM per jenis & sertifikasi (ONB-D7 W2b), dibuka catatan revisi bagian Dokumen. 409 CONFLICT = NIK KTP " +
       "sudah dipakai karyawan lain (pesan tanpa nama/id pemilik). 429 RATE_LIMITED = lebih dari 240 simpan " +
       "per jam per akun (ONB-D7).",
     security,
@@ -269,6 +270,8 @@ const wizardRoutes = {
     summary: "Wizard: konfirmasi dokumen terunggah (cek tipe & ukuran)",
     description:
       "ONB-D7: jenis file dari isi (magic-byte); JPG/PNG disimpan ulang tanpa EXIF/GPS di path baru. " +
+      "W2b: `licenseType` = berkas SIM jenis itu (jenis harus sudah disimpan), `trainingId` = berkas sertifikat " +
+      "baris sertifikasi itu; versi unggahan sendiri diganti, versi dari HR/import → 422. " +
       "409 CONFLICT = unggahan yang sama dikonfirmasi dua kali.",
     security,
     request: body(documentConfirmBodySchema),
