@@ -23,7 +23,7 @@ function SheetContent({
   hideClose = false,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
-  side?: "right" | "left";
+  side?: "right" | "left" | "bottom";
   hideClose?: boolean;
 }) {
   return (
@@ -40,6 +40,8 @@ function SheetContent({
             "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-full border-l sm:max-w-xl",
           side === "left" &&
             "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-0 left-0 h-full w-72 border-r",
+          side === "bottom" &&
+            "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 max-h-[85svh] rounded-t-2xl border-t",
           className,
         )}
         {...props}

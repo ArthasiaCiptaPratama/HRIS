@@ -15,8 +15,16 @@ const FILES: Record<string, unknown> = {
   "provinsi.json": [
     ["35", "Jawa Timur"],
     ["33", "Jawa Tengah"],
+    ["62", "Kalimantan Tengah"],
   ],
   "kab/35.json": [["35.78", "Kota Surabaya"]],
+  "kab/62.json": [
+    ["62.03", "Kota Baru"],
+    ["62.04", "Kotabaru"],
+    ["62.71", "Kota Palangkaraya"],
+  ],
+  "kec/62.04.json": [["62.04.01", "Pulau Laut", [["62.04.01.1001", "Sebatung"]]]],
+  "kec/62.71.json": [["62.71.01", "Pahandut", [["62.71.01.1001", "Pahandut Seberang"]]]],
   "kec/35.78.json": [["35.78.01", "Karang Pilang", [["35.78.01.1001", "Karang Pilang"]]]],
 };
 const fetched: string[] = [];
@@ -107,6 +115,50 @@ describe("WilayahFields", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Pilih dari daftar" }));
     expect(latest.city).toBe("");
     expect(await screen.findByRole("button", { name: /^Kabupaten\/kota/ })).toBeInTheDocument();
+  });
+
+  it("nama hasil import dicocokkan tanpa beda spasi/huruf/tanda baca (Palangka Raya = Palangkaraya)", async () => {
+    stubFetch();
+    renderWith({
+      province: "KALIMANTAN TENGAH",
+      city: "Kota Palangka Raya",
+      district: "pahandut",
+      village: "Pahandut-Seberang",
+    });
+    // Cocok → tetap pilihan daftar (bukan kotak ketik sendiri) sampai kelurahan; nilai tidak diubah.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Kelurahan\/desa/ })).toHaveTextContent(
+        "Pahandut Seberang",
+      ),
+    );
+    expect(screen.getByRole("button", { name: /^Kabupaten\/kota/ })).toHaveTextContent(
+      "Kota Palangkaraya",
+    );
+    expect(screen.queryByRole("button", { name: "Pilih dari daftar" })).toBeNull();
+    expect(latest.city).toBe("Kota Palangka Raya");
+  });
+
+  it("cocok persis didahulukan dari cocok longgar (Kotabaru ≠ Kota Baru)", async () => {
+    stubFetch();
+    renderWith({
+      province: "Kalimantan Tengah",
+      city: "Kotabaru",
+      district: "Pulau Laut",
+      village: "",
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Kecamatan/ })).toHaveTextContent("Pulau Laut"),
+    );
+    expect(fetched).toContain("kec/62.04.json");
+  });
+
+  it("cocok longgar yang ambigu (lebih dari satu kandidat) → ketik sendiri, nilai tidak diubah", async () => {
+    stubFetch();
+    renderWith({ province: "Kalimantan Tengah", city: "KOTA-BARU", district: "", village: "" });
+    await waitFor(() => expect(screen.getByLabelText("Kabupaten/kota")).toHaveValue("KOTA-BARU"));
+    expect(fetched).not.toContain("kec/62.03.json");
+    expect(fetched).not.toContain("kec/62.04.json");
+    expect(latest.city).toBe("KOTA-BARU");
   });
 
   it("tingkat terkunci yang tak cocok: tetap diketik, tanpa tombol kembali ke daftar", async () => {

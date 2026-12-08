@@ -844,7 +844,7 @@ function PersonalTab({ employee }: { employee: EmployeeDetail }) {
       <Field label="Tempat, tanggal lahir">
         {[p.birthPlace, p.birthDate ? formatDate(p.birthDate) : null].filter(Boolean).join(", ")}
       </Field>
-      <Field label="Status pernikahan">
+      <Field label="Status perkawinan">
         {p.maritalStatus ? MARITAL_LABELS[p.maritalStatus] : null}
       </Field>
       <Field label="Agama">{p.religion ? RELIGION_LABELS[p.religion] : null}</Field>
