@@ -233,7 +233,8 @@ const wizardRoutes = {
     description:
       "400 VALIDATION_ERROR = isian tidak valid, `details[].path` per field (termasuk `…N.id` baris yang " +
       "bukan milik karyawan ini dan tahun baris baru/diubah). 422 BUSINESS_RULE_VIOLATION = aturan bisnis " +
-      "(kolom terisi di mode lengkapi, pelatihan yang masih punya dokumen sertifikat).",
+      "(kolom terisi di mode lengkapi, pelatihan yang masih punya dokumen sertifikat). 409 CONFLICT = NIK KTP " +
+      "sudah dipakai karyawan lain (pesan tanpa nama/id pemilik).",
     security,
     request: {
       params: sectionParamSchema,
@@ -244,7 +245,7 @@ const wizardRoutes = {
     },
     responses: {
       200: json("Onboarding", dataEnvelope(myOnboardingSchema)),
-      ...errors(400, 401, 403, 404, 422, 500),
+      ...errors(400, 401, 403, 404, 409, 422, 500),
     },
   }),
   uploadUrl: createRoute({

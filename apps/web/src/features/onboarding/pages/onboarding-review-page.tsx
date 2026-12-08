@@ -1,4 +1,5 @@
 import {
+  bloodTypeLabel,
   DOCUMENT_TYPE_LABELS,
   type DocumentType,
   FAMILY_RELATIONSHIP_LABELS,
@@ -134,8 +135,25 @@ export function OnboardingReviewPage() {
                   ["Nama", data.emergency.name],
                   ["Hubungan", data.emergency.relationship],
                   ["Telepon", data.emergency.phone],
+                  ["Alamat", data.emergency.address],
                 ]}
               />
+              {data.emergency.contact2Name ||
+              data.emergency.contact2Relationship ||
+              data.emergency.contact2Phone ||
+              data.emergency.contact2Address ? (
+                <div className="mt-3 border-t pt-3">
+                  <p className="text-muted-foreground mb-1 text-xs font-medium">Kontak 2</p>
+                  <Facts
+                    items={[
+                      ["Nama", data.emergency.contact2Name],
+                      ["Hubungan", data.emergency.contact2Relationship],
+                      ["Telepon", data.emergency.contact2Phone],
+                      ["Alamat", data.emergency.contact2Address],
+                    ]}
+                  />
+                </div>
+              ) : null}
             </SectionCard>
             <SectionCard title="Rekening" icon={Banknote}>
               <Facts
@@ -157,15 +175,42 @@ export function OnboardingReviewPage() {
                     <li key={`${m.name}-${m.relationship}`} className="py-2.5 first:pt-0 last:pb-0">
                       <p className="text-sm font-medium">{m.name}</p>
                       <p className="text-muted-foreground text-xs">
-                        {FAMILY_RELATIONSHIP_LABELS[
-                          m.relationship as keyof typeof FAMILY_RELATIONSHIP_LABELS
-                        ] ?? m.relationship}
-                        {m.birthDate ? ` · lahir ${formatDate(m.birthDate)}` : ""}
+                        {[
+                          (FAMILY_RELATIONSHIP_LABELS[
+                            m.relationship as keyof typeof FAMILY_RELATIONSHIP_LABELS
+                          ] ?? m.relationship) + (m.relationDetail ? ` (${m.relationDetail})` : ""),
+                          m.isDeceased ? "sudah meninggal" : null,
+                          m.gender === "MALE"
+                            ? "Laki-laki"
+                            : m.gender === "FEMALE"
+                              ? "Perempuan"
+                              : null,
+                          m.birthPlace || m.birthDate
+                            ? `lahir ${[m.birthPlace, m.birthDate ? formatDate(m.birthDate) : null]
+                                .filter(Boolean)
+                                .join(", ")}`
+                            : null,
+                          m.ageAtEntry != null ? `${m.ageAtEntry} th` : null,
+                          m.education,
+                          m.occupation,
+                          m.workAddress ? `kerja: ${m.workAddress}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </p>
                     </li>
                   ))}
                 </ul>
               )}
+              {/* B1: "punya anak/saudara?" tidak disimpan — tidak ada baris = ditulis jelas, bukan kosong. */}
+              <div className="text-muted-foreground mt-2 space-y-0.5 text-xs">
+                {data.family.some((m) => m.relationship === "CHILD") ? null : (
+                  <p>Tidak ada data anak.</p>
+                )}
+                {data.family.some((m) => m.relationship === "SIBLING") ? null : (
+                  <p>Tidak ada data saudara kandung.</p>
+                )}
+              </div>
             </SectionCard>
             <SectionCard title="Pendidikan & pengalaman" icon={GraduationCap}>
               {data.educations.length + data.workExperiences.length + data.trainings.length ===
@@ -186,6 +231,7 @@ export function OnboardingReviewPage() {
                     <p className="text-muted-foreground text-xs">
                       {e.level ?? "—"}
                       {e.major ? ` · ${e.major}` : ""}
+                      {e.entryYear ? ` · masuk ${e.entryYear}` : ""}
                       {e.graduationYear ? ` · lulus ${e.graduationYear}` : ""}
                     </p>
                   </li>
@@ -512,6 +558,9 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
   const p = data.personal;
   const label = <T extends string>(map: Record<T, string>, v: string | null) =>
     v ? (map[v as T] ?? v) : null;
+  /** Jalan/RT/RW + kel/desa, kecamatan, kab/kota, provinsi (W1a) dalam satu baris. */
+  const address = (street: string | null, parts: (string | null)[]) =>
+    [street, ...parts].filter(Boolean).join(", ") || null;
   const absent = (value: string | null, isAbsent: boolean) =>
     isAbsent ? <span className="text-muted-foreground font-normal">Belum punya</span> : value;
   return (
@@ -546,6 +595,9 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
               ["Jenis kelamin", label(GENDER_LABELS, p.gender)],
               ["Agama", label(RELIGION_LABELS, p.religion)],
               ["Status nikah", label(MARITAL_STATUS_LABELS, p.maritalStatus)],
+              // W1a (G1): data sensitif, tampil hanya bagi reviewer (grant review onboarding, sama dengan NIK).
+              ["Suku", p.ethnicity],
+              ["Golongan darah", bloodTypeLabel(p.bloodType)],
             ]}
           />
         </Group>
@@ -555,8 +607,19 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
             items={[
               ["Telepon", p.phoneNumber],
               ["Kota asal", p.originCity],
-              ["Alamat KTP", p.ktpAddress],
-              ["Domisili", p.domicileAddress],
+              [
+                "Alamat KTP",
+                address(p.ktpAddress, [p.ktpVillage, p.ktpDistrict, p.ktpCity, p.ktpProvince]),
+              ],
+              [
+                "Domisili",
+                address(p.domicileAddress, [
+                  p.domicileVillage,
+                  p.domicileDistrict,
+                  p.domicileCity,
+                  p.domicileProvince,
+                ]),
+              ],
             ]}
           />
         </Group>

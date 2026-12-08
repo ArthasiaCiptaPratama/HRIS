@@ -8,6 +8,7 @@ import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
+const omitEntryYear = ({ entryYear: _entryYear, ...rest }: Record<string, unknown>) => rest;
 const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
 const auth = createAuthFixture(`wu${RUN.toLowerCase()}`);
 const prisma = getPrisma();
@@ -165,7 +166,8 @@ describe("simpan wizard tanpa menghilangkan data non-wizard", () => {
           "/onboarding/me/professional",
           candidate.headers,
           professional({
-            educations: [{ ...education, schoolName: "Universitas Baru" }],
+            // entryYear tidak dikirim (klien lama) → kolom import tidak disentuh.
+            educations: [{ ...omitEntryYear(education), schoolName: "Universitas Baru" }],
             trainings: [training],
             workExperiences: [work],
           }),

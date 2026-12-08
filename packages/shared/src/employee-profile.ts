@@ -5,7 +5,7 @@ import {
   maritalStatusSchema,
   religionSchema,
 } from "./onboarding-form.ts";
-import { BLOOD_TYPE_PATTERN, drivingLicenseTypeSchema } from "./personal-fields.ts";
+import { drivingLicenseTypeSchema, isBloodTypeValue } from "./personal-fields.ts";
 
 // EMP-D2: data profil lengkap saat HR menambah karyawan manual (form bertahap mengikuti urutan Google
 // Form "Formulir Data Karyawan", D-059/D-061). Semua opsional; disimpan bersama data kerja dalam satu
@@ -59,7 +59,7 @@ export const profilePersonalInputSchema = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .refine((v) => v === "" || BLOOD_TYPE_PATTERN.test(v), "Golongan darah: A, B, AB, atau O.")
+    .refine((v) => v === "" || isBloodTypeValue(v), "Golongan darah: A, B, AB, atau O.")
     .transform((v) => (v === "" ? null : v))
     .nullable()
     .optional(),

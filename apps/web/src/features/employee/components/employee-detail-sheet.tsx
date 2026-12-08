@@ -1,4 +1,5 @@
 import {
+  bloodTypeLabel,
   DRIVING_LICENSE_LABELS,
   type DrivingLicenseType,
   EMPLOYMENT_CHANGE_LABELS,
@@ -871,7 +872,7 @@ function PersonalTab({ employee }: { employee: EmployeeDetail }) {
       <Field label="Nama panggilan">{p.nickname ?? null}</Field>
       <Field label="Kebangsaan">{p.nationality ?? null}</Field>
       <Field label="Suku">{p.ethnicity ?? null}</Field>
-      <Field label="Golongan darah">{p.bloodType ?? null}</Field>
+      <Field label="Golongan darah">{bloodTypeLabel(p.bloodType)}</Field>
       <Field label="SIM" mono>
         {drivingLicenseText(p.drivingLicenseTypes, p.drivingLicenseNumbers, p.drivingLicenseNumber)}
       </Field>

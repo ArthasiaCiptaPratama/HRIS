@@ -7,7 +7,13 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/src/generated", "!**/prisma/migrations", "!**/routeTree.gen.ts"]
+    "includes": [
+      "**",
+      "!**/src/generated",
+      "!**/prisma/migrations",
+      "!**/routeTree.gen.ts",
+      "!apps/web/public/wilayah"
+    ]
   },
   "formatter": {
     "enabled": true,

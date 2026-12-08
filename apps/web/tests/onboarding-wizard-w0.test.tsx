@@ -141,7 +141,7 @@ describe("Wizard onboarding W0", () => {
     const put = calls.find((c) => c.method === "PUT")?.body as { educations: unknown[] };
     // Baris kosong tidak dikirim; jenjang kosong dikirim null (bukan "OTHER").
     expect(put.educations).toEqual([
-      { level: null, schoolName: "SMA 1", major: null, graduationYear: null },
+      { level: null, schoolName: "SMA 1", major: null, entryYear: null, graduationYear: null },
     ]);
   });
 
@@ -196,6 +196,20 @@ describe("Wizard onboarding W0", () => {
     const name = await screen.findByDisplayValue("Siti");
     await user.clear(name);
     await user.type(name, "Siti Aminah");
+    // W1b: pertanyaan anak/saudara wajib dijawab; kartu ayah kosong otomatis tidak dikirim.
+    await user.click(
+      within(screen.getByRole("radiogroup", { name: "Punya anak?" })).getByRole("radio", {
+        name: /Belum/,
+      }),
+    );
+    await user.click(
+      within(screen.getByRole("radiogroup", { name: "Punya saudara kandung?" })).getByRole(
+        "radio",
+        {
+          name: /Belum/,
+        },
+      ),
+    );
     await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
@@ -206,6 +220,14 @@ describe("Wizard onboarding W0", () => {
           relationship: "MOTHER",
           birthDate: null,
           phoneNumber: null,
+          gender: null,
+          birthPlace: null,
+          education: null,
+          occupation: null,
+          ageAtEntry: null,
+          workAddress: null,
+          relationDetail: null,
+          isDeceased: false,
         },
       ],
     });
@@ -243,7 +265,14 @@ describe("Wizard onboarding W0", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
     const body = calls.find((c) => c.method === "PUT")?.body as { educations: unknown[] };
     expect(body.educations).toEqual([
-      { id: EDU_ID, level: "SMA", schoolName: "SMA Negeri 2", major: "IPA", graduationYear: 2010 },
+      {
+        id: EDU_ID,
+        level: "SMA",
+        schoolName: "SMA Negeri 2",
+        major: "IPA",
+        entryYear: null,
+        graduationYear: 2010,
+      },
     ]);
   });
 

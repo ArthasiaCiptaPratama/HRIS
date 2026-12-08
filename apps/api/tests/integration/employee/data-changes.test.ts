@@ -270,6 +270,29 @@ describe("pengajuan data pribadi", () => {
     });
     expect(note.title).toContain("disetujui");
   });
+
+  test("T10: NIK pengajuan bentrok dengan karyawan nonaktif PT sama → 409 tanpa nama/id pemilik", async () => {
+    const nik = `64${RUN.replace(/\D/g, "7").padEnd(6, "7")}00000077`.slice(0, 16);
+    const inactive = await employee("NA", {
+      isActive: false,
+      personal: { create: { ktpNumber: nik } },
+    });
+    try {
+      const res = await submit(emp, "PERSONAL", { ktpNumber: nik });
+      expect(res.status).toBe(201);
+      const id = (await body(res)).data.id as string;
+      const decided = await decide(hrFull, id, "APPROVE");
+      const text = await decided.text();
+      expect(decided.status).toBe(409);
+      expect(text).toContain("milik karyawan nonaktif di PT ini");
+      expect(text).not.toContain(inactive);
+      expect(text).not.toContain(`Pengaju ${RUN} NA`);
+      expect(text).not.toContain(nik);
+      await prisma.dataChangeRequest.delete({ where: { id } });
+    } finally {
+      await prisma.employee.delete({ where: { id: inactive } });
+    }
+  });
 });
 
 describe("kontak darurat, keluarga, batal", () => {

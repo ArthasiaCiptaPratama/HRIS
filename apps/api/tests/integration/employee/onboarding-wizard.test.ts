@@ -41,7 +41,14 @@ type Login = Awaited<ReturnType<typeof auth.loginAs>>;
 let candidate: Login;
 let existing: Login;
 let sa: Login;
-const ids = { department: "", position: "", status: "", candidate: "", existing: "" };
+const ids = {
+  department: "",
+  position: "",
+  status: "",
+  candidate: "",
+  existing: "",
+  inactive: "",
+};
 
 const PERSONAL = {
   fullName: `Calon Wizard ${RUN}`,
@@ -53,12 +60,19 @@ const PERSONAL = {
   religion: "ISLAM",
   maritalStatus: "SINGLE",
   ktpAddress: "Jl. Contoh 1",
+  ktpVillage: "Menteng",
+  ktpDistrict: "Menteng",
+  ktpCity: "Jakarta Pusat",
+  ktpProvince: "DKI Jakarta",
   domicileAddress: "Jl. Contoh 2",
-  originCity: "Kuala Kapuas",
+  domicileVillage: "Cikini",
+  domicileDistrict: "Menteng",
+  domicileCity: "Jakarta Pusat",
+  domicileProvince: "DKI Jakarta",
+  ethnicity: "Dayak",
+  bloodType: "ab +",
   phoneNumber: "081234567890",
   npwpAbsent: true,
-  bpjsEmploymentAbsent: true,
-  bpjsHealthAbsent: true,
 };
 
 async function uploadDoc(who: Login, type: string, contentType = "application/pdf", size = 1000) {
@@ -101,8 +115,19 @@ beforeAll(async () => {
         completionRequired: true,
         // EMP-D11: sudah lolos verifikasi identitas (kunci sebelum lolos diuji identity-check.test.ts).
         identityVerifiedAt: new Date(),
-        personal: { create: { ktpNumber: "6271010101000099" } },
+        personal: { create: { ktpNumber: "6271010101000099", ethnicity: "Dayak" } },
         familyMembers: { create: [{ name: "Ibu Lama", relationship: "MOTHER" }] },
+      },
+    })
+  ).id;
+  ids.inactive = (
+    await prisma.employee.create({
+      data: {
+        ...base,
+        employeeNumber: `WZ-${RUN}-3`,
+        fullName: `Nonaktif Wizard ${RUN}`,
+        isActive: false,
+        personal: { create: { ktpNumber: "6271010101000088" } },
       },
     })
   ).id;
@@ -113,7 +138,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await auth.cleanup();
-  await prisma.employee.deleteMany({ where: { id: { in: [ids.candidate, ids.existing] } } });
+  await prisma.employee.deleteMany({
+    where: { id: { in: [ids.candidate, ids.existing, ids.inactive] } },
+  });
   await prisma.position.deleteMany({ where: { departmentId: ids.department } });
   await prisma.department.delete({ where: { id: ids.department } });
   await prisma.employmentStatus.delete({ where: { id: ids.status } });
@@ -282,7 +309,28 @@ describe("calon: draf, dokumen, kirim", () => {
     const after = await data(
       await call("PUT", "/onboarding/me/personal", candidate.headers, PERSONAL),
     );
-    expect(after.personal).toMatchObject({ ktpNumber: "6271010101000001", npwpAbsent: true });
+    expect(after.personal).toMatchObject({
+      ktpNumber: "6271010101000001",
+      npwpAbsent: true,
+      ethnicity: "Dayak",
+      bloodType: "AB+",
+      ktpProvince: "DKI Jakarta",
+      domicileVillage: "Cikini",
+    });
+    const invalidBlood = await call("PUT", "/onboarding/me/personal", candidate.headers, {
+      bloodType: "X",
+    });
+    expect(invalidBlood.status).toBe(400);
+    // "Belum tahu" disimpan sebagai penanda "?" (review W1a).
+    const unknownRes = await call("PUT", "/onboarding/me/personal", candidate.headers, {
+      bloodType: "?",
+    });
+    const unknownText = await unknownRes.text();
+    expect(unknownText).toContain('"bloodType":"?"');
+    const unknownBlood = JSON.parse(unknownText).data;
+    expect(unknownBlood.personal.bloodType).toBe("?");
+    await call("PUT", "/onboarding/me/personal", candidate.headers, { bloodType: "AB+" });
+    expect(JSON.stringify((await invalidBlood.json()) as ErrorBody)).toContain("bloodType");
     expect(after.missing.length).toBeLessThan(before.missing.length);
     const audit = await prisma.auditLog.findFirstOrThrow({
       where: { entityId: ids.candidate, action: "employee.onboarding.self_update" },
@@ -290,11 +338,152 @@ describe("calon: draf, dokumen, kirim", () => {
     expect(JSON.stringify(audit.after)).not.toContain("6271010101000001");
   });
 
+  test("familySaved (ONB-D5 B1): false sampai langkah Keluarga berhasil disimpan, gagal validasi tidak dihitung", async () => {
+    const before = await data(await call("GET", "/onboarding/me", candidate.headers));
+    expect(before.familySaved).toBe(false);
+    const invalid = await call("PUT", "/onboarding/me/family", candidate.headers, {
+      members: [{ name: "", relationship: "FATHER" }],
+    });
+    expect(invalid.status).toBe(400);
+    expect((await data(await call("GET", "/onboarding/me", candidate.headers))).familySaved).toBe(
+      false,
+    );
+    const saved = await data(
+      await call("PUT", "/onboarding/me/family", candidate.headers, { members: [] }),
+    );
+    expect(saved.familySaved).toBe(true);
+  });
+
+  test("familySaved hanya menghitung simpan sejak undangan terbaru (siklus baru → ditanya lagi)", async () => {
+    const invitation = await prisma.onboardingInvitation.create({
+      data: {
+        employeeId: ids.candidate,
+        email: `wz-reinvite-${RUN}@example.test`,
+        queuedBy: ids.candidate,
+        createdAt: new Date(Date.now() + 1000),
+      },
+    });
+    try {
+      expect((await data(await call("GET", "/onboarding/me", candidate.headers))).familySaved).toBe(
+        false,
+      );
+      await prisma.onboardingInvitation.update({
+        where: { id: invitation.id },
+        data: { createdAt: new Date(Date.now() - 60_000) },
+      });
+      expect((await data(await call("GET", "/onboarding/me", candidate.headers))).familySaved).toBe(
+        true,
+      );
+    } finally {
+      await prisma.onboardingInvitation.delete({ where: { id: invitation.id } });
+    }
+  });
+
+  test("calon: suami/istri hanya bila menikah — dihapus saat status diubah, ditolak saat lajang, dilaporkan saat kirim", async () => {
+    const spouse = { name: "Rina", relationship: "SPOUSE" };
+    await call("PUT", "/onboarding/me/personal", candidate.headers, { maritalStatus: "MARRIED" });
+    const married = await data(
+      await call("PUT", "/onboarding/me/family", candidate.headers, { members: [spouse] }),
+    );
+    expect(married.family.map((m: { relationship: string }) => m.relationship)).toEqual(["SPOUSE"]);
+    const single = await data(
+      await call("PUT", "/onboarding/me/personal", candidate.headers, { maritalStatus: "SINGLE" }),
+    );
+    expect(single.family).toEqual([]);
+    const rejected = await call("PUT", "/onboarding/me/family", candidate.headers, {
+      members: [{ name: "Ayah", relationship: "FATHER" }, spouse],
+    });
+    expect(rejected.status).toBe(422);
+    expect(JSON.stringify(await rejected.json())).toContain("members.1.relationship");
+    // Baris lama (mis. diisi HR) tetap dilaporkan sebagai kekurangan kirim.
+    const leftover = await prisma.familyMember.create({
+      data: { employeeId: ids.candidate, name: "Rina", relationship: "SPOUSE" },
+    });
+    try {
+      const me = await data(await call("GET", "/onboarding/me", candidate.headers));
+      expect(me.missing).toContainEqual(
+        expect.objectContaining({ section: "family", field: "spouse" }),
+      );
+    } finally {
+      await prisma.familyMember.delete({ where: { id: leftover.id } });
+    }
+  });
+
+  test("kontak darurat 2 dinilai atas nilai tersimpan + kiriman", async () => {
+    await call("PUT", "/onboarding/me/emergency", candidate.headers, {
+      contact2Name: "Sari",
+      contact2Phone: "081299999998",
+    });
+    const res = await call("PUT", "/onboarding/me/emergency", candidate.headers, {
+      contact2Name: null,
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain("contact2Name");
+    const cleared = await data(
+      await call("PUT", "/onboarding/me/emergency", candidate.headers, {
+        contact2Name: null,
+        contact2Relationship: null,
+        contact2Phone: null,
+        contact2Address: null,
+      }),
+    );
+    expect(cleared.emergency).toMatchObject({ contact2Name: null, contact2Phone: null });
+  });
+
+  test("NIK bentrok (wizard swalayan) selalu pesan umum: tanpa pemilik, status, atau PT", async () => {
+    const conflicts = [
+      {
+        ktpNumber: "6271010101000099",
+        message: "NIK KTP sudah dipakai karyawan lain.",
+        privateValue: `Lama Wizard ${RUN}`,
+        privateId: ids.existing,
+      },
+      {
+        ktpNumber: "6271010101000088",
+        message: "NIK KTP sudah dipakai karyawan lain.",
+        privateValue: `Nonaktif Wizard ${RUN}`,
+        privateId: ids.inactive,
+      },
+    ];
+    for (const conflict of conflicts) {
+      const res = await call("PUT", "/onboarding/me/personal", candidate.headers, {
+        ktpNumber: conflict.ktpNumber,
+      });
+      const body = await res.text();
+      expect(res.status).toBe(409);
+      expect(body).toContain(conflict.message);
+      expect(body).not.toContain(conflict.privateValue);
+      expect(body).not.toContain(conflict.privateId);
+      expect(body).not.toContain("nonaktif");
+      expect(body).not.toContain("PT ");
+    }
+  });
+
   test("kirim saat belum lengkap → 422 berisi daftar kekurangan", async () => {
+    await prisma.employeePersonal.update({
+      where: { employeeId: ids.candidate },
+      data: {
+        ethnicity: null,
+        bloodType: null,
+        ktpVillage: null,
+        ktpDistrict: null,
+        ktpCity: null,
+        ktpProvince: null,
+        domicileVillage: null,
+        domicileDistrict: null,
+        domicileCity: null,
+        domicileProvince: null,
+      },
+    });
     const res = await call("POST", "/onboarding/me/submit", candidate.headers);
     expect(res.status).toBe(422);
     const body = (await res.json()) as ErrorBody;
     expect(JSON.stringify(body.error.details)).toContain("BANK_BOOK");
+    expect(JSON.stringify(body.error.details)).toContain("ethnicity");
+    expect(JSON.stringify(body.error.details)).toContain("bloodType");
+    expect(JSON.stringify(body.error.details)).toContain("ktpProvince");
+    expect(JSON.stringify(body.error.details)).toContain("domicileVillage");
+    await call("PUT", "/onboarding/me/personal", candidate.headers, PERSONAL);
   });
 
   test("dokumen: path lain ditolak; tipe salah dihapus; KTP baru menggantikan KTP lama", async () => {
@@ -336,6 +525,29 @@ describe("calon: draf, dokumen, kirim", () => {
       name: "Budi",
       relationship: "Ayah",
       phone: "081298765432",
+      address: "Jl. Utama",
+      contact2Name: "Sari",
+      contact2Relationship: "Sepupu jauh",
+      contact2Phone: "081299999999",
+      contact2Address: "Jl. Kedua",
+    });
+    await call("PUT", "/onboarding/me/family", candidate.headers, {
+      members: [
+        {
+          name: "Ayah",
+          relationship: "FATHER",
+          ageAtEntry: 60,
+          education: "Paket C",
+          occupation: "Petani",
+        },
+        {
+          name: "Ibu",
+          relationship: "MOTHER",
+          ageAtEntry: 55,
+          education: "SMP",
+          occupation: "Pedagang",
+        },
+      ],
     });
     await call("PUT", "/onboarding/me/bank", candidate.headers, {
       bankName: "BRI",
@@ -343,7 +555,9 @@ describe("calon: draf, dokumen, kirim", () => {
       accountHolder: PERSONAL.fullName,
     });
     await call("PUT", "/onboarding/me/professional", candidate.headers, {
-      educations: [{ level: "S1", schoolName: "Universitas Contoh" }],
+      educations: [
+        { level: "S1", schoolName: "Universitas Contoh", entryYear: 2018, graduationYear: 2022 },
+      ],
       trainings: [],
       workExperiences: [{ companyName: "PT Lama", position: "Staf", startYear: 2022 }],
     });
@@ -355,6 +569,19 @@ describe("calon: draf, dokumen, kirim", () => {
       data: { photoPath: `${PREFIX}employees/${ids.candidate}/foto.webp` },
     });
     const me = await data(await call("GET", "/onboarding/me", candidate.headers));
+    expect(me.emergency).toMatchObject({
+      address: "Jl. Utama",
+      contact2Name: "Sari",
+      contact2Relationship: "Sepupu jauh",
+      contact2Phone: "081299999999",
+      contact2Address: "Jl. Kedua",
+    });
+    expect(me.family[0]).toMatchObject({
+      education: "Paket C",
+      ageAtEntry: 60,
+      occupation: "Petani",
+    });
+    expect(me.educations[0]).toMatchObject({ entryYear: 2018, graduationYear: 2022 });
     expect(me.missing).toEqual([]);
     const submitted = await data(await call("POST", "/onboarding/me/submit", candidate.headers));
     expect(submitted).toMatchObject({ status: "SUBMITTED", editable: false });
@@ -380,14 +607,22 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
         }),
       ),
     ).toBe("BUSINESS_RULE_VIOLATION");
+    const ethnicity = await call("PUT", "/onboarding/me/personal", existing.headers, {
+      ethnicity: "Jawa",
+    });
+    expect(ethnicity.status).toBe(422);
+    expect(JSON.stringify((await ethnicity.json()) as ErrorBody)).toContain("ethnicity");
     const ok = await data(
       await call("PUT", "/onboarding/me/personal", existing.headers, {
         kkNumber: "6271010101000012",
+        ktpVillage: "Menteng",
       }),
     );
     expect(ok.personal).toMatchObject({
       ktpNumber: "6271010101000099",
       kkNumber: "6271010101000012",
+      ktpVillage: "Menteng",
+      ethnicity: "Dayak",
     });
     expect(ok.mode).toBe("completion");
     expect(
@@ -400,6 +635,76 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
     expect(await prisma.familyMember.count({ where: { employeeId: ids.existing } })).toBe(2);
   });
 
+  test("keluarga hasil import bisa dilengkapi tanpa id tanpa membuat baris ganda; kolom terisi tetap terkunci", async () => {
+    const father = await prisma.familyMember.create({
+      data: { employeeId: ids.existing, name: "Ayah Lama", relationship: "FATHER" },
+    });
+    const before = await prisma.familyMember.count({ where: { employeeId: ids.existing } });
+    const noId = await call("PUT", "/onboarding/me/family", existing.headers, {
+      members: [
+        {
+          name: "Ibu Lama",
+          relationship: "MOTHER",
+          ageAtEntry: 52,
+          education: "Paket C",
+          occupation: "Pedagang",
+        },
+      ],
+    });
+    expect(noId.status).toBe(200);
+    expect(await prisma.familyMember.count({ where: { employeeId: ids.existing } })).toBe(before);
+    const mother = await prisma.familyMember.findFirstOrThrow({
+      where: { employeeId: ids.existing, relationship: "MOTHER" },
+    });
+    expect(mother).toMatchObject({ ageAtEntry: 52, education: "Paket C", occupation: "Pedagang" });
+    const withId = await call("PUT", "/onboarding/me/family", existing.headers, {
+      members: [
+        {
+          id: father.id,
+          name: "Ayah Lama",
+          relationship: "FATHER",
+          ageAtEntry: 62,
+          education: "SD",
+          occupation: "Petani",
+        },
+      ],
+    });
+    expect(withId.status).toBe(200);
+    expect(await prisma.familyMember.count({ where: { employeeId: ids.existing } })).toBe(before);
+    expect(await prisma.familyMember.findUniqueOrThrow({ where: { id: father.id } })).toMatchObject(
+      { ageAtEntry: 62, education: "SD", occupation: "Petani" },
+    );
+    const locked = await call("PUT", "/onboarding/me/family", existing.headers, {
+      members: [
+        {
+          id: mother.id,
+          name: "Ibu Lama",
+          relationship: "MOTHER",
+          ageAtEntry: 53,
+          education: "Paket C",
+          occupation: "Pedagang",
+        },
+      ],
+    });
+    expect(locked.status).toBe(422);
+    expect(JSON.stringify((await locked.json()) as ErrorBody)).toContain("members.0.ageAtEntry");
+    expect(await prisma.familyMember.count({ where: { employeeId: ids.existing } })).toBe(before);
+  });
+
+  test("tahun lulus sebelum tahun masuk ditolak pada baris baru dengan path field lulus", async () => {
+    const response = await call("PUT", "/onboarding/me/professional", existing.headers, {
+      educations: [
+        { level: "S1", schoolName: "Kampus Uji", entryYear: 2020, graduationYear: 2019 },
+      ],
+      trainings: [],
+      workExperiences: [],
+    });
+    expect(response.status).toBe(400);
+    expect(JSON.stringify((await response.json()) as ErrorBody)).toContain(
+      "educations.0.graduationYear",
+    );
+  });
+
   test("kirim (lengkapi data) mencatat waktu kirim; status tetap Disetujui & tetap tampil", async () => {
     await prisma.employeePersonal.update({
       where: { employeeId: ids.existing },
@@ -410,6 +715,18 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
         maritalStatus: "SINGLE",
         ktpAddress: "Jl. A",
         domicileAddress: "Jl. B",
+        ktpVillage: "Menteng",
+        ktpDistrict: "Menteng",
+        ktpCity: "Sampit",
+        ktpProvince: "Kalimantan Tengah",
+        domicileVillage: "Baamang",
+        domicileDistrict: "Baamang",
+        domicileCity: "Sampit",
+        domicileProvince: "Kalimantan Tengah",
+        ethnicity: "Dayak",
+        bloodType: "O-",
+        // W1b: alamat kontak darurat 1 wajib saat kirim (ayah & ibu sudah dilengkapi di test sebelumnya).
+        emergencyContactAddress: "Jl. C",
         originCity: "Sampit",
         npwpAbsent: true,
         bpjsEmploymentAbsent: true,
@@ -431,8 +748,16 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
         educations: { create: [{ level: "SMA", schoolName: "SMA Contoh" }] },
       },
     });
+    // W1b: ayah & ibu wajib lengkap saat kirim (baris dari test sebelumnya bisa belum lengkap).
+    await prisma.familyMember.updateMany({
+      where: { employeeId: ids.existing, relationship: { in: ["FATHER", "MOTHER"] } },
+      data: { ageAtEntry: 60, education: "SD", occupation: "Petani" },
+    });
     for (const type of ["KTP", "KK", "DIPLOMA", "BANK_BOOK"]) await uploadDoc(existing, type);
-    const res = await data(await call("POST", "/onboarding/me/submit", existing.headers));
+    const submitRes = await call("POST", "/onboarding/me/submit", existing.headers);
+    const submitText = await submitRes.clone().text();
+    expect(submitRes.status, submitText).toBe(200);
+    const res = await data(submitRes);
     expect(res).toMatchObject({ status: "APPROVED", editable: false });
     expect(res.submittedAt).not.toBeNull();
     expect((await call("GET", `/employees/${ids.existing}`, sa.headers)).status).toBe(200);

@@ -81,12 +81,27 @@ beforeAll(async () => {
             ktpNumber: KTP,
             birthDate: new Date("1990-04-05T00:00:00.000Z"),
             ktpAddress: "Jl. Rahasia 7",
+            emergencyContactAddress: "Alamat darurat rahasia",
+            emergencyContact2Name: "Kontak Kedua Rahasia",
+            emergencyContact2Relationship: "Sepupu",
+            emergencyContact2Phone: "081299999999",
+            emergencyContact2Address: "Alamat kedua rahasia",
           },
         },
         bankAccount: {
           create: { bankName: "BCA", accountNumber: ACCOUNT_NO, accountHolder: "Pemilik IDC" },
         },
-        familyMembers: { create: [{ name: "Ibu IDC", relationship: "MOTHER" }] },
+        familyMembers: {
+          create: [
+            {
+              name: "Ibu IDC",
+              relationship: "MOTHER",
+              education: "Paket C",
+              occupation: "Pekerjaan rahasia",
+              ageAtEntry: 55,
+            },
+          ],
+        },
       },
     })
   ).id;
@@ -155,7 +170,20 @@ describe("sebelum verifikasi", () => {
     const res = await call("GET", "/onboarding/me", invited.headers);
     expect(res.status).toBe(200);
     const text = await res.clone().text();
-    for (const secret of [KTP, ACCOUNT_NO, "Jl. Rahasia 7", "1990-04-05", "Ibu IDC", NIP]) {
+    for (const secret of [
+      KTP,
+      ACCOUNT_NO,
+      "Jl. Rahasia 7",
+      "1990-04-05",
+      "Ibu IDC",
+      NIP,
+      "Alamat darurat rahasia",
+      "Kontak Kedua Rahasia",
+      "081299999999",
+      "Alamat kedua rahasia",
+      "Paket C",
+      "Pekerjaan rahasia",
+    ]) {
       expect(text).not.toContain(secret);
     }
     const body = await data(res);
