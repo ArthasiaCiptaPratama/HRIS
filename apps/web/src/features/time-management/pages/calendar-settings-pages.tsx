@@ -129,6 +129,8 @@ export function HolidaysPage() {
   const national = rows.filter((h) => h.kind === "NATIONAL").length;
   const collective = rows.length - national;
   const hasOfficial = officialYears.data?.includes(year) ?? false;
+  // /absen: daftar libur hanya bulan yang sedang dipilih; admin: setahun.
+  const listed = absen ? rows.filter((h) => Number(h.date.slice(5, 7)) === month + 1) : rows;
 
   const runImport = () =>
     importOfficial.mutate(year, {
@@ -337,31 +339,33 @@ export function HolidaysPage() {
                         );
                       })}
                     </div>
-                    <ul className="mt-2 space-y-0.5">
-                      {rows
-                        .filter((h) => Number(h.date.slice(5, 7)) === m + 1)
-                        .map((h) => (
-                          <li
-                            key={h.id}
-                            className={cn(
-                              "flex min-w-0 gap-1.5 leading-snug",
-                              absen ? "text-sm" : "text-[11px]",
-                            )}
-                          >
-                            <span
+                    {absen ? null : (
+                      <ul className="mt-2 space-y-0.5">
+                        {rows
+                          .filter((h) => Number(h.date.slice(5, 7)) === m + 1)
+                          .map((h) => (
+                            <li
+                              key={h.id}
                               className={cn(
-                                "w-5 shrink-0 text-right font-semibold tabular-nums",
-                                h.kind === "NATIONAL" ? "text-red-600" : "text-amber-600",
+                                "flex min-w-0 gap-1.5 leading-snug",
+                                absen ? "text-sm" : "text-[11px]",
                               )}
                             >
-                              {Number(h.date.slice(8))}
-                            </span>
-                            <span className="text-muted-foreground min-w-0 break-words">
-                              {h.name}
-                            </span>
-                          </li>
-                        ))}
-                    </ul>
+                              <span
+                                className={cn(
+                                  "w-5 shrink-0 text-right font-semibold tabular-nums",
+                                  h.kind === "NATIONAL" ? "text-red-600" : "text-amber-600",
+                                )}
+                              >
+                                {Number(h.date.slice(8))}
+                              </span>
+                              <span className="text-muted-foreground min-w-0 break-words">
+                                {h.name}
+                              </span>
+                            </li>
+                          ))}
+                      </ul>
+                    )}
                   </section>
                 ))}
               </div>
@@ -370,11 +374,17 @@ export function HolidaysPage() {
             {rows.length > 0 ? (
               <aside className="bg-card h-fit rounded-xl border @[72rem]:sticky @[72rem]:top-4">
                 <h2 className="border-b px-4 py-3 text-sm font-semibold">
-                  Daftar libur {year}{" "}
-                  <span className="text-muted-foreground font-normal">({rows.length} hari)</span>
+                  Daftar libur {absen ? `${MONTHS[month]} ` : ""}
+                  {year}{" "}
+                  <span className="text-muted-foreground font-normal">({listed.length} hari)</span>
                 </h2>
+                {listed.length === 0 ? (
+                  <p className="text-muted-foreground px-4 py-3 text-sm">
+                    Tidak ada libur bulan ini.
+                  </p>
+                ) : null}
                 <ul className="max-h-[70vh] divide-y overflow-y-auto">
-                  {rows.map((h) => (
+                  {listed.map((h) => (
                     <li key={h.id} className="flex items-center gap-3 px-4 py-2">
                       <span className="w-24 shrink-0 text-xs tabular-nums">
                         {workDateLabel(h.date)}
