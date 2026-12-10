@@ -12,6 +12,7 @@ import {
   type IdentityCheckMethod,
   MARITAL_STATUS_LABELS,
   MARITAL_STATUSES,
+  ONBOARDING_WORK_NOTE_MAX,
   type OnboardingSection,
   RELIGION_LABELS,
   RELIGIONS,
@@ -82,11 +83,13 @@ import { useAuth } from "@/features/auth/auth-provider";
 import { EmployeePhotoControl } from "@/features/employee/components/employee-photo-control";
 import { ApiError } from "@/lib/api-client";
 import { errorMessage } from "@/lib/errors";
+import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   useDeleteDocument,
   useMyOnboarding,
   useSaveOnboardingSection,
+  useSaveWorkCheck,
   useSubmitOnboarding,
   useUploadDocument,
   useVerifyIdentity,
@@ -3877,6 +3880,8 @@ function SummaryStep({
   const submit = useSubmitOnboarding();
   const stepButton = useContext(StepButtonContext);
   const [agreed, setAgreed] = useState(false);
+  // ONB W3: koreksi data kerja yang diketik tetapi belum disimpan menahan Kirim.
+  const [workPending, setWorkPending] = useState(false);
   useEffect(() => setAgreed(false), []);
   const labelOf = (section: string) => STEPS.find((s) => s.key === section)?.label ?? "Dokumen";
   const groups = Object.entries(
@@ -3933,6 +3938,13 @@ function SummaryStep({
           <p className="font-medium">Semua data wajib sudah lengkap.</p>
         </div>
       )}
+      {data.workCheck ? (
+        <WorkCheckCard
+          check={data.workCheck}
+          editable={data.editable}
+          onPendingChange={setWorkPending}
+        />
+      ) : null}
       <label className="flex items-start gap-2.5 rounded-xl border p-4 text-sm">
         <input
           type="checkbox"
@@ -3952,7 +3964,12 @@ function SummaryStep({
         <Button
           type="button"
           variant="brand"
-          disabled={!agreed || data.missing.length > 0 || submit.isPending}
+          disabled={
+            !agreed ||
+            data.missing.length > 0 ||
+            (data.workCheck !== null && (!data.workCheck.checkedAt || workPending)) ||
+            submit.isPending
+          }
           onClick={async () => {
             try {
               const unsaved = await beforeSubmit();
@@ -3974,5 +3991,176 @@ function SummaryStep({
         </Button>
       </div>
     </div>
+  );
+}
+
+// ── ONB W3: kartu "Data kerja (dari HR)" di Ringkasan (calon saja) ─────────────────────────────
+
+type WorkCheck = NonNullable<MyOnboarding["workCheck"]>;
+
+function WorkCheckCard({
+  check,
+  editable,
+  onPendingChange,
+}: {
+  check: WorkCheck;
+  editable: boolean;
+  onPendingChange: (pending: boolean) => void;
+}) {
+  const save = useSaveWorkCheck();
+  const answered = check.checkedAt !== null;
+  const [choice, setChoice] = useState<"correct" | "fix" | null>(
+    answered ? (check.note ? "fix" : "correct") : null,
+  );
+  const [note, setNote] = useState(check.note ?? "");
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const savedNote = check.note ?? "";
+  // Pilihan "dikoreksi" dengan catatan berbeda dari yang tersimpan = belum tersimpan.
+  const pending =
+    editable && choice === "fix" && (check.note === null || note.trim() !== savedNote);
+  useEffect(() => onPendingChange(pending), [pending, onPendingChange]);
+  const rows: [string, string][] = [
+    ["Perusahaan", check.companyName],
+    ["Unit organisasi", check.departmentName],
+    ["Jabatan", check.positionName],
+    ["Status kepegawaian", check.employmentStatusName],
+    ["Tanggal masuk", formatDate(check.joinDate)],
+    ["NIP", check.employeeNumber ?? "Ditentukan HR"],
+  ];
+  const confirm = async () => {
+    const previous = choice;
+    setChoice("correct");
+    setNoteError(null);
+    try {
+      await save.mutateAsync({ correct: true });
+    } catch (error) {
+      // Kembalikan pilihan agar radio bisa dipilih ulang (server belum menyimpan jawaban).
+      setChoice(previous);
+      toast.error(errorMessage(error));
+    }
+  };
+  const saveNote = async () => {
+    const value = note.trim();
+    if (value.length < 3) {
+      setNoteError("Tulis bagian yang perlu dikoreksi.");
+      document.getElementById("work-check-note")?.focus();
+      return;
+    }
+    setNoteError(null);
+    try {
+      await save.mutateAsync({ correct: false, note: value });
+      toast.success("Koreksi tersimpan. HR membacanya saat memeriksa data Anda.");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+  const status = !answered
+    ? null
+    : check.note
+      ? "Koreksi terkirim ke HR"
+      : "Dikonfirmasi sudah benar";
+  return (
+    <section aria-labelledby="work-check-title" className="rounded-xl border">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+        <h3 id="work-check-title" className="font-medium">
+          Data kerja (dari HR)
+        </h3>
+        {status ? (
+          <span className="text-success-soft-foreground bg-success-soft inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs">
+            <CheckCircle2 className="size-3.5" aria-hidden /> {status}
+          </span>
+        ) : (
+          <span className="text-warning-soft-foreground text-xs">Belum diperiksa</span>
+        )}
+      </div>
+      <dl className="grid gap-x-6 gap-y-2 px-4 py-3 text-sm sm:grid-cols-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-3 sm:block">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="text-right font-medium sm:text-left">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {editable ? (
+        <fieldset className="space-y-3 border-t px-4 py-3 text-sm">
+          <legend className="sr-only">Apakah data kerja ini sudah benar?</legend>
+          <p className="font-medium">Apakah data kerja ini sudah benar?</p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:gap-6">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="work-check"
+                className="accent-brand size-4"
+                checked={choice === "correct"}
+                disabled={save.isPending}
+                onChange={confirm}
+              />
+              Sudah benar
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="work-check"
+                className="accent-brand size-4"
+                checked={choice === "fix"}
+                disabled={save.isPending}
+                onChange={() => setChoice("fix")}
+              />
+              Ada yang perlu dikoreksi
+            </label>
+          </div>
+          {choice === "fix" ? (
+            <div className="space-y-2">
+              <Label htmlFor="work-check-note">Tulis yang perlu dikoreksi</Label>
+              <Textarea
+                id="work-check-note"
+                rows={3}
+                maxLength={ONBOARDING_WORK_NOTE_MAX}
+                placeholder="Contoh: tanggal masuk saya 1 Desember 2026."
+                value={note}
+                aria-invalid={noteError ? true : undefined}
+                aria-describedby={noteError ? "work-check-note-error" : undefined}
+                onChange={(e) => {
+                  setNote(e.target.value);
+                  setNoteError(null);
+                }}
+              />
+              {noteError ? (
+                <p id="work-check-note-error" className="text-destructive text-sm">
+                  {noteError}
+                </p>
+              ) : null}
+              {pending ? (
+                <p className="text-warning-soft-foreground text-xs">
+                  Simpan koreksi dulu sebelum mengirim data.
+                </p>
+              ) : null}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {note.length}/{ONBOARDING_WORK_NOTE_MAX}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={save.isPending || (answered && note.trim() === savedNote)}
+                  onClick={saveNote}
+                >
+                  {save.isPending ? "Menyimpan…" : "Simpan koreksi"}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          <p className="text-muted-foreground text-xs">
+            Anda tidak mengubah data ini sendiri; HR memperbaikinya saat memeriksa data Anda.
+          </p>
+        </fieldset>
+      ) : check.note ? (
+        <p className="border-t px-4 py-3 text-sm">
+          <span className="text-muted-foreground">Koreksi Anda: </span>
+          {check.note}
+        </p>
+      ) : null}
+    </section>
   );
 }

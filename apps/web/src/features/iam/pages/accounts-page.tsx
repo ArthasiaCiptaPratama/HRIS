@@ -10,7 +10,7 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { Link2, SearchX, UserPlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { type DataColumn, DataTable, type tableFeaturesNone } from "@/components/data-table";
 import { FormSelect } from "@/components/form-select";
@@ -450,6 +450,18 @@ function InviteDialog({
                 </Select>
               )}
             />
+            {role === "EMPLOYEE" ? (
+              // ONB W3 (Q3a): orang baru masuk lewat satu pintu Penerimaan.
+              <p className="text-muted-foreground text-xs">
+                Karyawan baru yang belum terdaftar?{" "}
+                <Link
+                  to="/penerimaan"
+                  className="text-brand font-medium underline-offset-4 hover:underline"
+                >
+                  Undang lewat Penerimaan →
+                </Link>
+              </p>
+            ) : null}
           </div>
           <div className="space-y-2">
             <Label>
