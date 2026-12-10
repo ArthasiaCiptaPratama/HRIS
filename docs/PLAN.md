@@ -50,10 +50,11 @@ Membangun HRIS internal untuk **satu grup perusahaan tambang batu bara** (multi-
 - Pencocokan wajah otomatis (face recognition) pada selfie absensi.
 - Approval berjenjang lebih dari satu atasan.
 - Role builder dinamis (role/izin dibuat dari UI). **Ditolak** untuk v1; role dan izin didefinisikan di kode.
-- Penilaian kinerja, training, integrasi bank, pelaporan pajak otomatis ke DJP.
+- ~~Penilaian kinerja~~ (lihat butir di bawah), training, integrasi bank, pelaporan pajak otomatis ke DJP.
 - **Pengajuan kasbon/pinjaman** karyawan ([ESS-D7](features/ess/README.md#ess-d7); sekarang hanya cicilan kasbon dari impor Kompensasi yang tampil), formulir 1721-A1, OCR/cek ganda struk reimbursement, batas reimbursement per grade.
 - **Hitung payroll otomatis** (BPJS, PPh 21 TER, D-012) tetap Fase 8, ditunda sadar oleh [PAY-D1](features/payroll/README.md#pay-d1) (slip impor dulu).
 - ~~Rekrutmen~~ → dibuka atas permintaan pengguna 2026-11-24 sebagai modul `recruitment` (Talent Acquisition), dikerjakan setelah Paket 1 EMP-D8 di balik saklar ([REC-D5](features/recruitment/README.md#rec-d5)).
+- ~~Penilaian kinerja~~ → dibuka dengan alur lengkap (draf HR → Penilai → Superior, hasil ke karyawan; Rilis 1 web/PWA saja), ratifikasi pemilik projek lewat Oatse, 2026-12-10 ([PK-D8](features/penilaian-kinerja/README.md#pk-d8)).
 
 ---
 

@@ -1,22 +1,126 @@
 # Rancangan Skema & API — Penilaian Kinerja (PK)
 
-> **Status: RANCANGAN — menunggu review Oatse, belum dikoding.** Tidak ada kode, skema, atau migrasi yang dibuat dari dokumen ini sebelum disetujui.
-> **Basis:** keputusan prototipe [PK-D1…PK-D7](README.md#keputusan) (templat G12/G3, rumus, periode semester, karyawan dari HRIS, penilai/superior, saklar, akses SA & HR_ADMIN).
-> **Batasan rilis:** migrasi PK masuk staging **setelah 18 Des** (permintaan Oatse). PK-D1 (membuka PLAN §1.3) **belum diratifikasi** pemilik projek → [PK-OD1](#9-keputusan-terbuka-pk-od).
+> **Status: RANCANGAN REVISI 2 — menunggu review ulang Oatse, belum dikoding.** Tidak ada kode, skema, atau migrasi yang dibuat dari dokumen ini sebelum disetujui.
+> **Revisi 2 (2026-12-10):** menjawab review Oatse atas revisi 1 (commit `480c861f`, CRUD HR saja). Cakupan kini **alur lengkap** sesuai jawaban pemilik projek Q1–Q4 ([PK-D8…PK-D12](README.md#keputusan)).
+> **Basis yang tetap berlaku:** PK-D2 (templat G12/G3 di kode), PK-D3 (rumus & predikat), PK-D5 (data karyawan, templat dari grade sebagai petunjuk), PK-D6 (penilai/superior bawaan dari atasan), periode semester dari PK-D4.
+> **Batasan rilis:** migrasi PK masuk staging **setelah 18 Des** (permintaan Oatse). Rilis 1 **web/PWA saja** (PK-D12).
 > **Ditulis:** 2026-12-10 (Mat) · branch `HRIS/Mat/Mac`.
 
-Rujukan pola yang ditiru: modul `discipline` (`apps/api/prisma/schema/discipline.prisma`, `apps/api/src/modules/discipline/`), akses `apps/api/src/core/access/rules.ts`, audit `apps/api/src/core/audit.ts:writeAudit`, kontrak `apps/api/src/core/contract.ts:assertExact/nullableRef`.
+Rujukan pola yang ditiru (semua sudah dicek di kode `HRIS/Mat/Mac`, lihat [§16](#16-temuan-kode-yang-dipakai-ulang--alasan-tidak-memakai-modul-approval)): status + snapshot `discipline` (`apps/api/prisma/schema/discipline.prisma` model `WarningLetter`, `apps/api/src/modules/discipline/discipline.service.ts`), notifikasi `apps/api/src/modules/notification/index.ts:notify`, audit `apps/api/src/core/audit.ts:writeAudit`, PDF `apps/api/src/modules/discipline/warning-letter-pdf.ts:buildWarningLetterPdf`, Excel `packages/shared/src/xlsx.ts:buildWorkbook`, akses `apps/api/src/core/access/rules.ts`, kontrak `apps/api/src/core/contract.ts:assertExact/nullableRef`.
 
 ---
 
-## 1. Skema Prisma
+## 0. Peta review Oatse → bagian dokumen
 
-File baru `apps/api/prisma/schema/appraisal.prisma`; `"appraisal"` ditambahkan ke `schemas` di `_base.prisma` (setelah `"discipline"`).
+| Poin review | Ringkas | Bagian |
+|---|---|---|
+| (1) | PK-OD2/3/8/9 dibalik; keputusan di README, `decisions.md`, PLAN §1.3 | [§1](#1-cakupan--keputusan), [§17](#17-keputusan-terbuka-pk-od) |
+| (2) | State machine sendiri + tabel riwayat + nomor revisi + aturan PATCH/DELETE per status | [§2](#2-state-machine), [§3](#3-skema-prisma) |
+| (3) | Tanpa modul approval; pakai ulang notify, writeAudit, pola snapshot | [§16](#16-temuan-kode-yang-dipakai-ulang--alasan-tidak-memakai-modul-approval) |
+| (4) | Matriks akses berbasis snapshot penilai/superior, karyawan hanya DISETUJUI, 404 di luar cakupan | [§6](#6-akses-appraisalpolicyts) |
+| (5) | Ganti penilai/superior oleh HR/SA, teraudit | [§7](#7-ganti-penilai--superior-reassign) |
+| (6) | Data staging: grade kosong, atasan 34/62, draf massal | [§8](#8-realitas-data-staging) |
+| (7) | PDF RDA-FRM-HMC-06, hanya DISETUJUI | [§10](#10-pdf-formulir-rda-frm-hmc-06) |
+| (8) | Notifikasi per langkah | [§9](#9-notifikasi) |
+| Kecil | filter status + antrean, rekap + Excel, test CHECK vs rumus, "periode belum dimulai" saat submit, saklar `appraisal=false` | [§5.2](#52-get-appraisals), [§11](#11-rekap--ekspor-excel), [§12](#12-logika-bersama-hrisshared), [§2.2](#22-tabel-transisi), [§15](#15-saklar-fitur--urutan-rilis) |
 
-### 1.1 Enum
+---
+
+## 1. Cakupan & keputusan
+
+Jawaban pemilik projek (lewat Oatse, 2026-12-10), dicatat sebagai keputusan di README:
+
+| ID | Isi | Menggantikan |
+|---|---|---|
+| **PK-D8** | Penilaian kinerja **masuk cakupan** dengan alur lengkap (ratifikasi pemilik projek lewat Oatse, 2026-12-10). PLAN §1.3 & `docs/decisions.md` ditandai. | PK-D1 (prototipe menunggu ratifikasi), PK-OD1 |
+| **PK-D9** (Q1) | HR membuat **draf per karyawan** (templat, penilai, superior) → **Penilai** (atasan langsung) mengisi skor + Catatan + Area Pengembangan lalu **mengajukan** → **Superior** menyetujui atau menolak (tolak = kembali ke Penilai). | PK-D4 bagian "tanpa draf, tanpa persetujuan"; PK-OD2, PK-OD8 |
+| **PK-D10** (Q2) | Karyawan melihat **hasil final lengkap** (skor per kriteria, total, persen, predikat, Catatan, Area Pengembangan) **setelah disetujui Superior**, tanpa tanda terima. | PK-OD3 |
+| **PK-D11** (Q3) | Setelah disetujui **terkunci**. Salah isi = HR/SA **buka ulang dengan alasan wajib** (diaudit) → kembali ke Penilai, nomor revisi +1, harus disetujui Superior lagi. | PK-D4 bagian "ubah langsung" |
+| **PK-D12** (Q4) | **Rilis 1 web/PWA saja**; endpoint PK **tidak** masuk `APP_OPERATION_IDS`. Saklar `FEATURES.appraisal` menggantikan `appraisalPrototype`. | PK-D7 (dev-only, SA/HR saja, localStorage) |
+
+Yang **tidak** berubah: templat di kode (PK-D2), rumus & batas predikat (PK-D3), periode semester + satu penilaian aktif per karyawan per periode (PK-D4 bagian periode), sumber data karyawan (PK-D5), penilai bawaan = atasan langsung dan superior = atasan penilai (PK-D6, kini hanya nilai bawaan yang bisa diganti HR).
+
+---
+
+## 2. State machine
+
+### 2.1 Status
+
+| Nilai enum (kode, Inggris) | Label tampilan (Indonesia) | Arti |
+|---|---|---|
+| `DRAFT` | **Draf** | Dibuat HR; hanya SA/HR yang melihat. Penilai/superior boleh kosong. |
+| `AWAITING_APPRAISER` | **Menunggu Penilai** | "Draf siap" dikirim HR; Penilai mengisi skor & catatan (boleh simpan sebagian). |
+| `AWAITING_SUPERIOR` | **Menunggu Superior** | Diajukan Penilai; skor lengkap, hasil dihitung server; isi terkunci. |
+| `APPROVED` | **Disetujui** | Final, terkunci; terlihat oleh karyawan; PDF tersedia. |
+
+Enum Prisma `AppraisalStatus` memakai nilai Inggris (gaya repo: `WarningLetterStatus`, `ApprovalStatus`); label Indonesia di `@hris/shared` (`APPRAISAL_STATUS_LABELS`). Tidak ada status "Ditolak": penolakan memindahkan rekaman kembali ke `AWAITING_APPRAISER` dan tercatat di riwayat (`appraisal_events`, aksi `REJECT`).
+
+```
+            send (HR/SA)            submit (Penilai)             approve (Superior)
+  DRAFT ─────────────────▶ AWAITING_APPRAISER ─────────────▶ AWAITING_SUPERIOR ─────────────▶ APPROVED
+                                   ▲  ▲                              │                            │
+                                   │  └──────── reject (Superior, catatan wajib) ─┘               │
+                                   └──────────── reopen (HR/SA, alasan wajib, revisi +1) ─────────┘
+```
+
+**DRAFT → AWAITING_APPRAISER** = "draf siap", dikirim oleh HR/SA lewat `POST /appraisals/:id/send`. Apakah HR boleh membuat langsung dalam status `AWAITING_APPRAISER` (satu langkah) → [PK-OD14](#17-keputusan-terbuka-pk-od); rekomendasi: POST selalu membuat `DRAFT`, opsi `sendNow: true` menjalankan `send` di transaksi yang sama (dua baris riwayat `CREATE` + `SEND_TO_APPRAISER`, prasyarat `send` tetap berlaku).
+
+### 2.2 Tabel transisi
+
+Semua transisi: satu transaksi = ubah status lewat **update bersyarat** `WHERE id = ? AND status = <dari> AND revision = <revisi> AND deleted_at IS NULL` (pola `discipline.repository.ts:updateIfStatus`) + baris `appraisal_events` + `writeAudit(…, tx)`. Notifikasi dikirim **setelah commit** dengan `.catch(() => {})` (pola `discipline.service.ts:notifyIssued`: kegagalan notifikasi tidak membatalkan aksi).
+
+| # | Dari | Aksi (endpoint) | Aktor | Ke | Prasyarat (gagal → kode) | Efek samping |
+|---|---|---|---|---|---|---|
+| T0 | – | buat (`POST /appraisals`, `POST /appraisals/bulk-drafts`) | SA / HR_ADMIN dalam cakupan | `DRAFT`, revisi 1 | karyawan ada & terlihat (404); karyawan aktif (422); aktor ≠ karyawan (422); templat dikenal (400); tidak ada penilaian aktif karyawan itu di periode itu (409); bila penilai/superior diisi: aturan orang §2.4 (422) | event `CREATE`; audit `appraisal.appraisal.create` (massal: `appraisal.appraisal.bulk_create`); tanpa notifikasi |
+| T1 | `DRAFT` | `POST /:id/send` | SA / HR_ADMIN | `AWAITING_APPRAISER` | penilai **dan** superior terisi (422 "Penilai dan superior wajib diisi"); aturan orang §2.4 (422) | event `SEND_TO_APPRAISER`; audit `…send`; **notifikasi Penilai** |
+| T2 | `AWAITING_APPRAISER` | `POST /:id/submit` | **Penilai** (snapshot `appraiserId`) | `AWAITING_SUPERIOR` | semua kriteria templat bernilai (422, `details` = kode kriteria kosong); penilai & superior terisi (422); **periode sudah dimulai**: awal semester ≤ hari ini Asia/Jakarta (422 "Periode penilaian belum dimulai") | hitung `totalScore/percentage/rating` + `submittedAt`; event `SUBMIT` (+ `details.result`); audit `…submit` (nilai per kriteria); **notifikasi Superior** |
+| T3 | `AWAITING_SUPERIOR` | `POST /:id/approve` | **Superior** (snapshot `superiorId`) | `APPROVED` | – (catatan opsional) | `approvedAt`; event `APPROVE` (+ `details.result`); audit `…approve`; **notifikasi karyawan + HR PT** |
+| T4 | `AWAITING_SUPERIOR` | `POST /:id/reject` | **Superior** | `AWAITING_APPRAISER` | catatan wajib, 1–2000 karakter (400; [PK-OD20](#17-keputusan-terbuka-pk-od)) | hasil & `submittedAt` dikosongkan, **skor tetap** (Penilai memperbaiki); event `REJECT` + catatan; audit `…reject` (tanpa isi catatan); **notifikasi Penilai** |
+| T5 | `APPROVED` | `POST /:id/reopen` | SA / HR_ADMIN dalam cakupan | `AWAITING_APPRAISER`, **revisi +1** | alasan wajib (400); aktor ≠ karyawan (422) | hasil, `submittedAt`, `approvedAt` dikosongkan, skor & catatan tetap; event `REOPEN` + alasan (revisi baru); audit `…reopen` dengan `reason`; **notifikasi Penilai + Superior** |
+| T6 | `AWAITING_APPRAISER` / `AWAITING_SUPERIOR` ([PK-OD21](#17-keputusan-terbuka-pk-od)) | `POST /:id/reassign` | SA / HR_ADMIN dalam cakupan | status sama | alasan wajib (400); aturan orang §2.4 (422); penilai hanya bisa diganti di `AWAITING_APPRAISER` (422) | snapshot jabatan orang baru diambil ulang; event `REASSIGN_APPRAISER` / `REASSIGN_SUPERIOR`; audit `…reassign`; **notifikasi orang baru** |
+| T7 | `DRAFT` (+ `AWAITING_APPRAISER` bila [PK-OD15](#17-keputusan-terbuka-pk-od) b) | `DELETE /:id` | SA / HR_ADMIN | (terhapus) | alasan wajib bila bukan `DRAFT` (400) | soft delete; event `DELETE`; audit `…delete`; bila sudah dikirim: notifikasi Penilai |
+| – | `DRAFT` | `PATCH /:id` (data draf) | SA / HR_ADMIN | `DRAFT` | lihat §2.3 | audit `…update` |
+| – | `AWAITING_APPRAISER` | `PATCH /:id` (skor & catatan) | Penilai | `AWAITING_APPRAISER` | lihat §2.3 | `updatedAt`; **tanpa** audit per simpan (isi kerja Penilai); nilai lengkap diaudit saat `submit` |
+
+**Transisi tidak sah** (status sekarang tidak cocok dengan "Dari") → **422 `BUSINESS_RULE_VIOLATION`** dengan pesan status, mengikuti konvensi repo (`discipline.service.ts:issueLetter` "SP ini sudah terbit.", `revokeLetter`; `leave-exit.service.ts` "Hanya yang belum diproses…"). **Balapan** (status/revisi berubah di antara baca dan update bersyarat, `count = 0`) → **409 `CONFLICT`** "Penilaian ini baru saja berubah; muat ulang." (pola `leave-report.service.ts` "Laporan ini baru saja berubah."). Aktor yang **melihat** rekaman tetapi bukan pelaku aksi itu (mis. Penilai menekan approve) → **403**.
+
+### 2.3 Aturan PATCH & DELETE per status
+
+`PATCH /appraisals/:id` (body strict). Field di luar kolom yang boleh untuk (status, aktor) → **422** "Field ini tidak bisa diubah pada status <label>" (bukan 400, karena body sah secara bentuk); field yang tidak dikenal sama sekali → 400.
+
+| Status | SA / HR_ADMIN dalam cakupan | Penilai | Superior | Karyawan |
+|---|---|---|---|---|
+| `DRAFT` | `templateCode`, `periodYear`, `periodSemester`, `appraiserId`, `superiorId` (null boleh) | 404 (tidak melihat) | 404 | 404 |
+| `AWAITING_APPRAISER` | tidak ada (422); ganti orang lewat `/reassign` | `scores` (sebagian), `notes`, `developmentAreas` | 404 ([PK-OD18](#17-keputusan-terbuka-pk-od)) | 404 |
+| `AWAITING_SUPERIOR` | tidak ada (422); ganti superior lewat `/reassign` | 422 (minta Superior menolak) | 422 (setujui/tolak saja) | 404 |
+| `APPROVED` | tidak ada (422); `/reopen` | 422 | 422 | 404 untuk PATCH; baca saja |
+
+- `employeeId` tidak pernah bisa diubah (field tak dikenal → 400); salah karyawan = hapus draf lalu buat baru.
+- **Skor hanya ada sejak `AWAITING_APPRAISER`**: HR tidak mengirim skor. Karena itu mengganti `templateCode` di `DRAFT` aman (belum ada baris skor). `maxScore` & `templateRevision` diperbarui dari templat baru.
+- `scores` dari Penilai = **perubahan sebagian**: `[{ criterionCode, score: 1–4 | null }]`; `null` menghapus nilai kriteria itu; kode harus milik templat penilaian (400); kode ganda dalam satu body (400).
+- Periode boleh diubah di `DRAFT` (409 bila bentrok; rekaman sendiri tidak dihitung).
+
+`DELETE /appraisals/:id` (soft delete) — usulan: **`DRAFT` bebas, `AWAITING_APPRAISER` dengan alasan wajib**, `AWAITING_SUPERIOR`/`APPROVED` **422** ("Tolak dulu" / "Buka ulang dulu"). Opsi lain di [PK-OD15](#17-keputusan-terbuka-pk-od).
+
+### 2.4 Aturan orang (penilai & superior)
+
+Berlaku saat diisi di POST/PATCH draf, saat `send`, `submit`, dan `reassign` (semua 422 kecuali disebut):
+1. Karyawan ada & terlihat aktor HR (404 bila tidak; untuk Penilai/Superior yang bukan HR, data orang tidak dicek terhadap cakupan HR).
+2. Karyawan aktif.
+3. Punya **akun aktif tertaut** (`iam/index.ts:getEmployeeAccountStates`, `isActive`). Wajib mulai `send`/`reassign`; di `DRAFT` hanya peringatan (`warnings` di respons), supaya HR bisa menyiapkan draf lebih dulu. Tanpa akun, Penilai/Superior tidak bisa login untuk bertindak (pola `approval.service.ts:decidingManager` "atasan tanpa akun aktif belum bisa memutuskan").
+4. Penilai ≠ karyawan yang dinilai; Superior ≠ karyawan yang dinilai (juga CHECK DB).
+5. Penilai ≠ Superior → [PK-OD25](#17-keputusan-terbuka-pk-od) (rekomendasi: wajib beda, 422).
+
+---
+
+## 3. Skema Prisma
+
+File baru `apps/api/prisma/schema/appraisal.prisma`; `"appraisal"` ditambahkan ke `schemas` di `_base.prisma` (setelah `"discipline"`). **Satu migrasi** `<YYYYMMDDHHMMSS>_pk_appraisals` memuat semuanya (revisi 1 belum pernah dikoding, jadi tidak ada migrasi lama yang perlu diubah).
+
+### 3.1 Enum
 
 ```prisma
-// PK-D4: periode = semester. S1 = Januari s/d Juni, S2 = Juli s/d Desember (sama dengan prototipe `Semester`).
+// PK-D4: periode = semester. S1 = Januari s/d Juni, S2 = Juli s/d Desember.
 enum AppraisalSemester {
   S1
   S2
@@ -31,80 +135,153 @@ enum AppraisalRating {
   EXCELLENT
   @@schema("appraisal")
 }
+
+// PK-D9/PK-D11 (baru di revisi 2). Label: Draf, Menunggu Penilai, Menunggu Superior, Disetujui.
+enum AppraisalStatus {
+  DRAFT
+  AWAITING_APPRAISER
+  AWAITING_SUPERIOR
+  APPROVED
+  @@schema("appraisal")
+}
+
+// Riwayat keputusan (baru di revisi 2).
+enum AppraisalEventAction {
+  CREATE
+  SEND_TO_APPRAISER
+  SUBMIT
+  APPROVE
+  REJECT
+  REOPEN
+  REASSIGN_APPRAISER
+  REASSIGN_SUPERIOR
+  DELETE
+  @@schema("appraisal")
+}
 ```
 
-**Periode: enum `S1/S2`, bukan smallint 1/2 atau `H1/H2`.** Alasan: himpunan tetap → enum Prisma (PROMPT §6); tipe aman di Prisma client & Zod tanpa CHECK tambahan; nilainya sama dengan prototipe (`Semester = "S1" | "S2"`, `SEMESTER_LABELS`) sehingga kode shared pindah tanpa pemetaan. Konsekuensi: kolom bernama `periodSemester`, bukan `periodHalf`.
+Periode tetap enum `S1/S2` (alasan sama dengan revisi 1: himpunan tetap, tipe aman di Prisma & Zod, sama dengan prototipe).
 
-### 1.2 `appraisal.appraisals` (model `Appraisal`)
+### 3.2 `appraisal.appraisals` (model `Appraisal`)
 
-| Field (kolom) | Tipe Prisma / @db | Null | Default | Catatan |
-|---|---|---|---|---|
-| `id` (`id`) | `String @db.Uuid` | – | `uuid()` | PK |
-| `employeeId` (`employee_id`) | `String @db.Uuid` | tidak | – | FK `Employee`, `onDelete: Restrict` |
-| `companyId` (`company_id`) | `String @db.Uuid` | tidak | – | FK `Company`, `Restrict`. **Snapshot PT karyawan saat dibuat** (cakupan HR), seperti `WarningLetter.companyId` → [PK-OD5](#9-keputusan-terbuka-pk-od) |
-| `templateCode` (`template_code`) | `String @db.VarChar(10)` | tidak | – | `G12`/`G3` (PK-D2). VarChar, bukan enum: templat di kode, kode baru tidak butuh migrasi |
-| `templateRevision` (`template_revision`) | `String @db.VarChar(40)` | tidak | – | `RDA-FRM-HMC-06 Rev 00` |
-| `periodYear` (`period_year`) | `Int @db.SmallInt` | tidak | – | CHECK 2000–2100 |
-| `periodSemester` (`period_semester`) | `AppraisalSemester` | tidak | – | |
-| `appraiserId` (`appraiser_id`) | `String? @db.Uuid` | ya | – | FK `Employee` (`"AppraisalAppraiser"`), `Restrict` → [PK-OD7](#9-keputusan-terbuka-pk-od) |
-| `superiorId` (`superior_id`) | `String? @db.Uuid` | ya | – | FK `Employee` (`"AppraisalSuperior"`), `Restrict` |
-| `employeePositionName` (`employee_position_name`) | `String @db.VarChar(100)` | tidak | – | snapshot `Position.name` |
-| `employeeGradeName` (`employee_grade_name`) | `String? @db.VarChar(100)` | ya | – | snapshot `Grade.name` (karyawan bisa tanpa grade) |
-| `employeeDepartmentName` (`employee_department_name`) | `String @db.VarChar(100)` | tidak | – | snapshot "Divisi" = `Department.name` dari `Position.departmentId` (PK-D5) |
-| `appraiserPositionName` (`appraiser_position_name`) | `String? @db.VarChar(100)` | ya | – | snapshot; null bila tanpa penilai |
-| `superiorPositionName` (`superior_position_name`) | `String? @db.VarChar(100)` | ya | – | snapshot |
-| `totalScore` (`total_score`) | `Int @db.SmallInt` | tidak | – | dihitung server |
-| `maxScore` (`max_score`) | `Int @db.SmallInt` | tidak | – | dihitung server (jumlah kriteria × 4) |
-| `percentage` (`percentage`) | `Decimal @db.Decimal(5, 2)` | tidak | – | dihitung server, rumus §5 |
-| `rating` (`rating`) | `AppraisalRating` | tidak | – | dihitung server |
-| `notes` (`notes`) | `String @db.Text` | tidak | `""` | Catatan (teks bebas, PK-D6); batas 4000 karakter di Zod |
-| `developmentAreas` (`development_areas`) | `String @db.Text` | tidak | `""` | Area Pengembangan; batas 4000 di Zod |
-| `createdByAccountId` (`created_by_account_id`) | `String @db.Uuid` | tidak | – | `iam.accounts.id` **tanpa FK** (iam bukan modul inti) |
-| `updatedByAccountId` (`updated_by_account_id`) | `String @db.Uuid` | tidak | – | sama; diisi saat create = pembuat |
-| `createdAt` (`created_at`) | `DateTime @db.Timestamptz(6)` | tidak | `now()` | |
-| `updatedAt` (`updated_at`) | `DateTime @db.Timestamptz(6)` | tidak | `@updatedAt` | |
-| `deletedAt` (`deleted_at`) | `DateTime? @db.Timestamptz(6)` | ya | – | soft delete |
-| `deletedByAccountId` (`deleted_by_account_id`) | `String? @db.Uuid` | ya | – | tanpa FK; CHECK berpasangan dengan `deleted_at` |
-
-Relasi: `employee Employee @relation("AppraisalEmployee", …)`, `appraiser Employee? @relation("AppraisalAppraiser", …)`, `superior Employee? @relation("AppraisalSuperior", …)`, `company Company @relation(…)`, `scores AppraisalScore[]`. Nama relasi wajib karena tiga FK ke `Employee`.
-
-Index (Prisma):
-- `@@index([companyId, periodYear, periodSemester])` — daftar HR per PT + filter periode (jalur utama).
-- `@@index([employeeId])` — FK `Restrict` + riwayat per karyawan (index unik parsial hanya mencakup baris aktif).
-- `@@index([appraiserId])`, `@@index([superiorId])` — FK `Restrict` (Postgres tidak membuat index FK otomatis) + jalur MANAGER nanti bila PK-OD2 dibuka.
-- `@@index([periodYear, periodSemester])` — daftar SUPER_ADMIN lintas PT per periode.
-
-Kenapa `totalScore/maxScore/percentage/rating` disimpan (PK-D3 prototipe: "hasil dihitung ulang saat ditampilkan"): filter `rating` & urut `percentage` di daftar berhalaman harus di SQL. Nilainya **selalu** dihitung server dari `appraisal_scores` di transaksi yang sama, dan batas predikat terkunci oleh `templateRevision`, jadi tidak bisa menyimpang. Ini perubahan kecil atas PK-D3 → dicatat sebagai PK-D8 bila disetujui.
-
-### 1.3 `appraisal.appraisal_scores` (model `AppraisalScore`)
+Kolom bertanda **baru**/**berubah** dibanding revisi 1.
 
 | Field (kolom) | Tipe Prisma / @db | Null | Default | Catatan |
 |---|---|---|---|---|
 | `id` | `String @db.Uuid` | – | `uuid()` | PK |
-| `appraisalId` (`appraisal_id`) | `String @db.Uuid` | tidak | – | FK `Appraisal`, `onDelete: Cascade` |
-| `criterionCode` (`criterion_code`) | `String @db.VarChar(30)` | tidak | – | mis. `KNOWLEDGE`, `PRIORITY_SCALE`, `FIVE_R` |
-| `score` (`score`) | `Int @db.SmallInt` | tidak | – | CHECK 1–4 |
-| `createdAt` / `updatedAt` | `DateTime @db.Timestamptz(6)` | tidak | `now()` / `@updatedAt` | |
+| `employeeId` (`employee_id`) | `String @db.Uuid` | tidak | – | FK `Employee` (`"AppraisalEmployee"`), `Restrict`; tidak bisa diubah |
+| `companyId` (`company_id`) | `String @db.Uuid` | tidak | – | FK `Company`, `Restrict`. Snapshot PT karyawan saat dibuat (pola `WarningLetter.companyId`) → PK-OD5 |
+| **`status`** (`status`) | `AppraisalStatus` | tidak | `DRAFT` | **baru** |
+| **`revision`** (`revision`) | `Int @db.SmallInt` | tidak | `1` | **baru**; +1 tiap `reopen`; CHECK ≥ 1 |
+| `templateCode` (`template_code`) | `String @db.VarChar(10)` | tidak | – | `G12`/`G3` |
+| `templateRevision` (`template_revision`) | `String @db.VarChar(40)` | tidak | – | `RDA-FRM-HMC-06 Rev 00` |
+| `periodYear` (`period_year`) | `Int @db.SmallInt` | tidak | – | CHECK 2000–2100 |
+| `periodSemester` (`period_semester`) | `AppraisalSemester` | tidak | – | |
+| `appraiserId` (`appraiser_id`) | `String? @db.Uuid` | ya | – | FK `Employee` (`"AppraisalAppraiser"`), `Restrict`. Null hanya di `DRAFT` (CHECK) |
+| `superiorId` (`superior_id`) | `String? @db.Uuid` | ya | – | FK `Employee` (`"AppraisalSuperior"`), `Restrict`. Null hanya di `DRAFT` (CHECK) |
+| `employeePositionName` / `employeeGradeName?` / `employeeDepartmentName` | `VarChar(100)` | grade ya | – | snapshot saat dibuat, beku |
+| `appraiserPositionName` / `superiorPositionName` | `String? @db.VarChar(100)` | ya | – | snapshot; diambil ulang saat orangnya diganti (PATCH draf / reassign) |
+| `maxScore` (`max_score`) | `Int @db.SmallInt` | tidak | – | dari templat saat dibuat/ganti templat |
+| `totalScore` (`total_score`) | `Int? @db.SmallInt` | **ya** | – | **berubah**: terisi hanya di `AWAITING_SUPERIOR`/`APPROVED` |
+| `percentage` (`percentage`) | `Decimal? @db.Decimal(5, 2)` | **ya** | – | **berubah**: idem |
+| `rating` (`rating`) | `AppraisalRating?` | **ya** | – | **berubah**: idem |
+| `notes` (`notes`) | `String @db.Text` | tidak | `""` | Catatan (Penilai), ≤ 4000 di Zod |
+| `developmentAreas` (`development_areas`) | `String @db.Text` | tidak | `""` | Area Pengembangan (Penilai), ≤ 4000 |
+| **`submittedAt`** (`submitted_at`) | `DateTime? @db.Timestamptz(6)` | ya | – | **baru**; terisi iff `AWAITING_SUPERIOR`/`APPROVED` |
+| **`approvedAt`** (`approved_at`) | `DateTime? @db.Timestamptz(6)` | ya | – | **baru**; terisi iff `APPROVED` (tanggal di PDF) |
+| `createdByAccountId` / `updatedByAccountId` | `String @db.Uuid` | tidak | – | tanpa FK (iam bukan modul inti) |
+| `createdAt` / `updatedAt` | `Timestamptz(6)` | tidak | `now()` / `@updatedAt` | |
+| `deletedAt` / `deletedByAccountId` | `Timestamptz(6)?` / `Uuid?` | ya | – | soft delete, CHECK berpasangan |
 
-`@@unique([appraisalId, criterionCode])` (juga melayani FK). Tanpa `deletedAt`: ikut induknya.
+Relasi: `employee`, `appraiser?`, `superior?` (tiga relasi bernama ke `Employee`), `company`, `scores AppraisalScore[]`, `events AppraisalEvent[]`.
 
-### 1.4 SQL mentah (ditambahkan ke file hasil `--create-only`, berkomentar)
+**Index** (Prisma):
+- `@@index([appraiserId, status])` — antrean "perlu saya nilai" + FK `Restrict`.
+- `@@index([superiorId, status])` — antrean "perlu saya setujui" + FK.
+- `@@index([companyId, periodYear, periodSemester, status])` — daftar & rekap HR per PT per periode.
+- `@@index([employeeId, status])` — "penilaian saya" + FK (index unik parsial hanya baris aktif).
+- `@@index([periodYear, periodSemester])` — daftar SA lintas PT.
+
+Hasil (`totalScore/percentage/rating`) **disimpan** karena filter predikat & urut persen di daftar berhalaman harus di SQL; selalu dihitung server dari `appraisal_scores` di transaksi `submit` (usulan revisi 1 "calon PK-D8" kini dicatat sebagai bagian rancangan ini; nomor PK-D8 dipakai ratifikasi cakupan).
+
+### 3.3 `appraisal.appraisal_scores` (model `AppraisalScore`)
+
+| Field (kolom) | Tipe | Null | Catatan |
+|---|---|---|---|
+| `id` | `Uuid` | – | PK |
+| `appraisalId` (`appraisal_id`) | `Uuid` | tidak | FK `Appraisal`, `Cascade` |
+| `criterionCode` (`criterion_code`) | `VarChar(30)` | tidak | kode kriteria templat |
+| `score` | `SmallInt` | tidak | CHECK 1–4 |
+| `createdAt` / `updatedAt` | `Timestamptz(6)` | tidak | |
+
+`@@unique([appraisalId, criterionCode])`. **Representasi skor belum lengkap = baris tidak ada** (bukan `score` null): Penilai menyimpan sebagian (upsert per kriteria, `null` = hapus baris). Kelengkapan (semua kriteria templat ada) **tidak bisa** dijaga CHECK lintas tabel → dicek service di transaksi `submit` (dengan `SELECT … FOR UPDATE` baris induk lewat update bersyarat) + test. Baris skor tetap saat `reject`/`reopen`.
+
+### 3.4 `appraisal.appraisal_events` (model `AppraisalEvent`, **baru**)
+
+Riwayat keputusan, **append-only** (repository hanya punya `create` & `list`).
+
+| Field (kolom) | Tipe | Null | Catatan |
+|---|---|---|---|
+| `id` | `Uuid` | – | PK |
+| `appraisalId` (`appraisal_id`) | `Uuid` | tidak | FK `Appraisal`, `Cascade` |
+| `revision` | `SmallInt` | tidak | revisi penilaian saat aksi (REOPEN = revisi baru) |
+| `action` | `AppraisalEventAction` | tidak | |
+| `fromStatus` (`from_status`) | `AppraisalStatus?` | ya | null untuk `CREATE` |
+| `toStatus` (`to_status`) | `AppraisalStatus?` | ya | null untuk `DELETE` |
+| `actorAccountId` (`actor_account_id`) | `Uuid` | tidak | tanpa FK |
+| `actorEmployeeId` (`actor_employee_id`) | `Uuid?` | ya | tanpa FK; `actor.employeeId` saat aksi (null untuk akun tanpa karyawan, mis. SA Utama) |
+| `note` | `Text?` | ya | wajib untuk `REJECT`, `REOPEN`, `REASSIGN_*`, dan `DELETE` dari selain `DRAFT` (CHECK); ≤ 2000 di Zod |
+| `details` | `Json?` | ya | divalidasi Zod: `REASSIGN_*` → `{ fromEmployeeId, toEmployeeId }`; `SUBMIT`/`APPROVE` → `{ result: { scores: {kode: nilai}, totalScore, maxScore, percentage, rating } }` (jejak hasil per revisi; teks bebas tidak disalin) |
+| `createdAt` | `Timestamptz(6)` | tidak | `now()` |
+
+`@@index([appraisalId, createdAt])`.
+
+Kenapa tabel sendiri, bukan hanya `audit_logs`: riwayat ditampilkan ke Penilai/Superior (catatan penolakan, alasan buka ulang) dengan aturan akses penilaian; `audit_logs` dibaca lebih luas dan tidak menyimpan isi catatan (§14).
+
+### 3.5 SQL mentah (ditambahkan ke file hasil `--create-only`, berkomentar)
 
 ```sql
 -- PK-D2: skala formulir 1–4.
 ALTER TABLE "appraisal"."appraisal_scores"
   ADD CONSTRAINT "appraisal_scores_score_check" CHECK ("score" BETWEEN 1 AND 4);
 
--- PK-D3: hasil konsisten. Maks = kelipatan 4; total antara (jumlah kriteria × 1) dan maks;
--- persen = rumus bilangan bulat setengah-naik yang sama dengan @hris/shared `percentage()`.
 ALTER TABLE "appraisal"."appraisals"
-  ADD CONSTRAINT "appraisals_scores_check" CHECK (
-    "max_score" > 0 AND "max_score" % 4 = 0
-    AND "total_score" BETWEEN "max_score" / 4 AND "max_score"
-    AND "percentage" * 100 = ("total_score" * 20000 + "max_score") / (2 * "max_score")
+  ADD CONSTRAINT "appraisals_max_score_check" CHECK ("max_score" > 0 AND "max_score" % 4 = 0),
+  -- PK-D9: hasil terisi TEPAT di AWAITING_SUPERIOR/APPROVED, lengkap atau kosong bersama;
+  -- PK-D3: total antara jumlah kriteria × 1 dan maks; persen = rumus @hris/shared `percentage()`.
+  ADD CONSTRAINT "appraisals_result_check" CHECK (
+    (("status" IN ('AWAITING_SUPERIOR', 'APPROVED')) = ("total_score" IS NOT NULL))
+    AND (("total_score" IS NULL) = ("percentage" IS NULL))
+    AND (("total_score" IS NULL) = ("rating" IS NULL))
+    AND ("total_score" IS NULL OR (
+      "total_score" BETWEEN "max_score" / 4 AND "max_score"
+      AND "percentage" * 100 = ("total_score" * 20000 + "max_score") / (2 * "max_score")
+    ))
   ),
+  -- Review (6): penilai & superior wajib sejak dikirim.
+  ADD CONSTRAINT "appraisals_people_check" CHECK (
+    "status" = 'DRAFT' OR ("appraiser_id" IS NOT NULL AND "superior_id" IS NOT NULL)
+  ),
+  -- §2.4 butir 4 (butir 5 ditambah bila PK-OD25 = a: "appraiser_id" IS DISTINCT FROM "superior_id").
+  ADD CONSTRAINT "appraisals_distinct_people_check" CHECK (
+    "appraiser_id" IS DISTINCT FROM "employee_id" AND "superior_id" IS DISTINCT FROM "employee_id"
+  ),
+  ADD CONSTRAINT "appraisals_status_dates_check" CHECK (
+    (("status" IN ('AWAITING_SUPERIOR', 'APPROVED')) = ("submitted_at" IS NOT NULL))
+    AND (("status" = 'APPROVED') = ("approved_at" IS NOT NULL))
+  ),
+  ADD CONSTRAINT "appraisals_revision_check" CHECK ("revision" >= 1),
   ADD CONSTRAINT "appraisals_period_year_check" CHECK ("period_year" BETWEEN 2000 AND 2100),
   ADD CONSTRAINT "appraisals_deleted_check" CHECK (("deleted_at" IS NULL) = ("deleted_by_account_id" IS NULL));
+
+-- Catatan wajib untuk keputusan yang mengembalikan/mengubah alur.
+ALTER TABLE "appraisal"."appraisal_events"
+  ADD CONSTRAINT "appraisal_events_note_check" CHECK (
+    ("action" NOT IN ('REJECT', 'REOPEN', 'REASSIGN_APPRAISER', 'REASSIGN_SUPERIOR')
+      AND NOT ("action" = 'DELETE' AND "from_status" IS DISTINCT FROM 'DRAFT'))
+    OR ("note" IS NOT NULL AND length(btrim("note")) > 0)
+  ),
+  ADD CONSTRAINT "appraisal_events_revision_check" CHECK ("revision" >= 1);
 
 -- PK-D4: satu penilaian AKTIF per karyawan per periode; baris terhapus (soft delete) tidak dihitung.
 -- Prisma tidak mendukung index unik parsial (preseden: asset_assignments, data_change_requests, payroll).
@@ -113,232 +290,452 @@ CREATE UNIQUE INDEX "appraisals_employee_period_active_key"
   WHERE "deleted_at" IS NULL;
 ```
 
-Pembagian integer Postgres pada bilangan positif = floor, sama dengan `Math.floor` di `scoring.ts:percentage`.
+Pembagian integer Postgres pada bilangan positif = floor, sama dengan `Math.floor` di `scoring.ts:percentage`. Kecocokan CHECK dengan rumus shared diuji untuk **semua kombinasi** (§12).
 
-### 1.5 Field relasi di modul inti (hanya ini yang berubah di luar `appraisal.prisma`)
+### 3.6 Field relasi di modul inti (hanya ini yang berubah di luar `appraisal.prisma`)
 
-`employee.prisma`, model `Employee` (di dekat `warningLetters`):
-```prisma
-  appraisals            Appraisal[] @relation("AppraisalEmployee")
-  appraisalsAsAppraiser Appraisal[] @relation("AppraisalAppraiser")
-  appraisalsAsSuperior  Appraisal[] @relation("AppraisalSuperior")
-```
-`organization.prisma`, model `Company` (di dekat `warningLetters`):
-```prisma
-  appraisals        Appraisal[]
-```
-Grade/Department/Position **tidak** diberi relasi (nama disalin sebagai snapshot).
+`employee.prisma`, model `Employee`: `appraisals` (`"AppraisalEmployee"`), `appraisalsAsAppraiser` (`"AppraisalAppraiser"`), `appraisalsAsSuperior` (`"AppraisalSuperior"`). `organization.prisma`, model `Company`: `appraisals Appraisal[]`. Grade/Department/Position tidak diberi relasi (snapshot nama).
 
-### 1.6 Migrasi
+### 3.7 Migrasi
 
-- Nama usulan: `<YYYYMMDDHHMMSS>_pk_appraisals` (gaya repo: `20261204073114_tm_d79_leave_drafts`, `20261202030253_payroll_e1d_salary_scheme`); timestamp dibuat saat T1.
-- Isi: `CREATE SCHEMA "appraisal"`, `CREATE TYPE` ×2, `CREATE TABLE` ×2, FK, `CREATE INDEX`/`CREATE UNIQUE INDEX`, `ADD CONSTRAINT CHECK`.
-- **Sifat:** hanya menambah. Tidak ada `ALTER`/`DROP`/`UPDATE` pada tabel yang ada (relasi balik Prisma tidak menambah kolom di `employees`/`companies`), tidak ada data dihapus atau diisi.
-- **Portabel (D-023):** tanpa `CREATE EXTENSION`, tanpa rujukan `auth`/`storage`; jalan di PostgreSQL polos & Supabase.
-- Skema `appraisal` **tidak** ditambahkan ke *Exposed schemas* Data API Supabase.
+- Satu migrasi `<YYYYMMDDHHMMSS>_pk_appraisals` (gaya `20261204073114_tm_d79_leave_drafts`); timestamp dibuat saat T1.
+- Isi: `CREATE SCHEMA "appraisal"`, `CREATE TYPE` ×4, `CREATE TABLE` ×3, FK, index, index unik parsial, CHECK §3.5.
+- **Hanya menambah**: tanpa `ALTER`/`DROP`/`UPDATE` tabel yang ada, tanpa data diisi/dihapus. Portabel (D-023): tanpa extension, tanpa rujukan `auth`/`storage`. Skema `appraisal` tidak ditambahkan ke *Exposed schemas* Supabase.
 
 ---
 
-## 2. Aturan snapshot
+## 4. Aturan snapshot
 
-| Data | Saat POST | Saat PATCH |
+| Data | Saat dibuat | Sesudahnya |
 |---|---|---|
-| `companyId` | dari PT karyawan saat ini | **beku** |
-| `employeePositionName`, `employeeGradeName`, `employeeDepartmentName` | dari data karyawan saat ini | **beku** (karyawan tidak bisa diganti) |
-| `appraiserPositionName` | dari jabatan penilai saat ini | diambil ulang **hanya bila `appraiserId` berubah** |
-| `superiorPositionName` | dari jabatan superior saat ini | diambil ulang **hanya bila `superiorId` berubah** |
-| `templateRevision` | revisi terkini templat | tetap; diganti ke revisi terkini hanya bila `templateCode` berubah |
-| `totalScore`, `maxScore`, `percentage`, `rating` | dihitung server | **selalu dihitung ulang** dari nilai hasil PATCH |
+| `companyId`, jabatan/grade/divisi karyawan | dari data karyawan saat ini | **beku** |
+| `appraiserId` + `appraiserPositionName` | input HR atau bawaan (`employee.managerId`) | berubah hanya lewat PATCH `DRAFT` atau `reassign`; jabatan diambil ulang saat itu |
+| `superiorId` + `superiorPositionName` | input HR atau bawaan (atasan dari penilai) | idem |
+| `templateRevision`, `maxScore` | revisi terkini templat | diganti hanya bila `templateCode` diubah di `DRAFT` |
+| `totalScore`, `percentage`, `rating` | null | dihitung saat `submit`, dikosongkan saat `reject`/`reopen` |
 
-Nama karyawan/penilai/superior **tidak** di-snapshot; dibaca langsung (`employee/index.ts:getEmployeeBriefs`). Nama master dari `organization/index.ts:getMasterLookup`.
+**Penilai/Superior = snapshot di baris, bukan `managerId` karyawan saat ini.** Perubahan atasan di data karyawan **tidak** memindah penilaian yang berjalan (beda dengan `approval.service.ts:reassignPendingManagerSteps` yang otomatis memindah); HR memindah secara sadar lewat `reassign` (§7). Nama orang tidak di-snapshot, dibaca lewat `employee/index.ts:getEmployeeBriefs`.
 
 ---
 
-## 3. Endpoint
+## 5. Endpoint
 
-Base `/api/v1`. Modul baru `apps/api/src/modules/appraisal/` (`appraisal.routes.ts`, `appraisal.contract.ts`, `appraisal.policy.ts`, `appraisal.service.ts`, `appraisal.repository.ts`, `index.ts`), didaftarkan di `apps/api/src/app.ts` (`registerAppraisalRoutes(app, { protect })`, seperti discipline). Semua rute `@hono/zod-openapi`; respons error tercantum di OpenAPI.
+Base `/api/v1`. Modul `apps/api/src/modules/appraisal/` (`appraisal.routes.ts`, `appraisal.contract.ts`, `appraisal.policy.ts`, `appraisal.service.ts`, `appraisal-flow.service.ts`, `appraisal-recap.service.ts`, `appraisal-pdf.ts`, `appraisal.repository.ts`, `index.ts`), didaftarkan di `apps/api/src/app.ts` (`registerAppraisalRoutes(app, { protect })`). Semua rute `@hono/zod-openapi`; respons error tercantum di OpenAPI; skema bernama dikunci `assertExact`. **Tidak ada** entri di `core/openapi.ts:APP_OPERATION_IDS` (PK-D12).
 
-Skema bernama di `appraisal.contract.ts` (input dari `@hris/shared`, `.extend({}).openapi(...)` seperti `contract.contract.ts`): `AppraisalTemplate`, `AppraisalCriterion`, `AppraisalBand`, `AppraisalListQuery`, `AppraisalListItem`, `AppraisalDetail`, `AppraisalPerson`, `CreateAppraisal`, `UpdateAppraisal`. Dikunci `assertExact<z.infer<typeof appraisalDetailSchema>, Jsonify<service.AppraisalDetail>>(true)`; `appraiser`/`superior` memakai `nullableRef(appraisalPersonSchema)`. Tidak dipakai app mobile → tidak masuk `APP_OPERATION_IDS`.
+Error umum: **400** `VALIDATION_ERROR` (body/query/param tidak sah, field tak dikenal) · **401** `UNAUTHENTICATED` · **403** `FORBIDDEN` (role tidak punya jalur sama sekali, atau melihat rekaman tetapi bukan pelaku aksi) · **404** `NOT_FOUND` (tidak ada, terhapus, **atau di luar cakupan aktor**, pola `discipline.service.ts:loadVisible`) · **409** `CONFLICT` (duplikat periode; balapan status) · **422** `BUSINESS_RULE_VIOLATION` (transisi tidak sah, aturan bisnis).
 
-Error umum semua endpoint: **401** `UNAUTHENTICATED` (tanpa/kedaluwarsa token) · **403** `FORBIDDEN` (role bukan SA/HR_ADMIN, dicek sebelum data dibaca).
-
-### 3.1 `GET /appraisal-templates`
-Tanpa query. Respons 200:
+Bentuk `AppraisalDetail` (dipakai semua respons satu rekaman):
 ```json
-{ "data": [ { "code": "G12", "label": "Grade 1&2", "revision": "RDA-FRM-HMC-06 Rev 00", "maxScore": 44,
-  "criteria": [ { "code": "KNOWLEDGE", "title": "PENGETAHUAN", "descriptors": ["…", "…", "…", "…"] } ],
-  "bands": [ { "rating": "POOR", "min": 11, "max": 20 }, { "rating": "AVERAGE", "min": 21, "max": 29 },
-             { "rating": "GOOD", "min": 30, "max": 37 }, { "rating": "EXCELLENT", "min": 38, "max": 44 } ] },
-  { "code": "G3", "…": "…" } ] }
-```
-Hanya revisi terkini. Isi sama persis dengan `@hris/shared` (web boleh membaca dari shared langsung; endpoint ini untuk klien lain & OpenAPI).
-
-### 3.2 `GET /appraisals`
-Query (`AppraisalListQuery`): `page` (≥1, bawaan 1), `pageSize` (1–100, bawaan 20), `companyId?` (uuid), `employeeId?` (uuid), `periodYear?` (int), `periodSemester?` (`S1|S2`), `templateCode?` (`G12|G3`), `rating?` (`POOR|AVERAGE|GOOD|EXCELLENT`), `q?` (nama/NIP karyawan, ≤100 karakter), `sort?` (`period:desc` bawaan · `period:asc` · `employeeName:asc|desc` · `percentage:asc|desc` · `updatedAt:desc`).
-
-Cakupan: SA semua; HR_ADMIN `companyId IN actor.companyIds` + `hiddenFilter(actor, "employeeId")` (IAM-D3). `companyId` di luar cakupan → daftar kosong (bukan 403), sama dengan filter daftar lain. Baris `deleted_at` terisi tidak tampil. `q` & sort nama: id karyawan dicari lewat `employee/index.ts` (tanpa join lintas modul).
-
-Respons 200:
-```json
-{ "data": [ { "id": "…", "employee": { "id": "…", "fullName": "Karyawan Uji __test", "employeeNumber": "T-001" },
+{ "id": "…", "status": "AWAITING_APPRAISER", "revision": 1,
+  "employee": { "id": "…", "fullName": "Karyawan Uji __test", "employeeNumber": "T-001" },
   "companyId": "…", "templateCode": "G12", "templateRevision": "RDA-FRM-HMC-06 Rev 00",
   "periodYear": 2026, "periodSemester": "S2",
-  "employeePositionName": "Operator", "employeeGradeName": "Grade 1", "employeeDepartmentName": "Produksi",
-  "totalScore": 33, "maxScore": 44, "percentage": 75, "rating": "GOOD", "updatedAt": "2026-12-20T03:00:00.000Z" } ],
-  "meta": { "page": 1, "pageSize": 20, "total": 1 } }
+  "employeePositionName": "Operator", "employeeGradeName": null, "employeeDepartmentName": "Produksi",
+  "appraiser": { "id": "…", "fullName": "Penilai Uji __test", "positionName": "Foreman", "isActive": true, "hasActiveAccount": true },
+  "superior": { "…": "…" },
+  "maxScore": 44, "totalScore": null, "percentage": null, "rating": null,
+  "scores": [ { "criterionCode": "KNOWLEDGE", "score": 3 } ],
+  "notes": "", "developmentAreas": "",
+  "submittedAt": null, "approvedAt": null, "createdAt": "…", "updatedAt": "…",
+  "can": { "edit": true, "send": false, "submit": false, "approve": false, "reject": false,
+           "reopen": false, "reassign": false, "delete": false, "pdf": false } }
 ```
-`percentage` dikirim sebagai **number** 2 desimal (`Decimal.toNumber()`; aman untuk ≤ 100,00). Error: 400 (query tidak valid, `pageSize` > 100), 401, 403.
+`appraiser`/`superior` memakai `nullableRef`. `can` dihitung server dari policy (pola `discipline.service.ts` `actions`), supaya web tidak menebak aturan. `percentage` dikirim sebagai number 2 desimal.
 
-### 3.3 `GET /appraisals/:id`
-Respons 200 `AppraisalDetail` = item daftar + `appraiser`/`superior` (`{ id, fullName, positionName }` | null; `positionName` dari snapshot) + `scores: [{ criterionCode, score }]` (urutan kriteria templat) + `notes`, `developmentAreas`, `createdAt`.
-Error: 400 (id bukan uuid), 401, 403 (role), **404** `NOT_FOUND`: tidak ada, terhapus, **atau di luar cakupan aktor** (PT lain / karyawan Head Office tersembunyi) — pola `discipline.service.ts:loadVisible` & PROMPT §5 (keberadaan tidak dibocorkan).
+### 5.1 `GET /appraisal-templates`
+Sama dengan revisi 1 (templat terkini: kode, label, revisi, maks, kriteria + uraian 4 tingkat, batas predikat). Boleh untuk **semua role yang login** (isi formulir publik internal; Penilai butuh uraian tingkat). Error: 401.
 
-### 3.4 `POST /appraisals`
-Body (`CreateAppraisal`, objek *strict*):
+### 5.2 `GET /appraisals`
+Query: `page` (≥1), `pageSize` (1–100, bawaan 20), `scope` (`hr` · `appraiser` · `superior` · `self`), `status` (satu atau lebih, dipisah koma), `companyId?`, `employeeId?`, `periodYear?`, `periodSemester?`, `templateCode?`, `rating?`, `q?` (nama/NIP ≤ 100), `needsReassignment?` (`true`, hanya `scope=hr`, [PK-OD22](#17-keputusan-terbuka-pk-od)), `sort?` (`period:desc` bawaan · `period:asc` · `employeeName:asc|desc` · `percentage:asc|desc` · `updatedAt:desc`).
+
+Rekomendasi bentuk antrean ([PK-OD16](#17-keputusan-terbuka-pk-od)): satu endpoint dengan `scope`.
+
+| `scope` | Siapa | Baris | Antrean |
+|---|---|---|---|
+| `hr` (bawaan SA/HR_ADMIN) | SA semua PT; HR_ADMIN `companyId IN actor.companyIds` + `hiddenFilter(actor, "employeeId")` | semua status | – |
+| `appraiser` | siapa pun dengan `actor.employeeId` | `appraiserId = actor.employeeId`, status `AWAITING_APPRAISER`/`AWAITING_SUPERIOR`/`APPROVED` | "Perlu saya nilai" = `scope=appraiser&status=AWAITING_APPRAISER` |
+| `superior` | idem | `superiorId = actor.employeeId`, status `AWAITING_SUPERIOR`/`APPROVED` | "Perlu saya setujui" = `scope=superior&status=AWAITING_SUPERIOR` |
+| `self` (bawaan role lain) | idem | `employeeId = actor.employeeId`, status `APPROVED` | – |
+
+`scope=hr` oleh role lain → 403; `scope` non-hr tanpa `actor.employeeId` → daftar kosong. Filter `companyId` di luar cakupan → daftar kosong (bukan 403), sama dengan daftar lain.
+
+Ditambah **`GET /appraisals/my-tasks`** → `{ "data": { "toAppraise": 3, "toApprove": 1 } }` untuk lencana menu (dua `count` pada index §3.2). Error: 401.
+
+Respons daftar: `{ data: AppraisalListItem[], meta: { page, pageSize, total } }`; item = `AppraisalDetail` tanpa `scores`, `notes`, `developmentAreas`, `can`. Error: 400, 401, 403.
+
+### 5.3 `GET /appraisals/:id`
+200 `{ data: AppraisalDetail }`. Error: 400 (id bukan uuid), 401, 404 (termasuk di luar cakupan/status tidak terlihat untuk aktor itu, §6).
+
+### 5.4 `POST /appraisals` (HR, satu draf)
+Body strict: `{ employeeId, templateCode, periodYear, periodSemester, appraiserId?: uuid|null, superiorId?: uuid|null, sendNow?: boolean }`. Tanpa skor. Bila `appraiserId`/`superiorId` **tidak dikirim**, server mengisi bawaan (PK-D6: atasan langsung yang aktif; superior = atasan penilai), boleh hasil null. `null` eksplisit = kosongkan.
+Respons **201** `{ data: AppraisalDetail, warnings: [{ code: "APPRAISER_NO_ACCOUNT" | "SUPERIOR_MISSING" | … }] }`.
+Error: 400; 401; 403 (role; HR_ADMIN & karyawan di PT lain); 404 (karyawan/penilai/superior tidak ada atau tersembunyi); 409 (sudah ada penilaian aktif di periode itu: cek awal + tangkap `P2002` index parsial); 422 (karyawan nonaktif, aktor menilai diri sendiri, aturan orang §2.4; bila `sendNow` juga prasyarat T1).
+
+### 5.5 `POST /appraisals/bulk-drafts` (HR, per PT per periode)
+Body strict:
 ```json
-{ "employeeId": "uuid", "templateCode": "G12", "periodYear": 2026, "periodSemester": "S2",
-  "appraiserId": "uuid | null", "superiorId": "uuid | null",
-  "scores": [ { "criterionCode": "KNOWLEDGE", "score": 3 }, "… 11 entri untuk G12 / 13 untuk G3" ],
-  "notes": "", "developmentAreas": "" }
+{ "companyId": "uuid", "periodYear": 2026, "periodSemester": "S2", "templateCode": "G12",
+  "employeeIds": ["uuid", "…"],
+  "overrides": [ { "employeeId": "uuid", "templateCode": "G3", "appraiserId": "uuid|null", "superiorId": "uuid|null" } ],
+  "sendNow": false }
 ```
-Respons **201** `{ "data": AppraisalDetail }`.
+- `employeeIds` tidak dikirim = **semua karyawan aktif** PT itu yang terlihat aktor (≤ 500, cukup untuk < 200 karyawan); dikirim = yang dipilih (1–500).
+- `templateCode` wajib = bawaan untuk semua (grade kosong di staging, §8); `overrides` per karyawan opsional. Penilai/superior bawaan per PK-D6.
+- **Idempoten**: karyawan yang sudah punya penilaian aktif di periode itu **dilewati** (`EXISTS`), tidak error; menjalankan ulang hanya membuat yang belum ada.
+- Satu transaksi per karyawan (kegagalan satu tidak membatalkan yang lain); `P2002` balapan = `EXISTS`.
 
-Error:
-- **400** `VALIDATION_ERROR` (Zod + `superRefine` dengan templat dari shared): setiap kriteria templat **tepat satu kali**; tidak ada kriteria asing; `score` bilangan bulat 1–4; `templateCode` dikenal; `periodYear` 2000–2100; `periodSemester` S1/S2; field tak dikenal (mis. `totalScore`, `percentage`, `rating`, `templateRevision` dari klien) ditolak; `notes`/`developmentAreas` ≤ 4000. `details` berisi kode kriteria yang kurang/ganda/asing.
-- **401**, **403** (role; atau HR_ADMIN dan karyawan di PT lain — pola `discipline.service.ts:writableEmployee`).
-- **404** karyawan tidak ada atau tersembunyi IAM-D3 ("Karyawan tidak ditemukan."); penilai/superior tidak ada → 404 juga.
-- **409** `CONFLICT`: sudah ada penilaian aktif karyawan ini di periode itu (cek awal + tangkap `P2002` dari index unik parsial).
-- **422** `BUSINESS_RULE_VIOLATION` — **usulan, [PK-OD7/PK-OD11](#9-keputusan-terbuka-pk-od)**: karyawan nonaktif (seperti SP); penilai atau superior = karyawan yang dinilai; aktor menilai dirinya sendiri (`actor.employeeId === employeeId`, seperti SP); penilai/superior nonaktif; periode belum dimulai (awal semester > hari ini Asia/Jakarta).
+Respons **200**:
+```json
+{ "data": { "created": 41, "skipped": 3,
+  "results": [ { "employeeId": "…", "outcome": "CREATED", "appraisalId": "…", "warnings": ["APPRAISER_MISSING"] },
+               { "employeeId": "…", "outcome": "EXISTS", "appraisalId": "…" },
+               { "employeeId": "…", "outcome": "INACTIVE" },
+               { "employeeId": "…", "outcome": "NOT_IN_COMPANY" } ] } }
+```
+`outcome`: `CREATED` · `EXISTS` · `INACTIVE` · `NOT_IN_COMPANY` (bukan karyawan PT itu / tersembunyi IAM-D3) · `SELF` (aktor sendiri) · `SEND_BLOCKED` (dibuat sebagai draf, `sendNow` gagal prasyarat). Hanya id + kode, tanpa nama (UI memetakan nama sendiri).
+Error: 400 (body, > 500 id); 401; 403 (role, lihat [PK-OD13](#17-keputusan-terbuka-pk-od)); 404 (PT tidak ada/di luar cakupan). Audit: satu baris `appraisal.appraisal.bulk_create` (`after`: PT, periode, templat, jumlah per outcome, id yang dibuat) + event `CREATE` per penilaian.
 
-### 3.5 `PATCH /appraisals/:id`
-Body (`UpdateAppraisal`, strict, semua opsional): `templateCode`, `periodYear`, `periodSemester`, `appraiserId`, `superiorId`, `scores`, `notes`, `developmentAreas`.
+### 5.6 `PATCH /appraisals/:id`
+Body strict, field per §2.3: `templateCode?`, `periodYear?`, `periodSemester?`, `appraiserId?`, `superiorId?` (HR di `DRAFT`); `scores?`, `notes?`, `developmentAreas?` (Penilai di `AWAITING_APPRAISER`). Respons 200 `{ data: AppraisalDetail, warnings }`. Error: 400, 401, 403 (melihat tetapi bukan pengubah yang sah), 404, 409 (periode bentrok, balapan), 422 (field tidak boleh pada status ini, aturan orang).
 
-**Aturan usulan:** `employeeId` **tidak bisa diubah** (field tak dikenal → 400); salah karyawan = hapus lalu buat baru (keduanya teraudit). Periode **boleh** diubah (409 bila bentrok; rekaman yang sama tidak dihitung duplikat, PK-D4). `scores` bila dikirim = **pengganti penuh** (semua kriteria templat tepat sekali). Bila `templateCode` berubah, `scores` **wajib** ikut (400 bila tidak). Hasil selalu dihitung ulang (§2).
+### 5.7 `POST /appraisals/:id/send` — T1
+Body kosong `{}`. 200 `AppraisalDetail`. Error: 401, 403, 404, 409 (balapan), 422 (bukan `DRAFT`; penilai/superior kosong; aturan orang §2.4).
 
-Respons 200 `{ "data": AppraisalDetail }`. Error: 400, 401, 403 (role), 404 (tidak ada/terhapus/di luar cakupan — `loadVisible` dulu, lalu cek tulis), 409 (periode bentrok), 422 (aturan §3.4 yang berlaku untuk field yang diubah; karyawan nonaktif **tidak** menghalangi koreksi).
+### 5.8 `POST /appraisals/:id/submit` — T2 (Penilai)
+Body `{}`. Server: kunci baris (update bersyarat), cek kelengkapan skor terhadap templat **revisi rekaman**, cek periode sudah dimulai, hitung `computeResult`, simpan. 200 `AppraisalDetail`. Error: 401; 403 (bukan Penilai, mis. HR yang melihat); 404; 409; 422 (bukan `AWAITING_APPRAISER`; kriteria kosong, `details: [{ criterionCode }]`; penilai/superior kosong; **periode belum dimulai**).
 
-### 3.6 `DELETE /appraisals/:id`
-Soft delete: isi `deletedAt` + `deletedByAccountId`; baris skor tetap. Setelah dihapus, periode itu bisa diisi lagi (index parsial). Respons **200** `{ "data": { "id": "…" } }`. Error: 400, 401, 403, 404 (termasuk sudah terhapus). Tidak ada endpoint pulihkan (backlog).
+### 5.9 `POST /appraisals/:id/approve` — T3 (Superior)
+Body `{ "note"?: string ≤ 2000 }`. 200. Error: 401, 403 (bukan Superior), 404, 409, 422 (bukan `AWAITING_SUPERIOR`).
+
+### 5.10 `POST /appraisals/:id/reject` — T4 (Superior)
+Body `{ "note": string 1–2000 }` (wajib, [PK-OD20](#17-keputusan-terbuka-pk-od)). 200. Error: 400 (catatan kosong), 401, 403, 404, 409, 422.
+
+### 5.11 `POST /appraisals/:id/reopen` — T5 (HR/SA)
+Body `{ "reason": string 1–2000 }`. 200 (status `AWAITING_APPRAISER`, `revision` +1). Error: 400, 401, 403 (role; HR_ADMIN membuka penilaian dirinya sendiri), 404, 409, 422 (bukan `APPROVED`).
+Penilai/Superior lama yang kini nonaktif: buka ulang tetap boleh; respons membawa `warnings` dan baris muncul di filter `needsReassignment` (§7).
+
+### 5.12 `POST /appraisals/:id/reassign` — T6 (HR/SA)
+Body `{ "appraiserId"?: uuid, "superiorId"?: uuid, "reason": string 1–2000 }` (minimal satu orang). 200. Error: 400; 401; 403; 404 (rekaman/orang baru tidak ada/tersembunyi); 409; 422 (status tidak mengizinkan, penilai diganti di `AWAITING_SUPERIOR`, aturan orang §2.4, orang baru = orang lama).
+
+### 5.13 `DELETE /appraisals/:id`
+Body opsional `{ "reason"?: string }` (wajib di luar `DRAFT`). Soft delete; periode bisa diisi lagi (index parsial). 200 `{ data: { id } }`. Error: 400, 401, 403, 404 (termasuk sudah terhapus), 409, 422 (status tidak boleh dihapus, PK-OD15).
+
+### 5.14 `GET /appraisals/:id/events`
+200 `{ data: [ { id, revision, action, fromStatus, toStatus, actor: { accountId, employeeId, fullName|null }, note, details, createdAt } ] }`, urut waktu naik. Akses: siapa pun yang boleh **melihat** rekaman itu kecuali karyawan (§6); `details.result` hanya untuk SA/HR. Error: 400, 401, 404.
+
+### 5.15 `GET /appraisals/:id/pdf`
+200 `{ data: { fileName, contentBase64 } }` (bentuk sama dengan `discipline.schema.ts:fileSchema`). Hanya status `APPROVED` (422 untuk status lain). Akses: SA/HR dalam cakupan, Penilai, Superior, karyawan pemilik. Error: 400, 401, 404, 422. Detail §10.
+
+### 5.16 `GET /appraisal-recaps` & `GET /appraisal-recaps/export`
+Query wajib `companyId`, `periodYear`, `periodSemester`. Detail §11. Error: 400, 401, 403 (role), 404 (PT di luar cakupan).
 
 ---
 
-## 4. Akses (`appraisal.policy.ts`)
+## 6. Akses (`appraisal.policy.ts`)
 
-Fungsi murni, data target dari pemanggil (PROMPT §4), memakai `core/access/index.ts`:
+Fungsi murni, data target dari pemanggil (PROMPT §4), memakai `core/access/rules.ts` (`hasRole`, `isInCompanyScope`, `isHiddenEmployee`, `hiddenFilter`):
 
 ```ts
-/** PK-D7: SA & HR_ADMIN (setara canManageEmployees), tanpa grant baru. */
-export function canUseAppraisals(actor: Actor): boolean;                // gerbang role → 403
-/** SA semua; HR_ADMIN: isInCompanyScope (PT ditugaskan + IAM-D3 isHiddenEmployee). */
-export function canAccessAppraisal(actor: Actor, target: { companyId: string; employeeId: string }): boolean;
-/** Cakupan daftar: { kind: "all" } | { kind: "companies", companyIds } | null. */
-export function appraisalListScope(actor: Actor): AppraisalListScope | null;
+type AppraisalTarget = { companyId: string; employeeId: string; appraiserId: string | null;
+                         superiorId: string | null; status: AppraisalStatus };
+/** SA atau HR_ADMIN dengan PT dalam cakupan (IAM-D3). PK-OD12: tanpa grant. */
+export function isAppraisalHr(actor: Actor, t: Pick<AppraisalTarget, "companyId" | "employeeId">): boolean;
+/** actor.employeeId !== null && === t.appraiserId (role apa pun). */
+export function isAppraiser(actor: Actor, t: AppraisalTarget): boolean;
+export function isSuperior(actor: Actor, t: AppraisalTarget): boolean;
+export function canViewAppraisal(actor: Actor, t: AppraisalTarget): boolean;    // false → 404
+export function appraisalActions(actor: Actor, t: AppraisalTarget): AppraisalActions; // isi `can`
+export function appraisalListScope(actor: Actor, scope: AppraisalScope): AppraisalListWhere | null;
 ```
 
-Untuk rekaman yang ada, `companyId` = snapshot di `appraisals`; untuk POST = PT karyawan saat ini. Baca & tulis memakai aturan yang sama (PK-OD10).
+**Dasar:** Penilai = akun yang `actor.employeeId` (akun → karyawan lewat `iam.accounts.employee_id`, dimuat di `Actor` setiap request, `rules.ts:Actor.employeeId`) **sama dengan snapshot** `appraiserId`; Superior = sama dengan `superiorId`. **Bukan** `isInTeam`/`managerId` sekarang, dan **bukan** role MANAGER: akun HR_ADMIN, EMPLOYEE ber-`isSupervisor`, atau MANAGER sama-sama bisa menjadi Penilai/Superior; MANAGER yang bukan Penilai/Superior **tidak melihat** penilaian bawahannya. Penilai/Superior lintas PT tetap boleh (seperti MANAGER lintas PT, D-040). Begitu diganti (reassign), orang lama kehilangan akses (404).
 
-Matriks test (TDD, satu baris = satu kasus):
+### 6.1 Matriks lihat/aksi per status
 
-| # | Role | Grant / atribut | Aksi | Target | Hasil |
-|---|---|---|---|---|---|
-| 1 | SUPER_ADMIN | – | list/baca/buat/ubah/hapus | PT mana pun, termasuk karyawan HO | boleh |
-| 2 | HR_ADMIN | ditugaskan PT A, tanpa grant | list/baca/buat/ubah/hapus | karyawan PT A | boleh |
-| 3 | HR_ADMIN | ditugaskan PT A | baca/ubah/hapus | penilaian PT B | tolak (404) |
-| 4 | HR_ADMIN | ditugaskan PT A | buat | karyawan PT B | tolak (403) |
-| 5 | HR_ADMIN | PT A, "Tanpa akses karyawan Head Office" | baca/ubah/hapus | penilaian karyawan HO di PT A | tolak (404) |
-| 6 | HR_ADMIN | PT A, dibatasi HO | buat | karyawan HO di PT A | tolak (404) |
-| 7 | HR_ADMIN | PT A, dibatasi HO | list | PT A | karyawan HO tidak muncul |
-| 8 | HR_ADMIN | `companyIds` kosong | list | – | tolak (403) |
-| 9 | HR_ADMIN | PT A | baca | penilaian PT A yang karyawannya kini pindah ke PT B | boleh (snapshot, PK-OD5) |
-| 10 | HR_PERSONNEL | PT A | semua aksi | karyawan PT A | tolak (403) |
-| 11 | MANAGER | atasan langsung target | semua aksi | bawahan langsung | tolak (403) — PK-OD2 |
-| 12 | EMPLOYEE | pemilik data | semua aksi | penilaian miliknya | tolak (403) — PK-OD3 |
-| 13 | role apa pun non-SA/HR | `isSupervisor = true` | semua aksi | bawahan langsung | tolak (403) |
-| 14 | SA / HR_ADMIN | – | `GET /appraisal-templates` | – | boleh; role lain 403 |
+"lihat" = GET detail/events/daftar; "–" = 404 (tidak terlihat).
+
+| Aktor \ status | `DRAFT` | `AWAITING_APPRAISER` | `AWAITING_SUPERIOR` | `APPROVED` |
+|---|---|---|---|---|
+| SUPER_ADMIN | lihat, ubah, kirim, hapus | lihat, ganti orang, hapus (PK-OD15) | lihat, ganti superior | lihat, PDF, buka ulang |
+| HR_ADMIN, PT dalam cakupan & karyawan tidak tersembunyi | sama dengan SA | sama dengan SA | sama dengan SA | sama dengan SA |
+| HR_ADMIN, PT lain / karyawan HO tersembunyi | – | – | – | – |
+| HR_ADMIN yang menjadi **karyawan yang dinilai** | – (tidak bisa membuat/mengelola penilaian sendiri, 422 saat buat) | – | – | lihat, PDF (sebagai karyawan) |
+| **Penilai** (snapshot) | – | lihat, isi skor/catatan, ajukan | lihat (baca saja) | lihat, PDF |
+| **Superior** (snapshot) | – | – ([PK-OD18](#17-keputusan-terbuka-pk-od)) | lihat, setujui, tolak | lihat, PDF |
+| **Karyawan** pemilik | – | – | – | lihat (tanpa events), PDF |
+| MANAGER / supervisor yang **bukan** Penilai/Superior | – | – | – | – |
+| HR_PERSONNEL ([PK-OD19](#17-keputusan-terbuka-pk-od)) | – | – | – | – |
+| Penilai/Superior **lama** setelah diganti | – | – | – | – |
+
+Satu orang bisa memegang beberapa peran (mis. HR_ADMIN yang juga Penilai); hak = gabungan, kecuali tidak pernah boleh bertindak atas penilaian **dirinya sendiri** sebagai HR/Penilai/Superior. Karyawan yang dibuka ulang (revisi > 1, status bukan `APPROVED`) tidak melihat apa pun sampai disetujui lagi ([PK-OD26](#17-keputusan-terbuka-pk-od)).
+
+### 6.2 Matriks test (TDD, `appraisal.policy.test.ts`, satu baris = satu kasus)
+
+| # | Aktor | Status | Aksi | Hasil |
+|---|---|---|---|---|
+| 1 | SA | semua | lihat | boleh |
+| 2 | SA | `DRAFT` | ubah/kirim/hapus | boleh |
+| 3 | SA | `APPROVED` | buka ulang | boleh |
+| 4 | SA | `AWAITING_SUPERIOR` | setujui (bukan Superior) | 403 |
+| 5 | HR_ADMIN PT A | `DRAFT` PT A | ubah/kirim | boleh |
+| 6 | HR_ADMIN PT A | apa pun PT B | lihat/aksi | 404 |
+| 7 | HR_ADMIN PT A, dibatasi HO | penilaian karyawan HO PT A | lihat | 404 |
+| 8 | HR_ADMIN PT A, dibatasi HO | daftar `scope=hr` | – | karyawan HO tidak muncul |
+| 9 | HR_ADMIN `companyIds` kosong | daftar `scope=hr` | – | kosong / 403 sesuai pola daftar lain |
+| 10 | HR_ADMIN PT A | `AWAITING_APPRAISER` | PATCH skor | 403 |
+| 11 | HR_ADMIN PT A | `AWAITING_APPRAISER` | submit | 403 |
+| 12 | HR_ADMIN PT A | buat untuk dirinya sendiri | buat | 422 |
+| 13 | Penilai (role EMPLOYEE) | `DRAFT` | lihat | 404 |
+| 14 | Penilai | `AWAITING_APPRAISER` | lihat, PATCH skor/catatan, submit | boleh |
+| 15 | Penilai | `AWAITING_APPRAISER` | PATCH `templateCode` | 422 |
+| 16 | Penilai | `AWAITING_SUPERIOR` | lihat | boleh; PATCH 422; setujui 403 |
+| 17 | Penilai | `APPROVED` | lihat, PDF | boleh |
+| 18 | Penilai lama setelah reassign | `AWAITING_APPRAISER` | lihat | 404 |
+| 19 | Penilai di PT lain dari karyawan | `AWAITING_APPRAISER` | lihat, submit | boleh (snapshot, bukan cakupan PT) |
+| 20 | Superior | `AWAITING_APPRAISER` | lihat | 404 (rekomendasi PK-OD18 a) |
+| 21 | Superior | `AWAITING_SUPERIOR` | setujui/tolak | boleh |
+| 22 | Superior | `AWAITING_SUPERIOR` | PATCH skor | 422 |
+| 23 | Superior | `APPROVED` | buka ulang | 403 |
+| 24 | Karyawan pemilik | `DRAFT`/`AWAITING_*` | lihat | 404 |
+| 25 | Karyawan pemilik | `APPROVED` | lihat, PDF | boleh; events 404 |
+| 26 | Karyawan pemilik | `APPROVED` lalu dibuka ulang | lihat | 404 sampai disetujui lagi |
+| 27 | MANAGER, atasan langsung karyawan, bukan Penilai/Superior | semua | lihat/daftar | 404 / tidak muncul |
+| 28 | MANAGER yang adalah Penilai | `AWAITING_APPRAISER` | submit | boleh |
+| 29 | Akun `isSupervisor` tanpa peran snapshot | semua | lihat | 404 |
+| 30 | HR_PERSONNEL PT A | semua | lihat/aksi | 404 / `scope=hr` 403 |
+| 31 | SA Utama tanpa `employeeId` | `scope=appraiser` | daftar | kosong |
+| 32 | role apa pun | `GET /appraisal-templates` | – | boleh |
+| 33 | SA / HR_ADMIN PT A | rekap/ekspor PT A | – | boleh; PT B 404; role lain 403 |
+| 34 | Penilai = karyawan yang dinilai | buat/kirim/reassign | – | 422 (+ CHECK DB) |
 
 ---
 
-## 5. Logika bersama (`@hris/shared`)
+## 7. Ganti penilai / superior (reassign)
 
-- Pindah dari `apps/web/src/features/appraisal/` ke `packages/shared/src/appraisal/`: `templates.ts` (templat G12/G3, kode kriteria, batas predikat), `scoring.ts` (`maxScore`, `missingCriteria`, `totalScore`, `percentage`, `predikat` → `rating`, `computeResult`, `templateFromGrade`, `periodLabel`, `currentPeriod`), plus `schemas.ts` baru (`appraisalCreateInputSchema`, `appraisalUpdateInputSchema`, `appraisalListQuerySchema`); diekspor dari `packages/shared/src/index.ts`. Dipakai web & API. `storage.ts` dan `findDuplicate` tetap di web sampai prototipe dihapus.
-- `Predikat` (`"Poor"…`) diganti `AppraisalRating` (`"POOR"…`) + `APPRAISAL_RATING_LABELS` untuk tampilan (label tetap Poor/Average/Good/Excellent sesuai formulir).
-- **Server sumber kebenaran:** klien tidak mengirim total/maks/persen/predikat/revisi (body strict → 400). Service menghitung dengan `computeResult` dan menyimpan `percentage` sebagai `Prisma.Decimal(result.percent.toFixed(2))`.
-- **Rumus persen persis prototipe** (PK-D3): `hundredths = floor((total × 20000 + max) / (2 × max))`, persen = `hundredths / 100` — bilangan bulat, setengah-naik, tanpa float. Contoh: 33/44 = 75,00; 29/52 = 55,77. CHECK di §1.4 memakai rumus yang sama.
-- **Revisi templat:** perubahan isi formulir = revisi baru (`templateRevision` baru, atau kode baru bila kriteria berubah). Shared menyimpan registri per `(code, revision)`; baris lama tetap memakai revisinya untuk validasi PATCH & tampilan. `GET /appraisal-templates` dan POST hanya revisi terkini.
+**Kapan:** atasan berubah, pindah, nonaktif, atau akun dinonaktifkan di tengah alur. Tidak otomatis (snapshot, §4): HR/SA memutuskan.
 
----
+- `DRAFT`: cukup `PATCH` (`appraiserId`/`superiorId`), teraudit `…update`.
+- `AWAITING_APPRAISER`: `POST /reassign` penilai dan/atau superior. **Skor sebagian yang sudah diisi Penilai lama tetap** (Penilai baru melihat & boleh mengubah); event mencatat siapa mengisi sebelumnya.
+- `AWAITING_SUPERIOR`: hanya **superior**. Penilai tidak diganti di sini (isi sudah diajukan); bila Penilai harus diganti, Superior menolak dulu lalu HR reassign ([PK-OD21](#17-keputusan-terbuka-pk-od)).
+- `APPROVED`: tidak (nama di PDF = yang menyetujui); buka ulang dulu.
+- Efek: snapshot jabatan orang baru diambil ulang (`appraiserPositionName`/`superiorPositionName`); event `REASSIGN_*` dengan `details { fromEmployeeId, toEmployeeId }` + alasan; audit `appraisal.appraisal.reassign` (`before`/`after` id + `reason`); notifikasi ke **orang baru** (orang lama tidak dinotifikasi; aksesnya hilang).
 
-## 6. Data prototipe di localStorage
-
-- **Usulan:** **tidak dimigrasikan** — data demo di peramban pembuatnya (`hris.appraisalPrototype.v1`), bukan data resmi. → [PK-OD4](#9-keputusan-terbuka-pk-od).
-- Saat fitur sungguhan masuk: `storage.ts`, kunci localStorage, dan saklar `appraisalPrototype` **dihapus**; halaman & form memakai hook API. Rute & menu tetap (`/personal/penilaian-kinerja`). Kunci lama tidak dibersihkan otomatis (tidak berbahaya; opsional: hapus satu kali saat halaman dibuka).
+**Penanda penilai/superior bermasalah** (usulan, [PK-OD22](#17-keputusan-terbuka-pk-od)): filter `needsReassignment=true` di `scope=hr` = status `AWAITING_*` dan (penilai yang sedang ditunggu **atau** superior) nonaktif atau tanpa akun aktif, dihitung saat query (`employee/index.ts` + `iam/index.ts:getEmployeeAccountStates`), tanpa kolom baru dan tanpa cron. Item daftar membawa `appraiser.isActive`/`hasActiveAccount` sehingga web menampilkan lencana "Perlu ganti penilai". Notifikasi ke HR saat karyawan dinonaktifkan = lanjutan (butuh kait di modul employee).
 
 ---
 
-## 7. Audit log
+## 8. Realitas data staging
 
-`core/audit.ts:writeAudit` di dalam transaksi yang sama (pola `discipline.service.ts:audit`), `entityType: "appraisal"`, `entityId` = id penilaian:
+Kondisi staging (dari Oatse): **grade kosong untuk semua karyawan**, **atasan terisi 34 dari 62**.
 
-| Aksi | `action` | Isi `before`/`after` |
+- **Templat dipilih manual.** `templateFromGrade` (PK-D5) hanya **petunjuk** di UI; di server tidak ada pemilihan otomatis. Draf massal mewajibkan `templateCode` bawaan + override per karyawan (§5.5).
+- **Penilai/superior bawaan bisa kosong.** Draf tetap dibuat dengan `warnings` (`APPRAISER_MISSING`, `SUPERIOR_MISSING`, `APPRAISER_NO_ACCOUNT`); HR menunjuk lewat PATCH draf. Penilai & superior **wajib saat `send`** (422, CHECK `appraisals_people_check`) dan saat `submit` (422).
+- **Draf massal per PT per periode** (`POST /appraisals/bulk-drafts`), idempoten; web menampilkan tabel hasil per karyawan dan filter daftar "Draf tanpa penilai".
+- Data uji staging/lokal bertanda `__test`, tanpa nama asli (D-042).
+
+---
+
+## 9. Notifikasi
+
+Memakai `notification/index.ts:notify` apa adanya. **Tidak perlu enum atau migrasi**: `Notification.type` adalah `String @db.VarChar(50)` bebas (`notification.prisma`), tipe baru cukup string baru, seperti `"discipline.letter.issued"`. Penerima akun dari karyawan lewat `iam/index.ts:getEmployeeAccountStates` (hanya `isActive`, pola `discipline.service.ts:accountOf`); HR PT lewat `iam/index.ts:listCompanyHrRecipients(companyId, now, brief.isHeadOffice)` (pola `leave-notify.service.ts`). Dikirim setelah commit, `.catch(() => {})`. `dedupeKey = "appraisal-event:<eventId>"` (aman terhadap kirim ulang). **Tanpa `target`** (MOB-D6) supaya app HP memperlakukannya sebagai notifikasi biasa (PK-D12).
+
+**Isi tidak pernah memuat** skor, predikat, persen, nama karyawan yang dinilai, catatan penolakan, atau alasan buka ulang; hanya periode (mis. "Juli–Desember 2026") dan ajakan membuka aplikasi.
+
+| Tipe (`type`) | Pemicu | Penerima | Kanal (usulan, [PK-OD23](#17-keputusan-terbuka-pk-od)) | Judul / isi |
+|---|---|---|---|---|
+| `appraisal.to_appraise` | T1 send (dan T0 dengan `sendNow`) | Penilai | in-app + email | "Ada penilaian kinerja untuk Anda isi" / "Periode {periode}. Buka Akselerasi Arthasia untuk mengisinya." |
+| `appraisal.to_approve` | T2 submit | Superior | in-app + email | "Ada penilaian kinerja menunggu persetujuan Anda" / "Periode {periode}. Buka Akselerasi Arthasia untuk menyetujui atau mengembalikannya." |
+| `appraisal.returned` | T4 reject | Penilai | in-app + email | "Penilaian kinerja dikembalikan untuk diperbaiki" / "Lihat catatan Superior di Akselerasi Arthasia." |
+| `appraisal.result_ready` | T3 approve | Karyawan | in-app + email | "Hasil penilaian kinerja Anda sudah tersedia" / "Periode {periode}. Buka Akselerasi Arthasia untuk melihatnya." |
+| `appraisal.approved` | T3 approve | HR_ADMIN PT (sesuai HO) | in-app saja | "Penilaian kinerja disetujui" / "Periode {periode}. Lihat rekap di Penilaian Kinerja." |
+| `appraisal.reopened` | T5 reopen | Penilai + Superior | in-app + email | "Penilaian kinerja dibuka ulang" / "Penilaian periode {periode} perlu dinilai dan disetujui ulang." |
+| `appraisal.assigned` | T6 reassign | orang baru (penilai/superior) | in-app + email | sama dengan `to_appraise`/`to_approve` sesuai peran dan status |
+| `appraisal.cancelled` | T7 hapus dari `AWAITING_APPRAISER` | Penilai | in-app | "Penilaian kinerja dibatalkan HR" |
+
+Tautan (`link`): `/personal/penilaian-kinerja/<id>` untuk HR; untuk Penilai/Superior/karyawan rute portal sesuai [PK-OD17](#17-keputusan-terbuka-pk-od).
+
+**Catatan push:** `notify` mengirim **push FCM otomatis** ke perangkat terdaftar bila push dikonfigurasi (`notification.service.ts:notify` → `pushToAccount`, tanpa saringan tipe), dan `GET /notifications` ada di `APP_OPERATION_IDS`. Jadi notifikasi PK **akan tampil di app HP** sebagai notifikasi biasa (app menerima `targetType` tak dikenal dengan aman: `pushTargetRoute` mengembalikan null, test `Arthasia-Mobile/test/features/notification/push_test.dart`). Mematikan push untuk PK butuh opsi baru `push?: false` di `NotifyInput` (perubahan kecil modul notification) → [PK-OD23](#17-keputusan-terbuka-pk-od).
+
+---
+
+## 10. PDF formulir RDA-FRM-HMC-06
+
+Pola `discipline/warning-letter-pdf.ts`: **`pdf-lib`** (`apps/api/package.json`, `pdf-lib 1.17.1`), `StandardFonts` + `safe()` (WinAnsi), logo `core/brand-logo.ts:BRAND_LOGO_PNG_BASE64`, A4; **dibuat saat diminta, tidak disimpan** di storage; rute mengembalikan JSON `{ fileName, contentBase64 }` (`discipline.routes.ts` `GET …/warning-letters/{id}/pdf` → `discipline.service.ts:letterPdf`). Berkas baru `apps/api/src/modules/appraisal/appraisal-pdf.ts:buildAppraisalPdf(input: AppraisalPdfInput): Promise<Uint8Array>` (fungsi murni, input sudah berupa teks; `formatIndonesianDate` boleh dipindah ke util bersama atau diduplikasi kecil).
+
+**Hanya `APPROVED`** (422 untuk status lain; tidak ada PDF draf, beda dengan SP). Tata letak mengikuti formulir kertas (dicocokkan dengan scan formulir saat T2b):
+1. **Kepala:** logo + nama PT (snapshot `companyId` → `organization/index.ts:getMasterLookup`), judul formulir, **No. dokumen `RDA-FRM-HMC-06 Rev 00`** (dari `templateRevision`), label templat ("Grade 1&2" / "Grade 3").
+2. **Tabel identitas:** Nama, NIP, Jabatan, Grade, Divisi (snapshot), Periode (mis. "Juli s/d Desember 2026"), Penilai + jabatan (snapshot), Superior + jabatan (snapshot).
+3. **Tabel kriteria:** No, Kriteria, 4 kolom uraian tingkat 1–4 dari templat, **tingkat terpilih ditandai** (sel diarsir + tanda), kolom Nilai.
+4. **Hasil:** Total / Maks, Persen (2 desimal, koma), **Predikat** + tabel batas predikat templat dengan baris terpilih ditandai.
+5. **Catatan** dan **Area Pengembangan** (teks dibungkus, `wrap()`).
+6. **Tanda tangan:** kolom Karyawan, Penilai, Superior dengan nama + jabatan snapshot; keterangan "Disetujui secara elektronik pada {approvedAt}"; bila `revision > 1`: "Revisi ke-{n}".
+- Nama berkas: `PK-<NIP>-<tahun><S1|S2>.pdf` (karakter non-alfanumerik diganti `-`, pola `letterPdf`). Tidak diaudit (baca), sama dengan PDF SP.
+
+---
+
+## 11. Rekap & ekspor Excel
+
+**`GET /appraisal-recaps?companyId&periodYear&periodSemester`** (SA; HR_ADMIN PT dalam cakupan; karyawan HO tersembunyi tidak dihitung). Respons:
+```json
+{ "data": { "companyId": "…", "periodYear": 2026, "periodSemester": "S2",
+  "activeEmployees": 62, "notCreated": 18,
+  "byStatus": { "DRAFT": 20, "AWAITING_APPRAISER": 12, "AWAITING_SUPERIOR": 5, "APPROVED": 7 },
+  "byRating": { "POOR": 0, "AVERAGE": 2, "GOOD": 4, "EXCELLENT": 1 },
+  "averagePercentage": 71.43,
+  "byTemplate": [ { "templateCode": "G12", "approved": 6, "averagePercentage": 70.1 } ],
+  "needsReassignment": 2 } }
+```
+`byRating` dan rata-rata hanya dari `APPROVED` (rata-rata dari kolom `percentage`, dibulatkan 2 desimal setengah-naik di service). `notCreated` = karyawan aktif PT tanpa penilaian aktif periode itu (bahan draf massal).
+
+**`GET /appraisal-recaps/export?…`** → 200 `{ data: { fileName: "rekap-penilaian-kinerja-<PT>-<2026S2>.xlsx", contentBase64 } }`. Memakai **`@hris/shared` `buildWorkbook`** (`packages/shared/src/xlsx.ts`, penulis xlsx minimal di atas `fflate`, tanpa pustaka Excel tambahan), pola `employee-export.service.ts` & `report.service.ts` (sheet ber-`title` = tata letak laporan, format `percent`/`int`). Sheet **Ringkasan** (angka di atas) + **Detail** (satu baris per penilaian: NIP, Nama, Jabatan, Divisi, Templat, Status, Penilai, Superior, Total, Maks, Persen, Predikat, Disetujui pada, Revisi). **Catatan & Area Pengembangan tidak diekspor** (teks bebas, [PK-OD27](#17-keputusan-terbuka-pk-od)). Audit `appraisal.recap.export` (`after`: PT, periode, jumlah baris), pola `employee.export`.
+
+Siapa: SA dan HR_ADMIN dalam cakupan saja; MANAGER/Superior tidak ([PK-OD24](#17-keputusan-terbuka-pk-od)).
+
+---
+
+## 12. Logika bersama (`@hris/shared`)
+
+- Pindah dari `apps/web/src/features/appraisal/` ke `packages/shared/src/appraisal/`: `templates.ts`, `scoring.ts` (`maxScore`, `missingCriteria`, `totalScore`, `percentage`, `rating`, `computeResult`, `templateFromGrade`, `periodLabel`, `currentPeriod`, **baru** `periodStartDate`), **baru** `status.ts` (`APPRAISAL_STATUS_LABELS`, `APPRAISAL_EVENT_LABELS`, tabel transisi sebagai data untuk test & UI), `schemas.ts` (`appraisalCreateInputSchema`, `appraisalBulkDraftInputSchema`, `appraisalUpdateInputSchema`, `appraisalScorePatchSchema`, `appraisalDecisionNoteSchema`, `appraisalReassignInputSchema`, `appraisalListQuerySchema`, `appraisalRecapQuerySchema`). Diekspor dari `packages/shared/src/index.ts`.
+- `Predikat` → `AppraisalRating` (`POOR…`) + `APPRAISAL_RATING_LABELS` (Poor/Average/Good/Excellent sesuai formulir).
+- **Server sumber kebenaran:** klien tidak pernah mengirim total/maks/persen/predikat/revisi/status (body strict → 400).
+- **Rumus persen** (PK-D3): `hundredths = floor((total × 20000 + max) / (2 × max))`, tanpa float; 33/44 = 75,00; 29/52 = 55,77.
+- **Test CHECK vs rumus untuk SEMUA kombinasi** (review, kecil): integration test di Postgres lokal (`bun run test:api`) — untuk **setiap templat** (G12: total 11…44; G3: 13…52) tulis baris `AWAITING_SUPERIOR` dengan `percentage = percentage(total, max)` dari shared → harus diterima; lalu dengan `±0,01` → harus ditolak `23514` (check_violation). Ditambah: total di luar `[max/4, max]` ditolak; hasil terisi di `DRAFT` ditolak; hasil kosong di `APPROVED` ditolak. Templat baru di registri shared otomatis ikut (loop dari registri).
+
+---
+
+## 13. Data prototipe di localStorage
+
+Tidak dimigrasikan (PK-OD4, rekomendasi a). Saat fitur sungguhan masuk: `storage.ts`, kunci `hris.appraisalPrototype.v1`, dan saklar `appraisalPrototype` dihapus; rute `/personal/penilaian-kinerja` tetap.
+
+---
+
+## 14. Audit log
+
+`core/audit.ts:writeAudit(entry, tx)` di transaksi yang sama. Tanda tangan: `{ actorAccountId, action, entityType, entityId?, before?, after?, reason?, requestId?, ip? }`; `action` berformat `<modul>.<entitas>.<aksi>` (komentar `AuditEntry.action`; contoh repo `discipline.letter.issue`, `employee.export`). `entityType: "appraisal"`, `entityId` = id penilaian.
+
+| Aksi | `action` | Isi |
 |---|---|---|
-| Buat | `appraisal.appraisal.create` | `after`: `employeeId`, `companyId`, `templateCode`, `templateRevision`, `periodYear`, `periodSemester`, `appraiserId`, `superiorId`, `scores` (kode → nilai), `totalScore`, `maxScore`, `percentage`, `rating` |
-| Ubah | `appraisal.appraisal.update` | `before`/`after` hanya field yang berubah (field yang sama + `scores` yang berubah) |
-| Hapus | `appraisal.appraisal.delete` | `before`: ringkasan (`employeeId`, periode, `templateCode`, `totalScore`, `rating`) |
+| Buat | `appraisal.appraisal.create` | `after`: karyawan, PT, templat+revisi, periode, penilai, superior, `status` |
+| Buat massal | `appraisal.appraisal.bulk_create` | `after`: PT, periode, templat, jumlah per outcome, id yang dibuat |
+| Ubah draf | `appraisal.appraisal.update` | `before`/`after` field yang berubah |
+| Kirim | `appraisal.appraisal.send` | `after`: `status`, penilai, superior |
+| Ajukan | `appraisal.appraisal.submit` | `after`: `scores` (kode → nilai), total, maks, persen, predikat, `revision`, `notesChanged`/`developmentAreasChanged` |
+| Setujui | `appraisal.appraisal.approve` | `after`: `status`, `revision`, hasil |
+| Tolak | `appraisal.appraisal.reject` | `after`: `status`, `revision`; isi catatan **tidak** (ada di `appraisal_events`) |
+| Buka ulang | `appraisal.appraisal.reopen` | `before`: revisi & hasil lama; `after`: revisi baru; **`reason`** = alasan |
+| Ganti orang | `appraisal.appraisal.reassign` | `before`/`after`: id penilai/superior; `reason` |
+| Hapus | `appraisal.appraisal.delete` | `before`: ringkasan; `reason` bila ada |
+| Ekspor | `appraisal.recap.export` | `after`: PT, periode, jumlah baris |
 
-**Teks bebas `notes` & `developmentAreas` tidak ditulis isinya**, hanya `notesChanged: true` / `developmentAreasChanged: true`. Alasan: catatan penilaian bisa memuat hal kesehatan, disiplin, atau keluarga (PROMPT §3.7 semangatnya), dan audit dibaca lebih luas dari penilaian itu sendiri. Nilai angka per kriteria dicatat supaya sengketa nilai bisa ditelusuri. Tidak ada nilai PK di log aplikasi atau pesan error.
+Teks bebas `notes`/`developmentAreas` tidak ditulis isinya ke audit (hanya `…Changed: true`). Tidak ada nilai PK di log aplikasi atau pesan error.
 
 ---
 
-## 8. Saklar fitur
+## 15. Saklar fitur & urutan rilis
 
-- `FEATURES.appraisalPrototype` (dev-only) **diganti** `FEATURES.appraisal` di `apps/web/src/app/feature-flags.ts`. Develop: `true`. Jalur rilis: `false` sampai migrasi PK terpasang di staging (setelah 18 Des).
-- API **tidak** dipengaruhi saklar (policy tetap menjaga). Karena itu **urutan wajib: `db:deploy` migrasi → deploy API → baru saklar web `appraisal = true`.** Saklar menyala sebelum migrasi = 503 `SCHEMA_OUTDATED` (`core/schema-drift.ts`).
-- Saat mati: menu & rute tidak ada (sama dengan PK-D7 sekarang), bukan "Segera".
+- `FEATURES.appraisalPrototype` diganti **`FEATURES.appraisal`** di `apps/web/src/app/feature-flags.ts` (PK-D12). Saat `false`: menu & rute PK (HR dan portal) tidak ada.
+- **Jalur rilis (`HRIS-rilis`): `appraisal = false`** sampai Oatse merilis.
+- **Develop (usulan):** `true` setelah T3 digabung (konvensi D-043 di komentar file itu: "develop selalu `true`"); sebelum T3 selesai tetap tanpa menu.
+- **Tidak masuk `APP_OPERATION_IDS`** (`apps/api/src/core/openapi.ts`, PK-D12); test kontrak memastikan tidak ada `operationId` app untuk path `/appraisal*`.
+- API tidak dipengaruhi saklar (policy menjaga). **Urutan staging setelah 18 Des tetap: `db:deploy` migrasi → deploy API → saklar web `appraisal = true`.** Saklar sebelum migrasi = 503 `SCHEMA_OUTDATED` (`core/schema-drift.ts`).
 
 ---
 
-## 9. Keputusan terbuka (PK-OD)
+## 16. Temuan kode yang dipakai ulang & alasan tidak memakai modul approval
 
-README belum punya PK-OD; penomoran mulai PK-OD1.
+**Dipakai ulang (dicek di kode):**
+- **Notifikasi:** `notification/index.ts:notify(input: NotifyInput)` — `recipients: {accountId,email}[]`, `type` string bebas (`VarChar(50)`, tanpa enum/migrasi), `title`, `body?`, `link?`, `target?`, `dedupeKey?`, `email: boolean`; tidak pernah melempar; email lewat `email_outbox`; push FCM otomatis bila dikonfigurasi.
+- **Audit:** `core/audit.ts:writeAudit(entry: AuditEntry, client = getPrisma())`, redaksi nama field sebagai jaring pengaman.
+- **Snapshot & status:** `WarningLetter` (`companyId` snapshot "PT karyawan saat draft dibuat", `managerEmployeeId` snapshot atasan, status `DRAFT → ISSUED`, `repo.updateIfStatus`), `loadVisible` (404) / `loadWritable` (403).
+- **Konvensi error:** status salah → `BusinessRuleError` 422 (`discipline.service.ts` issue/revoke/delete draft, `leave-exit.service.ts`); balapan update bersyarat → `ConflictError` 409 (`leave-report.service.ts`).
+- **PDF:** `warning-letter-pdf.ts` (`pdf-lib`, tidak disimpan, JSON base64).
+- **Excel:** `@hris/shared` `buildWorkbook` (`fflate`), dipakai `employee-export.service.ts`, `report.service.ts`.
+
+**Modul approval (`apps/api/src/modules/approval/`) tidak dipakai.** Klaim Oatse dicek:
+1. *"TIERED selalu menambah langkah HR paralel"* — **benar.** `approval.service.ts` (createRequest, mode `TIERED`) membuat langkah `MANAGER` per tingkat **lalu selalu `{ kind: "HR" }`**; tanpa tingkat tersisa → satu langkah HR saja. Mode `PARALLEL` juga menambah HR. Hanya `SINGLE` tanpa HR, tetapi `SINGLE` memakai `managerEmployeeId` atasan yang **dipindah otomatis** saat atasan karyawan berubah (`reassignPendingManagerSteps`, "Audit PM T4"), bertentangan dengan snapshot Penilai/Superior (review poin 4), dan `listActionable` memberi SA/HR jalur *override* keputusan.
+2. *"Subjek baru bisa muncul di antrean app HP"* — **sebagian.** Hitungan antrean app `GET /time/queue` (`attendance/time-notify.service.ts:queueFor`) memakai daftar subjek tetap (`QUEUE_SUBJECTS`), jadi subjek baru tidak otomatis terhitung; app punya fallback `$unknown` untuk `ApprovalSubjectType` (`Arthasia-Mobile/lib/api/generated/models/approval_subject_type.dart`). Tetapi `GET /approvals/{id}`, `POST /approvals/{id}/decision` dan `POST /approvals/decisions` **ada di `APP_OPERATION_IDS`**, sehingga keputusan PK bisa diambil dari app lewat jalur generik, dan subjek baru butuh nilai enum `ApprovalSubjectType` = migrasi di skema `approval` milik modul lain.
+3. Tambahan: approval = **satu keputusan** atas pengajuan karyawan; PK butuh tahap "isi" oleh Penilai, tolak = kembali ke pengisi (bukan final `REJECTED`), dan buka ulang dengan revisi. Modelnya berbeda, jadi state machine sendiri lebih kecil dan lebih jelas.
+
+---
+
+## 17. Keputusan terbuka (PK-OD)
+
+### 17.1 Ditutup di revisi 2
+
+| ID | Pertanyaan | Jawaban |
+|---|---|---|
+| PK-OD1 | Ratifikasi PK-D1 (buka PLAN §1.3) | **Terjawab → PK-D8** (ratifikasi pemilik projek lewat Oatse, 2026-12-10) |
+| PK-OD2 | Akses MANAGER untuk tim | **Terjawab → PK-D9** + review (4): hanya sebagai Penilai/Superior snapshot; MANAGER lain tidak melihat |
+| PK-OD3 | Karyawan melihat hasil sendiri | **Terjawab → PK-D10**: setelah DISETUJUI, lengkap, tanpa tanda terima |
+| PK-OD8 | Draf & alur persetujuan | **Terjawab → PK-D9, PK-D11**: sekarang, state machine §2 |
+| PK-OD9 | Cetak PDF | **Terjawab → review (7)**: sekarang, hanya DISETUJUI (§10) |
+
+### 17.2 Masih terbuka (diperbarui)
 
 | ID | Pertanyaan | Opsi | Rekomendasi |
 |---|---|---|---|
-| PK-OD1 | Ratifikasi PK-D1: membuka PLAN §1.3 (penilaian kinerja di luar v1) | a) ratifikasi → fitur v1.x · b) tetap prototipe dev | **a**, oleh pemilik projek lewat Oatse; tanpa ini T1–T3 tidak dimulai |
-| PK-OD2 | Akses MANAGER untuk tim langsung | a) tidak ada · b) baca hasil bawahan langsung · c) baca + isi sebagai penilai | **a** di rilis pertama; b sebagai lanjutan (index `appraiserId`/`superiorId` sudah siap) |
-| PK-OD3 | Karyawan melihat hasil sendiri | a) tidak · b) lihat setelah "diserahkan" (butuh status) · c) lihat langsung | **a** sekarang; b bersama alur draf/persetujuan (PK-OD8) |
-| PK-OD4 | Data prototipe localStorage | a) tidak dimigrasi · b) tombol impor satu kali | **a** (data demo) |
-| PK-OD5 | `companyId` snapshot vs diturunkan dari karyawan | a) snapshot saat dibuat (pola SP) · b) selalu PT karyawan sekarang | **a**: riwayat tetap di PT tempat penilaian dibuat; HR PT baru tidak otomatis melihat penilaian lama |
-| PK-OD6 | Model periode | a) semester saja (PK-D4) · b) rentang tanggal bebas | **a**; rentang bebas = migrasi baru bila dibutuhkan |
-| PK-OD7 | Penilai/superior wajib? harus karyawan aktif? | a) opsional, boleh nonaktif · b) opsional, aktif saat dipilih (422) · c) wajib | **b**; ditambah penilai/superior ≠ karyawan yang dinilai (422) |
-| PK-OD8 | Draf & alur persetujuan | a) backlog · b) sekarang (kolom `status`) | **a**; kolom `status` ditambah lewat migrasi baru nanti |
-| PK-OD9 | Cetak PDF formulir | a) backlog · b) sekarang (pola `warning-letter-pdf.ts`) | **a** |
-| PK-OD10 | Siapa yang boleh mengubah/menghapus setelah simpan | a) SA & HR_ADMIN mana pun dalam cakupan · b) hanya pembuat (+SA) | **a** (setara data karyawan; semua perubahan teraudit) |
-| PK-OD11 | Aturan 422 tambahan | karyawan nonaktif · menilai diri sendiri · periode belum dimulai | ketiganya **ya** untuk POST; PATCH hanya aturan penilai/superior |
-| PK-OD12 | HR_ADMIN tanpa grant vs grant baru (`employee.appraisal.write`) seperti SP | a) tanpa grant (PK-D7, `canManageEmployees`) · b) grant baru | **a** sesuai brief "tanpa grant baru"; b bisa ditambah kemudian (enum `Permission` = migrasi) |
+| PK-OD4 | Data prototipe localStorage | a) tidak dimigrasi · b) impor satu kali | **a** |
+| PK-OD5 | `companyId` snapshot vs PT karyawan sekarang | a) snapshot (pola SP) · b) selalu PT sekarang | **a** |
+| PK-OD6 | Model periode | a) semester saja · b) rentang bebas | **a** |
+| PK-OD7 | Penilai/superior aktif? (wajib-saat-kirim/ajukan sudah diputus review (6)) | a) boleh nonaktif · b) aktif + akun aktif saat kirim/ajukan/reassign (422) | **b** (§2.4) |
+| PK-OD10 | HR mana yang boleh mengelola draf, reassign, buka ulang | a) SA & HR_ADMIN mana pun dalam cakupan · b) hanya pembuat (+SA) | **a** (semua teraudit) |
+| PK-OD11 | Aturan 422 tambahan | karyawan nonaktif (buat) · menilai diri sendiri · periode belum dimulai (**saat submit**, bukan saat draf) | ketiganya **ya** sesuai §2.2 |
+| PK-OD12 | HR_ADMIN tanpa grant vs grant baru `employee.appraisal.write` | a) tanpa grant · b) grant baru (enum `Permission` = migrasi) | **a**; b bisa menyusul |
+
+### 17.3 Baru
+
+| ID | Pertanyaan | Opsi | Rekomendasi |
+|---|---|---|---|
+| PK-OD13 | Siapa yang boleh menjalankan **draf massal** | a) SA + HR_ADMIN dalam cakupan · b) SA saja | **a** (idempoten, teraudit, per PT cakupannya) |
+| PK-OD14 | HR membuat langsung sebagai `AWAITING_APPRAISER`? | a) selalu `DRAFT` lalu `send` · b) `DRAFT` + opsi `sendNow` (satu transaksi, dua event) · c) status awal bebas | **b** |
+| PK-OD15 | `DELETE` boleh di status apa | a) `DRAFT` saja · b) `DRAFT` + `AWAITING_APPRAISER` (alasan wajib, Penilai dinotifikasi) · c) semua kecuali `APPROVED` | **b**; `AWAITING_SUPERIOR` tolak dulu, `APPROVED` buka ulang dulu |
+| PK-OD16 | Bentuk API antrean | a) `GET /appraisals?scope=…&status=…` + `GET /appraisals/my-tasks` (hitungan) · b) endpoint antrean terpisah `/appraisals/queue/appraise` & `/approve` | **a** (satu kontrak daftar, filter sama) |
+| PK-OD17 | Letak UI | HR: Personal Management › Pengelolaan Karyawan › Penilaian Kinerja (tetap). Penilai/Superior: a) portal karyawan, kartu "Perlu Tindakan" di Beranda + halaman antrean · b) menu web terpisah untuk MANAGER. Karyawan: a) portal › Profil › "Penilaian Kinerja Saya" · b) menu web | **a / a** (semua karyawan punya portal; Penilai bisa role apa pun, bukan hanya MANAGER) |
+| PK-OD18 | Superior melihat skor selama `AWAITING_APPRAISER`? | a) tidak terlihat sama sekali sampai diajukan (404) · b) terlihat tanpa isi (status saja) · c) terlihat dengan skor | **a** (penilaian Penilai independen; aturan 404 sederhana) |
+| PK-OD19 | Akses HR_PERSONNEL | a) tidak ada · b) baca saja di PT-nya | **a** |
+| PK-OD20 | Tolak wajib catatan? (review menyiratkan ya) | a) wajib (CHECK) · b) opsional | **a** — mohon konfirmasi |
+| PK-OD21 | Reassign boleh di status apa | a) penilai: `AWAITING_APPRAISER`; superior: `AWAITING_APPRAISER` + `AWAITING_SUPERIOR` (DRAFT lewat PATCH) · b) keduanya di semua status non-final | **a** |
+| PK-OD22 | Tandai penilai/superior nonaktif | a) filter `needsReassignment` + lencana, dihitung saat query · b) a + notifikasi HR saat karyawan dinonaktifkan · c) tidak ada | **a** sekarang, b lanjutan |
+| PK-OD23 | Kanal notifikasi | a) in-app + email semua langkah, HR in-app saja, push ikut (perilaku `notify` sekarang) · b) seperti a tetapi push dimatikan untuk PK (opsi `push: false` baru di `NotifyInput`) · c) in-app saja | **b** bila PK-D12 berarti "tidak ada jejak di app"; **a** bila notifikasi umum di app tidak masalah — mohon Oatse pilih |
+| PK-OD24 | Rekap untuk MANAGER/Superior | a) SA/HR saja · b) Superior melihat rekap yang ia setujui | **a** |
+| PK-OD25 | Penilai = Superior boleh? | a) wajib beda (422 + CHECK) · b) boleh bila tidak ada atasan lain | **a**; tanpa atasan kedua HR menunjuk orang lain |
+| PK-OD26 | Karyawan selama dibuka ulang | a) tidak melihat sampai disetujui lagi, tanpa notifikasi · b) tetap melihat hasil revisi terakhir yang disetujui | **a** |
+| PK-OD27 | Ekspor Excel memuat Catatan & Area Pengembangan? | a) tidak · b) ya | **a** (teks bebas bisa sensitif; dibaca di detail/PDF) |
 
 ---
 
-## 10. Rencana test
+## 18. Rencana test
 
-Data uji bertanda `__test`, tanpa nama asli (D-042); test membersihkan datanya sendiri.
+Data uji bertanda `__test`, tanpa nama asli (D-042); test membersihkan datanya sendiri. API test hanya lewat `bun run test:api` (NODE_ENV test, tanpa SMTP sungguhan).
 
 | Jenis | Lokasi | Isi |
 |---|---|---|
-| Policy (TDD) | `apps/api/src/modules/appraisal/__tests__/appraisal.policy.test.ts` | matriks §4 sebagai tabel |
-| Shared scoring | `packages/shared/tests/appraisal.test.ts` (pindahan `apps/web/tests/appraisal-scoring.test.ts`) | batas tiap predikat G12/G3 (min/max tiap band), rumus persen (33/44 = 75,00; 29/52 = 55,77; kasus .005 setengah-naik), kelengkapan, `templateFromGrade`, skema input (ganda/asing/kurang/0/5/2.5/field hasil dari klien) |
-| Service | `apps/api/src/modules/appraisal/__tests__/appraisal.service.test.ts` | snapshot beku vs diambil ulang (§2), hitung ulang di PATCH, revisi tetap, 409 dari P2002, aturan 422, audit tanpa teks bebas |
-| Integration | `apps/api/tests/integration/appraisal/appraisals.test.ts` | per endpoint: 200/201, 400, 401, 403 (HR_PERSONNEL/MANAGER/EMPLOYEE), 404 (PT lain, HO tersembunyi, terhapus), 409 (duplikat; hapus lalu buat ulang = boleh); daftar: paginasi ≤100, filter, `q`, sort, cakupan HR |
-| Migrasi | lokal | `bun run db:migrate` (`--create-only`, tambah SQL §1.4, lalu terapkan) · `bun run db:check` tanpa diff · `prisma migrate status` "Database schema is up to date" · uji CHECK & index parsial lewat integration |
-| Web | `apps/web/tests/appraisal-page.test.tsx` | hook API (mock), daftar, form, 409/422 tampil sebagai pesan, saklar `appraisal` mati = rute tidak ada |
-| Kontrak | `core/__tests__/openapi.test.ts` (sudah ada) | skema bernama muncul, `assertExact` lolos typecheck |
+| Policy (TDD, dulu) | `apps/api/src/modules/appraisal/__tests__/appraisal.policy.test.ts` | matriks §6.2 **per status** sebagai tabel; `appraisalActions` (`can`) untuk tiap (aktor × status) |
+| Transisi (TDD) | `…/__tests__/appraisal-flow.service.test.ts` | semua transisi sah §2.2 (status, revisi, hasil diisi/dikosongkan, event + audit dalam tx); **semua transisi tidak sah** → 422 (tabel lengkap status × aksi); balapan update bersyarat → 409; aturan PATCH per status §2.3 (field terlarang → 422); submit: kriteria kurang, periode belum dimulai, penilai kosong → 422; reject tanpa catatan → 400 |
+| Event | idem + integration | baris `appraisal_events` per aksi (aksi, from/to, revisi, aktor, catatan); CHECK catatan wajib (insert langsung tanpa catatan → `23514`); `GET /events` per aktor (karyawan 404, `details.result` hanya HR) |
+| Notifikasi | `…/__tests__/appraisal-notify.test.ts` | `notify` di-stub: penerima & `type` per transisi §9, `email` sesuai kanal, **body tidak memuat** skor/predikat/persen/nama/catatan (assert regex), gagal notify tidak menggagalkan aksi |
+| PDF | `…/__tests__/appraisal-pdf.test.ts` + integration | `buildAppraisalPdf` menghasilkan PDF sah (header `%PDF`), teks kunci ada; endpoint: `APPROVED` 200, status lain 422, di luar cakupan 404, karyawan pemilik 200 |
+| Rekap & ekspor | integration | hitungan per status/predikat, rata-rata, `notCreated`, cakupan HO; ekspor xlsx terbaca (`unzipSync`), tanpa kolom Catatan; audit `appraisal.recap.export` |
+| Draf massal | integration | idempoten (jalankan 2× → kedua kali semua `EXISTS`), `INACTIVE`/`NOT_IN_COMPANY`/`SELF`, warnings penilai kosong, `sendNow` + prasyarat, balapan P2002 → `EXISTS` |
+| Shared | `packages/shared/tests/appraisal.test.ts` | batas predikat, rumus persen, kelengkapan, `periodStartDate`, skema input (strict, skor 0/5/2.5, field hasil dari klien), tabel transisi |
+| CHECK vs rumus | `apps/api/tests/integration/appraisal/appraisal-checks.test.ts` | **semua kombinasi** §12 untuk setiap templat; CHECK status-hasil, orang, tanggal, revisi |
+| Integration endpoint | `apps/api/tests/integration/appraisal/appraisals.test.ts` | per endpoint: 200/201, 400, 401, 403, 404, 409, 422; daftar `scope` & antrean, paginasi ≤ 100, `my-tasks` |
+| Migrasi | lokal | `bun run db:migrate` (`--create-only` + SQL §3.5), `bun run db:check` tanpa diff, `prisma migrate status` up to date |
+| Kontrak | `core/__tests__/openapi.test.ts` | skema bernama muncul; `assertExact` lolos; **tidak ada** path `/appraisal*` di `APP_OPERATION_IDS` |
+| Web | `apps/web/tests/appraisal-*.test.tsx` | halaman HR (daftar, draf, draf massal, kirim, reassign, buka ulang), antrean Penilai/Superior, hasil karyawan; tombol mengikuti `can`; 409/422 tampil sebagai pesan; saklar `appraisal` mati = rute tidak ada |
 
-Perintah API test hanya `bun run test:api` (NODE_ENV test). Gate: typecheck, `biome ci`, boundaries, shared/api/web test.
+Gate: typecheck, `biome ci`, boundaries, shared/api/web test.
 
 ---
 
-## 11. Urutan kerja setelah disetujui
+## 19. Urutan kerja setelah disetujui
 
-1. **T1 — db-worker:** `appraisal.prisma`, `_base.prisma` schemas, relasi balik §1.5, migrasi `<ts>_pk_appraisals` + SQL §1.4 di DB **lokal**; `db:check`; `docs/codemap/` database.
-2. **T2 — backend-worker:** `packages/shared/src/appraisal/` (pindahan + skema), modul `apps/api/src/modules/appraisal/` + `app.ts`, test policy/service/integration.
-3. **T3 — ui-worker:** ganti `storage.ts` dengan hook API (`features/appraisal/api.ts`), import shared, saklar `appraisalPrototype` → `appraisal`, test web; README + log PK, PK-D8 (hasil disimpan) bila disetujui.
-4. **Staging lewat Oatse, setelah 18 Des:** merge ke develop → antrean `docs/RELEASE.md` §2 → rilis: `bun run db:deploy` (1 migrasi aditif) → deploy API → cek `GET /appraisal-templates` di staging → saklar web `appraisal = true` di jalur rilis → rilis web. Tanpa env baru, tanpa cron, tanpa grant pasca-rilis.
+1. **T1 — db-worker:** `appraisal.prisma` (4 enum, 3 tabel), `_base.prisma` schemas, relasi balik §3.6, satu migrasi `<ts>_pk_appraisals` + SQL §3.5 di DB **lokal**; `db:check`; `docs/codemap/` database.
+2. **T2a — backend-worker (inti):** `packages/shared/src/appraisal/` (pindahan + `status.ts` + skema); modul `appraisal`: policy (TDD dulu), repository, CRUD + state machine (§2), draf massal, events, audit, daftar + antrean + `my-tasks`; `app.ts`; test policy/flow/integration/CHECK.
+3. **T2b — backend-worker (pelengkap):** notifikasi §9, PDF §10, rekap + ekspor §11; test masing-masing.
+4. **T3 — ui-worker:**
+   - **T3a HR:** Personal Management › Pengelolaan Karyawan › Penilaian Kinerja: daftar + filter status/periode/"perlu ganti penilai", draf satu & massal per PT per periode, kirim, reassign, buka ulang, hapus, riwayat, rekap + unduh Excel, PDF.
+   - **T3b Penilai/Superior:** antrean "Perlu saya nilai" / "Perlu saya setujui" + form isi/setujui/tolak; letaknya per [PK-OD17](#17-keputusan-terbuka-pk-od) (usulan: portal, kartu "Perlu Tindakan").
+   - **T3c Karyawan:** "Penilaian Kinerja Saya" di portal (hasil `APPROVED` + PDF).
+   - Saklar `appraisalPrototype` → `appraisal`; hapus `storage.ts`; test web; README + log PK.
+5. **Staging lewat Oatse, setelah 18 Des:** merge ke develop → antrean `docs/RELEASE.md` §2 → rilis: `bun run db:deploy` (1 migrasi aditif) → deploy API → cek `GET /appraisal-templates` di staging → saklar web `appraisal = true` di jalur rilis → rilis web. Tanpa env baru, tanpa cron, tanpa grant pasca-rilis.
