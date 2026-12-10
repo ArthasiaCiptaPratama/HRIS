@@ -16,6 +16,7 @@ export {
   isInCompanyScope,
   isInTeam,
   isSelf,
+  isUnverifiedSelf,
   type OnboardingState,
   visibleEmployeeIds,
 } from "./rules.ts";

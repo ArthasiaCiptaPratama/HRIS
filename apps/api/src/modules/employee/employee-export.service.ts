@@ -65,7 +65,13 @@ export async function exportEmployees(
   const where: EmployeeWhere = filter
     ? buildWhere(ctx.actor, { ...filter, active: true, page: 1, pageSize: 100 }, lookup)
     : { AND: [scopeWhere(ctx.actor), { isActive: true, id: { in: employeeIds ?? [] } }] };
-  const employees = await repository.findExportEmployees(where);
+  // EMP-D11 (saklar kunci mati): baris milik sendiri dari HR/SA yang belum verifikasi identitas dilewati
+  // bila ekspor memuat bagian sensitif (bukan menggagalkan seluruh ekspor).
+  const skipSelf =
+    (personal || bank) && ctx.actor.onboarding?.identityUnverified === true
+      ? ctx.actor.employeeId
+      : null;
+  const employees = (await repository.findExportEmployees(where)).filter((e) => e.id !== skipSelf);
   if (employees.length > 5000) {
     throw new BusinessRuleError(
       "Maksimal 5.000 karyawan per ekspor; persempit filter halaman ini.",

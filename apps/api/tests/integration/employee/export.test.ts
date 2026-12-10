@@ -283,6 +283,43 @@ describe("POST /employees/export (EMP-D7)", () => {
     },
     FILE_TIMEOUT,
   );
+  test(
+    "EMP-D11 saklar mati: baris milik HR yang belum verifikasi identitas dilewati, ekspor tetap jalan",
+    async () => {
+      const own = (
+        await prisma.employee.create({
+          data: {
+            employeeNumber: `EX-${RUN}-HRSELF`,
+            fullName: `Ekspor ${RUN} HR sendiri`,
+            companyId: companyA,
+            positionId: position,
+            employmentStatusId: status,
+            joinDate: new Date("2025-01-02"),
+            completionRequired: true,
+            personal: { create: { birthDate: new Date("1991-02-03T00:00:00.000Z") } },
+          },
+        })
+      ).id;
+      const hrSelf = await auth.loginAs("HR_ADMIN", {
+        employeeId: own,
+        companies: [companyA],
+        grants: [{ permission: "EMPLOYEE_PERSONAL_READ" }, { permission: "EMPLOYEE_BANK_READ" }],
+      });
+      const previous = process.env.ONBOARDING_IDENTITY_LOCK;
+      process.env.ONBOARDING_IDENTITY_LOCK = "off";
+      try {
+        const file = await exported(
+          await call(hrSelf.headers, { employeeIds: [first, own], sections: ["personal", "bank"] }),
+        );
+        expect(file.rows).toBe(1);
+        expect(file.xml("xl/worksheets/sheet1.xml")).not.toContain("HR sendiri");
+      } finally {
+        if (previous === undefined) delete process.env.ONBOARDING_IDENTITY_LOCK;
+        else process.env.ONBOARDING_IDENTITY_LOCK = previous;
+      }
+    },
+    FILE_TIMEOUT,
+  );
   test.each(["personal", "bank", "family"])("HR tanpa grant %s → 403", async (section) => {
     const res = await call(hr.headers, { employeeIds: [first], sections: [section] });
     expect(res.status).toBe(403);

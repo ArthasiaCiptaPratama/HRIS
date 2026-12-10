@@ -46,7 +46,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
       - [x] /code-review high (9 temuan: 8 diperbaiki, 1 dokumen sudah tertangani)
       - [x] Reviewer independen supervisor (5 butir: 4 diperbaiki, 1 sudah sesuai)
       - [x] Commit develop (`ce130e0`, CI ✔ #48029503514)
-    - [~] W2c autosave server + salinan draf terenkripsi di perangkat (K2, syarat supervisor) (rencana disetujui supervisor atas nama pengguna 2026-12-08 17:0x–17:1x; sisa rencana + tafsiran "hapus = wizard tak bisa diisi" disetujui 2026-12-10)
+    - [x] W2c autosave server + salinan draf terenkripsi di perangkat (K2, syarat supervisor) (rencana disetujui supervisor atas nama pengguna 2026-12-08 17:0x–17:1x; sisa rencana + tafsiran "hapus = wizard tak bisa diisi" disetujui 2026-12-10)
       - [x] Vault IndexedDB AES-GCM 256, kunci non-extractable per akun (+AAD), tanpa NIK/NPWP/no. rekening/berkas (dibuang saat tulis **dan** saat muat), kedaluwarsa 7 hari, salinan rusak dihapus diam-diam, penulisan ditahan setelah keluar
       - [x] Simpan otomatis web (bukan mode lengkapi): 30 dtk sejak perubahan terakhir, pindah langkah, tab tersembunyi; gagal = diam; ketikan baru selama simpan tidak ikut terhapus
       - [x] Pulih saat wizard dibuka bila sidik SHA-256 data server langkah itu sama (anti-timpa); toast 1x per muat
@@ -55,7 +55,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
       - [x] E2E lokal desktop + 390 px (`QA/2026-12-10-w2c-autosave/`; data uji dihapus, server dimatikan)
       - [x] /code-review high: 8 temuan, 8 diperbaiki (tanpa pasang ulang langkah + adopsi id, antrean simpan manual, Kirim ditahan, rebase baseline, draf pulihan memicu jeda 30 dtk, penjaga generasi vault); suite sesudah: shared 572 · web 818 +1 skip; E2E subset ulang (a)–(c) ✔, (d) lewat test web
       - [x] Reviewer independen supervisor (2026-12-10): 7 butir diperbaiki — status kawin dari Kawin ditahan dari autosave, Dokumen tidak tertahan dirty bila isian kembali sama, antrean simpan tanpa simpan paralel, adoptIds semua kolom, tulisan salinan berurutan, batas waktu pemulihan ±3 dtk, hapus salinan saat akun berganti; web 824 +1 skip
-      - [ ] Commit develop
+      - [x] Commit develop `13ab145` + push, CI ✔ #48467504733
 
 ## Keputusan
 

@@ -8,6 +8,12 @@ export interface OnboardingState {
   locked: boolean;
   /** EMP-D11: karyawan existing yang diundang belum lolos verifikasi identitas (ikut `locked`). */
   identityPending?: boolean;
+  /**
+   * EMP-D11: belum lolos verifikasi identitas, apa pun posisi saklar `ONBOARDING_IDENTITY_LOCK`. Saat saklar
+   * mati akun tidak dikunci, tetapi data sensitif miliknya sendiri, dokumen sensitif, pengajuan ubah data,
+   * dan ganti foto tetap tertutup sampai verifikasi.
+   */
+  identityUnverified?: boolean;
 }
 
 export interface Actor {
@@ -76,6 +82,11 @@ export interface EmployeeTarget {
 // PLAN §4.3 "sendiri": hanya akun yang terhubung ke data karyawan itu.
 export function isSelf(actor: Actor, target: EmployeeTarget): boolean {
   return actor.employeeId !== null && actor.employeeId === target.employeeId;
+}
+
+/** EMP-D11: data milik sendiri dari akun yang belum lolos verifikasi identitas. */
+export function isUnverifiedSelf(actor: Actor, target: EmployeeTarget): boolean {
+  return isSelf(actor, target) && actor.onboarding?.identityUnverified === true;
 }
 
 // PLAN §4.1 / D-009: tim = bawahan langsung (manager_id target = employee aktor), satu tingkat.

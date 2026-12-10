@@ -51,6 +51,7 @@ import type { EmployeeTx } from "./employee.repository.ts";
 import * as employeeRepo from "./employee.repository.ts";
 import { diffSnapshots, fieldSnapshot, recordFieldChanges } from "./field-change.ts";
 import {
+  allowedIdentityMethods,
   type IdentityRow,
   identityCheckApplies,
   identityStateOf,
@@ -434,6 +435,8 @@ export async function verifyMyIdentity(ctx: WizardContext, body: unknown, now = 
     const identity = identityRowOf(fresh);
     if (identity.identityVerifiedAt !== null) return "verified" as const;
     if (isIdentityCheckLocked(identity)) return "locked" as const;
+    // Saklar kunci mati: NIP tidak diterima bila ada tanggal lahir (tidak menghitung percobaan).
+    if (!allowedIdentityMethods(identity).includes(methodOf(input))) return "method" as const;
     if (matchesIdentity(identity, input)) {
       await repo.setIdentityState(tx, employeeId, {
         identityVerifiedAt: now,
@@ -471,6 +474,11 @@ export async function verifyMyIdentity(ctx: WizardContext, body: unknown, now = 
   });
   // Dilempar SETELAH transaksi selesai supaya penghitung gagal tetap tersimpan.
   if (outcome === "locked") throw new BusinessRuleError(IDENTITY_LOCKED);
+  if (outcome === "method") {
+    throw new BusinessRuleError("Verifikasi dengan tanggal lahir.", [
+      { path: "birthDate", message: "Verifikasi dengan tanggal lahir." },
+    ]);
+  }
   if (outcome !== "verified") {
     throw new BusinessRuleError(
       `Data yang Anda masukkan tidak cocok dengan data kami. Sisa percobaan: ${outcome.left}.`,

@@ -7,6 +7,7 @@ import {
   isInCompanyScope,
   isInTeam,
   isSelf,
+  isUnverifiedSelf,
 } from "../../core/access/index.ts";
 
 // PROMPT §3.5: keputusan akses murni; default tolak. Data target diberikan pemanggil.
@@ -62,7 +63,8 @@ export function canChangeLoginContact(actor: Actor, targetAccountRole: Role | nu
 export function canChangePhoto(actor: Actor, target: EmployeeTarget): boolean {
   // IAM-D3: berlaku juga saat aktor adalah pemilik/atasan.
   if (isHiddenEmployee(actor, target.employeeId)) return false;
-  if (isSelf(actor, target)) return true;
+  // EMP-D11: belum verifikasi identitas → foto sendiri belum boleh diubah (juga saat saklar kunci mati).
+  if (isSelf(actor, target)) return !isUnverifiedSelf(actor, target);
   return canManageEmployees(actor) && canViewEmployee(actor, target);
 }
 
@@ -90,6 +92,8 @@ function canReadSensitive(
 ): boolean {
   // IAM-D3: berlaku juga saat aktor adalah pemilik/atasan.
   if (isHiddenEmployee(actor, target.employeeId)) return false;
+  // EMP-D11: data sensitif milik sendiri baru terbuka setelah verifikasi identitas (juga saat saklar mati).
+  if (isUnverifiedSelf(actor, target)) return false;
   if (actor.role === ROLE.SUPER_ADMIN || isSelf(actor, target)) return true;
   if (!hasPermission(actor, permission)) return false;
   // D-040: grant HR berlaku di PT yang ditugaskan saja.
@@ -229,7 +233,7 @@ export function canReadDocuments(
   code?: string,
 ): boolean {
   if (!canViewEmployee(actor, target)) return false;
-  if (isSelf(actor, target)) return true;
+  if (isSelf(actor, target)) return !(sensitive && isUnverifiedSelf(actor, target));
   // IAM-D1: HR Kepegawaian tidak melihat dokumen karyawan lain (bukan data kerja).
   if (isEmploymentOnly(actor)) return false;
   if (!sensitive || actor.role === ROLE.SUPER_ADMIN) return true;
@@ -276,7 +280,8 @@ export type DataChangeSectionKey = "PERSONAL" | "EMERGENCY" | "FAMILY" | "BANK" 
 export function canSubmitDataChange(actor: Actor, target: EmployeeTarget): boolean {
   // IAM-D3: berlaku juga saat aktor adalah pemilik/atasan.
   if (isHiddenEmployee(actor, target.employeeId)) return false;
-  return isSelf(actor, target);
+  // EMP-D11: pengajuan ubah data (rekening, KTP, dll.) baru boleh setelah verifikasi identitas.
+  return isSelf(actor, target) && !isUnverifiedSelf(actor, target);
 }
 
 export function canViewDataChangeQueue(actor: Actor): boolean {

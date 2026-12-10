@@ -217,6 +217,109 @@ describe("sebelum verifikasi", () => {
   });
 });
 
+describe("saklar ONBOARDING_IDENTITY_LOCK=off (staging sampai setelah 16 Des)", () => {
+  const withLockOff = async (run: () => Promise<void>) => {
+    const before = process.env.ONBOARDING_IDENTITY_LOCK;
+    process.env.ONBOARDING_IDENTITY_LOCK = "off";
+    try {
+      await run();
+    } finally {
+      if (before === undefined) delete process.env.ONBOARDING_IDENTITY_LOCK;
+      else process.env.ONBOARDING_IDENTITY_LOCK = before;
+    }
+  };
+
+  test("off: aplikasi bebas dipakai (absen, profil), /me tidak terkunci", () =>
+    withLockOff(async () => {
+      const me = await data(await call("GET", "/me", invited.headers));
+      expect(me.onboarding).toMatchObject({ locked: false, identityPending: false });
+      expect((await call("GET", "/attendance/me/today", invited.headers)).status).not.toBe(403);
+      expect((await call("GET", "/org-structure", invited.headers)).status).toBe(200);
+    }));
+
+  test("off: data sensitif milik sendiri, pengajuan ubah data, dan ganti foto tetap tertutup", () =>
+    withLockOff(async () => {
+      const detail = await call("GET", `/employees/${ids.invited}`, invited.headers);
+      expect(detail.status).toBe(200);
+      const text = await detail.clone().text();
+      for (const secret of [KTP, ACCOUNT_NO, "1990-04-05", "Jl. Rahasia 7"])
+        expect(text).not.toContain(secret);
+      const change = await call("POST", "/data-changes", invited.headers, {
+        section: "PERSONAL",
+        data: { domicileAddress: "Jl. Baru 2", religion: null, originCity: "Samarinda" },
+      });
+      expect(change.status).toBe(403);
+      const photo = await call(
+        "POST",
+        `/employees/${ids.invited}/photo/upload-url`,
+        invited.headers,
+        { contentType: "image/webp" },
+      );
+      expect(photo.status).toBe(403);
+      // "Data saya" (ESS) memuat tanggal lahir/NIK/keluarga → 403 sampai verifikasi.
+      for (const [method, path, body] of [
+        ["GET", "/self/employee-data", undefined],
+        ["GET", "/self/data-changes", undefined],
+        ["POST", "/self/documents/upload-url", { purpose: "BANK", contentType: "image/jpeg" }],
+      ] as const) {
+        const res = await call(method, path, invited.headers, body);
+        expect(res.status).toBe(403);
+        expect(await res.text()).not.toContain("1990-04-05");
+      }
+      // /me tidak mengirim flag internal.
+      const me = await data(await call("GET", "/me", invited.headers));
+      expect(me.onboarding).not.toHaveProperty("identityUnverified");
+    }));
+
+  test("off: verifikasi di wizard tetap diminta — data sensitif tersembunyi, tulis/kirim 403", () =>
+    withLockOff(async () => {
+      const res = await call("GET", "/onboarding/me", invited.headers);
+      const text = await res.clone().text();
+      for (const secret of [KTP, ACCOUNT_NO, NIP]) expect(text).not.toContain(secret);
+      const body = await data(res);
+      expect(body.editable).toBe(false);
+      expect(body.identityCheck).toMatchObject({ required: true, verified: false });
+      const save = await call("PUT", "/onboarding/me/emergency", invited.headers, {
+        name: "X",
+        relationship: "Saudara",
+        phone: "0811111111",
+      });
+      expect(save.status).toBe(403);
+      expect((await call("POST", "/onboarding/me/submit", invited.headers)).status).toBe(403);
+    }));
+
+  test("off: verifikasi hanya dengan tanggal lahir; NIP ditolak 422 tanpa menghitung percobaan", () =>
+    withLockOff(async () => {
+      const wizard = await data(await call("GET", "/onboarding/me", invited.headers));
+      expect(wizard.identityCheck.methods).toEqual(["birthDate"]);
+      const res = await verify(invited, { employeeNumber: NIP });
+      expect(res.status).toBe(422);
+      expect(await failures()).toBe(0);
+    }));
+
+  test("off: calon yang belum disetujui tetap terkunci ke wizard (D-045)", () =>
+    withLockOff(async () => {
+      const me = await data(await call("GET", "/me", candidate.headers));
+      expect(me.onboarding).toMatchObject({ locked: true });
+      expect((await call("GET", "/org-structure", candidate.headers)).status).toBe(403);
+    }));
+
+  test("nilai selain off (mis. on / kosong) = terkunci seperti bawaan", async () => {
+    const before = process.env.ONBOARDING_IDENTITY_LOCK;
+    try {
+      for (const value of ["on", "", "false"]) {
+        process.env.ONBOARDING_IDENTITY_LOCK = value;
+        const me = await data(await call("GET", "/me", invited.headers));
+        expect(me.onboarding).toMatchObject({ locked: true, identityPending: true });
+        expect((await call("GET", `/employees/${ids.invited}`, invited.headers)).status).toBe(403);
+      }
+    } finally {
+      if (before === undefined) delete process.env.ONBOARDING_IDENTITY_LOCK;
+      else process.env.ONBOARDING_IDENTITY_LOCK = before;
+    }
+  });
+});
+
 describe("percobaan gagal, kunci, dan reset HR", () => {
   test("gagal dihitung + diaudit tanpa nilai; terkunci setelah batas, pesan tanpa nama field", async () => {
     for (let i = 1; i < IDENTITY_CHECK_MAX_ATTEMPTS; i += 1) {

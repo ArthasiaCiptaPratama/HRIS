@@ -106,6 +106,12 @@ const isSensitiveSection = (section: DataChangeSection, sensitiveDocument: boole
 async function loadMine(ctx: RequestContext) {
   const employeeId = ctx.actor.employeeId;
   if (!employeeId) throw new NotFoundError("Akun Anda belum terhubung ke data karyawan.");
+  // EMP-D11 (saklar kunci mati): "Data saya" memuat tanggal lahir/NIK/keluarga → baru setelah verifikasi.
+  if (ctx.actor.onboarding?.identityUnverified) {
+    throw new ForbiddenError(
+      "Verifikasi identitas Anda terlebih dahulu di halaman pengisian data.",
+    );
+  }
   const row = await wizard.loadSelf(employeeId);
   if (row?.onboardingStatus !== "APPROVED") {
     throw new NotFoundError("Akun Anda belum terhubung ke data karyawan.");

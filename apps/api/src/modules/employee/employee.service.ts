@@ -110,7 +110,7 @@ import {
   toHomebaseEntry,
   writeInitialHomebase,
 } from "./homebase-history.ts";
-import { isIdentityCheckPending } from "./identity-check.ts";
+import { identityLockEnabled, isIdentityCheckPending } from "./identity-check.ts";
 import * as onboardingRepo from "./onboarding.repository.ts";
 import { inviteExisting, markActivatedOnLogin } from "./onboarding.service.ts";
 import {
@@ -318,8 +318,9 @@ async function scopeWithEmployee(
   // D-045: request pertama setelah calon mengatur password → status "Mengisi data".
   let status = employee?.onboardingStatus ?? "APPROVED";
   if (status === "INVITED" && (await markActivatedOnLogin(actor.employeeId))) status = "FILLING";
-  // EMP-D11: karyawan existing yang diundang dikunci ke wizard sampai lolos verifikasi identitas.
-  const identityPending =
+  // EMP-D11: karyawan existing yang diundang dikunci ke wizard sampai lolos verifikasi identitas — kecuali
+  // saklar `ONBOARDING_IDENTITY_LOCK=off` (aplikasi bebas dipakai; verifikasi tetap diminta di wizard).
+  const identityUnverified =
     employee !== null &&
     isIdentityCheckPending({
       onboardingStatus: status,
@@ -329,6 +330,7 @@ async function scopeWithEmployee(
       identityCheckFailures: employee.identityCheckFailures,
       birthDate: employee.personal?.birthDate ?? null,
     });
+  const identityPending = identityUnverified && identityLockEnabled();
   const withOnboarding: Actor = {
     ...actor,
     onboarding: employee
@@ -340,6 +342,7 @@ async function scopeWithEmployee(
           // identitasnya terverifikasi (EMP-D11).
           locked: status !== "APPROVED" || identityPending,
           identityPending,
+          identityUnverified,
         }
       : null,
     isSupervisor: (employee?._count.subordinates ?? 0) > 0,
