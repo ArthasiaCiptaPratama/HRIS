@@ -21,7 +21,7 @@ import {
 } from "@hris/shared";
 import type { Actor, EmployeeTarget } from "../../core/access/index.ts";
 import { hiddenFilter, isHiddenEmployee } from "../../core/access/index.ts";
-import { writeAudit } from "../../core/audit.ts";
+import { assertAuditRate, writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
   ConflictError,
@@ -120,6 +120,7 @@ import {
   syncPostManagers,
 } from "./org-post-assignment.ts";
 import { recordPositionChange } from "./position-history.ts";
+import { derivedPath, PHOTO_MAX_PIXELS, sanitizeUpload } from "./upload-sanitize.ts";
 
 // EMP-D11 (audit PM T9): "tanpa jadwal hari ini" = tidak ada baris attendance.roster_days pada tanggal
 // WIB hari ini — definisi yang sama dengan label absen NO_ROSTER (attendance-engine.ts).
@@ -2037,14 +2038,25 @@ async function loadPhotoTarget(ctx: RequestContext, id: string) {
   return row;
 }
 
+const PHOTO_UPLOAD_URL_ACTION = "employee.photo.upload_url";
+
 export async function createPhotoUploadUrl(
   ctx: RequestContext,
   id: string,
   input: PhotoUploadUrlInput,
 ): Promise<PhotoUploadUrl> {
   await loadPhotoTarget(ctx, id);
+  // ONB-D7 (K4): foto milik sendiri (karyawan/wizard) dibatasi per jam; HR mengunggah untuk banyak
+  // karyawan sehingga tidak dibatasi di sini.
+  const own = ctx.actor.employeeId === id;
+  if (own) {
+    await assertAuditRate(ctx.actor.accountId, [PHOTO_UPLOAD_URL_ACTION], 30, 60 * 60 * 1000);
+  }
   const path = `${photoDir(ctx, id)}${crypto.randomUUID()}.${PHOTO_EXTENSION[input.contentType]}`;
   const upload = await storageOf(ctx).createSignedUploadUrl(EMPLOYEE_PHOTO_BUCKET, path);
+  if (own) {
+    await writeAudit({ ...auditBase(ctx), action: PHOTO_UPLOAD_URL_ACTION, entityId: id });
+  }
   return {
     bucket: EMPLOYEE_PHOTO_BUCKET,
     path,
@@ -2064,30 +2076,48 @@ export async function confirmPhoto(
   if (!input.path.startsWith(photoDir(ctx, id))) {
     throw new BusinessRuleError("Foto tidak valid untuk karyawan ini.");
   }
+  // Konfirmasi ulang untuk unggahan yang sama (path mentah atau hasil encode ulangnya).
+  const sameUpload = [
+    input.path,
+    ...EMPLOYEE_PHOTO_MIME_TYPES.map((t) => derivedPath(input.path, t)),
+  ];
+  if (row.photoPath && sameUpload.includes(row.photoPath)) {
+    const urls = await signPhotoUrls(ctx, [row.photoPath]);
+    return { photoUrl: urls.get(row.photoPath) ?? null };
+  }
   const storage = storageOf(ctx);
-  const info = await storage.getObjectInfo(EMPLOYEE_PHOTO_BUCKET, input.path);
-  if (!info) throw new BusinessRuleError("Foto belum terunggah. Coba unggah ulang.");
-  const allowed = (EMPLOYEE_PHOTO_MIME_TYPES as readonly string[]).includes(info.contentType ?? "");
-  if (!allowed || info.size <= 0 || info.size > EMPLOYEE_PHOTO_MAX_BYTES) {
-    await storage.removeObjects(EMPLOYEE_PHOTO_BUCKET, [input.path]);
-    throw new BusinessRuleError("Foto harus berupa gambar JPG, PNG, atau WebP maksimal 2 MB.");
-  }
-  if (row.photoPath === input.path) {
-    const urls = await signPhotoUrls(ctx, [input.path]);
-    return { photoUrl: urls.get(input.path) ?? null };
-  }
-
-  await repository.withTransaction(async (tx) => {
-    const before = await repository.findEmployee(id, tx);
-    await repository.setPhotoPath(id, input.path, tx);
-    if (before?.photoPath !== input.path)
-      await recordFieldChanges(tx, {
-        employeeId: id,
-        actorAccountId: ctx.actor.accountId,
-        source: "PHOTO",
-        changes: [{ section: "PHOTO", field: "photo", oldValue: null, newValue: "Foto baru" }],
-      });
+  // ONB-D7: isi file diperiksa (magic-byte); JPEG/PNG di-encode ulang ke JPEG tanpa EXIF/GPS.
+  const photo = await sanitizeUpload(storage, EMPLOYEE_PHOTO_BUCKET, input.path, {
+    allowed: EMPLOYEE_PHOTO_MIME_TYPES,
+    maxBytes: EMPLOYEE_PHOTO_MAX_BYTES,
+    maxSide: 1024,
+    maxPixels: PHOTO_MAX_PIXELS,
+    forceJpeg: true,
+    messages: {
+      missing: "Foto belum terunggah. Coba unggah ulang.",
+      invalid: "Foto harus berupa gambar JPG, PNG, atau WebP maksimal 2 MB.",
+    },
+    isClaimed: async (target) => (await repository.findEmployee(id))?.photoPath === target,
   });
+
+  await repository
+    .withTransaction(async (tx) => {
+      const before = await repository.findEmployee(id, tx);
+      await repository.setPhotoPath(id, photo.path, tx);
+      if (before?.photoPath !== photo.path)
+        await recordFieldChanges(tx, {
+          employeeId: id,
+          actorAccountId: ctx.actor.accountId,
+          source: "PHOTO",
+          changes: [{ section: "PHOTO", field: "photo", oldValue: null, newValue: "Foto baru" }],
+        });
+    })
+    .catch(async (error: unknown) => {
+      await photo.rollback();
+      await removeQuietly(storage, input.path);
+      throw error;
+    });
+  await photo.commit();
   await writeAudit({
     ...auditBase(ctx),
     action: "employee.photo.update",
@@ -2097,8 +2127,8 @@ export async function confirmPhoto(
   });
   // Foto lama dihapus setelah path baru tersimpan; gagal hapus tidak membatalkan perubahan.
   if (row.photoPath) await removeQuietly(storage, row.photoPath);
-  const urls = await signPhotoUrls(ctx, [input.path]);
-  return { photoUrl: urls.get(input.path) ?? null };
+  const urls = await signPhotoUrls(ctx, [photo.path]);
+  return { photoUrl: urls.get(photo.path) ?? null };
 }
 
 export async function deletePhoto(ctx: RequestContext, id: string): Promise<PhotoResult> {

@@ -558,7 +558,6 @@ describe("calon: draf, dokumen, kirim", () => {
       educations: [
         { level: "S1", schoolName: "Universitas Contoh", entryYear: 2018, graduationYear: 2022 },
       ],
-      trainings: [],
       workExperiences: [{ companyName: "PT Lama", position: "Staf", startYear: 2022 }],
     });
     for (const type of ["KK", "DIPLOMA", "BANK_BOOK"]) {
@@ -696,7 +695,6 @@ describe("karyawan existing: hanya mengisi field kosong", () => {
       educations: [
         { level: "S1", schoolName: "Kampus Uji", entryYear: 2020, graduationYear: 2019 },
       ],
-      trainings: [],
       workExperiences: [],
     });
     expect(response.status).toBe(400);

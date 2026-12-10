@@ -1,8 +1,12 @@
 import {
   BLOOD_TYPE_UNKNOWN,
+  CERTIFICATIONS,
   DOCUMENT_TYPE_LABELS,
   DOCUMENT_TYPES,
   type DocumentType,
+  DRIVING_LICENSE_LABELS,
+  DRIVING_LICENSE_TYPES,
+  type DrivingLicenseType,
   EDUCATION_LEVELS,
   FAMILY_EDUCATION_OPTIONS,
   type IdentityCheckMethod,
@@ -14,7 +18,9 @@ import {
   REQUIRED_DOCUMENTS,
   REVIEW_SECTION_LABELS,
   type ReviewSection,
+  type WizardSaveSection,
 } from "@hris/shared";
+import { useIsMutating } from "@tanstack/react-query";
 import {
   ArrowRight,
   CheckCircle2,
@@ -40,6 +46,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -122,7 +129,8 @@ const STEPS: { key: StepKey; label: string; description: string }[] = [
   {
     key: "documents",
     label: "Dokumen",
-    description: "Unggah salinan dokumen yang jelas terbaca. PDF, JPG, atau PNG, maksimal 5 MB.",
+    description:
+      "SIM & sertifikasi (bila ada), lalu salinan dokumen yang jelas terbaca. PDF, JPG, atau PNG, maksimal 5 MB.",
   },
   {
     key: "summary",
@@ -130,6 +138,15 @@ const STEPS: { key: StepKey; label: string; description: string }[] = [
     description: "Periksa kelengkapan, lalu kirim data Anda untuk diperiksa HR.",
   },
 ];
+
+const reviewKeyOf = (step: StepKey): ReviewSection | null => (step === "summary" ? null : step);
+/** Langkah tempat kekurangan dilengkapi; buku rekening diunggah di langkah Rekening bila tampil (W2b). */
+const stepOfMissing = (m: { section: string; field: string }, bankVisible: boolean) =>
+  m.field === "photo"
+    ? "personal"
+    : m.section === "documents" && m.field === "BANK_BOOK" && bankVisible
+      ? "bank"
+      : m.section;
 
 const GENDER_OPTIONS = [
   { value: "MALE", label: "Laki-laki" },
@@ -217,15 +234,22 @@ export function OnboardingWizardPage() {
   // D-045 c: revisi — hanya bagian yang diberi catatan HR yang ditampilkan & bisa diubah.
   const revision = data.revision;
   const steps = revision
-    ? STEPS.filter((s) => s.key === "summary" || revision.notes[s.key as ReviewSection])
+    ? STEPS.filter((s) => {
+        const key = reviewKeyOf(s.key);
+        return key === null || Boolean(revision.notes[key]);
+      })
     : STEPS;
+  const bankVisible = steps.some((s) => s.key === "bank");
+  // Unggah/hapus dokumen dibuka catatan bagian Dokumen saat revisi (API: assertEditable "documents").
+  const documentsEditable = !revision || Boolean(revision.notes.documents);
   const current = steps.some((s) => s.key === step) ? step : (steps[0]?.key ?? "summary");
   const index = steps.findIndex((s) => s.key === current);
   const next = () => setStep(steps[Math.min(index + 1, steps.length - 1)]?.key ?? "summary");
   const back = () => setStep(steps[Math.max(index - 1, 0)]?.key ?? "summary");
-  const note = revision?.notes[current as ReviewSection];
+  const currentReviewKey = reviewKeyOf(current);
+  const note = currentReviewKey ? revision?.notes[currentReviewKey] : undefined;
   const missingIn = (key: StepKey) =>
-    data.missing.filter((m) => m.section === key || (key === "personal" && m.field === "photo"));
+    data.missing.filter((m) => stepOfMissing(m, bankVisible) === key);
 
   const formSteps = steps.filter((s) => s.key !== "summary");
   const doneCount = formSteps.filter((s) => missingIn(s.key).length === 0).length;
@@ -246,7 +270,8 @@ export function OnboardingWizardPage() {
     >
       {steps.map((s, i) => {
         // Revisi: bagian bercatatan HR tetap ditandai sampai dikirim ulang.
-        const flagged = Boolean(revision?.notes[s.key as ReviewSection]);
+        const reviewKey = reviewKeyOf(s.key);
+        const flagged = Boolean(reviewKey && revision?.notes[reviewKey]);
         const incomplete = s.key !== "summary" && (missingIn(s.key).length > 0 || flagged);
         const unsaved = dirty.has(s.key);
         const active = s.key === current;
@@ -434,16 +459,31 @@ export function OnboardingWizardPage() {
                       <FamilyStep data={data} onDone={next} onBack={back} />
                     ) : null}
                     {current === "bank" ? (
-                      <BankStep data={data} onDone={next} onBack={back} />
+                      <BankStep
+                        data={data}
+                        onDone={next}
+                        onBack={back}
+                        documentsEditable={documentsEditable}
+                      />
                     ) : null}
                     {current === "professional" ? (
                       <ProfessionalStep data={data} onDone={next} onBack={back} />
                     ) : null}
                     {current === "documents" ? (
-                      <DocumentsStep data={data} onDone={next} onBack={back} />
+                      <DocumentsStep
+                        data={data}
+                        onDone={next}
+                        onBack={back}
+                        bankBookHere={!bankVisible}
+                      />
                     ) : null}
                     {current === "summary" ? (
-                      <SummaryStep data={data} onBack={back} onGoTo={setStep} />
+                      <SummaryStep
+                        data={data}
+                        onBack={back}
+                        onGoTo={setStep}
+                        stepOf={(m) => stepOfMissing(m, bankVisible)}
+                      />
                     ) : null}
                   </DraftContext.Provider>
                 </StepButtonContext.Provider>
@@ -709,6 +749,14 @@ function hasLockedValues(data: MyOnboarding, step: StepKey): boolean {
       );
     case "bank":
       return locked(data.bank.accountNumber);
+    case "documents":
+      // W2b: SIM & sertifikasi ada di langkah Dokumen.
+      return (
+        (data.mode === "completion" && data.drivingLicenses.length > 0) ||
+        data.trainings.some((t) =>
+          [t.trainingField, t.certificateNumber, t.trainingYear].some(locked),
+        )
+      );
     case "professional":
       return (
         data.educations.some((e) =>
@@ -890,7 +938,7 @@ function issuesOf(error: unknown, toField: PathToField): FieldIssue[] {
   });
 }
 
-function useSection(section: OnboardingSection, onDone: () => void, toField: PathToField) {
+function useSection(section: WizardSaveSection, onDone: () => void, toField: PathToField) {
   const save = useSaveOnboardingSection();
   const drafts = useContext(DraftContext);
   const [issues, setIssues] = useState<FieldIssue[]>([]);
@@ -920,13 +968,15 @@ function useSection(section: OnboardingSection, onDone: () => void, toField: Pat
     issues,
     /** Error yang ditemukan di browser sebelum dikirim (format tahun, wajib isi). */
     fail: show,
-    submit: async (body: unknown) => {
+    /** `onSaved`: tetap di langkah ini setelah tersimpan (mis. supaya berkas bisa diunggah, W2b). */
+    submit: async (body: unknown, options: { onSaved?: () => void } = {}) => {
       try {
         await save.mutateAsync({ section, body });
         setIssues([]);
-        drafts?.clearStep(section);
+        // SIM & sertifikasi (W2b) tinggal di langkah Dokumen.
+        drafts?.clearStep(section === "credentials" ? "documents" : section);
         toast.success("Draf tersimpan.");
-        onDone();
+        (options.onSaved ?? onDone)();
       } catch (error) {
         const next = issuesOf(error, toField);
         if (next.length > 0) show(next);
@@ -2217,14 +2267,44 @@ const BANKS = [
   "Permata",
 ] as const;
 
+/**
+ * Kata nama untuk dibandingkan: tanpa gelar di belakang koma, tanpa beda besar/kecil, aksen, dan tanda baca.
+ * Gelar yang dikenal (mis. "Ir.", "Dr.", "Hj.", "S.Kom") dan huruf tunggal (inisial, sisa "S.T.") diabaikan;
+ * nama pendek seperti "Ng" atau "Li" tetap dihitung.
+ */
+const NAME_TITLES = new Set(
+  (
+    "ir dr drs dra hj prof md amd kom pd si sos psi hum ag ab kes ked sn ak ns mm mt mh mba msc msi mpd phd " +
+    "se sh st sp spd skom skm sked apt"
+  ).split(" "),
+);
+const nameWords = (v: string) =>
+  (v.split(",")[0] ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !NAME_TITLES.has(w));
+/** Beda nama pemilik hanya bila kata-kata nama yang satu bukan bagian dari yang lain (K6: peringatan saja). */
+const holderDiffers = (holder: string, fullName: string) => {
+  const a = nameWords(holder);
+  const b = nameWords(fullName);
+  if (a.length === 0 || b.length === 0) return false;
+  return !(a.every((w) => b.includes(w)) || b.every((w) => a.includes(w)));
+};
+
 function BankStep({
   data,
   onDone,
   onBack,
+  documentsEditable,
 }: {
   data: MyOnboarding;
   onDone: () => void;
   onBack: () => void;
+  /** Revisi tanpa catatan Dokumen: buku rekening hanya ditampilkan. */
+  documentsEditable: boolean;
 }) {
   const b = data.bank;
   const locked = data.mode === "completion" && Boolean(b.accountNumber);
@@ -2285,6 +2365,30 @@ function BankStep({
               />
             </Field>
           </div>
+          {/* ONB-D7 (K6): nama pemilik berbeda hanya diperingatkan, tidak menghalangi simpan. */}
+          {holderDiffers(v.accountHolder, data.personal.fullName) ? (
+            <p
+              role="status"
+              className="border-warning/40 bg-warning-soft text-warning-soft-foreground flex gap-2 rounded-lg border px-3 py-2 text-sm"
+            >
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                Nama pemilik rekening berbeda dengan nama lengkap Anda ({data.personal.fullName}).
+                Gaji dibayarkan ke rekening atas nama sendiri; bila memang berbeda, HR akan
+                memeriksanya.
+              </span>
+            </p>
+          ) : null}
+          <FileSlot
+            label={DOCUMENT_TYPE_LABELS.BANK_BOOK}
+            hint="Foto/scan halaman depan buku tabungan yang memuat nama dan nomor rekening."
+            required
+            docs={data.documents.filter((d) => d.type === "BANK_BOOK")}
+            upload={{ type: "BANK_BOOK" }}
+            disabledReason={
+              documentsEditable ? null : "Dokumen tidak termasuk bagian yang diminta diperbaiki."
+            }
+          />
           <StepActions pending={pending} onBack={onBack} />
         </fieldset>
       </form>
@@ -2695,16 +2799,585 @@ function newEducation() {
 
 // ── Langkah 6: dokumen ─────────────────────────────────────────────────────────────────────────
 
+// ── Berkas per baris (W2b) ──────────────────────────────────────────────────────────────────────
+
+/** Satu slot berkas: status, lihat, hapus (dikonfirmasi), dan unggah/ganti. */
+function FileSlot({
+  label,
+  hint,
+  required = false,
+  docs,
+  upload: target,
+  disabledReason,
+}: {
+  label: string;
+  hint?: string;
+  required?: boolean;
+  docs: MyOnboarding["documents"];
+  /** Tanpa `upload`: hanya lihat & hapus (mis. berkas lama yang tidak tertaut ke baris mana pun). */
+  upload?: { type: DocumentType; licenseType?: string; trainingId?: string };
+  /** Alasan unggah belum/tidak bisa (mis. baris belum disimpan); null = bisa. */
+  disabledReason: string | null;
+}) {
+  const upload = useUploadDocument();
+  const remove = useDeleteDocument();
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const has = docs.length > 0;
+  const inputId = useId();
+  const onFile = async (file: File) => {
+    try {
+      if (!target) return;
+      await upload.mutateAsync({ ...target, file });
+      toast.success(`${label} terunggah.`);
+    } catch (error) {
+      toast.error(
+        error instanceof Error && !("status" in error) ? error.message : errorMessage(error),
+      );
+    }
+  };
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between",
+        required && !has && "border-warning/50 bg-warning-soft/40",
+      )}
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        {has ? (
+          <CheckCircle2
+            className="text-success-soft-foreground mt-0.5 size-4 shrink-0"
+            aria-hidden
+          />
+        ) : (
+          <FileText className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />
+        )}
+        <div className="min-w-0">
+          <p className="text-sm font-medium">
+            {label}
+            {required ? <span className="text-muted-foreground font-normal"> · wajib</span> : null}
+          </p>
+          <p
+            className={cn(
+              "text-xs",
+              has
+                ? "text-success-soft-foreground"
+                : required
+                  ? "text-warning-soft-foreground font-medium"
+                  : "text-muted-foreground",
+            )}
+          >
+            {has
+              ? `Terunggah · ${Math.ceil((docs[0]?.sizeBytes ?? 0) / 1024)} KB`
+              : (disabledReason ?? hint ?? "Belum diunggah")}
+          </p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {docs.map((d) => (
+          <span key={d.id} className="flex items-center gap-1">
+            {d.url ? (
+              <Button variant="ghost" size="sm" className="h-8 px-2" asChild>
+                <a href={d.url} target="_blank" rel="noreferrer">
+                  <ExternalLink /> Lihat
+                </a>
+              </Button>
+            ) : null}
+            {d.removable ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-destructive h-8 px-2"
+                aria-label={`Hapus ${label}`}
+                onClick={() => setConfirmDelete(d.id)}
+              >
+                <Trash2 />
+              </Button>
+            ) : null}
+          </span>
+        ))}
+        {disabledReason || !target ? null : (
+          <label
+            htmlFor={inputId}
+            className={cn(
+              "hover:bg-accent inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors",
+              upload.isPending && "pointer-events-none opacity-60",
+            )}
+          >
+            <Upload className="size-4" aria-hidden />
+            {upload.isPending ? "Mengunggah…" : has ? "Ganti" : "Unggah"}
+            <input
+              id={inputId}
+              type="file"
+              className="sr-only"
+              aria-label={`Unggah ${label}`}
+              accept=".pdf,.jpg,.jpeg,.png"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void onFile(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )}
+      </div>
+      <Dialog open={confirmDelete !== null} onOpenChange={(o) => !o && setConfirmDelete(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus {label}?</DialogTitle>
+            <DialogDescription>
+              File yang sudah diunggah akan dihapus. Anda bisa mengunggah ulang kapan saja.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmDelete(null)}>
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={() => {
+                if (!confirmDelete) return;
+                remove.mutate(confirmDelete, {
+                  onSuccess: () => {
+                    toast.success(`${label} dihapus.`);
+                    setConfirmDelete(null);
+                  },
+                  onError: (error) => toast.error(errorMessage(error)),
+                });
+              }}
+            >
+              {remove.isPending ? "Menghapus…" : "Hapus"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// ── Langkah SIM & sertifikasi (ONB-D7 W2b) ───────────────────────────────────────────────────────
+
+const CERTIFICATION_NAMES = CERTIFICATIONS.map((c) => c.name);
+const SIM_LABEL = (type: string) =>
+  `SIM ${DRIVING_LICENSE_LABELS[type as DrivingLicenseType] ?? type}`;
+
+/** Simpan isian SIM & sertifikasi yang berubah lalu lanjut (tombol Lanjut langkah Dokumen). */
+type CredentialsFlush = (next: () => void) => void;
+
+/**
+ * Bagian SIM & sertifikasi di langkah Dokumen (ONB-D7 W2b, pilihan pengguna (a)). Dipasang ulang setelah
+ * "Simpan SIM & sertifikasi", supaya baris baru mendapat id (berkas bisa diunggah).
+ */
+function CredentialsSection({
+  data,
+  flushRef,
+}: {
+  data: MyOnboarding;
+  flushRef: { current: CredentialsFlush | null };
+}) {
+  const [round, setRound] = useState(0);
+  return (
+    <CredentialsForm
+      key={round}
+      data={data}
+      flushRef={flushRef}
+      onSaved={() => setRound((r) => r + 1)}
+    />
+  );
+}
+
+interface LicenseRow {
+  uid: string;
+  type: string;
+  number: string;
+  locked: { type: boolean; number: boolean };
+}
+interface CertRow {
+  uid: string;
+  id: string | undefined;
+  trainingField: string;
+  certificateNumber: string;
+  trainingYear: string;
+  locked: { trainingField: boolean; certificateNumber: boolean; trainingYear: boolean };
+}
+
+/** Isian yang dikirim; juga pembanding "ada yang belum disimpan" terhadap data tersimpan. */
+function credentialsBody(hasSim: string, licenses: LicenseRow[], certs: CertRow[]) {
+  const sentLicenses =
+    hasSim === "yes" ? licenses.flatMap((l, i) => (l.type || l.number.trim() ? [i] : [])) : [];
+  const sentCerts = certs.flatMap((c, i) =>
+    c.id || c.trainingField.trim() || c.certificateNumber.trim() || c.trainingYear.trim()
+      ? [i]
+      : [],
+  );
+  const year = (v: string) => (v.trim() === "" ? null : Number(v.trim()));
+  return {
+    sentLicenses,
+    sentCerts,
+    body: {
+      drivingLicenses: sentLicenses.map((i) => ({
+        type: licenses[i]?.type ?? "",
+        number: nn(licenses[i]?.number ?? ""),
+      })),
+      certifications: sentCerts.map((i) => {
+        const c = certs[i] as CertRow;
+        return {
+          ...(c.id ? { id: c.id } : {}),
+          trainingField: c.trainingField.trim(),
+          certificateNumber: nn(c.certificateNumber),
+          trainingYear: year(c.trainingYear),
+        };
+      }),
+    },
+  };
+}
+
+function CredentialsForm({
+  data,
+  flushRef,
+  onSaved,
+}: {
+  data: MyOnboarding;
+  flushRef: { current: CredentialsFlush | null };
+  onSaved: () => void;
+}) {
+  const completion = data.mode === "completion";
+  const savedLicenses = data.drivingLicenses;
+  // Mode lengkapi: SIM hasil import tidak bisa dihapus sendiri → pertanyaan "Punya SIM?" terkunci "Ya".
+  const simLocked = completion && savedLicenses.length > 0;
+  const savedHasSim = savedLicenses.length > 0 ? "yes" : "";
+  const lockOf = (value: unknown) => completion && filledIn(value);
+  const initialLicenses = (): LicenseRow[] =>
+    savedLicenses.length > 0
+      ? savedLicenses.map((l) => ({
+          uid: crypto.randomUUID(),
+          type: l.type,
+          number: l.number ?? "",
+          locked: { type: completion, number: completion && filledIn(l.number) },
+        }))
+      : [newLicense()];
+  const initialCerts = (): CertRow[] =>
+    data.trainings.map((t) => ({
+      uid: crypto.randomUUID(),
+      id: t.id,
+      trainingField: t.trainingField,
+      certificateNumber: t.certificateNumber ?? "",
+      trainingYear: t.trainingYear ? String(t.trainingYear) : "",
+      locked: {
+        trainingField: lockOf(t.trainingField),
+        certificateNumber: lockOf(t.certificateNumber),
+        trainingYear: lockOf(t.trainingYear),
+      },
+    }));
+  const [hasSim, setHasSim] = useDraft<string>("documents.credentials.hasSim", () => savedHasSim);
+  const [licenses, setLicenses] = useDraft("documents.credentials.licenses", initialLicenses);
+  const [certs, setCerts] = useDraft("documents.credentials.certs", initialCerts);
+  const sim = hasSim === "yes";
+  const { sentLicenses, sentCerts, body } = credentialsBody(hasSim, licenses, certs);
+  // Pembanding = isian tersimpan (bukan draf): "belum disimpan" tetap terdeteksi walau draf dipulihkan.
+  const [baseline] = useState(() =>
+    JSON.stringify(credentialsBody(savedHasSim, initialLicenses(), initialCerts()).body),
+  );
+  const changed = JSON.stringify(body) !== baseline;
+  const licensePath = rowPath(
+    "drivingLicenses",
+    sentLicenses,
+    { type: "sim-type", number: "sim-number" },
+    "sim-type",
+  );
+  const certPath = rowPath(
+    "certifications",
+    sentCerts,
+    { trainingField: "cert-name", certificateNumber: "cert-number", trainingYear: "cert-year" },
+    "cert-name",
+  );
+  const { submit, pending, errors, issues, fail } = useSection(
+    "credentials",
+    onSaved,
+    (path) => licensePath(path) ?? certPath(path),
+  );
+  const setLicense = (i: number, patch: Partial<LicenseRow>) =>
+    setLicenses((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const setCert = (i: number, patch: Partial<CertRow>) =>
+    setCerts((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  // Berkas hanya untuk baris yang tersimpan (jenis SIM tersimpan / baris sertifikasi ber-id).
+  const savedType = (type: string) => savedLicenses.some((l) => l.type === type);
+  // Berkas SIM/sertifikat yang tidak tertaut ke baris mana pun (mis. sertifikat lama dari kartu Dokumen,
+  // berkas SIM jenis yang tidak tersimpan): tetap terlihat & bisa dihapus bila unggahan sendiri.
+  const looseDocs = data.documents.filter((d) =>
+    d.code === "SIM"
+      ? !(d.licenseType && savedType(d.licenseType))
+      : (d.code.startsWith("CERT_") || d.type === "CERTIFICATE") &&
+        !(d.trainingId && data.trainings.some((t) => t.id === d.trainingId)),
+  );
+  const unsavedRows =
+    (sim && licenses.some((l) => l.type && !savedType(l.type))) ||
+    certs.some((c) => !c.id && c.trainingField.trim());
+
+  /** Simpan; `then` = setelah tersimpan (default: pasang ulang bagian ini supaya baris baru dapat id). */
+  const save = (then: () => void = onSaved) => {
+    const local: FieldIssue[] = [];
+    for (const i of sentLicenses) {
+      if (!licenses[i]?.type) local.push({ fieldId: `sim-type-${i}`, message: "Pilih jenis SIM." });
+    }
+    for (const i of sentCerts) {
+      const c = certs[i];
+      if (!c) continue;
+      if (!c.trainingField.trim())
+        local.push({ fieldId: `cert-name-${i}`, message: "Jenis sertifikasi wajib diisi." });
+      if (c.trainingYear.trim() && !YEAR.test(c.trainingYear.trim()) && !c.locked.trainingYear)
+        local.push({ fieldId: `cert-year-${i}`, message: "Tahun harus 4 digit, mis. 2023." });
+    }
+    if (local.length > 0) {
+      toast.error("Periksa isian SIM & sertifikasi.");
+      return fail(local);
+    }
+    void submit(body, { onSaved: then });
+  };
+  // Tombol Lanjut langkah Dokumen: isian yang berubah disimpan dulu (gagal → tetap di sini, error per baris).
+  flushRef.current = (next) => (changed ? save(next) : next());
+
+  return (
+    <FieldErrorsContext.Provider value={errors}>
+      <form
+        noValidate
+        aria-label="SIM & sertifikasi"
+        className="rounded-xl border p-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <fieldset disabled={pending} className="min-w-0 space-y-6">
+          <ErrorSummary issues={issues} />
+          <section className="space-y-3">
+            <h3 className="font-medium">SIM</h3>
+            <Field id="sim-has" label="Punya SIM?" group>
+              <ChoiceRadios
+                id="sim-has"
+                value={hasSim}
+                disabled={simLocked}
+                options={[
+                  { value: "yes", label: "Ya" },
+                  { value: "no", label: "Tidak" },
+                ]}
+                onChange={setHasSim}
+              />
+            </Field>
+            {sim ? (
+              <>
+                {licenses.map((l, i) => (
+                  <div
+                    key={l.uid}
+                    className="relative grid gap-3 rounded-lg border p-3 sm:grid-cols-2"
+                  >
+                    <Field id={`sim-type-${i}`} label="Jenis SIM" required>
+                      <FormSelect
+                        id={`sim-type-${i}`}
+                        value={l.type}
+                        disabled={l.locked.type}
+                        placeholder="Pilih"
+                        onChange={(type) => setLicense(i, { type })}
+                        options={DRIVING_LICENSE_TYPES.filter(
+                          (t) => t === l.type || !licenses.some((x) => x.type === t),
+                        ).map((t) => ({ value: t, label: SIM_LABEL(t) }))}
+                      />
+                    </Field>
+                    <Field id={`sim-number-${i}`} label="Nomor SIM">
+                      <Input
+                        id={`sim-number-${i}`}
+                        value={l.number}
+                        maxLength={30}
+                        disabled={l.locked.number}
+                        onChange={(e) => setLicense(i, { number: e.target.value })}
+                      />
+                    </Field>
+                    <div className="sm:col-span-2">
+                      <FileSlot
+                        label={l.type ? `Berkas ${SIM_LABEL(l.type)}` : "Berkas SIM"}
+                        docs={data.documents.filter((d) => l.type && d.licenseType === l.type)}
+                        upload={{ type: "OTHER", licenseType: l.type }}
+                        disabledReason={
+                          l.type && savedType(l.type)
+                            ? null
+                            : "Simpan dulu untuk mengunggah berkas."
+                        }
+                      />
+                    </div>
+                    {licenses.length > 1 && !l.locked.type ? (
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        className="absolute top-1 right-1"
+                        aria-label={`Hapus SIM ${i + 1}`}
+                        onClick={() => setLicenses((list) => list.filter((_, j) => j !== i))}
+                      >
+                        <Trash2 />
+                      </Button>
+                    ) : null}
+                  </div>
+                ))}
+                {licenses.length < DRIVING_LICENSE_TYPES.length ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setLicenses((list) => [...list, newLicense()])}
+                  >
+                    <Plus /> Tambah SIM
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+          </section>
+          <section className="space-y-3">
+            <h3 className="font-medium">Sertifikasi (opsional)</h3>
+            {certs.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                Tambahkan bila punya sertifikasi (mis. K3 Umum, POP, ISO).
+              </p>
+            ) : null}
+            {certs.map((c, i) => (
+              <div key={c.uid} className="relative grid gap-3 rounded-lg border p-3 sm:grid-cols-3">
+                <Field id={`cert-name-${i}`} label="Jenis sertifikasi" required>
+                  <SelectOrOther
+                    id={`cert-name-${i}`}
+                    value={c.trainingField}
+                    options={CERTIFICATION_NAMES}
+                    disabled={c.locked.trainingField}
+                    otherLabel="Nama sertifikasi lainnya"
+                    maxLength={150}
+                    onChange={(trainingField) => setCert(i, { trainingField })}
+                  />
+                </Field>
+                <Field id={`cert-number-${i}`} label="Nomor sertifikat">
+                  <Input
+                    id={`cert-number-${i}`}
+                    value={c.certificateNumber}
+                    maxLength={60}
+                    disabled={c.locked.certificateNumber}
+                    onChange={(e) => setCert(i, { certificateNumber: e.target.value })}
+                  />
+                </Field>
+                <Field id={`cert-year-${i}`} label="Tahun terbit">
+                  <Input
+                    id={`cert-year-${i}`}
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="mis. 2023"
+                    value={c.trainingYear}
+                    disabled={c.locked.trainingYear}
+                    onChange={(e) => setCert(i, { trainingYear: e.target.value })}
+                  />
+                </Field>
+                <div className="sm:col-span-3">
+                  <FileSlot
+                    label={c.trainingField.trim() ? `Sertifikat ${c.trainingField}` : "Sertifikat"}
+                    docs={data.documents.filter((d) => c.id && d.trainingId === c.id)}
+                    upload={{ type: "CERTIFICATE", ...(c.id ? { trainingId: c.id } : {}) }}
+                    disabledReason={c.id ? null : "Simpan dulu untuk mengunggah berkas."}
+                  />
+                </div>
+                {!(completion && c.id) ? (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="absolute top-1 right-1"
+                    aria-label={`Hapus sertifikasi ${i + 1}`}
+                    onClick={() => setCerts((list) => list.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 />
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCerts((list) => [...list, newCertification()])}
+            >
+              <Plus /> Tambah sertifikasi
+            </Button>
+          </section>
+          {looseDocs.length > 0 ? (
+            <section className="space-y-2">
+              <h3 className="font-medium">Berkas SIM/sertifikat lain</h3>
+              <p className="text-muted-foreground text-xs">
+                Berkas yang belum tertaut ke baris di atas. Unggah ulang di barisnya bila perlu.
+              </p>
+              {looseDocs.map((d) => (
+                <FileSlot
+                  key={d.id}
+                  label={
+                    d.code === "SIM"
+                      ? d.licenseType
+                        ? `Berkas ${SIM_LABEL(d.licenseType)}`
+                        : "Berkas SIM"
+                      : DOCUMENT_TYPE_LABELS.CERTIFICATE
+                  }
+                  docs={[d]}
+                  disabledReason={null}
+                />
+              ))}
+            </section>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <p className="text-muted-foreground text-xs">
+              {!changed
+                ? "SIM & sertifikasi tersimpan."
+                : unsavedRows
+                  ? "Ada isian yang belum disimpan. Simpan dulu supaya berkas baris baru bisa diunggah."
+                  : "Ada isian yang belum disimpan."}
+            </p>
+            <Button type="submit" variant={changed ? "brand" : "outline"} size="sm">
+              {pending ? "Menyimpan…" : "Simpan SIM & sertifikasi"}
+            </Button>
+          </div>
+        </fieldset>
+      </form>
+    </FieldErrorsContext.Provider>
+  );
+}
+
+function newLicense(): LicenseRow {
+  return {
+    uid: crypto.randomUUID(),
+    type: "",
+    number: "",
+    locked: { type: false, number: false },
+  };
+}
+
+function newCertification(): CertRow {
+  return {
+    uid: crypto.randomUUID(),
+    id: undefined,
+    trainingField: "",
+    certificateNumber: "",
+    trainingYear: "",
+    locked: { trainingField: false, certificateNumber: false, trainingYear: false },
+  };
+}
+
 function DocumentsStep({
   data,
   onDone,
   onBack,
+  bankBookHere,
 }: {
   data: MyOnboarding;
   onDone: () => void;
   onBack: () => void;
+  /** Buku rekening diunggah di langkah Rekening; di sini hanya bila langkah itu tidak tampil (revisi). */
+  bankBookHere: boolean;
 }) {
   const stepButton = useContext(StepButtonContext);
+  const credentialsFlush = useRef<CredentialsFlush | null>(null);
+  // Simpan SIM & sertifikasi / unggahan masih berjalan → Lanjut ditahan agar tidak terkirim dua kali.
+  const busy = useIsMutating() > 0;
   const upload = useUploadDocument();
   const remove = useDeleteDocument();
   const [busyType, setBusyType] = useState<DocumentType | null>(null);
@@ -2725,20 +3398,23 @@ function DocumentsStep({
       setBusyType(null);
     }
   };
-  const types = DOCUMENT_TYPES.filter((t) => t !== "OTHER");
+  // Sertifikat & SIM diunggah per baris di langkah SIM & sertifikasi (W2b).
+  const types = DOCUMENT_TYPES.filter(
+    (t) => t !== "OTHER" && t !== "CERTIFICATE" && (bankBookHere || t !== "BANK_BOOK"),
+  );
   const requiredTypes = types.filter((t) => required.has(t));
   const uploadedRequired = requiredTypes.filter((t) => data.documents.some((d) => d.type === t));
   const ordered = [...requiredTypes, ...types.filter((t) => !required.has(t))];
   return (
     <div className="space-y-5">
+      <CredentialsSection data={data} flushRef={credentialsFlush} />
       <div className="bg-muted/40 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
         <div>
           <p className="text-sm font-medium">
             {uploadedRequired.length} dari {requiredTypes.length} dokumen wajib terunggah
           </p>
           <p className="text-muted-foreground text-xs">
-            Dokumen opsional (NPWP, BPJS, sertifikat, CV) membantu HR, tetapi tidak menghalangi
-            pengiriman.
+            Dokumen opsional (NPWP, BPJS, CV) membantu HR, tetapi tidak menghalangi pengiriman.
           </p>
         </div>
         <div
@@ -2876,7 +3552,12 @@ function DocumentsStep({
             Kembali
           </Button>
         </div>
-        <Button type="button" variant="brand" onClick={onDone}>
+        <Button
+          type="button"
+          variant="brand"
+          disabled={busy}
+          onClick={() => (credentialsFlush.current ? credentialsFlush.current(onDone) : onDone())}
+        >
           Lanjut <ArrowRight />
         </Button>
       </div>
@@ -2959,10 +3640,12 @@ function SummaryStep({
   data,
   onBack,
   onGoTo,
+  stepOf,
 }: {
   data: MyOnboarding;
   onBack: () => void;
   onGoTo: (step: StepKey) => void;
+  stepOf: (m: MyOnboarding["missing"][number]) => string;
 }) {
   const submit = useSubmitOnboarding();
   const stepButton = useContext(StepButtonContext);
@@ -2971,7 +3654,7 @@ function SummaryStep({
   const labelOf = (section: string) => STEPS.find((s) => s.key === section)?.label ?? "Dokumen";
   const groups = Object.entries(
     data.missing.reduce<Record<string, typeof data.missing>>((acc, m) => {
-      const key = m.field === "photo" ? "personal" : m.section;
+      const key = stepOf(m);
       acc[key] = [...(acc[key] ?? []), m];
       return acc;
     }, {}),

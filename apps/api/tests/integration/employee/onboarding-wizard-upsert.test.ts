@@ -38,7 +38,6 @@ const professional = (patch: Record<string, unknown> = {}) => ({
   educations: [
     { level: "S1", schoolName: "Universitas Contoh", major: "Informatika", graduationYear: 2020 },
   ],
-  trainings: [{ trainingField: "Keselamatan", organizer: "Lembaga A", trainingYear: 2021 }],
   workExperiences: [{ companyName: "PT Contoh", position: "Staf", startYear: 2022, endYear: 2024 }],
   ...patch,
 });
@@ -141,13 +140,21 @@ afterAll(async () => {
 });
 
 describe("simpan wizard tanpa menghilangkan data non-wizard", () => {
-  test("upsert pendidikan, pelatihan, pengalaman; ganti nama keluarga berdasarkan id", async () => {
+  test("upsert pendidikan, pengalaman; pelatihan tidak disentuh; ganti nama keluarga berdasarkan id", async () => {
     expect(
       (await call("PUT", "/onboarding/me/professional", candidate.headers, professional())).status,
     ).toBe(200);
     const first = await data(await call("GET", "/onboarding/me", candidate.headers));
     const education = first.educations[0];
-    const training = first.trainings[0];
+    // Pelatihan/sertifikasi tidak lewat bagian profesional (W2b): baris yang ada tetap utuh.
+    const training = await prisma.training.create({
+      data: {
+        employeeId: ids.candidate,
+        trainingField: "Keselamatan",
+        organizer: "Lembaga A",
+        trainingYear: 2021,
+      },
+    });
     const work = first.workExperiences[0];
     if (!education || !training || !work) throw new Error("Baris wizard tidak terbentuk.");
     await prisma.education.update({ where: { id: education.id }, data: { entryYear: 2017 } });
@@ -168,7 +175,6 @@ describe("simpan wizard tanpa menghilangkan data non-wizard", () => {
           professional({
             // entryYear tidak dikirim (klien lama) → kolom import tidak disentuh.
             educations: [{ ...omitEntryYear(education), schoolName: "Universitas Baru" }],
-            trainings: [training],
             workExperiences: [work],
           }),
         )
@@ -250,15 +256,16 @@ describe("simpan wizard tanpa menghilangkan data non-wizard", () => {
         uploadedBy: sa.account.id,
       },
     });
+    // Klien lama yang masih mengirim `trainings` ditolak; baris + berkasnya tidak tersentuh.
     const removal = await call(
       "PUT",
       "/onboarding/me/professional",
       candidate.headers,
       professional({ trainings: [] }),
     );
-    expect(removal.status).toBe(422);
-    expect((await error(removal)).error.message).toContain(
-      `Pelatihan "${training.trainingField}" punya dokumen sertifikat`,
+    expect(removal.status).toBe(400);
+    expect((await error(removal)).error.details).toContainEqual(
+      expect.objectContaining({ path: "trainings" }),
     );
     expect(await prisma.training.findUniqueOrThrow({ where: { id: training.id } })).toBeTruthy();
     expect(
@@ -272,7 +279,6 @@ describe("simpan wizard tanpa menghilangkan data non-wizard", () => {
     });
     const noOldRows = await call("PUT", "/onboarding/me/professional", completion.headers, {
       educations: [{ level: "SMA", schoolName: "Tambahan", graduationYear: 2022 }],
-      trainings: [],
       workExperiences: [],
     });
     expect(noOldRows.status).toBe(200);
@@ -283,7 +289,6 @@ describe("simpan wizard tanpa menghilangkan data non-wizard", () => {
       educations: [
         { id: oldEducation.id, level: "S1", schoolName: "Nama Diubah", major: "Teknik" },
       ],
-      trainings: [],
       workExperiences: [],
     });
     expect(changed.status).toBe(422);
@@ -295,7 +300,6 @@ describe("simpan wizard tanpa menghilangkan data non-wizard", () => {
       educations: [
         { id: oldEducation.id, level: "S1", schoolName: oldEducation.schoolName, major: "Teknik" },
       ],
-      trainings: [],
       workExperiences: [],
     });
     expect(completed.status).toBe(200);

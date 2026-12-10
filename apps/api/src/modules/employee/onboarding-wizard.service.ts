@@ -1,24 +1,29 @@
 import {
   bankSectionSchema,
+  certificationDocumentCode,
+  credentialsSectionSchema,
   DOCUMENT_TYPE_LABELS,
   type DocumentType,
+  DRIVING_LICENSE_TYPES,
+  type DrivingLicenseType,
+  drivingLicenseDocumentNote,
   emergencySectionSchema,
   familySectionSchema,
   IDENTITY_CHECK_MAX_ATTEMPTS,
   type IdentityCheckState,
   identityCheckInputSchema,
   type MissingItem,
-  type OnboardingSection,
   type OnboardingSnapshot,
   onboardingCompleteness,
   personalSectionSchema,
   professionalSectionSchema,
   type ReviewSection,
+  type WizardSaveSection,
 } from "@hris/shared";
 import type { z } from "zod";
 import type { Actor } from "../../core/access/index.ts";
 import { isHiddenEmployee } from "../../core/access/index.ts";
-import { writeAudit } from "../../core/audit.ts";
+import { assertAuditRate, writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
   ConflictError,
@@ -56,6 +61,7 @@ import {
 } from "./identity-check.ts";
 import * as onboardingRepo from "./onboarding.repository.ts";
 import * as repo from "./onboarding-wizard.repository.ts";
+import { documentUploadRules, sanitizeUpload } from "./upload-sanitize.ts";
 
 // D-045 bagian b (design §7, D-046): wizard isi data oleh pemilik data sendiri.
 // - Calon (status Mengisi data / Perlu revisi): boleh menulis semua bagian; setelah Kirim terkunci.
@@ -81,6 +87,16 @@ const SINGLE_DOCUMENT: readonly DocumentType[] = [
   "BPJS_EMPLOYMENT",
   "BPJS_HEALTH",
 ];
+// ONB-D7 (K4): batas per akun per jam, dihitung dari audit log. Simpan bagian dibuat longgar karena
+// autosave (W2c) menyimpan saat pindah langkah dan 30 dtk setelah berhenti mengetik.
+const HOUR_MS = 60 * 60 * 1000;
+const UPLOADS_PER_HOUR = 30;
+const SAVE_PER_HOUR = 240;
+const UPLOAD_URL_ACTION = "employee.onboarding.upload_url";
+const DOCUMENT_UPLOAD_RULES = documentUploadRules(
+  EMPLOYEE_DOCUMENT_MIME_TYPES,
+  EMPLOYEE_DOCUMENT_MAX_BYTES,
+);
 const EXTENSION: Record<(typeof EMPLOYEE_DOCUMENT_MIME_TYPES)[number], string> = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
@@ -390,6 +406,7 @@ function redactedOnboarding(
     bank: { bankName: null, accountNumber: null, accountHolder: null },
     educations: [],
     trainings: [],
+    drivingLicenses: [],
     workExperiences: [],
     documents: [],
     photoUrl: null,
@@ -466,6 +483,64 @@ export async function verifyMyIdentity(ctx: WizardContext, body: unknown, now = 
  * Tampilan isian onboarding satu karyawan (wizard pemilik & halaman review). `viewerAccountId` = pemilik
  * data (boleh menghapus dokumen sendiri) — reviewer memberi null.
  */
+/** SIM tersimpan per jenis (nomor per jenis; data lama: nomor tunggal milik jenis pertama). */
+function licensesOf(row: repo.SelfRow) {
+  const p = row.personal;
+  const numbers = (p?.drivingLicenseNumbers ?? {}) as Record<string, string | undefined>;
+  const types = p?.drivingLicenseTypes ?? [];
+  // Nomor per jenis yang jenisnya belum tercentang (data import) tetap ditampilkan sebagai SIM.
+  const orphanTypes = DRIVING_LICENSE_TYPES.filter((t) => !types.includes(t) && numbers[t]);
+  return [...types, ...orphanTypes].map((type, index) => ({
+    type,
+    number:
+      numbers[type] ??
+      (index === 0 && !p?.drivingLicenseNumbers ? p?.drivingLicenseNumber : null) ??
+      null,
+  }));
+}
+
+/** Nilai SIM lama yang tidak terwakili `licensesOf` (dijaga saat menyimpan). */
+function hiddenLicenseValues(row: repo.SelfRow) {
+  const p = row.personal;
+  const numbers = (p?.drivingLicenseNumbers ?? {}) as Record<string, string | undefined>;
+  const hiddenNumbers = Object.fromEntries(
+    Object.entries(numbers).filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === "string" &&
+        !DRIVING_LICENSE_TYPES.includes(entry[0] as DrivingLicenseType),
+    ),
+  );
+  const orphanNumber =
+    (p?.drivingLicenseTypes ?? []).length === 0 && !p?.drivingLicenseNumbers
+      ? (p?.drivingLicenseNumber ?? null)
+      : null;
+  return { numbers: hiddenNumbers, number: orphanNumber };
+}
+
+/** Dokumen SIM milik jenis ini: catatan "SIM A" (wizard) atau "SIM A — …" (import). */
+const isLicenseNote = (note: string | null, type: DrivingLicenseType) => {
+  const label = drivingLicenseDocumentNote(type);
+  return note === label || Boolean(note?.startsWith(`${label} — `));
+};
+
+/** Label dokumen untuk riwayat ubahan: SIM per jenis, sertifikat per nama, lainnya label enum lama. */
+const documentLabelOf = (doc: {
+  type: DocumentType;
+  note: string | null;
+  trainingId: string | null;
+}) =>
+  doc.trainingId && doc.note
+    ? `Sertifikat ${doc.note}`
+    : doc.note && DRIVING_LICENSE_TYPES.some((t) => isLicenseNote(doc.note, t))
+      ? (doc.note.split(" — ")[0] ?? doc.note)
+      : DOCUMENT_TYPE_LABELS[doc.type];
+
+/** Jenis SIM untuk dokumen (dari catatannya), atau null bila bukan dokumen SIM. */
+const licenseTypeOfDocument = (doc: { note: string | null; documentType: { code: string } }) =>
+  doc.documentType.code === "SIM"
+    ? (DRIVING_LICENSE_TYPES.find((type) => isLicenseNote(doc.note, type)) ?? null)
+    : null;
+
 export async function describeOnboarding(
   row: repo.SelfRow,
   storage: StorageAdmin,
@@ -544,7 +619,9 @@ export async function describeOnboarding(
       trainingField: t.trainingField,
       organizer: t.organizer,
       trainingYear: t.trainingYear,
+      certificateNumber: t.certificateNumber,
     })),
+    drivingLicenses: licensesOf(row),
     workExperiences: row.workExperiences.map((w) => ({
       id: w.id,
       companyName: w.companyName,
@@ -555,6 +632,10 @@ export async function describeOnboarding(
     documents: row.documents.map((d) => ({
       id: d.id,
       type: d.type,
+      // W2b: jenis katalog (SIM, CERT_*), jenis SIM & baris sertifikat yang dilampiri.
+      code: d.documentType.code,
+      licenseType: licenseTypeOfDocument(d),
+      trainingId: d.trainingId,
       mimeType: d.mimeType,
       sizeBytes: d.sizeBytes,
       url: docUrls.get(d.storagePath) ?? null,
@@ -575,12 +656,21 @@ const isUniqueViolation = (error: unknown) =>
 
 // ── Simpan draf per bagian ──────────────────────────────────────────────────────────────────
 
-export async function saveSection(ctx: WizardContext, section: OnboardingSection, body: unknown) {
+export async function saveSection(ctx: WizardContext, section: WizardSaveSection, body: unknown) {
+  await assertAuditRate(
+    ctx.actor.accountId,
+    ["employee.onboarding.self_update"],
+    SAVE_PER_HOUR,
+    HOUR_MS,
+  );
+  // Berkas dokumen unggahan sendiri yang ikut terhapus (SIM/sertifikasi dihapus) → dibuang setelah commit.
+  const removedPaths: string[] = [];
   await employeeRepo.withTransaction(async (tx) => {
     // Dibaca & dikunci di dalam transaksi: dua simpan bersamaan (dua tab) tidak saling menimpa hasil cek
     // mode lengkapi / pencocokan baris.
     const state = await loadMine(ctx, tx);
-    assertEditable(state, section);
+    // SIM & sertifikasi dinilai HR di bawah "Dokumen" (catatan revisi bagian itu membuka langkah ini).
+    assertEditable(state, section === "credentials" ? "documents" : section);
     const { row, mode } = state;
     const completion = mode === "completion";
     const sections = [
@@ -804,6 +894,15 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
         break;
       }
       case "professional": {
+        // Sertifikasi (baris Pelatihan) hanya lewat bagian `credentials`, yang menjaga berkas tertautnya.
+        if (body && typeof body === "object" && "trainings" in body)
+          throw new ValidationError([
+            {
+              path: "trainings",
+              code: "unrecognized_keys",
+              message: "Sertifikasi disimpan lewat langkah Dokumen, bukan bagian ini.",
+            },
+          ]);
         const input = parseSection(professionalSectionSchema, body);
         // Tahun (1950–2100, selesai ≥ mulai) hanya ditegakkan untuk baris baru atau tahun yang diubah: baris
         // lama hasil import yang kebetulan janggal tidak boleh mengunci penyimpanan bagian ini. Baris lama =
@@ -851,13 +950,6 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
           input.educations,
           row.educations,
           ["entryYear"],
-          () => YEAR_MESSAGE,
-        );
-        checkYears(
-          "trainings",
-          input.trainings ?? [],
-          row.trainings,
-          ["trainingYear"],
           () => YEAR_MESSAGE,
         );
         checkYears(
@@ -934,21 +1026,6 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
             "educations",
           );
           assertRows(
-            input.trainings ?? [],
-            row.trainings,
-            (item) => ({
-              trainingField: item.trainingField,
-              organizer: item.organizer ?? null,
-              trainingYear: item.trainingYear ?? null,
-            }),
-            (item) => ({
-              trainingField: item.trainingField,
-              organizer: item.organizer,
-              trainingYear: item.trainingYear,
-            }),
-            "trainings",
-          );
-          assertRows(
             input.workExperiences,
             row.workExperiences,
             (item) => ({
@@ -978,12 +1055,6 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
               graduationYear: e.graduationYear ?? null,
               ...(e.entryYear !== undefined ? { entryYear: e.entryYear } : {}),
             })),
-            trainings: input.trainings?.map((t) => ({
-              ...(t.id ? { id: t.id } : {}),
-              trainingField: t.trainingField,
-              organizer: t.organizer ?? null,
-              trainingYear: t.trainingYear ?? null,
-            })),
             workExperiences: input.workExperiences.map((w) => ({
               ...(w.id ? { id: w.id } : {}),
               companyName: w.companyName,
@@ -993,6 +1064,131 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
             })),
           },
           { keepUnsent: completion, onlyEmpty: completion },
+        );
+        break;
+      }
+      case "credentials": {
+        const input = parseSection(credentialsSectionSchema, body);
+        const current = licensesOf(row);
+        let licenses = input.drivingLicenses.map((l) => ({
+          type: l.type,
+          number: l.number ?? null,
+        }));
+        if (completion) {
+          // Mode lengkapi: SIM hasil import tetap (tidak bisa dihapus sendiri), nomor terisi tidak diubah.
+          const changed = licenses.flatMap((l, index) => {
+            const number = current.find((c) => c.type === l.type)?.number;
+            return number &&
+              l.number &&
+              repo.normalizeWizardValue(number) !== repo.normalizeWizardValue(l.number)
+              ? [
+                  {
+                    path: `drivingLicenses.${index}.number`,
+                    message: "Sudah terisi; koreksi lewat HR.",
+                  },
+                ]
+              : [];
+          });
+          if (changed.length > 0)
+            throw new BusinessRuleError(
+              "Data yang sudah terisi tidak bisa diubah sendiri. Hubungi HR untuk mengoreksinya.",
+              changed,
+            );
+          licenses = [
+            ...current.filter((c) => !licenses.some((l) => l.type === c.type)),
+            ...licenses.map((l) => ({
+              type: l.type,
+              number: current.find((c) => c.type === l.type)?.number ?? l.number,
+            })),
+          ];
+        }
+        // SIM hanya ditulis bila berubah, agar simpan sertifikasi saja tidak menyentuh data SIM (import).
+        const licensesChanged =
+          JSON.stringify(licenses.map((l) => [l.type, l.number])) !==
+          JSON.stringify(current.map((c) => [c.type, c.number]));
+        if (licensesChanged) {
+          // Jenis SIM yang dihapus: berkas dari HR/import menahan penghapusan (pola sertifikasi); berkas
+          // unggahan sendiri (semua versi) ikut diarsipkan. Hanya jenis yang sebelumnya tercatat.
+          const removedTypes = current
+            .map((c) => c.type)
+            .filter((type) => !licenses.some((l) => l.type === type));
+          const removedLicenseDocs =
+            removedTypes.length === 0
+              ? []
+              : (await repo.findActiveLicenseDocuments(row.id, tx, { allVersions: true })).filter(
+                  (d) => removedTypes.some((type) => isLicenseNote(d.note, type)),
+                );
+          const foreignLicenseDoc = removedLicenseDocs.find(
+            (d) => d.uploadedBy !== ctx.actor.accountId,
+          );
+          if (foreignLicenseDoc)
+            throw new BusinessRuleError(
+              `${foreignLicenseDoc.note?.split(" — ")[0] ?? "SIM"} punya berkas dari HR; penghapusan lewat HR.`,
+            );
+          await repo.saveDrivingLicenses(tx, row.id, licenses, hiddenLicenseValues(row));
+          await repo.archiveDocuments(
+            tx,
+            removedLicenseDocs.map((d) => d.id),
+            new Date(),
+          );
+          removedPaths.push(...removedLicenseDocs.map((d) => d.storagePath));
+        }
+        // Tahun hanya ditegakkan untuk baris baru/yang diubah (pola ONB-D3).
+        const yearIssues = input.certifications.flatMap((item, index) => {
+          const value = item.trainingYear;
+          if (value == null) return [];
+          const match = item.id
+            ? row.trainings.find((t) => t.id === item.id)
+            : row.trainings.find((t) =>
+                repo.sameWizardContent(t as Record<string, unknown>, {
+                  trainingField: item.trainingField,
+                  certificateNumber: item.certificateNumber ?? null,
+                  trainingYear: value,
+                }),
+              );
+          if (match?.trainingYear === value) return [];
+          return value < 1950 || value > 2100
+            ? [
+                {
+                  path: `certifications.${index}.trainingYear`,
+                  message: "Tahun harus 4 digit antara 1950–2100.",
+                },
+              ]
+            : [];
+        });
+        if (yearIssues.length > 0) throw new ValidationError(yearIssues);
+        const certifications = input.certifications.map((c) => ({
+          ...(c.id ? { id: c.id } : {}),
+          trainingField: c.trainingField,
+          certificateNumber: c.certificateNumber ?? null,
+          trainingYear: c.trainingYear ?? null,
+        }));
+        if (completion) {
+          for (const [index, item] of certifications.entries()) {
+            const existing = item.id ? row.trainings.find((t) => t.id === item.id) : null;
+            if (existing) {
+              const { id: _id, ...values } = item;
+              assertOnlyEmpty(
+                {
+                  trainingField: existing.trainingField,
+                  certificateNumber: existing.certificateNumber,
+                  trainingYear: existing.trainingYear,
+                },
+                values,
+                `certifications.${index}`,
+              );
+            }
+          }
+        }
+        removedPaths.push(
+          ...(await repo.upsertCertifications(
+            tx,
+            row.id,
+            certifications,
+            ctx.actor.accountId,
+            new Date(),
+            { keepUnsent: completion, onlyEmpty: completion },
+          )),
         );
         break;
       }
@@ -1019,6 +1215,12 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
       tx,
     );
   });
+  // Data sudah tersimpan: gagal membuang objek tidak boleh membuat simpan tampak gagal (objek yatim
+  // tidak dirujuk baris aktif mana pun).
+  if (removedPaths.length > 0)
+    await storageOf(ctx)
+      .removeObjects(EMPLOYEE_DOCUMENT_BUCKET, removedPaths)
+      .catch(() => undefined);
   return getMyOnboarding(ctx);
 }
 
@@ -1030,8 +1232,15 @@ export async function createDocumentUploadUrl(
 ) {
   const state = await loadMine(ctx);
   assertEditable(state, "documents");
+  await assertAuditRate(ctx.actor.accountId, [UPLOAD_URL_ACTION], UPLOADS_PER_HOUR, HOUR_MS);
   const path = `${documentDir(ctx, state.row.id)}${crypto.randomUUID()}.${EXTENSION[input.contentType]}`;
   const upload = await storageOf(ctx).createSignedUploadUrl(EMPLOYEE_DOCUMENT_BUCKET, path);
+  // Dicatat supaya bisa dihitung untuk batas frekuensi (tanpa path/isi file).
+  await writeAudit({
+    ...auditBase(ctx, state.row.id),
+    action: UPLOAD_URL_ACTION,
+    after: { type: input.type },
+  });
   return {
     bucket: EMPLOYEE_DOCUMENT_BUCKET,
     path,
@@ -1043,33 +1252,91 @@ export async function createDocumentUploadUrl(
 
 export async function confirmDocument(
   ctx: WizardContext,
-  input: { type: DocumentType; path: string },
+  input: {
+    type: DocumentType;
+    path: string;
+    /** W2b: berkas SIM untuk jenis ini (jenis harus sudah tersimpan di langkah SIM & sertifikasi). */
+    licenseType?: DrivingLicenseType | undefined;
+    /** W2b: berkas sertifikat untuk baris sertifikasi (Pelatihan) ini. */
+    trainingId?: string | undefined;
+  },
   now = new Date(),
 ) {
   const state = await loadMine(ctx);
   assertEditable(state, "documents");
   const { row } = state;
+  // Jenis katalog, catatan, tautan & label untuk SIM/sertifikat; dokumen lain memakai enum lama.
+  let target: {
+    type: DocumentType;
+    code?: string;
+    note?: string;
+    trainingId?: string;
+    label: string;
+    findActive: () => ReturnType<typeof repo.findActiveTrainingDocuments>;
+  };
+  if (input.licenseType) {
+    const licenseType = input.licenseType;
+    if (!licensesOf(row).some((l) => l.type === licenseType))
+      throw new BusinessRuleError("Simpan jenis SIM ini dulu sebelum mengunggah berkasnya.");
+    const note = drivingLicenseDocumentNote(licenseType);
+    target = {
+      type: "OTHER",
+      code: "SIM",
+      note,
+      label: note,
+      findActive: async () =>
+        (await repo.findActiveLicenseDocuments(row.id)).filter((d) =>
+          isLicenseNote(d.note, licenseType),
+        ),
+    };
+  } else if (input.trainingId) {
+    const trainingId = input.trainingId;
+    const training = await repo.findTraining(row.id, trainingId);
+    if (!training) throw new NotFoundError("Sertifikasi tidak ditemukan; muat ulang halaman.");
+    const code = certificationDocumentCode(training.trainingField);
+    target = {
+      // Sertifikat lainnya punya padanan enum lama; POP/POM/POU tidak (pola import: OTHER).
+      type: code === "CERT_OTHER" ? "CERTIFICATE" : "OTHER",
+      code,
+      note: training.trainingField,
+      trainingId,
+      label: `Sertifikat ${training.trainingField}`,
+      findActive: () => repo.findActiveTrainingDocuments(row.id, trainingId),
+    };
+  } else {
+    const type = input.type;
+    target = {
+      type,
+      label: DOCUMENT_TYPE_LABELS[type],
+      findActive: async () =>
+        SINGLE_DOCUMENT.includes(type) ? repo.findActiveDocuments(row.id, type) : [],
+    };
+  }
   // Path wajib milik karyawan ini di lingkungan ini (pola D-037).
   assertOwnedPath(input.path, documentDir(ctx, row.id), "Dokumen tidak valid untuk karyawan ini.");
   await assertUnusedDocumentPath(input.path);
   const storage = storageOf(ctx);
-  const info = await storage.getObjectInfo(EMPLOYEE_DOCUMENT_BUCKET, input.path);
-  if (!info) throw new BusinessRuleError("Dokumen belum terunggah. Coba unggah ulang.");
-  const allowed = (EMPLOYEE_DOCUMENT_MIME_TYPES as readonly string[]).includes(
-    info.contentType ?? "",
+  const upload = await sanitizeUpload(
+    storage,
+    EMPLOYEE_DOCUMENT_BUCKET,
+    input.path,
+    DOCUMENT_UPLOAD_RULES,
+    () => discardDocumentUpload(storage, input.path),
   );
-  if (!allowed || info.size <= 0 || info.size > EMPLOYEE_DOCUMENT_MAX_BYTES) {
+  const discard = async () => {
+    await upload.rollback();
     await discardDocumentUpload(storage, input.path);
-    throw new BusinessRuleError("Dokumen harus PDF, JPG, atau PNG maksimal 5 MB.");
-  }
-  const replaced = SINGLE_DOCUMENT.includes(input.type)
-    ? await repo.findActiveDocuments(row.id, input.type)
-    : [];
-  if (replaced.some((d) => d.uploadedBy !== ctx.actor.accountId)) {
-    await discardDocumentUpload(storage, input.path);
-    throw new BusinessRuleError(
-      `${DOCUMENT_TYPE_LABELS[input.type]} sudah ada; penggantian dilakukan lewat HR.`,
-    );
+  };
+  let replaced: Awaited<ReturnType<typeof repo.findActiveDocuments>> = [];
+  try {
+    replaced = await target.findActive();
+    if (replaced.some((d) => d.uploadedBy !== ctx.actor.accountId)) {
+      throw new BusinessRuleError(`${target.label} sudah ada; penggantian dilakukan lewat HR.`);
+    }
+  } catch (error) {
+    // Gagal sebelum transaksi (termasuk galat DB) → hasil olahan & objek mentah tidak tertinggal.
+    await discard();
+    throw error;
   }
   const created = await employeeRepo
     .withTransaction(async (tx) => {
@@ -1078,14 +1345,20 @@ export async function confirmDocument(
         replaced.map((d) => d.id),
         now,
       );
-      const doc = await repo.createDocument(tx, {
-        employeeId: row.id,
-        type: input.type,
-        storagePath: input.path,
-        mimeType: info.contentType ?? "application/octet-stream",
-        sizeBytes: info.size,
-        uploadedBy: ctx.actor.accountId,
-      });
+      const doc = await repo.createDocument(
+        tx,
+        {
+          employeeId: row.id,
+          type: target.type,
+          ...(target.note ? { note: target.note } : {}),
+          ...(target.trainingId ? { trainingId: target.trainingId } : {}),
+          storagePath: upload.path,
+          mimeType: upload.contentType,
+          sizeBytes: upload.size,
+          uploadedBy: ctx.actor.accountId,
+        },
+        target.code,
+      );
       if (state.mode === "completion")
         await recordFieldChanges(tx, {
           employeeId: row.id,
@@ -1096,10 +1369,8 @@ export async function confirmDocument(
             {
               section: "DOCUMENT",
               field: "document",
-              oldValue: replaced.length
-                ? `${DOCUMENT_TYPE_LABELS[input.type]} · v${replaced[0]?.version ?? 1}`
-                : null,
-              newValue: `${DOCUMENT_TYPE_LABELS[input.type]} · v${doc.version}`,
+              oldValue: replaced.length ? `${target.label} · v${replaced[0]?.version ?? 1}` : null,
+              newValue: `${target.label} · v${doc.version}`,
             },
           ],
         });
@@ -1107,18 +1378,22 @@ export async function confirmDocument(
         {
           ...auditBase(ctx, row.id),
           action: "employee.document.upload",
-          after: { type: input.type, replaced: replaced.length },
+          after: { type: target.code ?? target.type, replaced: replaced.length },
         },
         tx,
       );
       return doc;
     })
     .catch(async (error: unknown) => {
-      if (await isDocumentPathConflict(error, input.path)) {
+      if (await isDocumentPathConflict(error, upload.path)) {
+        // Path turunan milik dokumen lain: hanya objek mentah (tak dirujuk siapa pun) yang dibuang.
+        if (upload.rewritten) await discardDocumentUpload(storage, input.path);
         throw new ConflictError("File sudah digunakan oleh dokumen lain. Unggah file baru.");
       }
+      await discard();
       throw error;
     });
+  await upload.commit();
   if (replaced.length > 0) {
     await storage.removeObjects(
       EMPLOYEE_DOCUMENT_BUCKET,
@@ -1150,7 +1425,7 @@ export async function deleteDocument(ctx: WizardContext, documentId: string, now
           {
             section: "DOCUMENT",
             field: "document",
-            oldValue: `${DOCUMENT_TYPE_LABELS[doc.type]} · v${doc.version}`,
+            oldValue: `${documentLabelOf(doc)} · v${doc.version}`,
             newValue: null,
           },
         ],
@@ -1159,7 +1434,7 @@ export async function deleteDocument(ctx: WizardContext, documentId: string, now
       {
         ...auditBase(ctx, state.row.id),
         action: "employee.document.delete",
-        after: { type: doc.type },
+        after: { type: doc.type, label: documentLabelOf(doc) },
       },
       tx,
     );

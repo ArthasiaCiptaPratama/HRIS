@@ -190,8 +190,14 @@ export const myOnboardingSchema = z.object({
       trainingField: z.string(),
       organizer: ns,
       trainingYear: z.number().nullable(),
+      // ONB-D7 W2b: sertifikasi = baris Pelatihan (nama, nomor, tahun).
+      certificateNumber: z.string().nullable().default(null),
     }),
   ),
+  /** ONB-D7 W2b: SIM per jenis (tanpa masa berlaku, K1). */
+  drivingLicenses: z
+    .array(z.object({ type: z.string(), number: z.string().nullable() }))
+    .default([]),
   workExperiences: z.array(
     z.object({
       id: z.string().optional(),
@@ -205,6 +211,10 @@ export const myOnboardingSchema = z.object({
     z.object({
       id: z.string(),
       type: z.string(),
+      /** Kode jenis katalog (KTP, SIM, CERT_POP, …). */
+      code: z.string().default(""),
+      licenseType: z.string().nullable().default(null),
+      trainingId: z.string().nullable().default(null),
       mimeType: z.string(),
       sizeBytes: z.number(),
       url: ns,

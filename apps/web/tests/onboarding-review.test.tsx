@@ -110,7 +110,8 @@ function mockFetch(role: Record<string, unknown>) {
           homebases: [{ id: HB, name: "Palangka Raya", city: null, province: null }],
         },
       });
-    if (path === `/onboarding/${EMP}` && method === "GET") return json(200, { data: review() });
+    if (path === `/onboarding/${EMP}` && method === "GET")
+      return json(200, { data: review(reviewOver) });
     if (path === `/onboarding/${EMP}/decision`)
       return json(200, {
         data: { employeeId: EMP, decision: (body as { decision: string }).decision },
@@ -126,6 +127,8 @@ function mockFetch(role: Record<string, unknown>) {
   return calls;
 }
 
+let reviewOver: Record<string, unknown> = {};
+
 const hrWithGrant = {
   ...me("HR_ADMIN"),
   grants: [{ permission: "employee.onboarding.review", expiresAt: null }],
@@ -135,7 +138,10 @@ beforeEach(() => {
   authState.session = { access_token: "t", user: { id: "u" } };
   vi.clearAllMocks();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  reviewOver = {};
+});
 
 // D-043 rilis bertahap: suite fitur yang disembunyikan saklar FEATURES dilewati di jalur rilis.
 describe.skipIf(!FEATURES.onboarding)("Review onboarding (D-045 c)", () => {
@@ -161,6 +167,55 @@ describe.skipIf(!FEATURES.onboarding)("Review onboarding (D-045 c)", () => {
         ptkpStatus: "K1",
       }),
     );
+  });
+
+  it("ONB-D7 W2b: SIM & sertifikasi tampil di kartu Dokumen, berkasnya berlabel jenis/nama", async () => {
+    const TR = "00000000-0000-4000-8000-0000000009a1";
+    reviewOver = {
+      drivingLicenses: [{ type: "B1_UMUM", number: "B1-77" }],
+      trainings: [
+        {
+          id: TR,
+          trainingField: "ISO 9001",
+          organizer: null,
+          trainingYear: 2022,
+          certificateNumber: "ISO-1",
+        },
+      ],
+      documents: [
+        {
+          id: "00000000-0000-4000-8000-0000000009d1",
+          type: "OTHER",
+          code: "SIM",
+          licenseType: "B1_UMUM",
+          trainingId: null,
+          mimeType: "application/pdf",
+          sizeBytes: 1024,
+          url: "https://files.test/sim.pdf",
+          removable: false,
+        },
+        {
+          id: "00000000-0000-4000-8000-0000000009d2",
+          type: "CERTIFICATE",
+          code: "CERT_OTHER",
+          licenseType: null,
+          trainingId: TR,
+          mimeType: "application/pdf",
+          sizeBytes: 1024,
+          url: "https://files.test/iso.pdf",
+          removable: false,
+        },
+      ],
+    };
+    mockFetch(hrWithGrant);
+    renderAt(`/penerimaan/${EMP}`);
+    expect(await screen.findByText("SIM B1 Umum · B1-77")).toBeInTheDocument();
+    expect(screen.getByText(/No\. ISO-1 · 2022/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Berkas SIM B1 Umum" })).toHaveAttribute(
+      "href",
+      "https://files.test/sim.pdf",
+    );
+    expect(screen.getByRole("link", { name: "Sertifikat ISO 9001" })).toBeInTheDocument();
   });
 
   it("EMP-D6: setujui calon dengan Homebase (POH) → work.homebaseId terkirim", async () => {

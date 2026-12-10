@@ -6,13 +6,14 @@ import {
   type OnboardingBatchInput,
   type OnboardingCandidateInput,
   type OnboardingDecisionInput,
-  type OnboardingSection,
   type OnboardingStatus,
+  type WizardSaveSection,
 } from "@hris/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { authKeys } from "@/features/auth/api";
 import { api } from "@/lib/api";
+import { prepareDocumentFile } from "@/lib/image";
 import { supabase } from "@/lib/supabase";
 import {
   batchSchema,
@@ -277,7 +278,7 @@ export function useVerifyIdentity() {
 export function useSaveOnboardingSection() {
   const refresh = useRefreshMine();
   return useMutation({
-    mutationFn: ({ section, body }: { section: OnboardingSection; body: unknown }) =>
+    mutationFn: ({ section, body }: { section: WizardSaveSection; body: unknown }) =>
       api(`/onboarding/me/${section}`, {
         method: "PUT",
         body,
@@ -292,10 +293,27 @@ export class DocumentUploadError extends Error {}
 export function useUploadDocument() {
   const refresh = useRefreshMine();
   return useMutation({
-    mutationFn: async ({ type, file }: { type: DocumentType; file: File }) => {
-      if (!(DOCUMENT_MIME_TYPES as readonly string[]).includes(file.type)) {
+    mutationFn: async ({
+      type,
+      file: picked,
+      licenseType,
+      trainingId,
+    }: {
+      type: DocumentType;
+      file: File;
+      /** ONB-D7 W2b: berkas SIM jenis ini / sertifikat baris sertifikasi ini. */
+      licenseType?: string;
+      trainingId?: string;
+    }) => {
+      if (!(DOCUMENT_MIME_TYPES as readonly string[]).includes(picked.type)) {
         throw new DocumentUploadError("Format harus PDF, JPG, atau PNG.");
       }
+      // ONB-D7: gambar dikompres & dibersihkan dari EXIF/GPS dulu (server tetap memeriksa ulang).
+      const file = await prepareDocumentFile(picked).catch((error: unknown) => {
+        throw new DocumentUploadError(
+          error instanceof Error ? error.message : "Gambar tidak dapat dibaca.",
+        );
+      });
       if (file.size > DOCUMENT_MAX_BYTES) {
         throw new DocumentUploadError("Ukuran maksimal 5 MB.");
       }
@@ -311,7 +329,12 @@ export function useUploadDocument() {
         throw new DocumentUploadError("Dokumen gagal diunggah. Periksa koneksi lalu coba lagi.");
       return api("/onboarding/me/documents", {
         method: "POST",
-        body: { type, path: upload.path },
+        body: {
+          type,
+          path: upload.path,
+          ...(licenseType ? { licenseType } : {}),
+          ...(trainingId ? { trainingId } : {}),
+        },
         schema: one(z.object({ id: z.string() })),
       });
     },

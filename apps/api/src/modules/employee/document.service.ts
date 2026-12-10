@@ -52,6 +52,7 @@ import * as policy from "./employee.policy.ts";
 import * as employees from "./employee.repository.ts";
 import { employeeTargetOf, type RequestContext, todayInJakarta } from "./employee.service.ts";
 import { recordFieldChanges } from "./field-change.ts";
+import { documentUploadRules, sanitizeUpload } from "./upload-sanitize.ts";
 
 // D-055 (Arsip gelombang 1b, docs/features/arsip/design.md §4, §6.1, §7.2, §8): jenis dokumen (SA), dokumen
 // karyawan berversi + bermasa berlaku, tautan baca singkat, tabel Data File, pengingat kedaluwarsa.
@@ -382,20 +383,25 @@ export async function createDocument(ctx: RequestContext, employeeId: string, bo
   );
   await assertUnusedDocumentPath(link.path);
   const storage = storageOf(ctx);
-  const info = await storage.getObjectInfo(EMPLOYEE_DOCUMENT_BUCKET, link.path);
-  if (!info) throw new BusinessRuleError("Dokumen belum terunggah. Coba unggah ulang.");
-  const discard = () => discardDocumentUpload(storage, link.path);
-  if (
-    !type.allowedMimeTypes.includes(info.contentType ?? "") ||
-    info.size <= 0 ||
-    info.size > type.maxSizeMb * MB
-  ) {
-    await discard();
-    throw new BusinessRuleError(`File harus sesuai format & maksimal ${type.maxSizeMb} MB.`);
-  }
+  const discardRaw = () => discardDocumentUpload(storage, link.path);
+  const upload = await sanitizeUpload(
+    storage,
+    EMPLOYEE_DOCUMENT_BUCKET,
+    link.path,
+    documentUploadRules(
+      type.allowedMimeTypes,
+      type.maxSizeMb * MB,
+      `File harus sesuai format & maksimal ${type.maxSizeMb} MB.`,
+    ),
+    discardRaw,
+  );
+  const discard = async () => {
+    await upload.rollback();
+    await discardRaw();
+  };
   try {
     assertExpiry(type, input);
-    return await employees.withTransaction(async (tx) => {
+    const created = await employees.withTransaction(async (tx) => {
       let replaced: { id: string; version: number }[] = [];
       if (link.replacesId) {
         const previous = await repo.findDocument(tx, link.replacesId);
@@ -432,9 +438,9 @@ export async function createDocument(ctx: RequestContext, employeeId: string, bo
         replacesId: replaced[0]?.id ?? null,
         trainingId: link.trainingId ?? null,
         historyId: link.historyId ?? null,
-        storagePath: link.path,
-        mimeType: info.contentType ?? "application/octet-stream",
-        sizeBytes: info.size,
+        storagePath: upload.path,
+        mimeType: upload.contentType,
+        sizeBytes: upload.size,
         uploadedBy: ctx.actor.accountId,
         // Unggahan SA/HR langsung sah; unggahan karyawan lewat pengajuan (gelombang 1c).
         status: "VERIFIED",
@@ -471,8 +477,12 @@ export async function createDocument(ctx: RequestContext, employeeId: string, bo
       );
       return created;
     });
+    await upload.commit();
+    return created;
   } catch (error) {
-    if (await isDocumentPathConflict(error, link.path)) {
+    if (await isDocumentPathConflict(error, upload.path)) {
+      // Path turunan milik dokumen lain: hanya objek mentah (tak dirujuk siapa pun) yang dibuang.
+      if (upload.rewritten) await discardRaw();
       throw new ConflictError("File sudah digunakan oleh dokumen lain. Unggah file baru.");
     }
     await discard();

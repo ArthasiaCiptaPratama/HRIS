@@ -10,7 +10,7 @@ import {
   PERSONAL_CHANGE_FIELDS,
   type Permission,
 } from "@hris/shared";
-import { writeAudit } from "../../core/audit.ts";
+import { assertAuditRate, writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
   ConflictError,
@@ -65,6 +65,7 @@ import {
 } from "./field-change.ts";
 import * as wizard from "./onboarding-wizard.repository.ts";
 import { personalOf } from "./onboarding-wizard.service.ts";
+import { documentUploadRules, sanitizeUpload } from "./upload-sanitize.ts";
 
 // D-054 / OD-6 (Arsip gelombang 1c, docs/features/arsip/design.md §6.2, §7.1, §8): karyawan mengajukan
 // perubahan data dirinya; data baru berlaku setelah disetujui SA / HR ber-grant. Isi pengajuan sensitif:
@@ -152,6 +153,10 @@ export async function getMyData(ctx: RequestContext) {
   };
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+const UPLOADS_PER_HOUR = 30;
+const UPLOAD_URL_ACTION = "employee.data_change.upload_url";
+
 export async function createMyUploadUrl(
   ctx: RequestContext,
   input: { purpose: "BANK" | "DOCUMENT"; documentTypeId?: string | undefined; contentType: string },
@@ -161,8 +166,17 @@ export async function createMyUploadUrl(
   if (!type.allowedMimeTypes.includes(input.contentType)) {
     throw new BusinessRuleError(`Format file tidak diizinkan untuk ${type.name}.`);
   }
+  // ONB-D7 (K4): unggahan karyawan dibatasi per akun per jam (dihitung dari audit log).
+  await assertAuditRate(ctx.actor.accountId, [UPLOAD_URL_ACTION], UPLOADS_PER_HOUR, HOUR_MS);
   const path = `${documentDir(ctx, row.id)}${crypto.randomUUID()}.${EXTENSION[input.contentType]}`;
   const upload = await storageOf(ctx).createSignedUploadUrl(EMPLOYEE_DOCUMENT_BUCKET, path);
+  await writeAudit({
+    ...auditBase(ctx),
+    action: UPLOAD_URL_ACTION,
+    entityType: "employee.employee",
+    entityId: row.id,
+    after: { purpose: input.purpose, documentTypeId: type.id },
+  });
   return {
     bucket: EMPLOYEE_DOCUMENT_BUCKET,
     path,
@@ -197,17 +211,18 @@ async function verifyUpload(
   assertOwnedPath(path, documentDir(ctx, employeeId), "Dokumen tidak valid untuk karyawan ini.");
   await assertUnusedDocumentPath(path);
   const storage = storageOf(ctx);
-  const info = await storage.getObjectInfo(EMPLOYEE_DOCUMENT_BUCKET, path);
-  if (!info) throw new BusinessRuleError("Dokumen belum terunggah. Coba unggah ulang.");
-  if (
-    !type.allowedMimeTypes.includes(info.contentType ?? "") ||
-    info.size <= 0 ||
-    info.size > type.maxSizeMb * MB
-  ) {
-    await discardDocumentUpload(storage, path);
-    throw new BusinessRuleError(`File harus sesuai format & maksimal ${type.maxSizeMb} MB.`);
-  }
-  return info;
+  // ONB-D7: isi file diperiksa (magic-byte), gambar di-encode ulang tanpa EXIF/GPS.
+  return sanitizeUpload(
+    storage,
+    EMPLOYEE_DOCUMENT_BUCKET,
+    path,
+    documentUploadRules(
+      type.allowedMimeTypes,
+      type.maxSizeMb * MB,
+      `File harus sesuai format & maksimal ${type.maxSizeMb} MB.`,
+    ),
+    () => discardDocumentUpload(storage, path),
+  );
 }
 
 const pick = (source: Record<string, unknown>, keys: string[]) =>
@@ -315,6 +330,7 @@ export async function submitDataChange(ctx: RequestContext, body: unknown) {
 
   const info = upload ? await verifyUpload(ctx, row.id, upload.path, upload.type) : null;
   const discard = async () => {
+    await info?.rollback();
     if (upload) await discardDocumentUpload(storageOf(ctx), upload.path);
   };
   let created: { id: string };
@@ -333,8 +349,8 @@ export async function submitDataChange(ctx: RequestContext, body: unknown) {
               // Belum berlaku sampai pengajuan disetujui.
               isCurrent: false,
               status: "PENDING_REVIEW",
-              storagePath: upload.path,
-              mimeType: info.contentType ?? "application/octet-stream",
+              storagePath: info.path,
+              mimeType: info.contentType,
               sizeBytes: info.size,
               uploadedBy: ctx.actor.accountId,
             })
@@ -359,7 +375,9 @@ export async function submitDataChange(ctx: RequestContext, body: unknown) {
       return request;
     });
   } catch (error) {
-    if (upload && (await isDocumentPathConflict(error, upload.path))) {
+    if (info && (await isDocumentPathConflict(error, info.path))) {
+      // Path turunan milik dokumen lain: hanya objek mentah (tak dirujuk siapa pun) yang dibuang.
+      if (info.rewritten && upload) await discardDocumentUpload(storageOf(ctx), upload.path);
       throw new ConflictError("File sudah digunakan oleh dokumen lain. Unggah file baru.");
     }
     await discard();
@@ -370,6 +388,7 @@ export async function submitDataChange(ctx: RequestContext, body: unknown) {
     }
     throw error;
   }
+  await info?.commit();
 
   const reviewers = (
     await listDataChangeReviewers(
