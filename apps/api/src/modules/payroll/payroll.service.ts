@@ -254,8 +254,13 @@ const headerOf = (s: repo.SlipRow) => payslipHeaderSchema.parse(s.header);
 const mask = (s: string | null) => maskAccountNumber(s ? s.replace(/\D/g, "") || s : s);
 function slipDto(ctx: RequestContext, s: repo.SlipRow, own = false) {
   const header = headerOf(s);
-  if (!own && !hasPermission(ctx.actor, "employee.personal.read")) header.npwp = mask(header.npwp);
-  if (!own && !hasPermission(ctx.actor, "employee.bank.read"))
+  // EMP-D11 (saklar kunci mati): slip milik sendiri dari akun belum verifikasi identitas → NPWP & rekening
+  // tersamar (termasuk HR/SA ber-grant yang melihat barisnya sendiri).
+  const unverifiedSelf =
+    s.employeeId === ctx.actor.employeeId && ctx.actor.onboarding?.identityUnverified === true;
+  if (unverifiedSelf || (!own && !hasPermission(ctx.actor, "employee.personal.read")))
+    header.npwp = mask(header.npwp);
+  if (unverifiedSelf || (!own && !hasPermission(ctx.actor, "employee.bank.read")))
     header.accountNumber = mask(header.accountNumber);
   return {
     id: s.id,

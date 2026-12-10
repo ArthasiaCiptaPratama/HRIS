@@ -982,7 +982,32 @@ describe("EMP-D8 manager account warning", () => {
       "aria-pressed",
       "false",
     );
+    // Filter kartu dashboard tidak menambah chip selama tidak aktif.
+    expect(screen.queryByRole("button", { name: /Tanpa atasan/ })).not.toBeInTheDocument();
   });
+
+  // EMP-D11 (T9): tautan kartu "Data belum lengkap" → filter terkirim ke API, chip aktif melepasnya.
+  for (const [label, param] of [
+    ["Tanpa jadwal hari ini", "noRosterToday"],
+    ["Tanpa atasan", "withoutManager"],
+    ["Tanpa NIK KTP", "missingKtp"],
+  ] as const) {
+    it(`filter ${param} dari URL terkirim ke API dan bisa dilepas`, async () => {
+      const calls = mockBackend("HR_ADMIN", {}, [], [detail({})]);
+      renderAt(`/personal/pegawai-aktif/semua?${param}=true`);
+      await waitFor(() => expect(calls.some((call) => call.includes(`${param}=true`))).toBe(true));
+      const chip = await screen.findByRole("button", { name: new RegExp(label) });
+      expect(chip).toHaveAttribute("aria-pressed", "true");
+      const before = calls.length;
+      await userEvent.click(chip);
+      await waitFor(() =>
+        expect(
+          calls.slice(before).some((call) => /\/employees\?/.test(call) && !call.includes(param)),
+        ).toBe(true),
+      );
+      expect(screen.queryByRole("button", { name: new RegExp(label) })).not.toBeInTheDocument();
+    });
+  }
 });
 
 it("K4 tautan notifikasi tab=work membuka detail di Kepegawaian", async () => {

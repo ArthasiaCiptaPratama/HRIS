@@ -44,6 +44,9 @@ export function FormSelect({
   invalid,
   className,
   "aria-label": ariaLabel,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
+  "aria-required": ariaRequired,
 }: {
   id?: string;
   value: string;
@@ -56,6 +59,10 @@ export function FormSelect({
   invalid?: boolean;
   className?: string;
   "aria-label"?: string;
+  /** Diteruskan dari `<Field>` (error per field) ke tombol pemicu. */
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+  "aria-required"?: boolean;
 }) {
   return (
     <Select
@@ -66,7 +73,9 @@ export function FormSelect({
       <SelectTrigger
         id={id}
         aria-label={ariaLabel}
-        aria-invalid={invalid || undefined}
+        aria-invalid={invalid || ariaInvalid || undefined}
+        aria-describedby={ariaDescribedBy}
+        aria-required={ariaRequired || undefined}
         className={cn("w-full", className)}
       >
         <SelectValue placeholder={placeholder} />

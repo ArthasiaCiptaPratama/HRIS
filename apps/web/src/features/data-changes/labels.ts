@@ -8,7 +8,7 @@ export const FIELD_LABELS: Record<string, string> = {
   ktpNumber: "NIK KTP",
   kkNumber: "No. KK",
   religion: "Agama",
-  maritalStatus: "Status pernikahan",
+  maritalStatus: "Status perkawinan",
   ktpAddress: "Alamat KTP",
   domicileAddress: "Alamat domisili",
   originCity: "Kota asal",

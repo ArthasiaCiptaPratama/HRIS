@@ -41,29 +41,65 @@ export function OvertimeOrdersView({
   to,
   companyId,
   canCreate,
+  cards = false,
 }: {
   from: string;
   to: string;
   companyId?: string;
   canCreate: boolean;
+  /** /absen (frame HP): kartu per SPL dengan tombol 48 px, bukan tabel. */
+  cards?: boolean;
 }) {
   const tz = useTimezone();
   const list = useOvertimeOrders({ from, to, ...(companyId ? { companyId } : {}) });
   const cancel = useCancelOvertimeOrder();
   const [editing, setEditing] = useState<OvertimeOrder | "new" | null>(null);
   const rows = list.data ?? [];
+  const actions = (r: OvertimeOrder) =>
+    r.canManage ? (
+      <>
+        <Button
+          size={cards ? "default" : "sm"}
+          variant={cards ? "outline" : "ghost"}
+          className={cards ? "h-12 flex-1" : ""}
+          aria-label={`Ubah perintah lembur ${r.employee.fullName}`}
+          onClick={() => setEditing(r)}
+        >
+          <Pencil className="size-4" />
+          {cards ? "Ubah" : null}
+        </Button>
+        <Button
+          size={cards ? "default" : "sm"}
+          variant={cards ? "outline" : "ghost"}
+          className={cards ? "h-12 flex-1" : ""}
+          aria-label={`Batalkan perintah lembur ${r.employee.fullName}`}
+          disabled={cancel.isPending}
+          onClick={() =>
+            cancel.mutate(r.id, {
+              onSuccess: () => toast.success("Perintah lembur dibatalkan"),
+              onError: (e) => toast.error(errorMessage(e)),
+            })
+          }
+        >
+          <X className="size-4" />
+          {cards ? "Batalkan" : null}
+        </Button>
+      </>
+    ) : null;
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground max-w-2xl text-sm">
-          Lembur hanya dihitung bila ada perintah lembur sebelum dijalani. Hari kerja: isi jam mulai
-          lebih awal dan/atau jam selesai lebih lambat. Hari libur (OFF): isi keduanya. Lembur yang
-          terlanjur dijalani tanpa perintah: HR membuat perintah susulan selama periode belum
-          ditutup.
+          Lembur hanya dihitung bila ada perintah lembur sebelum dijalani. Lembur tanpa perintah: HR
+          membuat perintah susulan selama periode belum ditutup.
         </p>
         {canCreate ? (
-          <Button size="sm" onClick={() => setEditing("new")}>
+          <Button
+            size={cards ? "default" : "sm"}
+            className={cards ? "h-12 w-full" : ""}
+            onClick={() => setEditing("new")}
+          >
             <Plus className="size-4" /> Perintah lembur
           </Button>
         ) : null}
@@ -82,6 +118,28 @@ export function OvertimeOrdersView({
           title="Belum ada perintah lembur"
           description="Perintah lembur dibuat atasan atau HR sebelum lembur dijalani."
         />
+      ) : cards ? (
+        <ul className="bg-card divide-y rounded-xl border">
+          {rows.map((r) => (
+            <li key={r.id} className="space-y-3 p-4">
+              <p className="font-medium">{r.employee.fullName}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium">{workDateLabel(r.workDate)}</p>
+                {r.retroactive ? <Badge variant="warning">Susulan</Badge> : null}
+              </div>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                <dt className="text-muted-foreground">Mulai lebih awal</dt>
+                <dd className="text-right tabular-nums">
+                  {r.startsAt ? timeIn(r.startsAt, tz) : "—"}
+                </dd>
+                <dt className="text-muted-foreground">Selesai lebih lambat</dt>
+                <dd className="text-right tabular-nums">{r.endsAt ? timeIn(r.endsAt, tz) : "—"}</dd>
+              </dl>
+              <p className="text-sm">{r.reason}</p>
+              {r.canManage ? <div className="flex gap-2">{actions(r)}</div> : null}
+            </li>
+          ))}
+        </ul>
       ) : (
         <div className="bg-card overflow-x-auto rounded-xl border">
           <table className="w-full text-sm">
@@ -119,34 +177,7 @@ export function OvertimeOrdersView({
                     {r.endsAt ? timeIn(r.endsAt, tz) : "—"}
                   </td>
                   <td className="px-3 py-2">{r.reason}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">
-                    {r.canManage ? (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Ubah perintah lembur ${r.employee.fullName}`}
-                          onClick={() => setEditing(r)}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Batalkan perintah lembur ${r.employee.fullName}`}
-                          disabled={cancel.isPending}
-                          onClick={() =>
-                            cancel.mutate(r.id, {
-                              onSuccess: () => toast.success("Perintah lembur dibatalkan"),
-                              onError: (e) => toast.error(errorMessage(e)),
-                            })
-                          }
-                        >
-                          <X className="size-4" />
-                        </Button>
-                      </>
-                    ) : null}
-                  </td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{actions(r)}</td>
                 </tr>
               ))}
             </tbody>
@@ -239,7 +270,7 @@ function OrderDialog({ row, onClose }: { row: OvertimeOrder | null; onClose: () 
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
+            <div className="flex flex-col justify-between gap-1.5">
               <Label htmlFor="ot-start">Mulai lebih awal (opsional)</Label>
               <Input
                 id="ot-start"
@@ -248,7 +279,7 @@ function OrderDialog({ row, onClose }: { row: OvertimeOrder | null; onClose: () 
                 onChange={(e) => setStartTime(e.target.value)}
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col justify-between gap-1.5">
               <Label htmlFor="ot-end">Selesai lebih lambat (opsional)</Label>
               <Input
                 id="ot-end"
@@ -257,6 +288,9 @@ function OrderDialog({ row, onClose }: { row: OvertimeOrder | null; onClose: () 
                 onChange={(e) => setEndTime(e.target.value)}
               />
             </div>
+            <p className="text-muted-foreground col-span-2 text-xs">
+              Isi salah satu jam; hari libur (OFF) isi keduanya.
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ot-reason">Alasan</Label>

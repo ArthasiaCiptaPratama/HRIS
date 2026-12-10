@@ -45,6 +45,7 @@ import { registerAssetRoutes, runAssetDaily } from "./modules/asset/index.ts";
 import {
   closeOverdueDays,
   countAttendanceByMonth,
+  employeesWithRosterOn,
   extendAllRosters,
   markNoAttendanceAlpha,
   purgeSelfies,
@@ -68,12 +69,18 @@ import {
   promoteEmployee,
   purgeCancelledCandidates,
   registerEmployeeRoutes,
+  registerRosterCoverage,
   remindStaleInvitations,
   scopeRequestActor,
   setEmployeeDailyWage,
 } from "./modules/employee/index.ts";
 import { configureIam, loadActor as loadIamActor, registerIamRoutes } from "./modules/iam/index.ts";
-import { registerLeaveRoutes, runLeaveDaily } from "./modules/leave/index.ts";
+import {
+  purgeLeaveLocationPhotos,
+  registerLeaveRoutes,
+  runLeaveDaily,
+  runLeaveLocationDaily,
+} from "./modules/leave/index.ts";
 import { configureNotification, registerNotificationRoutes } from "./modules/notification/index.ts";
 import { configureOrganization, registerOrganizationRoutes } from "./modules/organization/index.ts";
 import { registerPayrollRoutes } from "./modules/payroll/index.ts";
@@ -200,6 +207,9 @@ function errorJson(
 
 export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
   registerThlAttendanceCounter(countAttendanceByMonth);
+  registerRosterCoverage(async (ids, isoDate) =>
+    employeesWithRosterOn(ids, new Date(`${isoDate}T00:00:00.000Z`)),
+  );
   const logger = overrides.logger ?? createLogger(getEnv().LOG_LEVEL);
   // DEV-only: client Supabase dibangun ulang saat tombol switch menukar target (core/dev.ts).
   const live = <T extends object>(build: () => T): T =>
@@ -271,7 +281,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     cors({
       origin: deps.corsOrigins,
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowHeaders: ["Authorization", "Content-Type", "X-Request-Id"],
+      allowHeaders: ["Authorization", "Content-Type", "X-Request-Id", "Idempotency-Key"],
       exposeHeaders: ["X-Request-Id"],
       maxAge: 600,
     }),
@@ -380,13 +390,23 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
         // Lokal (bukan produksi): foto absen disimpan selamanya (permintaan pemilik projek 2026-10-12).
         purgeSelfies:
           getEnv().NODE_ENV === "production" ? await purgeSelfies() : { purged: 0, skipped: true },
+        // TM-D72: foto lokasi cuti mengikuti retensi selfie (produksi saja, sama seperti selfie).
+        purgeLeaveLocationPhotos:
+          getEnv().NODE_ENV === "production"
+            ? await purgeLeaveLocationPhotos()
+            : { purged: 0, skipped: true },
       }),
       // TM-D2: pengingat Clock In/Out per shift + hari terakhir koreksi Alpha (disarankan tiap 30 menit).
       "attendance-reminders": () => runAttendanceReminders(),
       // Ringkasan antrean keputusan harian untuk SA/HR/atasan (rekomendasi OD-15).
-      "approval-digest": () => runApprovalDigest(),
-      // D-072 + TM-D9: cuti bersama tanpa absen, jatah 1 Jan, sisa hangus 31 Des (lama: 31 Mar),
-      // pelunasan hutang akhir Jan, hak cuti karyawan keluar.
+      // TM-D69: pengingat foto lokasi cuti & notifikasi HR ikut cron pagi ini (08.00 WITA), bukan
+      // leave-daily yang jalan tengah malam.
+      "approval-digest": async () => ({
+        ...(await runApprovalDigest()),
+        leaveLocation: await runLeaveLocationDaily(),
+      }),
+      // D-072 + TM-D9/D103/D104: cuti bersama tanpa absen, jatah (saat tanggal masuk tiba), sisa tahun
+      // lalu hangus setelah 31 Mar, pelunasan hutang akhir Jan, hak cuti karyawan keluar.
       "leave-daily": () => runLeaveDaily(),
       // ARS-D5/D6: pinjaman terlambat, APD jatuh tempo ganti, aset karyawan keluar.
       "asset-daily": () => runAssetDaily(),

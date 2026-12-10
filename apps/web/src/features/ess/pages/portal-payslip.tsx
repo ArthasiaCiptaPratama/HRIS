@@ -60,11 +60,12 @@ function LatestCard({ slip }: { slip: MySlipSummary }) {
         <p className="text-2xl font-semibold tabular-nums">{formatMoney(slip.takeHomePay)}</p>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Button onClick={() => void navigate(`/absen/slip/${slip.period.id}`)}>
+        <Button className="h-12" onClick={() => void navigate(`/absen/slip/${slip.period.id}`)}>
           Lihat rincian
         </Button>
         <Button
           variant="outline"
+          className="h-12"
           disabled={busy}
           onClick={async () => {
             setBusy(true);
@@ -112,7 +113,7 @@ export function PortalPayslipPage() {
             <Link
               key={s.id}
               to={`/absen/slip/${s.period.id}`}
-              className="hover:bg-muted flex items-center gap-3 px-4 py-3 transition"
+              className="hover:bg-muted flex min-h-12 items-center gap-3 px-4 py-3 transition"
             >
               <span className="flex-1">
                 <span className="block text-sm font-medium">

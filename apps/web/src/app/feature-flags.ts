@@ -3,6 +3,9 @@
 // API tidak terpengaruh (akses tetap dijaga policy di server).
 export const FEATURES = {
   thlEvaluation: true,
+  // Prototipe Penilaian Kinerja (PK-D1): hanya mode dev (Vite menjadikannya `false` di build produksi);
+  // saat `false` menu & rutenya tidak ada sama sekali. Data di localStorage, tanpa API.
+  appraisalPrototype: import.meta.env.DEV,
   // Personal Management menu b–e: aktif sejak 2026-09-30 (Tahap 1, permintaan pemilik projek).
   changeStatus: true, // b. Ubah Status Karyawan
   activation: true, // c. Pengaktifan Karyawan

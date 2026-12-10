@@ -170,7 +170,11 @@ export function DataChangeDialog({
     if (Object.keys(next).length > 0) return;
     const { bankBookPath: _b, path: _p, ...rest } = data;
     try {
-      await submit.mutateAsync({ section, data: rest, ...(file ? { file } : {}) });
+      await submit.mutateAsync({
+        section,
+        data: rest,
+        ...(file ? { file, allowedMimeTypes: type?.allowedMimeTypes } : {}),
+      });
       toast.success("Pengajuan terkirim. Data berlaku setelah disetujui HR.");
       onClose();
     } catch (error) {

@@ -1,5 +1,6 @@
 import type { Prisma } from "../generated/prisma/client.ts";
 import { getPrisma } from "./db.ts";
+import { RateLimitedError } from "./errors.ts";
 import { redact } from "./logger.ts";
 
 // PROMPT §3.14: aksi sensitif menulis audit log. Pemanggil tetap WAJIB tidak mengirim nilai sensitif
@@ -40,6 +41,32 @@ export async function writeAudit(entry: AuditEntry, client: AuditClient = getPri
       ip: entry.ip ?? null,
     },
   });
+}
+
+/**
+ * ONB-D7 (K4): batas frekuensi per akun dari audit log (tanpa penyimpanan tambahan; tahan restart &
+ * banyak instance serverless). Melempar RateLimitedError bila `limit` aksi dalam `windowMs` terakhir
+ * sudah tercapai. Memakai index [actorAccountId] audit_logs.
+ */
+export async function assertAuditRate(
+  actorAccountId: string,
+  actions: readonly string[],
+  limit: number,
+  windowMs: number,
+  now = new Date(),
+): Promise<void> {
+  const since = new Date(now.getTime() - windowMs);
+  const recent = await getPrisma().auditLog.findMany({
+    where: { actorAccountId, action: { in: [...actions] }, occurredAt: { gt: since } },
+    orderBy: { occurredAt: "desc" },
+    skip: limit - 1,
+    take: 1,
+    select: { occurredAt: true },
+  });
+  const oldestCounted = recent[0];
+  if (!oldestCounted) return;
+  const retryAfterMs = oldestCounted.occurredAt.getTime() + windowMs - now.getTime();
+  throw new RateLimitedError(Math.max(1, Math.ceil(retryAfterMs / 1000)));
 }
 
 export interface AuditLogFilter {

@@ -190,6 +190,10 @@ model Employee {
   onboardingInvitations        OnboardingInvitation[]
   // D-045 b: karyawan existing (completion_required) sudah mengirim data untuk direview.
   completionSubmittedAt        DateTime?              @map("completion_submitted_at") @db.Timestamptz(6)
+  // EMP-D11 (audit PM T7): karyawan existing yang diundang membuktikan identitas (NIP / tanggal lahir)
+  // sebelum data sensitifnya tampil. Null = belum. Gagal dihitung; batas di @hris/shared.
+  identityVerifiedAt           DateTime?              @map("identity_verified_at") @db.Timestamptz(6)
+  identityCheckFailures        Int                    @default(0) @map("identity_check_failures")
   documents                    EmployeeDocument[]
   dataChangeRequests           DataChangeRequest[]
   workExperiences              WorkExperience[]

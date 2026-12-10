@@ -36,6 +36,8 @@ export interface RequestOptions<T extends z.ZodType> {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  // Header tambahan (mis. Idempotency-Key); Authorization & Content-Type bawaan tetap menang.
+  headers?: Record<string, string>;
   // Endpoint tertentu (mis. health 503) tetap mengembalikan envelope data pada status non-2xx.
   acceptStatuses?: number[];
 }
@@ -51,8 +53,12 @@ export function createApiClient({
   // Dibaca saat dipanggil (bukan saat modul dimuat) supaya fetch global yang diganti tetap dipakai.
   fetchImpl = (input, init) => globalThis.fetch(input, init),
 }: ApiClientOptions): ApiClient {
-  return async (path, { schema, method = "GET", body, signal, acceptStatuses = [] }) => {
-    const headers = new Headers({ Accept: "application/json" });
+  return async (
+    path,
+    { schema, method = "GET", body, signal, acceptStatuses = [], headers: extra = {} },
+  ) => {
+    const headers = new Headers(extra);
+    headers.set("Accept", "application/json");
     if (body !== undefined) headers.set("Content-Type", "application/json");
     const token = await getAccessToken?.();
     if (token) headers.set("Authorization", `Bearer ${token}`);

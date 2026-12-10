@@ -1,4 +1,5 @@
 import {
+  identityCheckStateSchema,
   ONBOARDING_DECISIONS,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
@@ -69,6 +70,11 @@ export const candidateSchema = z.object({
     .object({ cancelledAt: z.string(), restorableUntil: z.string() })
     .nullable()
     .default(null),
+  // EMP-D11: verifikasi identitas karyawan existing (null = tidak berlaku).
+  identityCheck: z
+    .object({ verified: z.boolean(), locked: z.boolean(), failures: z.number() })
+    .nullable()
+    .default(null),
 });
 export type OnboardingCandidateRow = z.infer<typeof candidateSchema>;
 
@@ -124,25 +130,77 @@ export const myOnboardingSchema = z.object({
     bpjsEmploymentAbsent: z.boolean(),
     bpjsHealthNumber: ns,
     bpjsHealthAbsent: z.boolean(),
+    // W1a: suku & golongan darah (sensitif) + rincian wilayah alamat KTP/domisili (nama, bukan kode).
+    // Default null agar respons API lama tetap terbaca.
+    ethnicity: ns.default(null),
+    bloodType: ns.default(null),
+    ktpVillage: ns.default(null),
+    ktpDistrict: ns.default(null),
+    ktpCity: ns.default(null),
+    ktpProvince: ns.default(null),
+    domicileVillage: ns.default(null),
+    domicileDistrict: ns.default(null),
+    domicileCity: ns.default(null),
+    domicileProvince: ns.default(null),
   }),
-  emergency: z.object({ name: ns, relationship: ns, phone: ns }),
+  emergency: z.object({
+    name: ns,
+    relationship: ns,
+    phone: ns,
+    // W1b (ONB-D5): alamat kontak darurat 1 + kontak darurat 2 opsional.
+    address: ns.default(null),
+    contact2Name: ns.default(null),
+    contact2Relationship: ns.default(null),
+    contact2Phone: ns.default(null),
+    contact2Address: ns.default(null),
+  }),
+  // W0: `id` baris dikirim ulang saat simpan (upsert per id; opsional agar API lama tetap terbaca).
   family: z.array(
-    z.object({ name: z.string(), relationship: z.string(), birthDate: ns, phoneNumber: ns }),
+    z.object({
+      id: z.string().optional(),
+      name: z.string(),
+      relationship: z.string(),
+      birthDate: ns,
+      phoneNumber: ns,
+      // W1b (ONB-D5): kolom keluarga Form ACP.
+      gender: ns.default(null),
+      birthPlace: ns.default(null),
+      education: ns.default(null),
+      occupation: ns.default(null),
+      ageAtEntry: z.number().nullable().default(null),
+      workAddress: ns.default(null),
+      relationDetail: ns.default(null),
+      isDeceased: z.boolean().default(false),
+    }),
   ),
   bank: z.object({ bankName: ns, accountNumber: ns, accountHolder: ns }),
   educations: z.array(
     z.object({
+      id: z.string().optional(),
       level: ns,
       schoolName: z.string(),
       major: ns,
+      entryYear: z.number().nullable().default(null),
       graduationYear: z.number().nullable(),
     }),
   ),
   trainings: z.array(
-    z.object({ trainingField: z.string(), organizer: ns, trainingYear: z.number().nullable() }),
+    z.object({
+      id: z.string().optional(),
+      trainingField: z.string(),
+      organizer: ns,
+      trainingYear: z.number().nullable(),
+      // ONB-D7 W2b: sertifikasi = baris Pelatihan (nama, nomor, tahun).
+      certificateNumber: z.string().nullable().default(null),
+    }),
   ),
+  /** ONB-D7 W2b: SIM per jenis (tanpa masa berlaku, K1). */
+  drivingLicenses: z
+    .array(z.object({ type: z.string(), number: z.string().nullable() }))
+    .default([]),
   workExperiences: z.array(
     z.object({
+      id: z.string().optional(),
       companyName: z.string(),
       position: z.string(),
       startYear: z.number(),
@@ -153,6 +211,10 @@ export const myOnboardingSchema = z.object({
     z.object({
       id: z.string(),
       type: z.string(),
+      /** Kode jenis katalog (KTP, SIM, CERT_POP, …). */
+      code: z.string().default(""),
+      licenseType: z.string().nullable().default(null),
+      trainingId: z.string().nullable().default(null),
       mimeType: z.string(),
       sizeBytes: z.number(),
       url: ns,
@@ -161,6 +223,10 @@ export const myOnboardingSchema = z.object({
   ),
   photoUrl: ns,
   missing: z.array(z.object({ section: z.string(), field: z.string(), message: z.string() })),
+  // EMP-D11: verifikasi identitas karyawan existing yang diundang (data pribadi kosong sebelum lolos).
+  identityCheck: identityCheckStateSchema.optional(),
+  // ONB-D5 (B1): langkah Keluarga pernah disimpan (turunan audit; hanya untuk isian awal ya/belum).
+  familySaved: z.boolean().default(false),
 });
 export type MyOnboarding = z.infer<typeof myOnboardingSchema>;
 

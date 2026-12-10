@@ -224,9 +224,15 @@ export function MobileShell() {
                 <BrandLogo className="h-9" decorative />
                 <div className="min-w-0 flex-1 leading-tight">
                   <p className="text-sm font-semibold">HRIS</p>
-                  <p className="text-muted-foreground text-[11px]">Attendance Online System</p>
+                  <p className="text-muted-foreground text-xs">Attendance Online System</p>
                 </div>
-                <Button size="icon-sm" variant="ghost" asChild aria-label="Notifikasi">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="-my-2 -mr-2 size-12"
+                  asChild
+                  aria-label="Notifikasi"
+                >
                   <Link to="/absen/notifikasi">
                     <Bell />
                   </Link>
@@ -235,7 +241,13 @@ export function MobileShell() {
             ) : isTabRoot ? (
               <>
                 <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h1>
-                <Button size="icon-sm" variant="ghost" asChild aria-label="Notifikasi">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="-my-2 -mr-2 size-12"
+                  asChild
+                  aria-label="Notifikasi"
+                >
                   <Link to="/absen/notifikasi">
                     <Bell />
                   </Link>
@@ -244,8 +256,9 @@ export function MobileShell() {
             ) : (
               <>
                 <Button
-                  size="icon-sm"
                   variant="ghost"
+                  size="icon"
+                  className="-my-2 -ml-2 size-12"
                   aria-label="Kembali"
                   onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/absen"))}
                 >
@@ -523,8 +536,11 @@ function TodayCard({
             title={data.next === "DONE" ? DONE_TEXT : undefined}
             onClick={() => onPunch("IN")}
             className={cn(
-              "flex h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl bg-emerald-600 text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40",
-              data.next !== "IN" && "opacity-70",
+              "flex h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-emerald-600 shadow-sm transition active:scale-[0.98] disabled:opacity-40",
+              // Bukan giliran: outline (tetap terbaca di bawah matahari), bukan diredupkan.
+              data.next === "IN"
+                ? "bg-emerald-600 text-white"
+                : "bg-card text-emerald-700 dark:text-emerald-300",
             )}
           >
             <span className="flex items-center gap-2 text-base font-semibold">
@@ -542,8 +558,10 @@ function TodayCard({
           title={data.next === "DONE" ? DONE_TEXT : undefined}
           onClick={() => onPunch("OUT")}
           className={cn(
-            "flex h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl bg-blue-600 text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40",
-            data.next !== "OUT" && "opacity-70",
+            "flex h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-blue-600 shadow-sm transition active:scale-[0.98] disabled:opacity-40",
+            data.next === "OUT"
+              ? "bg-blue-600 text-white"
+              : "bg-card text-blue-700 dark:text-blue-300",
           )}
         >
           <span className="flex items-center gap-2 text-base font-semibold">
@@ -561,21 +579,21 @@ function TodayCard({
       </div>
       <BreakButton data={data} now={now} online={online} onPunch={onPunch} />
       {data.requireCheckOut && data.next !== "DONE" ? (
-        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-center text-[11px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
-          <b>Wajib absen datang &amp; pulang.</b>{" "}
+        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-center text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+          <b>Wajib absen pulang.</b>{" "}
           {data.next === "OUT" && data.checkOutDeadline
-            ? `Tanpa absen pulang s.d. ${shortDate(data.checkOutDeadline, tz)} ${timeIn(data.checkOutDeadline, tz)}, hari ini dihitung Alpha.`
-            : "Hanya absen datang tanpa absen pulang s.d. pukul 24:00 dihitung Alpha."}{" "}
+            ? `Tanpa absen pulang s.d. ${shortDate(data.checkOutDeadline, tz)} ${timeIn(data.checkOutDeadline, tz)}, hari ini Alpha.`
+            : "Tanpa absen pulang s.d. pukul 24:00, hari ini Alpha."}{" "}
           Pulang lewat jadwal bukan lembur kecuali disetujui HR.
         </p>
       ) : null}
-      <p className="text-muted-foreground mt-2 text-center text-[11px]">
-        {data.next === "DONE"
-          ? DONE_TEXT
-          : otherDate && !outAt
-            ? `Masih tercatat Clock In tanggal kerja ${workDateLabel(otherDate)} — lakukan Clock Out.`
-            : "Jam masuk/pulang mengikuti data kehadiran Anda hari ini."}
-      </p>
+      {data.next === "DONE" ? (
+        <p className="text-muted-foreground mt-2 text-center text-xs">{DONE_TEXT}</p>
+      ) : otherDate && !outAt ? (
+        <p className="text-muted-foreground mt-2 text-center text-xs">
+          Masih tercatat Clock In tanggal kerja {workDateLabel(otherDate)}, lakukan Clock Out.
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -651,20 +669,18 @@ function MenuTile({
   onClick,
   icon: Icon,
   label,
-  tone,
   count,
 }: {
   to?: string;
   onClick?: () => void;
   icon: typeof House;
   label: string;
-  tone: string;
   /** Angka antrean (mis. pengajuan menunggu keputusan). */
   count?: number | undefined;
 }) {
   const inner = (
     <>
-      <span className={cn("relative grid size-11 place-items-center rounded-xl", tone)}>
+      <span className="bg-brand-soft text-brand relative grid size-11 place-items-center rounded-xl">
         <Icon className="size-5" />
         {count ? (
           <span className="absolute -top-1.5 -right-1.5 min-w-5 rounded-full bg-red-600 px-1 text-center text-[10px] leading-5 font-semibold text-white">
@@ -672,7 +688,7 @@ function MenuTile({
           </span>
         ) : null}
       </span>
-      <span className="text-center text-[11px] leading-tight font-medium">{label}</span>
+      <span className="text-center text-xs leading-tight font-medium">{label}</span>
     </>
   );
   const cls =
@@ -696,87 +712,28 @@ function MenuGrid({ me, portal = false }: { me: Me; portal?: boolean }) {
     <section className="bg-card rounded-2xl border p-3 shadow-xs">
       <h2 className="mb-2 px-1 text-sm font-semibold">Menu</h2>
       <div className="grid grid-cols-4 gap-1">
-        <MenuTile
-          to="/absen/roster"
-          icon={CalendarRange}
-          label="Jadwal"
-          tone="bg-violet-100 text-violet-700"
-        />
-        {portal ? null : (
-          <MenuTile
-            to="/absen/koreksi"
-            icon={FilePenLine}
-            label="Koreksi Absen"
-            tone="bg-amber-100 text-amber-700"
-          />
-        )}
-        <MenuTile
-          to="/absen/riwayat"
-          icon={HistoryIcon}
-          label="Riwayat"
-          tone="bg-emerald-100 text-emerald-700"
-        />
-        {portal ? null : (
-          <MenuTile
-            to="/absen/lembur"
-            icon={Timer}
-            label="Ajukan Lembur"
-            tone="bg-indigo-100 text-indigo-700"
-          />
-        )}
-        {portal ? null : (
-          <MenuTile
-            to="/absen/cuti"
-            icon={Plane}
-            label="Cuti & Izin"
-            tone="bg-sky-100 text-sky-700"
-          />
-        )}
-        <MenuTile
-          to="/absen/tukar-shift"
-          icon={Repeat}
-          label="Tukar Shift"
-          tone="bg-rose-100 text-rose-700"
-        />
-        <MenuTile
-          to="/absen/kalender"
-          icon={CalendarDays}
-          label="Kalender"
-          tone="bg-orange-100 text-orange-700"
-        />
+        <MenuTile to="/absen/roster" icon={CalendarRange} label="Jadwal" />
+        {portal ? null : <MenuTile to="/absen/koreksi" icon={FilePenLine} label="Koreksi Absen" />}
+        <MenuTile to="/absen/riwayat" icon={HistoryIcon} label="Riwayat" />
+        {portal ? null : <MenuTile to="/absen/lembur" icon={Timer} label="Ajukan Lembur" />}
+        {portal ? null : <MenuTile to="/absen/cuti" icon={Plane} label="Cuti & Izin" />}
+        <MenuTile to="/absen/tukar-shift" icon={Repeat} label="Tukar Shift" />
+        <MenuTile to="/absen/kalender" icon={CalendarDays} label="Kalender" />
         {approver && !portal ? (
           <MenuTile
             to="/absen/approval"
             icon={ClipboardCheck}
             label="Approval"
-            tone="bg-teal-100 text-teal-700"
             count={queue?.total}
           />
         ) : null}
         {tmAccess.overtime(me) && tmOn("tmOvertime") ? (
-          <MenuTile
-            to="/absen/lembur-spl"
-            icon={Timer}
-            label="Lembur & SPL"
-            tone="bg-indigo-100 text-indigo-700"
-          />
+          <MenuTile to="/absen/lembur-spl" icon={Timer} label="Lembur & SPL" />
         ) : null}
         {FEATURES.selfService && !portal ? (
-          <MenuTile
-            to="/ess"
-            icon={ClipboardList}
-            label="Layanan Mandiri"
-            tone="bg-lime-100 text-lime-700"
-          />
+          <MenuTile to="/ess" icon={ClipboardList} label="Layanan Mandiri" />
         ) : null}
-        {portal ? null : (
-          <MenuTile
-            to="/absen/profil"
-            icon={UserRound}
-            label="Profil"
-            tone="bg-slate-100 text-slate-700"
-          />
-        )}
+        {portal ? null : <MenuTile to="/absen/profil" icon={UserRound} label="Profil" />}
       </div>
     </section>
   );
@@ -797,7 +754,10 @@ function History({ data, tz }: { data: Today; tz: string }) {
     <section>
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-sm font-semibold">Riwayat 7 hari</h2>
-        <Link to="/absen/riwayat" className="text-brand text-xs hover:underline">
+        <Link
+          to="/absen/riwayat"
+          className="text-brand -my-3 -mr-2 inline-flex h-12 items-center px-2 text-sm hover:underline"
+        >
           Lihat semua
         </Link>
       </div>
@@ -1263,7 +1223,13 @@ function PunchFlow({
     <div className="bg-background fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal>
       <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Tutup">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="-ml-2 size-12"
+            onClick={onClose}
+            aria-label="Tutup"
+          >
             <ArrowLeft />
           </Button>
           <h1 className="text-lg font-semibold">{FLOW_TEXT[kind].title}</h1>

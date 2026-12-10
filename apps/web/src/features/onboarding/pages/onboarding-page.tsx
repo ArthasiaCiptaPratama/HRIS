@@ -4,6 +4,7 @@ import {
   Ban,
   ClipboardCheck,
   FileUp,
+  LockOpen,
   MailPlus,
   MoreHorizontal,
   Pencil,
@@ -53,6 +54,7 @@ import {
   useOnboardingCandidates,
   useProcessInvitations,
   useResendInvitation,
+  useResetIdentityCheck,
   useRestoreOnboarding,
 } from "../api";
 import type { OnboardingCandidateRow } from "../schemas";
@@ -108,6 +110,15 @@ export function OnboardingPage() {
   const [emailTarget, setEmailTarget] = useState<OnboardingCandidateRow | null>(null);
   const [cancelTarget, setCancelTarget] = useState<OnboardingCandidateRow | null>(null);
   const cancelInvite = useCancelInvitation();
+  const resetIdentity = useResetIdentityCheck();
+  const onResetIdentity = async (row: OnboardingCandidateRow) => {
+    try {
+      await resetIdentity.mutateAsync(row.id);
+      toast.success(`Kunci verifikasi ${row.fullName} dibuka.`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
   const onCancelInvite = async () => {
     if (!cancelTarget) return;
     try {
@@ -192,6 +203,9 @@ export function OnboardingPage() {
           {row.original.completionRequired ? (
             <Badge variant="secondary">Lengkapi data</Badge>
           ) : null}
+          {row.original.identityCheck?.locked ? (
+            <Badge variant="destructive">Verifikasi terkunci</Badge>
+          ) : null}
           {row.original.cancellation ? (
             <span className="text-muted-foreground w-full text-xs">
               {daysLeftLabel(row.original.cancellation.restorableUntil)}
@@ -263,10 +277,22 @@ export function OnboardingPage() {
           !r.account?.hasLoggedIn &&
           (r.onboardingStatus === "INVITED" ||
             (r.onboardingStatus === "APPROVED" && r.completionRequired));
-        if (!canInvite && !canManage) return reviewLink;
+        // EMP-D11: verifikasi identitas terkunci → HR membuka (setelah memastikan email undangan benar).
+        const unlock = r.identityCheck?.locked ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={resetIdentity.isPending}
+            onClick={() => onResetIdentity(r)}
+          >
+            <LockOpen /> Buka kunci verifikasi
+          </Button>
+        ) : null;
+        if (!canInvite && !canManage && !unlock) return reviewLink;
         return (
           <div className="flex justify-end gap-2">
             {reviewLink}
+            {unlock}
             {canInvite ? (
               <Button
                 size="sm"

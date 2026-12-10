@@ -1,6 +1,5 @@
 import {
   ALPHA_RULE_START,
-  ATTENDANCE_RECORD_OUTCOME_LABELS,
   type AttendanceRecordOutcome,
   CORRECTION_WINDOW_DAYS,
 } from "@hris/shared";
@@ -53,11 +52,14 @@ const SUMMARY: { key: AttendanceRecordOutcome; label: string; tone: string }[] =
 
 export function RecordSummary({ record }: { record: AttendanceRecord }) {
   return (
-    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    <dl className="grid grid-cols-2 gap-2 @md:grid-cols-3 @3xl:grid-cols-6">
       {SUMMARY.map((s) => (
-        <div key={s.key} className="bg-card rounded-lg border px-3 py-2">
-          <dt className="text-muted-foreground text-[11px]">{s.label}</dt>
-          <dd className={cn("text-xl font-semibold tabular-nums", s.tone)}>
+        <div
+          key={s.key}
+          className="bg-card flex min-w-0 flex-col justify-between gap-1 rounded-lg border px-3 py-2"
+        >
+          <dt className="text-muted-foreground text-xs leading-tight break-words">{s.label}</dt>
+          <dd className={cn("text-xl leading-none font-semibold tabular-nums", s.tone)}>
             {record.items.filter((i) => i.outcome === s.key).length}
           </dd>
         </div>
@@ -65,6 +67,13 @@ export function RecordSummary({ record }: { record: AttendanceRecord }) {
     </dl>
   );
 }
+
+// Badge memakai label kartu ringkasan: istilah sama, dan "Alpha — batas koreksi lewat" tidak
+// mengulang catatan di bawahnya.
+const OUTCOME_BADGE = Object.fromEntries(SUMMARY.map((s) => [s.key, s.label])) as Record<
+  AttendanceRecordOutcome,
+  string
+>;
 
 export function RecordList({
   record,
@@ -75,39 +84,49 @@ export function RecordList({
   onCorrect?: (workDate: string) => void;
 }) {
   if (record.items.length === 0) {
-    return <EmptyState icon={CalendarX2} title="Tidak ada catatan Alpha atau koreksi" />;
+    return (
+      <EmptyState
+        icon={CalendarX2}
+        title="Tidak ada catatan Alpha atau koreksi"
+        className="rounded-xl border py-6"
+      />
+    );
   }
   return (
     <ul className="divide-y rounded-xl border">
       {record.items.map((item) => {
         const left = daysLeft(item.deadline, record.today);
         return (
-          <li
-            key={item.workDate}
-            className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3"
-          >
-            <div className="min-w-40">
-              <p className="text-sm font-medium">{workDateLabel(item.workDate)}</p>
-              <p className="text-muted-foreground text-xs">
-                {item.shiftCode ? `Shift ${item.shiftCode}` : "Tanpa jadwal"}
-              </p>
+          <li key={item.workDate} className="space-y-1.5 px-4 py-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{workDateLabel(item.workDate)}</p>
+                <p className="text-muted-foreground text-xs">
+                  {item.shiftCode ? `Shift ${item.shiftCode}` : "Tanpa jadwal"}
+                </p>
+              </div>
+              <Badge variant={OUTCOME_VARIANT[item.outcome]} className="shrink-0">
+                {OUTCOME_BADGE[item.outcome]}
+              </Badge>
             </div>
-            <Badge variant={OUTCOME_VARIANT[item.outcome]}>
-              {ATTENDANCE_RECORD_OUTCOME_LABELS[item.outcome]}
-            </Badge>
-            <p className="text-muted-foreground min-w-0 flex-1 text-xs">
+            <p className="text-muted-foreground text-xs break-words">
               {item.outcome === "ALPHA_CORRECTABLE"
                 ? left <= 0
-                  ? "Hari terakhir koreksi — ajukan hari ini."
+                  ? "Hari terakhir koreksi, ajukan hari ini."
                   : `Sisa ${left} hari untuk koreksi (s.d. ${workDateLabel(item.deadline)}).`
                 : item.outcome === "ALPHA_EXPIRED"
-                  ? `Batas koreksi lewat (${workDateLabel(item.deadline)}); tetap Alpha.`
+                  ? `Batas koreksi lewat (${workDateLabel(item.deadline)}).`
                   : item.correction
                     ? `“${item.correction.reason}”`
                     : null}
             </p>
             {onCorrect && item.outcome === "ALPHA_CORRECTABLE" ? (
-              <Button size="sm" variant="brand" onClick={() => onCorrect(item.workDate)}>
+              <Button
+                size="sm"
+                variant="brand"
+                className="h-12 w-full @md:h-8 @md:w-auto"
+                onClick={() => onCorrect(item.workDate)}
+              >
                 <PenLine /> Koreksi
               </Button>
             ) : null}
@@ -127,6 +146,14 @@ const MONTH_FORMAT = new Intl.DateTimeFormat("id-ID", {
   timeZone: "UTC",
 });
 const monthLabel = (month: string) => MONTH_FORMAT.format(new Date(`${month}-01T00:00:00Z`));
+// Kolom bulan di HP: "Des 2026" (nama lengkap tetap jadi nama tombol).
+const SHORT_MONTH_FORMAT = new Intl.DateTimeFormat("id-ID", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const shortMonthLabel = (month: string) =>
+  SHORT_MONTH_FORMAT.format(new Date(`${month}-01T00:00:00Z`));
 
 /** Bulan dari START_MONTH s.d. bulan `today`, terbaru di atas. */
 export function monthsSinceStart(today: string): string[] {
@@ -158,7 +185,7 @@ const MONTH_COLUMNS: { label: string; outcomes: AttendanceRecordOutcome[]; tone:
     tone: "text-destructive",
   },
   {
-    label: "Bisa dikoreksi",
+    label: "Bisa koreksi",
     outcomes: ["ALPHA_CORRECTABLE"],
     tone: "text-amber-700 dark:text-amber-300",
   },
@@ -180,42 +207,57 @@ export function MonthlyHistory({
   const count = (m: string, outcomes: AttendanceRecordOutcome[]) =>
     record.items.filter((i) => i.workDate.startsWith(m) && outcomes.includes(i.outcome)).length;
   const rowClass = (active: boolean) =>
-    cn("hover:bg-muted/60 cursor-pointer border-t", active && "bg-brand-soft/60 font-medium");
+    cn(
+      "hover:bg-muted/60 cursor-pointer border-t [&>td]:py-3 @xl:[&>td]:py-2",
+      active && "bg-brand-soft/60 font-medium",
+    );
   return (
     <div className="overflow-x-auto rounded-xl border">
       <table className="w-full text-sm" aria-label="Riwayat Alpha per bulan">
-        <thead className="text-muted-foreground text-xs">
+        <thead className="text-muted-foreground text-[11px] leading-tight @xl:text-xs [&_th]:align-bottom">
           <tr>
-            <th className="px-3 py-2 text-left font-medium">Bulan</th>
+            <th className="px-1 py-2 @xl:px-3 text-left font-medium">Bulan</th>
             {MONTH_COLUMNS.map((c) => (
-              <th key={c.label} className="px-3 py-2 text-right font-medium">
+              <th key={c.label} className="px-1 py-2 @xl:px-3 text-right font-medium">
                 {c.label}
               </th>
             ))}
-            <th className="px-3 py-2 text-right font-medium">Total hari</th>
+            <th className="hidden px-1 py-2 text-right @xl:table-cell @xl:px-3 font-medium">
+              Total
+            </th>
           </tr>
         </thead>
         <tbody>
           <tr className={rowClass(month === null)} onClick={() => onSelect(null)}>
-            <td className="px-3 py-2">
+            <td className="px-1 py-2 @xl:px-3">
               <button type="button" className="text-left" onClick={() => onSelect(null)}>
                 Semua bulan
               </button>
             </td>
             {MONTH_COLUMNS.map((c) => (
-              <td key={c.label} className={cn("px-3 py-2 text-right tabular-nums", c.tone)}>
+              <td
+                key={c.label}
+                className={cn("px-1 py-2 @xl:px-3 text-right tabular-nums", c.tone)}
+              >
                 {record.items.filter((i) => c.outcomes.includes(i.outcome)).length}
               </td>
             ))}
-            <td className="px-3 py-2 text-right tabular-nums">{record.items.length}</td>
+            <td className="hidden px-1 py-2 text-right @xl:table-cell @xl:px-3 tabular-nums">
+              {record.items.length}
+            </td>
           </tr>
           {months.map((m) => {
             const total = record.items.filter((i) => i.workDate.startsWith(m)).length;
             return (
               <tr key={m} className={rowClass(month === m)} onClick={() => onSelect(m)}>
-                <td className="px-3 py-2 capitalize">
-                  <button type="button" className="text-left" onClick={() => onSelect(m)}>
-                    {monthLabel(m)}
+                <td className="px-1 py-2 whitespace-nowrap @xl:px-3">
+                  <button
+                    type="button"
+                    className="text-left"
+                    aria-label={monthLabel(m)}
+                    onClick={() => onSelect(m)}
+                  >
+                    {shortMonthLabel(m)}
                   </button>
                 </td>
                 {MONTH_COLUMNS.map((c) => {
@@ -224,7 +266,7 @@ export function MonthlyHistory({
                     <td
                       key={c.label}
                       className={cn(
-                        "px-3 py-2 text-right tabular-nums",
+                        "px-1 py-2 @xl:px-3 text-right tabular-nums",
                         n === 0 ? "text-muted-foreground" : c.tone,
                       )}
                     >
@@ -232,7 +274,9 @@ export function MonthlyHistory({
                     </td>
                   );
                 })}
-                <td className="px-3 py-2 text-right tabular-nums">{total}</td>
+                <td className="hidden px-1 py-2 text-right @xl:table-cell @xl:px-3 tabular-nums">
+                  {total}
+                </td>
               </tr>
             );
           })}
@@ -258,18 +302,19 @@ function RecordView({
   const shown = month
     ? { ...record, items: record.items.filter((i) => i.workDate.startsWith(month)) }
     : record;
+  // @container: ukuran ikut lebar wadah, bukan layar (bingkai HP /absen di desktop tetap sempit).
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       <RecordSummary record={shown} />
       <section className="space-y-2">
         <h3 className="text-sm font-semibold">Riwayat per bulan</h3>
         <p className="text-muted-foreground text-xs">
-          Dihitung sejak {monthLabel(START_MONTH)}. Klik bulan untuk melihat rinciannya.
+          Sejak {monthLabel(START_MONTH)}. Pilih bulan untuk melihat rinciannya.
         </p>
         <MonthlyHistory record={record} month={month} onSelect={setMonth} />
       </section>
       <section className="space-y-2">
-        <h3 className="text-sm font-semibold capitalize">
+        <h3 className="text-sm font-semibold">
           {month ? `Rincian ${monthLabel(month)}` : "Rincian semua bulan"}
         </h3>
         <RecordList record={shown} onCorrect={onCorrect} />

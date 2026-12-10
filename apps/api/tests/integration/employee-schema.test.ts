@@ -91,6 +91,28 @@ describe("skema employee management (ERD)", () => {
     ).toBeNull();
   });
 
+  test("golongan darah: A/B/AB/O ± atau '?' (Belum tahu); nilai lain ditolak CHECK", async () => {
+    const employee = await createEmployee("blood");
+    for (const bloodType of ["AB+", "O", "?"]) {
+      await prisma.employeePersonal.upsert({
+        where: { employeeId: employee.id },
+        create: { employeeId: employee.id, bloodType },
+        update: { bloodType },
+      });
+    }
+    for (const bloodType of ["X", "??", "A?"]) {
+      await expect(
+        attempt(() =>
+          prisma.employeePersonal.update({
+            where: { employeeId: employee.id },
+            data: { bloodType },
+          }),
+        ),
+      ).rejects.toThrow();
+    }
+    await prisma.employee.delete({ where: { id: employee.id } });
+  });
+
   test("keluarga, pendidikan, pelatihan terhubung ke karyawan", async () => {
     const employee = await createEmployee("rel");
     await prisma.familyMember.create({

@@ -91,7 +91,7 @@ async function loadForReview(ctx: OnboardingContext, employeeId: string) {
 export async function getReview(ctx: OnboardingContext, employeeId: string, deps: ReviewDeps) {
   const { row, mode } = await loadForReview(ctx, employeeId);
   const [view, reviewers] = await Promise.all([
-    describeOnboarding(row, deps.storage ?? UNCONFIGURED_STORAGE, null),
+    describeOnboarding(row, deps.storage ?? UNCONFIGURED_STORAGE, null, { stage: "approve" }),
     getAccountSummaries([...new Set(row.onboardingReviews.map((r) => r.reviewerAccountId))]),
   ]);
   // Membuka halaman review = akses data sensitif (design §8, PLAN §4.2) → audit tanpa nilai.
@@ -197,7 +197,7 @@ export async function decide(
     );
   }
   if (input.decision === "APPROVED") {
-    const missing = onboardingCompleteness(snapshotOf(row));
+    const missing = onboardingCompleteness(snapshotOf(row), { stage: "approve" });
     if (missing.length > 0) throw new BusinessRuleError("Data belum lengkap.", missing);
     // D-063: NIP boleh kosong untuk karyawan hasil import, tetapi persetujuan onboarding butuh NIP (D-048).
     if (!row.employeeNumber) throw new BusinessRuleError("Isi NIP sebelum menyetujui.");

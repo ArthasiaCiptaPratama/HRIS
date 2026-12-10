@@ -68,6 +68,7 @@ export function PortalPayslipDetailPage() {
           </p>
         )}
         <Button
+          className="h-12"
           disabled={busy || !slip.pdfAvailable}
           onClick={async () => {
             setBusy(true);

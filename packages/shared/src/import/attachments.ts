@@ -51,6 +51,12 @@ const CERT_TARGET: Partial<Record<CertificationKey, string>> = {
   Pou: "CERT_POU",
 };
 
+/** Jenis dokumen katalog untuk sertifikat bernama `name` (sama dengan import; selain POP/POM/POU → lainnya). */
+export function certificationDocumentCode(name: string) {
+  const cert = CERTIFICATIONS.find((c) => c.name === name);
+  return (cert && CERT_TARGET[cert.key]) ?? "CERT_OTHER";
+}
+
 type BaseAttachmentKey = `attach${(typeof BASE_ATTACHMENTS)[number]["key"]}`;
 type CertAttachmentKey = `attachCert${CertificationKey}`;
 export type AttachmentFieldKey = BaseAttachmentKey | CertAttachmentKey;
