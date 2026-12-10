@@ -9,12 +9,18 @@ vi.mock("@/lib/supabase", async () => ({
   supabase: (await import("./supabase-mock")).supabaseMock,
 }));
 
-// TM-D9 — cuti: sisa hangus 31 Desember, pengajuan ulang yang ditolak, hak cuti karyawan keluar.
+// TM-D9/TM-D104 — cuti: sisa tahun lalu s.d. 31 Maret, pengajuan ulang yang ditolak, hak cuti karyawan keluar.
 
 type Role = Omit<ReturnType<typeof me>, "grants"> & {
   grants: { permission: string; expiresAt: string | null }[];
 };
-type Call = { method: string; path: string; search: string; body: unknown };
+type Call = {
+  method: string;
+  path: string;
+  search: string;
+  body: unknown;
+  headers: Headers;
+};
 
 const annual = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -91,9 +97,13 @@ function mockFetch(
     preview?: Record<string, unknown>;
     exits?: unknown[];
     approval?: { canDecide: boolean; canOverride: boolean };
+    types?: unknown[];
+    /** Jumlah POST /leave-requests pertama yang gagal jaringan (uji retry kunci idempotensi). */
+    failPosts?: number;
   } = {},
 ): Call[] {
   const calls: Call[] = [];
+  let failLeft = opts.failPosts ?? 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -101,7 +111,7 @@ function mockFetch(
       const path = url.pathname.replace("/api/v1", "");
       const method = init?.method ?? "GET";
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      calls.push({ method, path, search: url.search, body });
+      calls.push({ method, path, search: url.search, body, headers: new Headers(init?.headers) });
       const json = (status: number, payload: unknown) =>
         new Response(JSON.stringify(payload), {
           status,
@@ -128,13 +138,15 @@ function mockFetch(
           data: {
             year: 2026,
             balances: [summary(2025, 3), summary(2026, 8)],
-            carryUntil: null,
-            expiresOn: "2026-12-31",
+            carryUntil: "2026-03-31",
+            expiresOn: "2027-03-31",
             ledger: [],
             requests: [rejected],
           },
         });
-      if (path === "/leave-types") return json(200, { data: [annual] });
+      if (path === "/leave-reports/me")
+        return json(200, { data: { quota: { month: "2026-12", limit: 2, used: 0 }, reports: [] } });
+      if (path === "/leave-types") return json(200, { data: opts.types ?? [annual] });
       if (path === "/leave/preview")
         return json(200, {
           data: {
@@ -149,6 +161,8 @@ function mockFetch(
             ...opts.preview,
           },
         });
+      if (path === "/leave-requests" && method === "POST" && failLeft-- > 0)
+        throw new TypeError("network");
       if (path === "/leave-requests" && method === "POST")
         return json(201, {
           data: {
@@ -213,6 +227,22 @@ function mockFetch(
   return calls;
 }
 
+// Pemilih dua langkah (TM-D77): kelompok dengan satu jenis langsung ke "Sebelum mulai".
+async function pickAnnual(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+  await user.click(within(dialog).getByRole("button", { name: /Cuti tahunan/ }));
+  await user.click(within(dialog).getByRole("button", { name: "Lanjut isi" }));
+}
+
+const sick = {
+  ...annual,
+  id: "77777777-7777-4777-8777-777777777777",
+  code: "SK",
+  name: "Sakit",
+  category: "SICK",
+  documentLabel: "Surat dokter",
+  sortOrder: 1,
+};
+
 const employee = (): Role => me("EMPLOYEE", false, "emp-1");
 const withCost = (role: Role): Role => ({
   ...role,
@@ -231,11 +261,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe.skipIf(!FEATURES.timeManagement)("Time Management › Cuti (TM-D9)", () => {
-  it("saldo hangus 31 Des; sisa tahun lalu tidak tampil bila carryUntil null", async () => {
+  it("TM-D104: saldo berlaku s.d. 31 Mar tahun depan; sisa tahun lalu tidak tampil setelah 31 Mar", async () => {
     mockFetch(employee());
     renderAt("/time/cuti");
     expect(await screen.findByText("Saldo cuti 2026")).toBeInTheDocument();
-    expect(screen.getByText(/Hangus 31 Des 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Berlaku s\.d\. 31 Mar 2027/)).toBeInTheDocument();
     expect(screen.queryByText("Sisa 2025")).not.toBeInTheDocument();
   });
 
@@ -258,7 +288,7 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Cuti (TM-D9)", ()
     expect(start).toHaveTextContent(String(Number(tomorrow.slice(8))));
     expect(within(dialog).getByRole("button", { name: /Selesai/ })).toBeInTheDocument();
 
-    const send = within(dialog).getByRole("button", { name: "Kirim" });
+    const send = within(dialog).getByRole("button", { name: "Kirim ke Atasan & HR" });
     await waitFor(() => expect(send).toBeEnabled());
     await user.click(send);
     await waitFor(() =>
@@ -281,11 +311,10 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Cuti (TM-D9)", ()
     await screen.findByText("Saldo cuti 2026");
     await user.click(screen.getByRole("button", { name: /Ajukan$/ }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /Cuti Tahunan/ }));
+    await pickAnnual(user, dialog);
     await user.type(within(dialog).getByLabelText("Alasan"), "Liburan keluarga");
     expect(await within(dialog).findByText(/Saldo cuti 2025 sudah hangus/)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Kirim" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Kirim ke Atasan & HR" })).toBeDisabled();
   });
 
   it("TM-D50: saldo tidak cukup menampilkan Alert & tombol Kirim nonaktif", async () => {
@@ -297,15 +326,65 @@ describe.skipIf(!FEATURES.timeManagement)("Time Management › Cuti (TM-D9)", ()
     await screen.findByText("Saldo cuti 2026");
     await user.click(screen.getByRole("button", { name: /Ajukan$/ }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: /Cuti Tahunan/ }));
+    await pickAnnual(user, dialog);
     await user.type(within(dialog).getByLabelText("Alasan"), "Liburan keluarga");
     expect(
       await within(dialog).findByText(
         /Saldo cuti tahunan 2026 tidak cukup: sisa -2 hari \(hutang\)/,
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Kirim" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Kirim ke Atasan & HR" })).toBeDisabled();
+  });
+
+  it("TM-D77: Idempotency-Key terkirim, sama saat retry setelah galat jaringan, bukan di body", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(employee(), { failPosts: 1 });
+    renderAt("/time/cuti");
+    await screen.findByText("Saldo cuti 2026");
+    await user.click(screen.getByRole("button", { name: /Ajukan$/ }));
+    const dialog = await screen.findByRole("dialog");
+    await pickAnnual(user, dialog);
+    await user.type(within(dialog).getByLabelText("Alasan"), "Liburan keluarga");
+    const send = within(dialog).getByRole("button", { name: "Kirim ke Atasan & HR" });
+    await waitFor(() => expect(send).toBeEnabled());
+    await user.click(send);
+    await waitFor(() => expect(send).toBeEnabled());
+    await user.click(send);
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === "/leave-requests" && c.method === "POST")).toHaveLength(
+        2,
+      ),
+    );
+    const posts = calls.filter((c) => c.path === "/leave-requests" && c.method === "POST");
+    const key = posts[0]?.headers.get("Idempotency-Key");
+    expect(key).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(posts[1]?.headers.get("Idempotency-Key")).toBe(key);
+    expect(posts[1]?.body).not.toHaveProperty("idempotencyKey");
+  });
+
+  it("TM-D77: mulai hari ini + Sakit menampilkan tautan Lapor cepat yang membuka dialog laporan", async () => {
+    const user = userEvent.setup();
+    mockFetch(employee(), { types: [annual, sick] });
+    renderAt("/time/cuti");
+    await screen.findByText("Saldo cuti 2026");
+    await user.click(screen.getByRole("button", { name: /Ajukan$/ }));
+    let dialog = await screen.findByRole("dialog");
+    // Desktop: dua kolom; kelompok Sakit berisi satu jenis → langsung "Sebelum mulai".
+    await user.click(within(dialog).getByRole("button", { name: /Sakit/ }));
+    expect(within(dialog).getByText(/Yang perlu disiapkan/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Lanjut isi" }));
+    expect(within(dialog).queryByText(/Sedang sakit hari ini/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /Mulai/ }));
+    // Sel hari ini pada kalender (react-day-picker menandai `data-today`).
+    await waitFor(() => expect(document.querySelector("[data-today] button")).not.toBeNull());
+    await user.click(document.querySelector("[data-today] button") as HTMLElement);
+    await user.click(
+      await within(dialog).findByRole("button", {
+        name: /Sedang sakit hari ini\? Pakai Lapor cepat/,
+      }),
+    );
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Saya tidak masuk")).toBeInTheDocument();
   });
 });
 

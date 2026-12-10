@@ -28,6 +28,7 @@ export {
   datesWithPunches,
   markLeaveDays,
   relabelLeaveDays,
+  releaseNoRequestLeaveDays,
   rosteredWithoutAttendance,
   rosterMarks,
   unreportableDates,

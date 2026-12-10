@@ -581,7 +581,7 @@ export function registerRosterEditHandler() {
   configureCrewedCellSplitter(splitCrewedCells);
   registerApprovalHandler("ROSTER_EDIT", async (tx, event) => {
     const row = await repository.findRosterEdit(event.subjectId, tx);
-    if (!row || row.status !== "PENDING") return;
+    if (row?.status !== "PENDING") return;
     if (event.status !== "APPROVED") {
       const status = event.status === "CANCELLED" ? "CANCELLED" : "REJECTED";
       await repository.updateRosterEdit(tx, row.id, { status, decidedAt: event.decidedAt });

@@ -147,6 +147,38 @@ export async function relabelLeaveDays(
   return rows.length;
 }
 
+/**
+ * TM-D98: pengajuan menggantikan potongan cron cuti bersama → label LEAVE_NO_REQUEST dicabut dari hari LEAVE
+ * tanpa absen. Hari yang tidak punya label berarti lain dihapus: approval yang menandai ulang, dan bila
+ * pengajuan ditolak/dibatalkan cron dapat membebankan lagi (`rosteredWithoutAttendance`).
+ */
+export async function releaseNoRequestLeaveDays(
+  tx: Tx,
+  employeeId: string,
+  dates: string[],
+): Promise<number> {
+  const rows = await tx.attendanceDay.findMany({
+    where: {
+      employeeId,
+      workDate: { in: dates.map(toDate) },
+      status: "LEAVE",
+      punches: { none: {} },
+      labels: { has: "LEAVE_NO_REQUEST" },
+    },
+    select: { id: true, labels: true },
+  });
+  const disposable = new Set(["LEAVE_NO_REQUEST", "NO_ATTENDANCE", "LEAVE_AFTER_CLOSE"]);
+  for (const row of rows) {
+    if (row.labels.every((l) => disposable.has(l))) {
+      await tx.attendanceDay.deleteMany({ where: { id: row.id, punches: { none: {} } } });
+    } else {
+      const labels = row.labels.filter((l) => l !== "LEAVE_NO_REQUEST");
+      await tx.attendanceDay.update({ where: { id: row.id }, data: { labels } });
+    }
+  }
+  return rows.length;
+}
+
 /** Hari Alpha harian TM-D3 yang boleh ditarik saat lapor cepat (Q10 Paket A; pengecualian TM-D3). */
 const isWithdrawableAlpha = (day: { status: string; labels: string[]; punches: unknown[] }) =>
   day.status === "ALPHA" && day.labels.includes("NO_ATTENDANCE") && day.punches.length === 0;

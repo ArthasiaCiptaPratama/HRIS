@@ -86,7 +86,7 @@ export function CorrectionsStatementsPage() {
     <div>
       <PageHeader
         title="Koreksi & Surat Pernyataan"
-        description="Hari kerja tanpa absen langsung menjadi Alpha. Koreksi (lupa absen / absen ditolak) hanya bisa diajukan paling lambat 3 hari setelah tanggal kerja — setelah itu tetap Alpha dan wajib dibuatkan surat pernyataan."
+        description={`Hari kerja tanpa absen menjadi Alpha. Ajukan koreksi paling lambat ${CORRECTION_WINDOW_DAYS} hari setelahnya; lewat dari itu, buat surat pernyataan.`}
       />
       <Tabs defaultValue={self ? "corrections" : "inbox"}>
         <TabsList>
@@ -152,14 +152,14 @@ function MyCorrections() {
       </section>
       <div className="flex items-center justify-between gap-2 pt-2">
         <h2 className="text-sm font-semibold">Pengajuan koreksi</h2>
-        <Button variant="brand" onClick={() => setOpen({})}>
+        <Button variant="brand" className="h-12 sm:h-9" onClick={() => setOpen({})}>
           <Plus /> Ajukan koreksi
         </Button>
       </div>
       {list.isPending ? (
         <Skeleton className="h-40" />
       ) : (list.data ?? []).length === 0 ? (
-        <EmptyState icon={PenLine} title="Belum ada koreksi" />
+        <EmptyState icon={PenLine} title="Belum ada koreksi" className="rounded-xl border py-6" />
       ) : (
         <ul className="space-y-3">
           {(list.data ?? []).map((row) => (

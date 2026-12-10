@@ -168,7 +168,7 @@ function TodaySummary() {
       {status.action === "IN" || status.action === "OUT" ? (
         <Button
           variant="brand"
-          className="mt-3 h-11 w-full"
+          className="mt-3 h-12 w-full"
           disabled={!online}
           onClick={() => startPunch(status.action as "IN" | "OUT")}
         >
@@ -177,7 +177,7 @@ function TodaySummary() {
         </Button>
       ) : null}
       {status.action === "ABSEN" ? (
-        <Button variant="outline" className="mt-3 h-11 w-full" asChild>
+        <Button variant="outline" className="mt-3 h-12 w-full" asChild>
           <Link to="/absen/kehadiran">Buka Absen</Link>
         </Button>
       ) : null}
@@ -276,7 +276,7 @@ function ActionCard({ me }: { me: Me }) {
                 className={cn(
                   "size-2 shrink-0 rounded-full",
                   row.tone === "danger"
-                    ? "bg-red-600"
+                    ? "bg-destructive"
                     : row.tone === "warning"
                       ? "bg-amber-500"
                       : "bg-muted-foreground/40",
@@ -313,7 +313,7 @@ function LatestSlipTile() {
         {slips.isPending ? "…" : latest ? formatMonth(latest.period.periodStart) : "Belum ada"}
       </span>
       {latest && latest.version > 1 ? (
-        <span className="text-muted-foreground text-[11px]">{versionLabel(latest.version)}</span>
+        <span className="text-muted-foreground text-xs">{versionLabel(latest.version)}</span>
       ) : null}
     </Link>
   );

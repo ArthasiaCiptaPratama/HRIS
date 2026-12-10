@@ -1,6 +1,7 @@
 import { OFF_CODE } from "@hris/shared";
 import { ArrowRightLeft, Check, Inbox, Plus, Repeat, X } from "lucide-react";
 import { useState } from "react";
+import { useLocation } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { FormSelect } from "@/components/form-select";
@@ -54,6 +55,17 @@ export function RosterChangesPage() {
   const mine = useRosterChanges("mine", canRequest);
   const inbox = useRosterChanges("inbox", canDecide);
   const [createOpen, setCreateOpen] = useState(false);
+  // Bingkai HP /absen: tombol di bawah judul, lebar penuh 48 px (header PageHeader memakai breakpoint layar).
+  const absen = useLocation().pathname.startsWith("/absen");
+  const createButton = canRequest ? (
+    <Button
+      variant="brand"
+      className={absen ? "mb-4 h-12 w-full" : undefined}
+      onClick={() => setCreateOpen(true)}
+    >
+      <Plus /> Ajukan perubahan
+    </Button>
+  ) : null;
   const consents = (mine.data ?? []).filter((c) => c.awaitingMyConsent);
   const own = (mine.data ?? []).filter((c) => !c.awaitingMyConsent);
   const defaultTab =
@@ -69,15 +81,10 @@ export function RosterChangesPage() {
     <div>
       <PageHeader
         title="Perubahan Jadwal"
-        description="Ajukan ganti shift atau tukar dengan rekan. Tukar shift menunggu persetujuan rekan, lalu Atasan dan HR."
-        actions={
-          canRequest ? (
-            <Button variant="brand" onClick={() => setCreateOpen(true)}>
-              <Plus /> Ajukan perubahan
-            </Button>
-          ) : null
-        }
+        description="Ganti shift atau tukar dengan rekan. Tukar perlu persetujuan rekan, lalu Atasan dan HR."
+        actions={absen ? null : createButton}
       />
+      {absen ? createButton : null}
       <Tabs defaultValue={defaultTab}>
         <TabsList>
           {canRequest ? <TabsTrigger value="mine">Pengajuan saya</TabsTrigger> : null}
@@ -145,13 +152,16 @@ function ChangeList({
     return <EmptyState icon={Inbox} title="Gagal memuat" description={errorMessage(query.error)} />;
   if (rows.length === 0) return <EmptyState icon={Inbox} title={empty} />;
   return (
-    <ul className="space-y-3">
+    <ul className="@container space-y-3">
       {rows.map((row) => (
         <ChangeCard key={row.id} row={row} mode={mode} />
       ))}
     </ul>
   );
 }
+
+// Wadah sempit (bingkai HP): tombol 48 px berbagi lebar; wadah ≥ 448 px: ukuran sm seperti admin.
+const TOUCH = "h-12 flex-1 @md:h-8 @md:flex-none";
 
 function ChangeCard({ row, mode }: { row: RosterChange; mode: "mine" | "consent" | "inbox" }) {
   const { respond, cancel } = useRosterChangeActions();
@@ -194,13 +204,13 @@ function ChangeCard({ row, mode }: { row: RosterChange; mode: "mine" | "consent"
             {workDateLabel(row.date)} ·{" "}
             {row.peer ? (
               <>
-                <Repeat className="inline size-3.5" /> tukar dengan <b>{row.peer.fullName}</b> (
-                {row.fromCode} ⇄ {row.toCode})
+                <Repeat className="inline size-3.5" aria-hidden /> tukar dengan{" "}
+                <b>{row.peer.fullName}</b> ({row.fromCode} ⇄ {row.toCode})
               </>
             ) : (
               <>
                 <span className="font-mono">{row.fromCode}</span>{" "}
-                <ArrowRightLeft className="inline size-3.5" />{" "}
+                <ArrowRightLeft className="inline size-3.5" aria-label="menjadi" />{" "}
                 <span className="font-mono">{row.toCode}</span>
               </>
             )}
@@ -217,6 +227,7 @@ function ChangeCard({ row, mode }: { row: RosterChange; mode: "mine" | "consent"
           <Button
             size="sm"
             variant="outline"
+            className={TOUCH}
             disabled={respond.isPending}
             onClick={() =>
               respond.mutate(
@@ -233,6 +244,7 @@ function ChangeCard({ row, mode }: { row: RosterChange; mode: "mine" | "consent"
           <Button
             size="sm"
             variant="brand"
+            className={TOUCH}
             disabled={respond.isPending}
             onClick={() =>
               respond.mutate(
@@ -252,6 +264,7 @@ function ChangeCard({ row, mode }: { row: RosterChange; mode: "mine" | "consent"
         <Button
           size="sm"
           variant="ghost"
+          className="h-12 w-full @md:h-8 @md:w-auto"
           disabled={cancel.isPending}
           onClick={() =>
             cancel.mutate(row.id, {
@@ -278,6 +291,7 @@ function ChangeCard({ row, mode }: { row: RosterChange; mode: "mine" | "consent"
             <Button
               size="sm"
               variant="outline"
+              className={TOUCH}
               disabled={decide.isPending}
               onClick={() => run("REJECTED")}
             >
@@ -286,6 +300,7 @@ function ChangeCard({ row, mode }: { row: RosterChange; mode: "mine" | "consent"
             <Button
               size="sm"
               variant="brand"
+              className={TOUCH}
               disabled={decide.isPending}
               onClick={() => run("APPROVED")}
             >
@@ -361,8 +376,9 @@ function CreateDialog({ me, onClose }: { me: Me; onClose: () => void }) {
           </div>
           {mode === "change" ? (
             <div className="space-y-1.5">
-              <Label>Shift tujuan</Label>
+              <Label htmlFor="rc-to">Shift tujuan</Label>
               <FormSelect
+                id="rc-to"
                 value={toCode}
                 onChange={setToCode}
                 placeholder="Pilih shift"
@@ -376,8 +392,9 @@ function CreateDialog({ me, onClose }: { me: Me; onClose: () => void }) {
             </div>
           ) : (
             <div className="space-y-1.5">
-              <Label>Rekan</Label>
+              <Label htmlFor="rc-peer">Rekan</Label>
               <FormSelect
+                id="rc-peer"
                 value={peerId}
                 onChange={setPeerId}
                 placeholder={peers.length ? "Pilih rekan" : "Tidak ada rekan di crew"}
@@ -407,6 +424,8 @@ function CreateDialog({ me, onClose }: { me: Me; onClose: () => void }) {
           </Button>
           <Button
             variant="brand"
+            // Nonaktif tetap terbaca (bukan hanya pudar).
+            className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
             disabled={!valid || create.isPending}
             onClick={() => void submit()}
           >

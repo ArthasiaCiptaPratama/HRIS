@@ -1,19 +1,24 @@
-import type { LeaveLedgerKind } from "@hris/shared";
+import {
+  annualShortfall,
+  isLeaveYearExpired,
+  LEAVE_CARRY_UNTIL,
+  LEAVE_CARRY_UNTIL_MARCH,
+  type LeaveLedgerKind,
+} from "@hris/shared";
 
 // Aturan murni cuti tahunan (docs/features/time-management/design.md §7, D-072). Tanpa I/O supaya mudah diuji.
 
 /**
- * Jatah 1 Januari `grantYear` (§7.2): masa kerja penuh tahun sebelumnya → kuota penuh; karyawan baru →
- * 1 hari per bulan kerja penuh s.d. 31 Desember tahun sebelumnya. Masuk tanggal 1–15 → bulan itu
- * dihitung; > 15 → mulai bulan berikutnya. Masuk pada/sesudah 1 Januari `grantYear` → 0.
+ * Jatah tahun `grantYear` (TM-D103): masuk sebelum tahun itu → kuota penuh; masuk DI tahun itu → prorata
+ * langsung di tahun masuk, 1 hari per bulan dari bulan masuk (tanggal 1–15 → bulan itu dihitung, ≥ 16 →
+ * mulai bulan berikutnya) s.d. Desember; masuk setelah tahun itu → 0. Tahun berikutnya kuota penuh.
  */
 export function prorataDays(joinDate: string, grantYear: number, quota: number): number {
   const [y, m, d] = joinDate.split("-").map(Number) as [number, number, number];
-  if (y >= grantYear) return 0;
-  if (y < grantYear - 1) return quota;
+  if (y < grantYear) return quota;
+  if (y > grantYear) return 0;
   const firstMonth = d <= 15 ? m : m + 1;
-  const months = Math.max(0, 13 - firstMonth);
-  return months >= 12 ? quota : Math.min(quota, months);
+  return Math.min(quota, Math.max(0, 13 - firstMonth));
 }
 
 export type RosterMark = "WORK" | "OFF";
@@ -44,26 +49,69 @@ export function countLeaveDates(
 }
 
 /**
- * TM-D9: tahun jatah yang menanggung pengajuan = tahun hari terhitung PERTAMA pengajuan (cuti lintas
- * tahun 29 Des–3 Jan seluruhnya memakai saldo tahun mulai). Tidak ada lagi pemakaian sisa tahun lalu
- * (D-072 lama: s.d. 31 Maret) — sisa tahun lalu sudah hangus 31 Desember. TM-D50: hutang baru tidak
- * dibolehkan untuk pengajuan (cek saldo di leave.service); cuti bersama & koreksi HR tetap boleh minus.
+ * Tahun hari terhitung PERTAMA pengajuan — patokan cek "saldo sudah hangus" (TM-D9): bila tahun ini sudah
+ * hangus, semua tahun yang bisa menanggung pengajuan juga sudah hangus.
  */
 export const chargeYearOf = (countedDates: string[]): number | null => {
   const first = [...countedDates].sort()[0];
   return first ? Number(first.slice(0, 4)) : null;
 };
 
+/** Tanggal yang boleh memakai sisa tahun lalu (TM-D104); saklar mati (TM-D108) → tidak ada. */
+export const carryWindow = (date: string, carry = LEAVE_CARRY_UNTIL_MARCH) =>
+  carry && date.slice(5) <= LEAVE_CARRY_UNTIL;
+
+/**
+ * Tahun saldo yang mungkin menanggung `dates`: tahun tanggal itu + tahun lalu untuk tanggal s.d. 31 Maret.
+ * TM-D108 saklar mati → hanya tahun hari pertama (TM-D9).
+ */
+export function chargeYears(dates: string[], carry = LEAVE_CARRY_UNTIL_MARCH): number[] {
+  if (!carry) {
+    const first = chargeYearOf(dates);
+    return first === null ? [] : [first];
+  }
+  const years = new Set<number>();
+  for (const date of dates) {
+    const year = Number(date.slice(0, 4));
+    years.add(year);
+    if (carryWindow(date, carry)) years.add(year - 1);
+  }
+  return [...years].sort((a, b) => a - b);
+}
+
+/**
+ * D-072/TM-D104: tahun jatah yang menanggung tiap tanggal — tanggal s.d. 31 Maret memakai sisa tahun lalu
+ * lebih dulu selama masih positif & belum hangus pada `today`, lalu saldo tahun tanggal itu. TM-D108 saklar
+ * mati → semua hari ke tahun hari pertama (TM-D9). TM-D50: hutang baru tidak dibolehkan (cek
+ * `chargeShortfall` di leave.service); cuti bersama & koreksi HR boleh minus.
+ */
 export function allocateCharges(
   dates: string[],
-  chargeYear: number,
+  balances: Map<number, number>,
+  today: string,
+  carry = LEAVE_CARRY_UNTIL_MARCH,
 ): { byYear: Map<number, number>; perDate: { date: string; year: number }[] } {
-  const sorted = [...dates].sort();
-  return {
-    byYear: sorted.length > 0 ? new Map([[chargeYear, sorted.length]]) : new Map(),
-    perDate: sorted.map((date) => ({ date, year: chargeYear })),
-  };
+  const remaining = new Map(balances);
+  const byYear = new Map<number, number>();
+  const perDate: { date: string; year: number }[] = [];
+  const firstYear = chargeYearOf(dates);
+  for (const date of [...dates].sort()) {
+    const year = Number(date.slice(0, 4));
+    const carryOpen =
+      carryWindow(date, carry) &&
+      (remaining.get(year - 1) ?? 0) > 0 &&
+      !isLeaveYearExpired(year - 1, today, carry);
+    const charged = !carry ? (firstYear as number) : carryOpen ? year - 1 : year;
+    remaining.set(charged, (remaining.get(charged) ?? 0) - 1);
+    byYear.set(charged, (byYear.get(charged) ?? 0) + 1);
+    perDate.push({ date, year: charged });
+  }
+  return { byYear, perDate };
 }
+
+/** TM-D50: hari yang tidak tertutup saldo, dijumlah per tahun beban. */
+export const chargeShortfall = (byYear: Map<number, number>, balances: Map<number, number>) =>
+  [...byYear].reduce((t, [year, days]) => t + annualShortfall(days, balances.get(year) ?? 0), 0);
 
 /**
  * Saldo "nyata" untuk pelunasan hutang & hak keluar: tahanan pengajuan yang masih menunggu (HOLD tanpa

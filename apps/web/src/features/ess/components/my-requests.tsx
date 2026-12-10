@@ -115,14 +115,14 @@ export function MyRequestsCard() {
         <ul aria-labelledby="pengajuan-saya" className="divide-y">
           {items.slice(0, SHOWN).map((item) => (
             <li key={item.key}>
-              <Link to={item.to} className="flex items-center gap-3 px-1 py-2.5">
+              <Link to={item.to} className="flex min-h-12 items-center gap-3 px-1 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-muted-foreground text-[11px]">{item.kind}</p>
+                  <p className="text-muted-foreground text-xs">{item.kind}</p>
                   <p className="truncate text-sm font-medium">{item.title}</p>
                 </div>
                 <span
                   className={cn(
-                    "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                    "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
                     TONE[item.status],
                   )}
                 >

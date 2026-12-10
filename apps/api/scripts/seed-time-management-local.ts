@@ -18,6 +18,7 @@ import { disconnectPrisma, getPrisma } from "../src/core/db.ts";
 import { createSupabaseAdmin } from "../src/core/supabase-admin.ts";
 import { extendAllRosters, readTimeSettings } from "../src/modules/attendance/index.ts";
 import { provisionAccount } from "../src/modules/iam/index.ts";
+import { DEFAULT_TYPES } from "../src/modules/leave/leave.service.ts";
 import { hostOf, isRemoteUrl } from "./db-target.ts";
 
 const out = (line: string) => process.stdout.write(`${line}\n`);
@@ -72,6 +73,25 @@ async function seedCalendar(year: number) {
     update: {},
   });
   out(`  Master Cuti ${year}: kuota ${DEFAULT_ANNUAL_QUOTA} hari (bila belum ada)`);
+}
+
+/**
+ * TM-D65–D67, TM-D75 (lokal saja): samakan jenis cuti bawaan dengan `DEFAULT_TYPES` — semua wajib lampiran
+ * & foto lokasi kecuali Cuti bersama (TM-D94), teks keterangan terbaru, Izin keluar kota ada (jatah 0 = seluruh harinya memotong cuti
+ * tahunan). Staging/produksi diatur SA lewat Master Cuti (tanpa migrasi data).
+ */
+async function seedLeaveTypes() {
+  const prisma = getPrisma();
+  for (const { code, ...rest } of DEFAULT_TYPES) {
+    await prisma.leaveType.upsert({
+      where: { code },
+      create: { code, ...rest },
+      update: rest,
+    });
+  }
+  out(
+    `  Jenis cuti (TM-D65–D67, TM-D75): ${DEFAULT_TYPES.length} jenis bawaan (wajib lampiran & foto kecuali Cuti bersama)`,
+  );
 }
 
 async function seedDemo(today: string, hour: number) {
@@ -271,6 +291,7 @@ async function main() {
   const today = local.toISOString().slice(0, 10);
   out(`Time Management lokal (zona waktu ${timezone}, DB ${hostOf(process.env.DATABASE_URL)})`);
   await seedCalendar(Number(today.slice(0, 4)));
+  await seedLeaveTypes();
   if (WITH_DEMO) {
     const ids = await seedDemo(today, local.getUTCHours());
     if (WITH_ACCOUNTS) await seedAccounts(ids);

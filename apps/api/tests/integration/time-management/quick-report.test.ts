@@ -9,6 +9,7 @@ import { deleteAttendanceData, patchAttendanceSettings } from "../../helpers/att
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
+import { leaveDocUploader, withoutPhotoDemand } from "../../helpers/leave-doc.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // Tahap G Paket A — lapor cepat "Saya tidak masuk" (TM-D38–D45, TM-D55–D56) + peralihan cuti/izin ke
@@ -18,12 +19,13 @@ import { createFakeStorage } from "../../helpers/storage.ts";
 const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
 const auth = createAuthFixture(RUN.toLowerCase());
 const prisma = getPrisma();
+const fake = createFakeStorage();
 const app = createApp({
   logger: createLogger("error", () => {}),
   tokenVerifier: testVerifier,
   authAdmin: createFakeAuthAdmin().admin,
   appUrl: "http://localhost:5173",
-  storage: createFakeStorage().storage,
+  storage: fake.storage,
 });
 const call = (method: string, path: string, headers: Record<string, string>, body?: unknown) =>
   app.request(`/api/v1${path}`, {
@@ -32,6 +34,8 @@ const call = (method: string, path: string, headers: Record<string, string>, bod
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 const data = async <T>(res: Response) => ((await res.json()) as { data: T }).data;
+// TM-D65: semua jenis bawaan wajib lampiran.
+const doc = leaveDocUploader(call, fake);
 const D = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const addDays = (iso: string, n: number) =>
   new Date(D(iso).getTime() + n * 86_400_000).toISOString().slice(0, 10);
@@ -420,6 +424,7 @@ describe("alur lapor → lengkapi → berjenjang → tolak + konsekuensi", () =>
     const request = await data<RequestDto>(
       await call("POST", `/leave-reports/${reportId}/complete`, h.b, {
         leaveTypeId: types.IZIN_LAIN,
+        attachmentPath: await doc(h.b),
         reason: "Keperluan keluarga",
       }),
     );
@@ -438,6 +443,7 @@ describe("alur lapor → lengkapi → berjenjang → tolak + konsekuensi", () =>
     const again = await data<RequestDto>(
       await call("POST", `/leave-reports/${reportId}/complete`, h.b, {
         leaveTypeId: types.IZIN_LAIN,
+        attachmentPath: await doc(h.b),
         reason: "Keperluan keluarga",
       }),
     );
@@ -530,7 +536,10 @@ describe("alur lapor → lengkapi → berjenjang → tolak + konsekuensi", () =>
     expect((await put("boss1", { consequence: "UNPAID", note: "Sakit tanpa surat" })).status).toBe(
       422,
     );
-    expect((await put("hr", { consequence: "ANNUAL", note: "Sesuai PKB" })).status).toBe(200);
+    // TM-D75: relabel konsekuensi ANNUAL hanya label & saldo — tidak meminta foto lokasi.
+    await withoutPhotoDemand([emp.b], new Date(), async () => {
+      expect((await put("hr", { consequence: "ANNUAL", note: "Sesuai PKB" })).status).toBe(200);
+    });
     expect(await useDays(requestId)).toBe(-2);
     // Penolak lewat 24 jam → tidak boleh lagi; HR tetap boleh.
     await prisma.approvalStep.updateMany({
@@ -573,6 +582,7 @@ describe("hari ke-5 & ke-7 (leave-daily)", () => {
       (
         await call("POST", `/leave-reports/${reports.e}/complete`, h.e, {
           leaveTypeId: types.IZIN_LAIN,
+          attachmentPath: await doc(h.e),
           reason: "Urusan keluarga",
         })
       ).status,
@@ -608,8 +618,12 @@ describe("hari ke-5 & ke-7 (leave-daily)", () => {
 
   test("hari ke-7: diputus otomatis seluruh rantai; jenis pilihan / cuti tahunan; idempoten", async () => {
     await backdate(7);
-    const run = await runQuickReportDaily(new Date(), [emp.c, emp.d, emp.e]);
-    expect(run).toEqual({ reminded: 0, autoDecided: 3, failed: 0 });
+    // TM-D80: Cuti tahunan wajib foto (TM-D75) & saklar menyala → hasil otomatis tetap tanpa wajib foto,
+    // tidak ditandai "Tidak ada foto", HR tidak diberi tahu (cron foto tidak mengirim apa pun).
+    await withoutPhotoDemand([emp.c, emp.d, emp.e], new Date(Date.now() + DAY), async () => {
+      const run = await runQuickReportDaily(new Date(), [emp.c, emp.d, emp.e]);
+      expect(run).toEqual({ reminded: 0, autoDecided: 3, failed: 0 });
+    });
     expect(await runQuickReportDaily(new Date(), [emp.c, emp.d, emp.e])).toEqual({
       reminded: 0,
       autoDecided: 0,
@@ -620,11 +634,12 @@ describe("hari ke-5 & ke-7 (leave-daily)", () => {
       include: { request: { include: { type: true } } },
     });
     const by = (id: string) => rows.find((r) => r.id === id) as (typeof rows)[number];
-    // c: sakit 1 hari tanpa dokumen memenuhi aturan jenisnya → sakit, tidak memotong saldo.
+    // c: TM-D74 — draf Sakit 1 hari tanpa dilengkapi. TM-D65 membuat Sakit wajib lampiran sejak hari
+    // pertama, jadi aturan TM-D42 (jenis draf hanya bila tidak wajib dokumen) → selalu Cuti tahunan.
     expect(by(reports.c).status).toBe("AUTO_DECIDED");
-    expect(by(reports.c).request?.type.code).toBe("SAKIT");
+    expect(by(reports.c).request?.type.code).toBe("CUTI_TAHUNAN");
     expect(by(reports.c).request?.status).toBe("APPROVED");
-    expect(await useDays(by(reports.c).leaveRequestId as string)).toBe(0);
+    expect(await useDays(by(reports.c).leaveRequestId as string)).toBe(-1);
     // d: sakit 2 hari wajib dokumen → cuti tahunan (Q7), dipotong 2 hari.
     expect(by(reports.d).request?.type.code).toBe("CUTI_TAHUNAN");
     expect(await useDays(by(reports.d).leaveRequestId as string)).toBe(-2);
@@ -658,6 +673,7 @@ describe("Tutup Periode menerapkan hasil otomatis lebih awal", () => {
     const gRequest = await data<RequestDto>(
       await call("POST", `/leave-reports/${g.id}/complete`, h.g, {
         leaveTypeId: types.IZIN_LAIN,
+        attachmentPath: await doc(h.g),
         reason: "Urusan keluarga",
       }),
     );
@@ -717,6 +733,7 @@ describe("TM-D46: pengajuan cuti/izin biasa memakai rantai berjenjang", () => {
     const created = await data<RequestDto>(
       await call("POST", "/leave-requests", h.a, {
         leaveTypeId: types.IZIN_LAIN,
+        attachmentPath: await doc(h.a),
         startDate: date,
         endDate: date,
         reason: "Urusan keluarga",

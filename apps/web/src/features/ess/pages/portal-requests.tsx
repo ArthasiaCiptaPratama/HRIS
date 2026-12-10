@@ -18,51 +18,21 @@ export function PortalRequestsPage() {
         <h2 className="mb-2 px-1 text-sm font-semibold">Ajukan</h2>
         <div className="grid grid-cols-3 gap-1">
           {tmOn("tmLeave") ? (
-            <PortalTile
-              to="/absen/cuti"
-              icon={Plane}
-              label="Cuti & Izin"
-              tone="bg-sky-100 text-sky-700"
-            />
+            <PortalTile to="/absen/cuti" icon={Plane} label="Cuti & Izin" />
           ) : null}
           {tmOn("tmCorrections") ? (
-            <PortalTile
-              to="/absen/koreksi"
-              icon={FilePenLine}
-              label="Koreksi Absen"
-              tone="bg-amber-100 text-amber-700"
-            />
+            <PortalTile to="/absen/koreksi" icon={FilePenLine} label="Koreksi Absen" />
           ) : null}
-          <PortalTile
-            to="/absen/lembur"
-            icon={Timer}
-            label="Ajukan Lembur"
-            tone="bg-indigo-100 text-indigo-700"
-          />
+          <PortalTile to="/absen/lembur" icon={Timer} label="Ajukan Lembur" />
           {/* ESS-D21: fitur yang belum aktif tidak ditampilkan (bukan ubin "Segera"). */}
           {FEATURES.reimbursement ? (
-            <PortalTile
-              to="/absen/pengajuan/reimburse"
-              icon={Receipt}
-              label="Reimbursement"
-              tone="bg-emerald-100 text-emerald-700"
-            />
+            <PortalTile to="/absen/pengajuan/reimburse" icon={Receipt} label="Reimbursement" />
           ) : null}
           {FEATURES.adminRequests ? (
-            <PortalTile
-              to="/absen/pengajuan/form"
-              icon={FileText}
-              label="Form Administrasi"
-              tone="bg-orange-100 text-orange-700"
-            />
+            <PortalTile to="/absen/pengajuan/form" icon={FileText} label="Form Administrasi" />
           ) : null}
           {FEATURES.selfService ? (
-            <PortalTile
-              to="/absen/profil/data"
-              icon={UserPen}
-              label="Ubah Data"
-              tone="bg-lime-100 text-lime-700"
-            />
+            <PortalTile to="/absen/profil/data" icon={UserPen} label="Ubah Data" />
           ) : null}
         </div>
       </PortalCard>
