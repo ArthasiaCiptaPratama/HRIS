@@ -234,6 +234,11 @@ model Employee {
   ppeIssues        PpeIssue[]
   warningLetters   WarningLetter[]
 
+  // Sisi balik appraisal.appraisals (PK, rancangan §3.6); jangan di-include dari modul employee.
+  appraisals            Appraisal[] @relation("AppraisalEmployee")
+  appraisalsAsAppraiser Appraisal[] @relation("AppraisalAppraiser")
+  appraisalsAsSuperior  Appraisal[] @relation("AppraisalSuperior")
+
   @@unique([employeeNumber])
   @@unique([workEmail])
   @@unique([personalEmail])

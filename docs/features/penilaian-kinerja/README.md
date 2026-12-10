@@ -1,7 +1,7 @@
 # Penilaian Kinerja (prototipe)
 
 > **Kode prefix:** `PK` · **PIC:** Mat · **Branch:** `HRIS/Mat/Mac` · **Saklar `FEATURES`:** `appraisalPrototype` (= `import.meta.env.DEV`)
-> **Status:** prototipe (dev-only, localStorage) berjalan. **Fitur penuh masuk cakupan (PK-D8, 2026-12-10)**; rancangan skema/API revisi 2 ([rancangan-skema-api.md](rancangan-skema-api.md)) menunggu review ulang Oatse. Belum ada skema, migrasi, atau API; tidak tampil di staging/produksi.
+> **Status:** prototipe (dev-only, localStorage) berjalan. **Fitur penuh masuk cakupan (PK-D8, 2026-12-10)**; rancangan skema/API revisi 2 ([rancangan-skema-api.md](rancangan-skema-api.md)) lolos review Oatse (2026-12-10). **T1 selesai di DB lokal:** skema `appraisal` + migrasi `20261210092249_pk_appraisals` (belum di staging; masuk setelah 18 Des lewat Oatse). Belum ada API; tidak tampil di staging/produksi.
 
 Halaman demo CRUD penilaian kinerja karyawan berdasarkan dua formulir kertas ACP (RDA-FRM-HMC-06 Rev 00: Grade 1&2 dan Grade 3). Menu: Personal Management › Pengelolaan Karyawan › **Penilaian Kinerja** (`/personal/penilaian-kinerja`), terlihat SUPER_ADMIN & HR_ADMIN (`access.manageEmployees`).
 
@@ -25,11 +25,18 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 - [x] Rancangan skema/API revisi 1 (CRUD HR) untuk review Oatse (480c861f)
 - [x] Rancangan revisi 2 sesuai review Oatse (1)–(8) + poin kecil: state machine, riwayat & revisi, akses berbasis snapshot, reassign, draf massal, notifikasi, PDF, rekap & Excel
 - [x] Ratifikasi cakupan dicatat: PK-D8 di sini, `docs/decisions.md`, PLAN §1.3
-- [ ] Review Oatse atas revisi 2 + jawaban PK-OD13…PK-OD27
+- [x] Review Oatse atas revisi 2 (2026-12-10): semua poin ditutup; PK-OD20/23/26 → PK-D13–D15; tambahan N1 (kunci baris simpan Penilai, rancangan §2.2) + backlog T2a N2–N5
+- [ ] Jawaban PK-OD lain yang masih terbuka (tabel di bawah); sementara dipakai rekomendasinya
 
 ### Pekerjaan setelah rancangan disetujui (urutan [rancangan §19](rancangan-skema-api.md#19-urutan-kerja-setelah-disetujui))
-- [ ] T1 skema `appraisal` (4 enum, `appraisals`, `appraisal_scores`, `appraisal_events`) + satu migrasi aditif `<ts>_pk_appraisals` di DB lokal
+- [x] T1 skema `appraisal` (4 enum, `appraisals`, `appraisal_scores`, `appraisal_events`) + satu migrasi aditif `20261210092249_pk_appraisals` di DB lokal + test CHECK `apps/api/tests/integration/appraisal/appraisal-checks.test.ts`
 - [ ] T2a shared + API inti: policy (TDD), CRUD draf, draf massal per PT per periode, state machine (kirim, ajukan, setujui, tolak, buka ulang, ganti penilai/superior, hapus), riwayat, antrean
+  - [ ] N1 kunci baris bersyarat di setiap PATCH Penilai/HR + test balapan (PATCH vs submit/reassign/delete) — [rancangan §2.2](rancangan-skema-api.md#n1)
+  - [ ] N2 `needsReassignment` dihitung di SQL supaya total paginasi benar
+  - [ ] N3 HR yang reassign tidak bisa menunjuk dirinya sebagai Superior (422), atau minimal teraudit
+  - [ ] N4 karyawan yang dinonaktifkan di tengah alur tetap berjalan, dengan lencana di daftar HR
+  - [ ] N5 draf massal ≤ 200 per permintaan atau diproses bertahap (batas waktu serverless)
+  - [ ] Sapuan semua kombinasi persen vs `@hris/shared` di `appraisal-checks.test.ts` (§12)
 - [ ] T2b notifikasi per langkah, PDF RDA-FRM-HMC-06 (hanya DISETUJUI), rekap per PT per periode + ekspor Excel
 - [ ] T3a web HR (Personal Management › Pengelolaan Karyawan › Penilaian Kinerja)
 - [ ] T3b antrean Penilai/Superior (letak: PK-OD17)
@@ -60,12 +67,15 @@ Prefix `PK-D1`, `PK-D2`, … Ratifikasi cakupan (PK-D8) dicatat juga di `docs/de
 | <a id="pk-d10"></a>PK-D10 | **Hasil untuk karyawan (Q2):** karyawan melihat hasil final lengkap (skor per kriteria, total, persen, predikat, Catatan, Area Pengembangan) **setelah disetujui Superior**, tanpa tanda terima. Menjawab PK-OD3. | Jawaban pemilik projek Q2 lewat Oatse, 2026-12-10 |
 | <a id="pk-d11"></a>PK-D11 | **Terkunci & buka ulang (Q3):** setelah disetujui terkunci; salah isi = **HR/SA buka ulang dengan alasan wajib** (diaudit), kembali ke Penilai dengan nomor revisi +1 dan harus disetujui Superior lagi. | Jawaban pemilik projek Q3 lewat Oatse, 2026-12-10 |
 | <a id="pk-d12"></a>PK-D12 | **Kanal (Q4):** Rilis 1 **web/PWA saja**; endpoint PK tidak masuk `APP_OPERATION_IDS`. Saklar `FEATURES.appraisal` menggantikan `appraisalPrototype`; jalur rilis `false` sampai Oatse merilis. | Jawaban pemilik projek Q4 lewat Oatse, 2026-12-10 |
+| <a id="pk-d13"></a>PK-D13 | **Tolak wajib catatan:** Superior yang menolak wajib menulis catatan (1–2000 karakter); dijaga API (400) dan CHECK `appraisal_events_note_check`. Menjawab PK-OD20 (a). | Oatse, 2026-12-10 |
+| <a id="pk-d14"></a>PK-D14 | **Notifikasi tanpa push:** semua notifikasi PK dikirim dengan `push: false` (opsi baru di `NotifyInput`, T2b), jadi tidak pernah sampai ke app HP; Rilis 1 web/PWA saja (PK-D12). Menjawab PK-OD23. | Oatse, 2026-12-10 |
+| <a id="pk-d15"></a>PK-D15 | **Karyawan selama dibuka ulang:** tidak melihat hasil apa pun sampai disetujui lagi, tanpa notifikasi. Menjawab PK-OD26 (a). | Oatse, 2026-12-10 |
 
 ## Keputusan terbuka
 
 Rincian opsi & rekomendasi: [rancangan §17](rancangan-skema-api.md#17-keputusan-terbuka-pk-od). Tidak diputuskan sendiri; menunggu Oatse / pemilik projek.
 
-**Terjawab:** PK-OD1 → PK-D8 · PK-OD2 → PK-D9 · PK-OD3 → PK-D10 · PK-OD8 → PK-D9, PK-D11 · PK-OD9 → review Oatse (7), PDF hanya DISETUJUI.
+**Terjawab:** PK-OD1 → PK-D8 · PK-OD2 → PK-D9 · PK-OD3 → PK-D10 · PK-OD8 → PK-D9, PK-D11 · PK-OD9 → review Oatse (7), PDF hanya DISETUJUI · PK-OD20 → PK-D13 · PK-OD23 → PK-D14 · PK-OD26 → PK-D15.
 
 | ID | Pertanyaan | Rekomendasi |
 |---|---|---|
@@ -83,11 +93,8 @@ Rincian opsi & rekomendasi: [rancangan §17](rancangan-skema-api.md#17-keputusan
 | PK-OD17 | Letak UI Penilai/Superior/karyawan | portal ("Perlu Tindakan", "Penilaian Kinerja Saya"); HR tetap di Personal Management |
 | PK-OD18 | Superior melihat skor saat Menunggu Penilai? | tidak (404) |
 | PK-OD19 | Akses HR_PERSONNEL | tidak ada |
-| PK-OD20 | Tolak wajib catatan? | ya (konfirmasi) |
 | PK-OD21 | Ganti orang di status apa | penilai: Menunggu Penilai; superior: Menunggu Penilai/Superior |
 | PK-OD22 | Tandai penilai/superior nonaktif | filter + lencana, dihitung saat query |
-| PK-OD23 | Kanal notifikasi (email, push ke app HP) | in-app + email; push dimatikan bila PK-D12 berarti tanpa jejak di app (Oatse pilih) |
 | PK-OD24 | Rekap untuk MANAGER/Superior | tidak, SA/HR saja |
 | PK-OD25 | Penilai = Superior boleh? | tidak (422) |
-| PK-OD26 | Karyawan saat penilaian dibuka ulang | tidak melihat sampai disetujui lagi |
 | PK-OD27 | Ekspor Excel memuat Catatan/Area Pengembangan? | tidak |

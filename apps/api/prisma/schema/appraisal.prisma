@@ -1,0 +1,141 @@
+// Modul appraisal — Penilaian Kinerja (PK-D8–D12; docs/features/penilaian-kinerja/rancangan-skema-api.md §3).
+// FK lintas modul hanya ke modul inti employee & organization (PLAN §3.2). Akun (iam) dirujuk sebagai UUID
+// tanpa FK. CHECK (skor 1–4, hasil per status, rumus persen, orang, tanggal, catatan event) dan index unik
+// parsial satu penilaian aktif per karyawan per periode ada di migrasi pk_appraisals (rancangan §3.5).
+
+// PK-D4: periode = semester. S1 = Januari s/d Juni, S2 = Juli s/d Desember.
+enum AppraisalSemester {
+  S1
+  S2
+
+  @@schema("appraisal")
+}
+
+// PK-D3: predikat dari TOTAL memakai batas formulir.
+enum AppraisalRating {
+  POOR
+  AVERAGE
+  GOOD
+  EXCELLENT
+
+  @@schema("appraisal")
+}
+
+// PK-D9/PK-D11. Label: Draf, Menunggu Penilai, Menunggu Superior, Disetujui (@hris/shared).
+enum AppraisalStatus {
+  DRAFT
+  AWAITING_APPRAISER
+  AWAITING_SUPERIOR
+  APPROVED
+
+  @@schema("appraisal")
+}
+
+// Riwayat keputusan (rancangan §3.4).
+enum AppraisalEventAction {
+  CREATE
+  SEND_TO_APPRAISER
+  SUBMIT
+  APPROVE
+  REJECT
+  REOPEN
+  REASSIGN_APPRAISER
+  REASSIGN_SUPERIOR
+  DELETE
+
+  @@schema("appraisal")
+}
+
+model Appraisal {
+  id                     String            @id @default(uuid()) @db.Uuid
+  employeeId             String            @map("employee_id") @db.Uuid
+  // PK-OD5 (rekomendasi a): snapshot PT karyawan saat dibuat (pola WarningLetter.companyId).
+  companyId              String            @map("company_id") @db.Uuid
+  status                 AppraisalStatus   @default(DRAFT)
+  // PK-D11: +1 tiap buka ulang.
+  revision               Int               @default(1) @db.SmallInt
+  // PK-D2: templat di kode (G12/G3) + revisi formulir.
+  templateCode           String            @map("template_code") @db.VarChar(10)
+  templateRevision       String            @map("template_revision") @db.VarChar(40)
+  periodYear             Int               @map("period_year") @db.SmallInt
+  periodSemester         AppraisalSemester @map("period_semester")
+  // PK-D9: snapshot penilai/superior; null hanya di DRAFT (CHECK).
+  appraiserId            String?           @map("appraiser_id") @db.Uuid
+  superiorId             String?           @map("superior_id") @db.Uuid
+  // Snapshot nama jabatan/grade/divisi karyawan saat dibuat (beku).
+  employeePositionName   String            @map("employee_position_name") @db.VarChar(100)
+  employeeGradeName      String?           @map("employee_grade_name") @db.VarChar(100)
+  employeeDepartmentName String            @map("employee_department_name") @db.VarChar(100)
+  // Diambil ulang saat orangnya diganti (PATCH draf / reassign).
+  appraiserPositionName  String?           @map("appraiser_position_name") @db.VarChar(100)
+  superiorPositionName   String?           @map("superior_position_name") @db.VarChar(100)
+  maxScore               Int               @map("max_score") @db.SmallInt
+  // Hasil terisi hanya di AWAITING_SUPERIOR/APPROVED, dihitung server saat submit (CHECK).
+  totalScore             Int?              @map("total_score") @db.SmallInt
+  percentage             Decimal?          @db.Decimal(5, 2)
+  rating                 AppraisalRating?
+  notes                  String            @default("") @db.Text
+  developmentAreas       String            @default("") @map("development_areas") @db.Text
+  submittedAt            DateTime?         @map("submitted_at") @db.Timestamptz(6)
+  approvedAt             DateTime?         @map("approved_at") @db.Timestamptz(6)
+  createdByAccountId     String            @map("created_by_account_id") @db.Uuid
+  updatedByAccountId     String            @map("updated_by_account_id") @db.Uuid
+  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt              DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  deletedByAccountId     String?           @map("deleted_by_account_id") @db.Uuid
+  employee               Employee          @relation("AppraisalEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  appraiser              Employee?         @relation("AppraisalAppraiser", fields: [appraiserId], references: [id], onDelete: Restrict)
+  superior               Employee?         @relation("AppraisalSuperior", fields: [superiorId], references: [id], onDelete: Restrict)
+  company                Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  scores                 AppraisalScore[]
+  events                 AppraisalEvent[]
+
+  // Antrean "perlu saya nilai" / "perlu saya setujui" + FK Restrict.
+  @@index([appraiserId, status])
+  @@index([superiorId, status])
+  // Daftar & rekap HR per PT per periode.
+  @@index([companyId, periodYear, periodSemester, status])
+  // "Penilaian saya" + FK (index unik parsial di migrasi hanya baris aktif).
+  @@index([employeeId, status])
+  // Daftar SA lintas PT.
+  @@index([periodYear, periodSemester])
+  @@map("appraisals")
+  @@schema("appraisal")
+}
+
+// Skor belum lengkap = baris tidak ada (bukan score null); kelengkapan dicek service saat submit.
+model AppraisalScore {
+  id            String    @id @default(uuid()) @db.Uuid
+  appraisalId   String    @map("appraisal_id") @db.Uuid
+  criterionCode String    @map("criterion_code") @db.VarChar(30)
+  score         Int       @db.SmallInt
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  appraisal     Appraisal @relation(fields: [appraisalId], references: [id], onDelete: Cascade)
+
+  @@unique([appraisalId, criterionCode])
+  @@map("appraisal_scores")
+  @@schema("appraisal")
+}
+
+// Riwayat keputusan, append-only (tanpa updatedAt, pola onboarding_events).
+model AppraisalEvent {
+  id              String               @id @default(uuid()) @db.Uuid
+  appraisalId     String               @map("appraisal_id") @db.Uuid
+  revision        Int                  @db.SmallInt
+  action          AppraisalEventAction
+  fromStatus      AppraisalStatus?     @map("from_status")
+  toStatus        AppraisalStatus?     @map("to_status")
+  actorAccountId  String               @map("actor_account_id") @db.Uuid
+  actorEmployeeId String?              @map("actor_employee_id") @db.Uuid
+  // Wajib untuk REJECT, REOPEN, REASSIGN_*, dan DELETE dari selain DRAFT (CHECK).
+  note            String?              @db.Text
+  details         Json?
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  appraisal       Appraisal            @relation(fields: [appraisalId], references: [id], onDelete: Cascade)
+
+  @@index([appraisalId, createdAt])
+  @@map("appraisal_events")
+  @@schema("appraisal")
+}
