@@ -1877,39 +1877,49 @@ export async function settleDebts(
   let remainingDebt = 0;
   let waiting = 0;
   for (const row of previous) {
-    const prevBalance = row._sum.days ?? 0;
     if (!ready.has(row.employeeId)) {
       if (people.get(row.employeeId)?.isActive) waiting++;
       continue;
     }
-    if (await repository.hasEntry({ employeeId: row.employeeId, year, kind: "SETTLE" })) continue;
     const base = { employeeId: row.employeeId, companyId: row.companyId, kind: "SETTLE" as const };
-    if (imported.has(row.employeeId)) {
-      await repository.withTransaction((tx) =>
-        repository.addEntries(tx, [
+    // Dikunci per (karyawan, tahun) — urutan tetap year−1 lalu year — dan SETTLE/saldo dibaca ulang di
+    // transaksi: cron leave-daily & job SA "settle" yang jalan bersamaan tidak melunasi hutang dua kali.
+    const outcome = await repository.withTransaction(async (tx) => {
+      await repository.lockEmployeeYear(tx, row.employeeId, year - 1);
+      await repository.lockEmployeeYear(tx, row.employeeId, year);
+      if (await repository.hasEntry({ employeeId: row.employeeId, year, kind: "SETTLE" }, tx)) {
+        return "skip" as const;
+      }
+      // Hutang dibaca ulang di bawah kunci: bila proses lain sudah menutupnya (termasuk jalur import yang
+      // hanya menulis SETTLE di year−1), saldo nyata sudah ≥ 0 dan karyawan dilewati.
+      const prevBalance = await repository.realBalance(tx, row.employeeId, year - 1);
+      if (prevBalance >= 0) return "skip" as const;
+      if (imported.has(row.employeeId)) {
+        await repository.addEntries(tx, [
           {
             ...base,
             year: year - 1,
             days: -prevBalance,
             note: `Hutang ${year - 1} ditutup — saldo ${year} hasil import HR sudah net`,
           },
-        ]),
-      );
-      settled++;
-      continue;
-    }
-    const current =
-      (await repository.balances([row.employeeId], [year])).get(`${row.employeeId}|${year}`) ?? 0;
-    const days = settlementDays(prevBalance, current);
-    if (days < -prevBalance) remainingDebt++;
-    if (days === 0) continue;
-    await repository.withTransaction((tx) =>
-      repository.addEntries(tx, [
+        ]);
+        return "settled" as const;
+      }
+      const current =
+        (await repository.balances([row.employeeId], [year], tx)).get(
+          `${row.employeeId}|${year}`,
+        ) ?? 0;
+      const days = settlementDays(prevBalance, current);
+      const partial = days < -prevBalance;
+      if (days === 0) return partial ? ("remaining" as const) : ("skip" as const);
+      await repository.addEntries(tx, [
         { ...base, year, days: -days, note: `Pelunasan hutang ${year - 1}` },
         { ...base, year: year - 1, days, note: `Dilunasi dari jatah ${year}` },
-      ]),
-    );
-    settled++;
+      ]);
+      return partial ? ("settled-partial" as const) : ("settled" as const);
+    });
+    if (outcome === "settled" || outcome === "settled-partial") settled++;
+    if (outcome === "remaining" || outcome === "settled-partial") remainingDebt++;
   }
   if (waiting === 0) await repository.markYear(year, { settledAt: new Date() });
   return { settled, remainingDebt, waiting };

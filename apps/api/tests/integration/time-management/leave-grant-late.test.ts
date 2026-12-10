@@ -184,6 +184,48 @@ test("TM-D105: settle melewati karyawan tanpa saldo tahun baru (settledAt kosong
   ).not.toBeNull();
 });
 
+// Review Oatse: cron leave-daily & job SA "settle" serentak tidak boleh melunasi hutang dua kali
+// (mis. −3 jadi +3 = cuti gratis s.d. 31 Maret). settleDebts mengunci per (karyawan, tahun).
+test("settle serentak (cron + job SA) → hutang dilunasi sekali, tidak jadi saldo plus", async () => {
+  const debtor = await mk("SETL", "2020-01-01");
+  const importer = await mk("SETLIMP", "2020-01-01");
+  await prisma.leaveLedger.createMany({
+    data: [
+      ...[debtor, importer].map((employeeId) => ({
+        employeeId,
+        companyId,
+        year: YEAR - 1,
+        kind: "ADJUST" as const,
+        days: -3,
+        note: "hutang uji serentak",
+      })),
+      { employeeId: debtor, companyId, year: YEAR, kind: "GRANT" as const, days: 12, note: "uji" },
+      {
+        employeeId: importer,
+        companyId,
+        year: YEAR,
+        kind: "ADJUST" as const,
+        days: 5,
+        note: `${importNotePrefix(YEAR)} 0 → 5`,
+      },
+    ],
+  });
+  const balance = async (employeeId: string, year: number) =>
+    (await prisma.leaveLedger.aggregate({ where: { employeeId, year }, _sum: { days: true } }))._sum
+      .days ?? 0;
+
+  await Promise.all([settleDebts(YEAR), settleDebts(YEAR), settleDebts(YEAR)]);
+
+  expect(await balance(debtor, YEAR - 1)).toBe(0);
+  expect(await balance(debtor, YEAR)).toBe(9);
+  expect(await balance(importer, YEAR - 1)).toBe(0);
+  expect(await balance(importer, YEAR)).toBe(5);
+  const settles = await prisma.leaveLedger.count({
+    where: { employeeId: { in: [debtor, importer] }, kind: "SETTLE" },
+  });
+  expect(settles).toBe(3); // debtor: pasangan year/year−1; importer: satu penutup di year−1
+});
+
 test("TM-D99: import saldo dengan selisih 0 tetap mencatat penanda → grant melewatinya", async () => {
   const zero = await mk("ZERO", "2020-01-01");
   const sa = (await auth.loginAs("SUPER_ADMIN")).headers;

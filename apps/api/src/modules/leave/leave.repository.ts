@@ -90,6 +90,19 @@ export const employeesWithLedger = (year: number, options: { excludeHolds?: bool
     _sum: { days: true },
   });
 
+/** Saldo NYATA satu karyawan pada tahun (tanpa HOLD/RELEASE), dibaca di transaksi yang sudah mengunci. */
+export const realBalance = (tx: LeaveTx, employeeId: string, year: number) =>
+  tx.leaveLedger
+    .aggregate({
+      where: {
+        employeeId,
+        year,
+        kind: { notIn: ["HOLD", "RELEASE"] satisfies LeaveLedgerKind[] },
+      },
+      _sum: { days: true },
+    })
+    .then((r) => r._sum.days ?? 0);
+
 export const hasEntry = (where: Prisma.LeaveLedgerWhereInput, tx?: LeaveTx) =>
   db(tx)
     .leaveLedger.count({ where })

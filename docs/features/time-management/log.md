@@ -18,6 +18,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-10 — Perbaikan review Oatse: settleDebts dikunci, teks saldo ikut saklar (Mat)
+- **Dikerjakan:** (1) `settleDebts` memproses tiap karyawan dalam satu transaksi: `lockEmployeeYear` year−1 lalu year (urutan tetap), cek SETTLE year dan baca ulang hutang nyata (`realBalance`, tanpa HOLD/RELEASE, baru di repository) serta saldo year di dalam transaksi → cron leave-daily dan job SA "settle" serentak tidak melunasi hutang 2× (−3 tidak jadi +3). Jalur import (penutup hanya di year−1) ikut terlindungi lewat baca ulang hutang. (2) Deskripsi halaman Saldo Cuti (`leave-admin-pages.tsx`) ikut `LEAVE_CARRY_UNTIL_MARCH` (mati → "s.d. 31 Desember tahun jatahnya"). (3) Merge `HRIS/Mat/Windows` (df0ac39) dan develop `ce130e0` ke `HRIS/Mat/Mac`.
+- **Keputusan:** — (perbaikan konkurensi, perilaku bisnis tidak berubah).
+- **Verifikasi:** lihat laporan commit (typecheck, biome, boundaries, `test:api` lokal, `test:web`). Test baru `leave-grant-late.test.ts` "settle serentak": 3× `settleDebts` paralel → saldo year−1 = 0, year = 9 (debtor) / 5 (import), 3 baris SETTLE.
+- **Masalah / catatan:** teks saklar mati tidak punya test web (halaman Saldo Cuti belum punya test render; konstanta waktu-build).
+- **Berikutnya:** commit + push (izin pengguna), kabari Oatse untuk review & merge.
+
 ### 2026-12-07 — Perbaikan review cuti sebelum merge ke develop (TM-D98–D102) (backend-worker)
 - **Dikerjakan:** (1) BLOCKER cuti bersama dipotong 2×: `chargeCollectiveLeave` membaca cek di transaksi setelah `lockEmployeeYear` + lewati laporan cepat terbuka; `insertLeaveRequest` mengunci tahun rentang (urut) lalu `cancelCollectiveCharges` (entri pembalik COLLECTIVE/EXPIRE) + `releaseNoRequestLeaveDays` (attendance bridge, baru). (2) `importBalances` mencatat ADJUST 0 untuk selisih 0. (3) `grantAnnual` advisory lock per tahun + baca ulang di transaksi (`lockGrantYear`, `employeesWithGrantOrImport(..., tx)`); commit import ikut mengunci. (4) env `LEAVE_DAILY_GRANT_ENABLED` (`env.ts`, `.env.example`); `runLeaveDaily(now, grantEnabled)`; job `grant` 422 saat mati. (5) `writePhoto` menolak path foto yang sudah dipakai baris lain; `updateDraft` → `updateMany` (id + pemilik + belum kedaluwarsa) → 404 bila 0; komentar `draftExpiresAt` diperjelas (perilaku sudah 00.00Z = 07.00 WIB, tidak berubah).
 - **Keputusan:** TM-D98 (pembalik, bukan hapus), TM-D99, TM-D100, TM-D101, TM-D102.

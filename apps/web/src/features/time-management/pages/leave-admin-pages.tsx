@@ -1,6 +1,7 @@
 import {
   EXIT_REASON_LABELS,
   type ExitReason,
+  LEAVE_CARRY_UNTIL_MARCH,
   LEAVE_CATEGORIES,
   LEAVE_CATEGORY_LABELS,
   LEAVE_LEDGER_KIND_LABELS,
@@ -692,7 +693,11 @@ export function LeaveBalancesPage() {
     <div>
       <PageHeader
         title="Saldo Cuti"
-        description="Sisa tahun lalu dipakai lebih dulu s.d. 31 Maret, lalu hangus. Saldo minus adalah hutang, dilunasi akhir Januari."
+        description={
+          LEAVE_CARRY_UNTIL_MARCH
+            ? "Sisa tahun lalu dipakai lebih dulu s.d. 31 Maret, lalu hangus. Saldo minus adalah hutang, dilunasi akhir Januari."
+            : "Saldo hanya berlaku s.d. 31 Desember tahun jatahnya, lalu hangus. Saldo minus adalah hutang, dilunasi akhir Januari."
+        }
         actions={
           tab === "balances" ? (
             <Button variant="outline" onClick={() => setImportOpen(true)} disabled={!companyId}>
