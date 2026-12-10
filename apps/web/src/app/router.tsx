@@ -171,6 +171,18 @@ export const routes: RouteObject[] = [
                     path: "kontrak-akan-habis",
                     lazy: FEATURES.contractExpiring ? pages.contractExpiring : pages.maintenance,
                   },
+                  // PK-D1: prototipe Penilaian Kinerja (hanya dev; tanpa saklar = rute tidak terdaftar).
+                  ...(FEATURES.appraisalPrototype
+                    ? [
+                        {
+                          path: "penilaian-kinerja",
+                          lazy: () =>
+                            import("@/features/appraisal/pages/appraisal-page").then((m) => ({
+                              Component: m.AppraisalPage,
+                            })),
+                        },
+                      ]
+                    : []),
                   // ARS-D16: Laporan batch 1 (SA & HR; cakupan PT & grant dicek API).
                   {
                     path: "laporan",
