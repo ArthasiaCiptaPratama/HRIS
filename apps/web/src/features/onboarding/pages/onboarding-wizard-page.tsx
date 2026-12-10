@@ -91,8 +91,18 @@ import {
   useUploadDocument,
   useVerifyIdentity,
 } from "../api";
+import { fingerprint } from "../draft-vault";
 import type { MyOnboarding } from "../schemas";
 import { WilayahFields } from "../wilayah-fields";
+import {
+  AutosaveContext,
+  adoptIds,
+  type DraftStore,
+  useAutosave,
+  useAutosaveTarget,
+  useDraftStore,
+  useDraftVault,
+} from "../wizard-drafts";
 
 // D-045 bagian b: wizard isi data karyawan oleh pemiliknya sendiri (design §7). Calon baru dikunci ke
 // halaman ini sampai disetujui; karyawan existing hanya mengisi field yang masih kosong (D-046).
@@ -156,7 +166,7 @@ const EDUCATION_LABEL: Record<string, string> = { SMA: "SMA/SMK", OTHER: "Lainny
 
 export function OnboardingWizardPage() {
   const me = useMe().data;
-  const { signOut } = useAuth();
+  const { session, signOut } = useAuth();
   const mine = useMyOnboarding();
   const [step, setStep] = useState<StepKey>("personal");
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -170,7 +180,40 @@ export function OnboardingWizardPage() {
     wide.addEventListener("change", close);
     return () => wide.removeEventListener("change", close);
   }, []);
-  const { store: drafts, dirty } = useDraftStore();
+  // ── W2c: draf, salinan terenkripsi di perangkat, simpan otomatis ──
+  const dataRef = useRef(mine.data);
+  dataRef.current = mine.data;
+  const baselineOf = useCallback((key: string) => {
+    const current = dataRef.current;
+    return current ? fingerprint(serverSlice(current, key)) : null;
+  }, []);
+  const { store: drafts, dirty } = useDraftStore(baselineOf);
+  useUnsavedWarning(dirty);
+  const loaded = mine.data;
+  const fillable = Boolean(
+    loaded?.mode &&
+      loaded.editable &&
+      !(loaded.identityCheck?.required && !loaded.identityCheck.verified),
+  );
+  const vault = useDraftVault({
+    accountId: session?.user.id,
+    active: fillable,
+    discard: Boolean(loaded && (!loaded.editable || !loaded.mode)),
+    store: drafts,
+    baselineOf,
+  });
+  const saveSection = useSaveOnboardingSection();
+  const autosave = useAutosave({
+    store: drafts,
+    // Mode lengkapi: tanpa simpan otomatis ke server (nilai tersimpan langsung terkunci, D-046).
+    enabled: fillable && loaded?.mode === "candidate",
+    save: (section, body) => saveSection.mutateAsync({ section, body }),
+    onSaved: (saved, response, cleared) => {
+      // Ada ketikan baru selama simpan: draf tetap, dasarnya kini data server yang baru tersimpan.
+      if (!cleared && response)
+        drafts.rebase(saved, fingerprint(serverSlice(response as MyOnboarding, saved)));
+    },
+  });
 
   const header = (
     <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
@@ -230,6 +273,7 @@ export function OnboardingWizardPage() {
       </Shell>
     );
   }
+  if (!vault.ready) return <Shell header={header}>Memuat data…</Shell>;
 
   // D-045 c: revisi — hanya bagian yang diberi catatan HR yang ditampilkan & bisa diubah.
   const revision = data.revision;
@@ -244,8 +288,13 @@ export function OnboardingWizardPage() {
   const documentsEditable = !revision || Boolean(revision.notes.documents);
   const current = steps.some((s) => s.key === step) ? step : (steps[0]?.key ?? "summary");
   const index = steps.findIndex((s) => s.key === current);
-  const next = () => setStep(steps[Math.min(index + 1, steps.length - 1)]?.key ?? "summary");
-  const back = () => setStep(steps[Math.max(index - 1, 0)]?.key ?? "summary");
+  /** Pindah langkah: isian langkah ini disimpan otomatis dulu (diam bila gagal; draf tetap ada). */
+  const go = (key: StepKey) => {
+    autosave.flush(current);
+    setStep(key);
+  };
+  const next = () => go(steps[Math.min(index + 1, steps.length - 1)]?.key ?? "summary");
+  const back = () => go(steps[Math.max(index - 1, 0)]?.key ?? "summary");
   const currentReviewKey = reviewKeyOf(current);
   const note = currentReviewKey ? revision?.notes[currentReviewKey] : undefined;
   const missingIn = (key: StepKey) =>
@@ -283,7 +332,7 @@ export function OnboardingWizardPage() {
               aria-current={active ? "step" : undefined}
               onClick={() => {
                 // Draf langkah lain tetap di DraftContext; pindah langkah tidak menghapusnya.
-                setStep(s.key);
+                go(s.key);
                 setSheetOpen(false);
               }}
               className={cn(
@@ -358,7 +407,7 @@ export function OnboardingWizardPage() {
           <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
             {data.mode === "completion"
               ? "Isi data yang masih kosong. Data yang sudah ada hanya bisa dikoreksi lewat HR."
-              : "Isi semua data wajib, lalu kirim untuk diperiksa HR. Draf tersimpan setiap langkah."}
+              : "Isi semua data wajib, lalu kirim untuk diperiksa HR. Draf tersimpan otomatis."}
           </p>
         </div>
         <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
@@ -430,8 +479,9 @@ export function OnboardingWizardPage() {
             <div className="space-y-5 px-5 py-5 sm:px-6">
               {dirty.has(current) ? (
                 <p className="text-muted-foreground text-xs">
-                  Ada isian yang belum disimpan di langkah ini. Isian tetap ada saat Anda pindah
-                  langkah, tetapi baru tersimpan setelah menekan Simpan.
+                  {data.mode === "completion"
+                    ? "Ada isian yang belum disimpan di langkah ini. Isian tetap ada saat Anda pindah langkah (salinannya dijaga di perangkat ini), tetapi baru tersimpan setelah menekan Simpan."
+                    : "Ada isian yang belum disimpan di langkah ini. Isian tersimpan otomatis 30 detik setelah perubahan terakhir atau saat pindah langkah; salinannya dijaga di perangkat ini."}
                 </p>
               ) : null}
               {note ? (
@@ -451,40 +501,46 @@ export function OnboardingWizardPage() {
               <LockedModeContext.Provider value={data.mode === "completion"}>
                 <StepButtonContext.Provider value={stepButton}>
                   <DraftContext.Provider value={drafts}>
-                    {current === "personal" ? <PersonalStep data={data} onDone={next} /> : null}
-                    {current === "emergency" ? (
-                      <EmergencyStep data={data} onDone={next} onBack={back} />
-                    ) : null}
-                    {current === "family" ? (
-                      <FamilyStep data={data} onDone={next} onBack={back} />
-                    ) : null}
-                    {current === "bank" ? (
-                      <BankStep
-                        data={data}
-                        onDone={next}
-                        onBack={back}
-                        documentsEditable={documentsEditable}
-                      />
-                    ) : null}
-                    {current === "professional" ? (
-                      <ProfessionalStep data={data} onDone={next} onBack={back} />
-                    ) : null}
-                    {current === "documents" ? (
-                      <DocumentsStep
-                        data={data}
-                        onDone={next}
-                        onBack={back}
-                        bankBookHere={!bankVisible}
-                      />
-                    ) : null}
-                    {current === "summary" ? (
-                      <SummaryStep
-                        data={data}
-                        onBack={back}
-                        onGoTo={setStep}
-                        stepOf={(m) => stepOfMissing(m, bankVisible)}
-                      />
-                    ) : null}
+                    <AutosaveContext.Provider value={autosave.registry}>
+                      {current === "personal" ? <PersonalStep data={data} onDone={next} /> : null}
+                      {current === "emergency" ? (
+                        <EmergencyStep data={data} onDone={next} onBack={back} />
+                      ) : null}
+                      {current === "family" ? (
+                        <FamilyStep data={data} onDone={next} onBack={back} />
+                      ) : null}
+                      {current === "bank" ? (
+                        <BankStep
+                          data={data}
+                          onDone={next}
+                          onBack={back}
+                          documentsEditable={documentsEditable}
+                        />
+                      ) : null}
+                      {current === "professional" ? (
+                        <ProfessionalStep data={data} onDone={next} onBack={back} />
+                      ) : null}
+                      {current === "documents" ? (
+                        <DocumentsStep
+                          data={data}
+                          onDone={next}
+                          onBack={back}
+                          bankBookHere={!bankVisible}
+                        />
+                      ) : null}
+                      {current === "summary" ? (
+                        <SummaryStep
+                          data={data}
+                          onBack={back}
+                          onGoTo={go}
+                          stepOf={(m) => stepOfMissing(m, bankVisible)}
+                          beforeSubmit={async () => {
+                            await autosave.settle();
+                            return STEPS.filter((s) => drafts.isDirty(s.key)).map((s) => s.label);
+                          }}
+                        />
+                      ) : null}
+                    </AutosaveContext.Provider>
                   </DraftContext.Provider>
                 </StepButtonContext.Provider>
               </LockedModeContext.Provider>
@@ -775,57 +831,70 @@ const StepButtonContext = createContext<ReactNode>(null);
 const LOCKED_CONTROLS =
   "[&_:is([data-slot=input],[data-slot=textarea],[data-slot=select-trigger])[disabled]]:bg-muted/70 [&_:is([data-slot=input],[data-slot=textarea],[data-slot=select-trigger])[disabled]]:text-foreground [&_:is([data-slot=input],[data-slot=textarea],[data-slot=select-trigger])[disabled]]:opacity-100";
 
-interface DraftStore {
-  read: (key: string) => unknown;
-  write: (key: string, value: unknown) => void;
-  clearStep: (step: StepKey) => void;
-}
 const DraftContext = createContext<DraftStore | null>(null);
-const stepOfDraft = (key: string) => key.split(".")[0] as StepKey;
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 /**
  * Isian langkah disimpan di induk (bukan hanya state komponen langkah) supaya tidak hilang saat pindah
  * langkah tanpa menyimpan. Dibersihkan setelah langkah itu tersimpan.
  */
-function useDraft<T>(key: string, initial: () => T): [T, (update: T | ((prev: T) => T)) => void] {
+function useDraft<T>(
+  key: string,
+  initial: () => T,
+): [T, (update: T | ((prev: T) => T)) => void, (adopt: (prev: T) => T) => void] {
   const store = useContext(DraftContext);
-  const [value, setValue] = useState<T>(() => (store?.read(key) as T | undefined) ?? initial());
+  const [value, setValue] = useState<T>(() => {
+    const stored = store?.read(key);
+    if (stored === undefined) return initial();
+    // W2c: draf pulihan dari perangkat tidak memuat NIK/NPWP/no. rekening → diisi dari nilai awal (server).
+    const init = initial();
+    return (isPlainObject(stored) && isPlainObject(init) ? { ...init, ...stored } : stored) as T;
+  });
   const touched = useRef(false);
+  const silent = useRef(false);
   useEffect(() => {
+    if (silent.current) {
+      silent.current = false;
+      return;
+    }
     if (touched.current) store?.write(key, value);
   }, [store, key, value]);
   const update = useCallback((next: T | ((prev: T) => T)) => {
     touched.current = true;
     setValue(next);
   }, []);
-  return [value, update];
+  /** Ganti nilai dari data server (mis. id baris baru) tanpa menandai langkah "belum disimpan". */
+  const adopt = useCallback(
+    (fn: (prev: T) => T) =>
+      setValue((prev) => {
+        const next = fn(prev);
+        if (next !== prev) {
+          silent.current = true;
+          store?.patch(key, next);
+        }
+        return next;
+      }),
+    [store, key],
+  );
+  return [value, update, adopt];
 }
 
-function useDraftStore() {
-  const drafts = useRef(new Map<string, unknown>());
-  const [dirty, setDirty] = useState<ReadonlySet<StepKey>>(new Set());
-  const store = useMemo<DraftStore>(
-    () => ({
-      read: (key) => drafts.current.get(key),
-      write: (key, value) => {
-        drafts.current.set(key, value);
-        const step = stepOfDraft(key);
-        setDirty((d) => (d.has(step) ? d : new Set([...d, step])));
-      },
-      clearStep: (step) => {
-        for (const key of [...drafts.current.keys()])
-          if (stepOfDraft(key) === step) drafts.current.delete(key);
-        setDirty((d) => {
-          if (!d.has(step)) return d;
-          const next = new Set(d);
-          next.delete(step);
-          return next;
-        });
-      },
-    }),
-    [],
+/** Nilai isian vs nilai server: kosong = null, angka/teks dibandingkan sebagai teks rapi. */
+const norm = (v: unknown) => (v == null ? "" : String(v).trim());
+const sameText = (a: unknown, b: unknown) => norm(a) === norm(b);
+const sameFields = (row: object, server: object, keys: string[]) =>
+  keys.every((k) =>
+    sameText((row as Record<string, unknown>)[k], (server as Record<string, unknown>)[k]),
   );
-  // Peringatan bawaan browser bila menutup/memuat ulang halaman dengan isian belum tersimpan.
+const digits = (v: unknown) =>
+  norm(v)
+    .replace(/\D/g, "")
+    .replace(/^(62|0)/, "");
+
+/** Peringatan bawaan browser bila menutup/memuat ulang halaman dengan isian belum tersimpan. */
+function useUnsavedWarning(dirty: ReadonlySet<string>) {
   useEffect(() => {
     if (dirty.size === 0) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -836,8 +905,31 @@ function useDraftStore() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  return { store, dirty };
 }
+
+/** Data server yang menjadi dasar draf langkah (sidiknya disimpan bersama salinan draf, anti-timpa). */
+function serverSlice(data: MyOnboarding, step: string): unknown {
+  switch (step) {
+    case "personal":
+      return data.personal;
+    case "emergency":
+      return data.emergency;
+    case "family":
+      return [data.family, data.familySaved];
+    case "bank":
+      return data.bank;
+    case "professional":
+      return [data.educations, data.workExperiences];
+    case "documents":
+      return [data.drivingLicenses, data.trainings];
+    default:
+      return null;
+  }
+}
+
+/** Hasil pemeriksaan isian langkah di browser: kiriman, atau daftar masalah. */
+type Built = { ok: true; body: unknown } | { ok: false; issues: FieldIssue[] };
+const autosaveBody = (built: Built) => (built.ok ? built.body : null);
 
 function Field({
   id,
@@ -941,6 +1033,9 @@ function issuesOf(error: unknown, toField: PathToField): FieldIssue[] {
 function useSection(section: WizardSaveSection, onDone: () => void, toField: PathToField) {
   const save = useSaveOnboardingSection();
   const drafts = useContext(DraftContext);
+  const autosave = useContext(AutosaveContext);
+  // SIM & sertifikasi (W2b) tinggal di langkah Dokumen.
+  const step = section === "credentials" ? "documents" : section;
   const [issues, setIssues] = useState<FieldIssue[]>([]);
   const errors = useMemo(
     () =>
@@ -971,10 +1066,11 @@ function useSection(section: WizardSaveSection, onDone: () => void, toField: Pat
     /** `onSaved`: tetap di langkah ini setelah tersimpan (mis. supaya berkas bisa diunggah, W2b). */
     submit: async (body: unknown, options: { onSaved?: () => void } = {}) => {
       try {
-        await save.mutateAsync({ section, body });
+        const run = () => save.mutateAsync({ section, body });
+        // W2c: diantrikan di belakang simpan otomatis langkah ini (yang terakhir dikirim = yang tersimpan).
+        await (autosave ? autosave.exclusive(step, run) : run());
         setIssues([]);
-        // SIM & sertifikasi (W2b) tinggal di langkah Dokumen.
-        drafts?.clearStep(section === "credentials" ? "documents" : section);
+        drafts?.clearStep(step);
         toast.success("Draf tersimpan.");
         (options.onSaved ?? onDone)();
       } catch (error) {
@@ -1234,54 +1330,77 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
     !lock("bloodType") && v.bloodType.trim() !== "" && bloodSelectValue(v.bloodType) === "";
   const SENSITIVE =
     "Suku & golongan darah adalah data sensitif: hanya HR berwenang yang bisa melihatnya. Dipakai untuk keadaan darurat medis dan pendataan karyawan.";
+  const build = (): Built => {
+    if (v.birthDate && !isRealDate(v.birthDate))
+      return {
+        ok: false,
+        issues: [
+          {
+            fieldId: "p-birthDate",
+            message: "Tanggal lahir belum lengkap atau tidak ada (mis. 31/2). Tahun 4 digit.",
+          },
+        ],
+      };
+    const domicile = v.sameAsKtp
+      ? {
+          domicileAddress: nn(v.ktpAddress),
+          ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`domicile${k}`, nn(v[`ktp${k}`])])),
+        }
+      : {
+          domicileAddress: nn(v.domicileAddress),
+          ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`domicile${k}`, nn(v[`domicile${k}`])])),
+        };
+    // No. KK, kota asal, BPJS tidak ditanyakan lagi (G2, ikut Form ACP) → tidak dikirim = tidak disentuh.
+    return {
+      ok: true,
+      body: {
+        fullName: nn(v.fullName) ?? undefined,
+        gender: v.gender || null,
+        birthPlace: nn(v.birthPlace),
+        birthDate: v.birthDate || null,
+        ktpNumber: nn(v.ktpNumber),
+        religion: v.religion || null,
+        maritalStatus: v.maritalStatus || null,
+        ethnicity: nn(v.ethnicity),
+        // Nilai lama di luar 13 pilihan tampil "Pilih" → tidak dikirim ulang diam-diam (kecuali terkunci).
+        // Nilai lama di luar 13 pilihan yang belum dipilih ulang: tidak dikirim (tidak disentuh), bukan dihapus.
+        bloodType: lock("bloodType")
+          ? nn(v.bloodType)
+          : bloodUnknown
+            ? undefined
+            : nn(bloodSelectValue(v.bloodType)),
+        ktpAddress: nn(v.ktpAddress),
+        ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`ktp${k}`, nn(v[`ktp${k}`])])),
+        ...domicile,
+        phoneNumber: nn(v.phoneNumber),
+        npwpNumber: nn(v.npwpNumber),
+        npwpAbsent: v.npwpAbsent,
+      },
+    };
+  };
+  // W2c: status kawin yang berubah dari "Kawin" tidak dikirim otomatis (server menghapus data suami/istri);
+  // ditahan sampai Simpan manual, langkah tetap "belum disimpan". Isian lain di langkah ini tetap otomatis.
+  const holdMarital = () => p.maritalStatus === "MARRIED" && v.maritalStatus !== "MARRIED";
+  useAutosaveTarget(
+    "personal",
+    "personal",
+    () => {
+      const body = autosaveBody(build());
+      if (!body || !holdMarital()) return body;
+      const { maritalStatus: _held, ...rest } = body as Record<string, unknown>;
+      return rest;
+    },
+    holdMarital,
+  );
   return (
     <FieldErrorsContext.Provider value={errors}>
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (v.birthDate && !isRealDate(v.birthDate))
-            return fail([
-              {
-                fieldId: "p-birthDate",
-                message: "Tanggal lahir belum lengkap atau tidak ada (mis. 31/2). Tahun 4 digit.",
-              },
-            ]);
-          const domicile = v.sameAsKtp
-            ? {
-                domicileAddress: nn(v.ktpAddress),
-                ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`domicile${k}`, nn(v[`ktp${k}`])])),
-              }
-            : {
-                domicileAddress: nn(v.domicileAddress),
-                ...Object.fromEntries(
-                  WILAYAH_KEYS.map((k) => [`domicile${k}`, nn(v[`domicile${k}`])]),
-                ),
-              };
-          // No. KK, kota asal, BPJS tidak ditanyakan lagi (G2, ikut Form ACP) → tidak dikirim = tidak disentuh.
-          void submit({
-            fullName: nn(v.fullName) ?? undefined,
-            gender: v.gender || null,
-            birthPlace: nn(v.birthPlace),
-            birthDate: v.birthDate || null,
-            ktpNumber: nn(v.ktpNumber),
-            religion: v.religion || null,
-            maritalStatus: v.maritalStatus || null,
-            ethnicity: nn(v.ethnicity),
-            // Nilai lama di luar 13 pilihan tampil "Pilih" → tidak dikirim ulang diam-diam (kecuali terkunci).
-            // Nilai lama di luar 13 pilihan yang belum dipilih ulang: tidak dikirim (tidak disentuh), bukan dihapus.
-            bloodType: lock("bloodType")
-              ? nn(v.bloodType)
-              : bloodUnknown
-                ? undefined
-                : nn(bloodSelectValue(v.bloodType)),
-            ktpAddress: nn(v.ktpAddress),
-            ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`ktp${k}`, nn(v[`ktp${k}`])])),
-            ...domicile,
-            phoneNumber: nn(v.phoneNumber),
-            npwpNumber: nn(v.npwpNumber),
-            npwpAbsent: v.npwpAbsent,
-          });
+          const built = build();
+          if (!built.ok) return fail(built.issues);
+          void submit(built.body);
         }}
       >
         <fieldset disabled={pending} className="space-y-6 min-w-0">
@@ -1643,6 +1762,22 @@ function EmergencyStep({
   type Key = keyof typeof v;
   const locked = (key: Key) => lockedIn(data, e[key]);
   const set = (key: Key) => (value: string) => setV({ ...v, [key]: value });
+  const body = () => ({
+    name: nn(v.name),
+    relationship: nn(v.relationship),
+    phone: nn(v.phone),
+    address: nn(v.address),
+    // Kontak 2 opsional: blok ditutup tanpa data lama → tidak dikirim (tidak disentuh).
+    ...(second || hasSecond
+      ? {
+          contact2Name: nn(v.contact2Name),
+          contact2Relationship: nn(v.contact2Relationship),
+          contact2Phone: nn(v.contact2Phone),
+          contact2Address: nn(v.contact2Address),
+        }
+      : {}),
+  });
+  useAutosaveTarget("emergency", "emergency", body);
   const contact = (n: "" | "2") => {
     const nameKey = n ? "contact2Name" : "name";
     const relKey = n ? "contact2Relationship" : "relationship";
@@ -1698,21 +1833,7 @@ function EmergencyStep({
         noValidate
         onSubmit={(ev) => {
           ev.preventDefault();
-          void submit({
-            name: nn(v.name),
-            relationship: nn(v.relationship),
-            phone: nn(v.phone),
-            address: nn(v.address),
-            // Kontak 2 opsional: blok ditutup tanpa data lama → tidak dikirim (tidak disentuh).
-            ...(second || hasSecond
-              ? {
-                  contact2Name: nn(v.contact2Name),
-                  contact2Relationship: nn(v.contact2Relationship),
-                  contact2Phone: nn(v.contact2Phone),
-                  contact2Address: nn(v.contact2Address),
-                }
-              : {}),
-          });
+          void submit(body());
         }}
       >
         <fieldset disabled={pending} className="space-y-5 min-w-0">
@@ -1840,7 +1961,7 @@ function FamilyStep({
 }) {
   const completion = data.mode === "completion";
   const married = data.personal.maritalStatus === "MARRIED";
-  const [rows, setRows] = useDraft("family.members", () => {
+  const [rows, setRows, adoptRows] = useDraft("family.members", () => {
     const list: FamilyRow[] = data.family.map((m) => {
       const lock = (value: unknown) => completion && Boolean(m.id) && filledIn(value);
       return {
@@ -1879,6 +2000,31 @@ function FamilyStep({
       if (!list.some((r) => r.relationship === parent)) list.push(emptyFamilyRow(parent));
     return list;
   });
+  useEffect(
+    () =>
+      adoptRows((list) =>
+        adoptIds(
+          list,
+          data.family,
+          (r, m) =>
+            sameFields(r, m, [
+              "relationship",
+              "name",
+              "gender",
+              "birthPlace",
+              "birthDate",
+              "education",
+              "occupation",
+              "ageAtEntry",
+              "workAddress",
+              "relationDetail",
+              "isDeceased",
+            ]) && digits(r.phoneNumber) === digits(m.phoneNumber),
+          (r, m) => r.relationship === m.relationship && sameText(r.name, m.name),
+        ),
+      ),
+    [data.family, adoptRows],
+  );
   const has = (relationship: string) => data.family.some((m) => m.relationship === relationship);
   // B1: jawaban tidak disimpan. Urutan isian awal: draf antar langkah (useDraft) → "Ya" bila ada barisnya →
   // "Belum" bila langkah Keluarga pernah disimpan (familySaved, turunan audit) → kosong (wajib dijawab).
@@ -2049,37 +2195,47 @@ function FamilyStep({
     }),
   ];
 
+  const build = (): Built => {
+    const local = localIssues();
+    if (local.length > 0) return { ok: false, issues: local };
+    return {
+      ok: true,
+      body: {
+        members: sent.flatMap((i) => {
+          const r = rows[i];
+          if (!r) return [];
+          return [
+            {
+              ...(r.id ? { id: r.id } : {}),
+              name: r.name,
+              relationship: r.relationship,
+              birthDate: r.birthDate || null,
+              phoneNumber: nn(r.phoneNumber),
+              gender: r.gender || null,
+              birthPlace: nn(r.birthPlace),
+              education: nn(r.education),
+              occupation: nn(r.occupation),
+              ageAtEntry: r.ageAtEntry.trim() ? Number(r.ageAtEntry.trim()) : null,
+              workAddress: nn(r.workAddress),
+              relationDetail: nn(r.relationDetail),
+              isDeceased: r.isDeceased,
+            },
+          ];
+        }),
+      },
+    };
+  };
+  useAutosaveTarget("family", "family", () => autosaveBody(build()));
+
   return (
     <FieldErrorsContext.Provider value={errors}>
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          const local = localIssues();
-          if (local.length > 0) return fail(local);
-          void submit({
-            members: sent.flatMap((i) => {
-              const r = rows[i];
-              if (!r) return [];
-              return [
-                {
-                  ...(r.id ? { id: r.id } : {}),
-                  name: r.name,
-                  relationship: r.relationship,
-                  birthDate: r.birthDate || null,
-                  phoneNumber: nn(r.phoneNumber),
-                  gender: r.gender || null,
-                  birthPlace: nn(r.birthPlace),
-                  education: nn(r.education),
-                  occupation: nn(r.occupation),
-                  ageAtEntry: r.ageAtEntry.trim() ? Number(r.ageAtEntry.trim()) : null,
-                  workAddress: nn(r.workAddress),
-                  relationDetail: nn(r.relationDetail),
-                  isDeceased: r.isDeceased,
-                },
-              ];
-            }),
-          });
+          const built = build();
+          if (!built.ok) return fail(built.issues);
+          void submit(built.body);
         }}
       >
         <fieldset disabled={pending} className="space-y-6 min-w-0">
@@ -2313,6 +2469,13 @@ function BankStep({
     accountNumber: b.accountNumber ?? "",
     accountHolder: b.accountHolder ?? data.personal.fullName,
   }));
+  const bankBody = () => ({
+    bankName: nn(v.bankName),
+    accountNumber: nn(v.accountNumber),
+    accountHolder: nn(v.accountHolder),
+  });
+  // Rekening terkunci (mode lengkapi) tidak dikirim.
+  useAutosaveTarget("bank", "bank", () => (locked ? null : bankBody()));
   const { submit, pending, errors, issues } = useSection(
     "bank",
     onDone,
@@ -2325,11 +2488,7 @@ function BankStep({
         onSubmit={(e) => {
           e.preventDefault();
           if (locked) return onDone();
-          void submit({
-            bankName: nn(v.bankName),
-            accountNumber: nn(v.accountNumber),
-            accountHolder: nn(v.accountHolder),
-          });
+          void submit(bankBody());
         }}
       >
         <fieldset disabled={pending} className="space-y-4 min-w-0">
@@ -2410,7 +2569,7 @@ function ProfessionalStep({
   const completion = data.mode === "completion";
   const lockOf = (id: string | undefined, value: unknown) =>
     completion && Boolean(id) && filledIn(value);
-  const [educations, setEducations] = useDraft("professional.educations", () =>
+  const [educations, setEducations, adoptEducations] = useDraft("professional.educations", () =>
     data.educations.length > 0
       ? data.educations.map((e) => ({
           uid: crypto.randomUUID(),
@@ -2430,7 +2589,7 @@ function ProfessionalStep({
         }))
       : [newEducation()],
   );
-  const [jobs, setJobs] = useDraft("professional.jobs", () =>
+  const [jobs, setJobs, adoptJobs] = useDraft("professional.jobs", () =>
     data.workExperiences.map((w) => ({
       uid: crypto.randomUUID(),
       id: w.id,
@@ -2445,6 +2604,31 @@ function ProfessionalStep({
         endYear: lockOf(w.id, w.endYear),
       },
     })),
+  );
+  useEffect(
+    () =>
+      adoptEducations((list) =>
+        adoptIds(
+          list,
+          data.educations,
+          (x, e) =>
+            sameFields(x, e, ["level", "schoolName", "major", "entryYear", "graduationYear"]),
+          (x, e) => sameFields(x, e, ["level", "schoolName"]),
+        ),
+      ),
+    [data.educations, adoptEducations],
+  );
+  useEffect(
+    () =>
+      adoptJobs((list) =>
+        adoptIds(
+          list,
+          data.workExperiences,
+          (j, w) => sameFields(j, w, ["companyName", "position", "startYear", "endYear"]),
+          (j, w) => sameFields(j, w, ["companyName", "position"]),
+        ),
+      ),
+    [data.workExperiences, adoptJobs],
   );
   // Baris kosong total tidak dikirim; baris lama (ber-id) selalu dikirim. Indeks kiriman → baris tampilan.
   const sentEducations = educations.flatMap((x, i) =>
@@ -2550,47 +2734,57 @@ function ProfessionalStep({
     }),
   ];
 
+  const build = (): Built => {
+    const local = localIssues();
+    if (local.length > 0) return { ok: false, issues: local };
+    return {
+      ok: true,
+      body: {
+        educations: sentEducations.flatMap((i) => {
+          const x = educations[i];
+          return x
+            ? [
+                {
+                  ...(x.id ? { id: x.id } : {}),
+                  // Jenjang kosong tidak lagi diam-diam jadi "Lainnya": API meminta memilih.
+                  level: x.level || null,
+                  schoolName: x.schoolName,
+                  major: nn(x.major),
+                  entryYear: year(x.entryYear),
+                  graduationYear: year(x.graduationYear),
+                },
+              ]
+            : [];
+        }),
+        // Pelatihan tidak dikirim (tanpa isian di wizard) → API tidak menyentuhnya.
+        workExperiences: sentJobs.flatMap((i) => {
+          const j = jobs[i];
+          return j
+            ? [
+                {
+                  ...(j.id ? { id: j.id } : {}),
+                  companyName: j.companyName,
+                  position: j.position,
+                  startYear: Number(j.startYear.trim()),
+                  endYear: year(j.endYear),
+                },
+              ]
+            : [];
+        }),
+      },
+    };
+  };
+  useAutosaveTarget("professional", "professional", () => autosaveBody(build()));
+
   return (
     <FieldErrorsContext.Provider value={errors}>
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          const local = localIssues();
-          if (local.length > 0) return fail(local);
-          void submit({
-            educations: sentEducations.flatMap((i) => {
-              const x = educations[i];
-              return x
-                ? [
-                    {
-                      ...(x.id ? { id: x.id } : {}),
-                      // Jenjang kosong tidak lagi diam-diam jadi "Lainnya": API meminta memilih.
-                      level: x.level || null,
-                      schoolName: x.schoolName,
-                      major: nn(x.major),
-                      entryYear: year(x.entryYear),
-                      graduationYear: year(x.graduationYear),
-                    },
-                  ]
-                : [];
-            }),
-            // Pelatihan tidak dikirim (tanpa isian di wizard) → API tidak menyentuhnya.
-            workExperiences: sentJobs.flatMap((i) => {
-              const j = jobs[i];
-              return j
-                ? [
-                    {
-                      ...(j.id ? { id: j.id } : {}),
-                      companyName: j.companyName,
-                      position: j.position,
-                      startYear: Number(j.startYear.trim()),
-                      endYear: year(j.endYear),
-                    },
-                  ]
-                : [];
-            }),
-          });
+          const built = build();
+          if (!built.ok) return fail(built.issues);
+          void submit(built.body);
         }}
       >
         <fieldset disabled={pending} className="space-y-5 min-w-0">
@@ -3043,6 +3237,7 @@ function CredentialsForm({
   flushRef: { current: CredentialsFlush | null };
   onSaved: () => void;
 }) {
+  const drafts = useContext(DraftContext);
   const completion = data.mode === "completion";
   const savedLicenses = data.drivingLicenses;
   // Mode lengkapi: SIM hasil import tidak bisa dihapus sendiri → pertanyaan "Punya SIM?" terkunci "Ya".
@@ -3073,12 +3268,25 @@ function CredentialsForm({
     }));
   const [hasSim, setHasSim] = useDraft<string>("documents.credentials.hasSim", () => savedHasSim);
   const [licenses, setLicenses] = useDraft("documents.credentials.licenses", initialLicenses);
-  const [certs, setCerts] = useDraft("documents.credentials.certs", initialCerts);
+  const [certs, setCerts, adoptCerts] = useDraft("documents.credentials.certs", initialCerts);
+  useEffect(
+    () =>
+      adoptCerts((list) =>
+        adoptIds(
+          list,
+          data.trainings,
+          (c, t) => sameFields(c, t, ["trainingField", "certificateNumber", "trainingYear"]),
+          (c, t) => sameText(c.trainingField, t.trainingField),
+        ),
+      ),
+    [data.trainings, adoptCerts],
+  );
   const sim = hasSim === "yes";
   const { sentLicenses, sentCerts, body } = credentialsBody(hasSim, licenses, certs);
-  // Pembanding = isian tersimpan (bukan draf): "belum disimpan" tetap terdeteksi walau draf dipulihkan.
-  const [baseline] = useState(() =>
-    JSON.stringify(credentialsBody(savedHasSim, initialLicenses(), initialCerts()).body),
+  // Pembanding = isian tersimpan saat ini (bukan draf): "belum disimpan" tetap terdeteksi walau draf
+  // dipulihkan, dan ikut berubah setelah simpan otomatis (W2c).
+  const baseline = JSON.stringify(
+    credentialsBody(savedHasSim, initialLicenses(), initialCerts()).body,
   );
   const changed = JSON.stringify(body) !== baseline;
   const licensePath = rowPath(
@@ -3116,8 +3324,7 @@ function CredentialsForm({
     (sim && licenses.some((l) => l.type && !savedType(l.type))) ||
     certs.some((c) => !c.id && c.trainingField.trim());
 
-  /** Simpan; `then` = setelah tersimpan (default: pasang ulang bagian ini supaya baris baru dapat id). */
-  const save = (then: () => void = onSaved) => {
+  const localIssues = (): FieldIssue[] => {
     const local: FieldIssue[] = [];
     for (const i of sentLicenses) {
       if (!licenses[i]?.type) local.push({ fieldId: `sim-type-${i}`, message: "Pilih jenis SIM." });
@@ -3130,6 +3337,11 @@ function CredentialsForm({
       if (c.trainingYear.trim() && !YEAR.test(c.trainingYear.trim()) && !c.locked.trainingYear)
         local.push({ fieldId: `cert-year-${i}`, message: "Tahun harus 4 digit, mis. 2023." });
     }
+    return local;
+  };
+  /** Simpan; `then` = setelah tersimpan (default: pasang ulang bagian ini supaya baris baru dapat id). */
+  const save = (then: () => void = onSaved) => {
+    const local = localIssues();
     if (local.length > 0) {
       toast.error("Periksa isian SIM & sertifikasi.");
       return fail(local);
@@ -3137,7 +3349,19 @@ function CredentialsForm({
     void submit(body, { onSaved: then });
   };
   // Tombol Lanjut langkah Dokumen: isian yang berubah disimpan dulu (gagal → tetap di sini, error per baris).
-  flushRef.current = (next) => (changed ? save(next) : next());
+  // Isian kembali sama dengan yang tersimpan (mis. SIM diubah lalu dikembalikan) → bukan "belum disimpan" (W2c).
+  flushRef.current = (next) => {
+    if (changed) return save(next);
+    drafts?.clearStep("documents");
+    next();
+  };
+  useAutosaveTarget("documents", "credentials", () => {
+    if (!changed) {
+      drafts?.clearStep("documents");
+      return null;
+    }
+    return localIssues().length === 0 ? body : null;
+  });
 
   return (
     <FieldErrorsContext.Provider value={errors}>
@@ -3641,11 +3865,14 @@ function SummaryStep({
   onBack,
   onGoTo,
   stepOf,
+  beforeSubmit,
 }: {
   data: MyOnboarding;
   onBack: () => void;
   onGoTo: (step: StepKey) => void;
   stepOf: (m: MyOnboarding["missing"][number]) => string;
+  /** W2c: tunggu simpan otomatis selesai; hasil = label langkah yang masih punya isian belum tersimpan. */
+  beforeSubmit: () => Promise<string[]>;
 }) {
   const submit = useSubmitOnboarding();
   const stepButton = useContext(StepButtonContext);
@@ -3728,6 +3955,14 @@ function SummaryStep({
           disabled={!agreed || data.missing.length > 0 || submit.isPending}
           onClick={async () => {
             try {
+              const unsaved = await beforeSubmit();
+              if (unsaved.length > 0) {
+                toast.error(`Ada isian yang belum tersimpan di: ${unsaved.join(", ")}.`, {
+                  description:
+                    "Buka langkah itu lalu simpan (atau perbaiki isiannya) sebelum mengirim.",
+                });
+                return;
+              }
               await submit.mutateAsync();
               toast.success("Data terkirim. HR akan memeriksanya.");
             } catch (error) {

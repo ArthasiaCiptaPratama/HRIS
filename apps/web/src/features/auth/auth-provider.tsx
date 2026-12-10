@@ -1,6 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { wipeAllDrafts } from "@/features/onboarding/draft-vault";
 import { supabase } from "@/lib/supabase";
 
 interface AuthState {
@@ -18,16 +19,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    // Akun terakhir yang terlihat di tab ini (untuk mendeteksi pergantian akun tanpa keluar).
+    let lastUserId: string | undefined;
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
+      lastUserId ??= data.session?.user.id;
       setSession(data.session);
       setLoading(false);
     });
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
       setLoading(false);
+      const userId = next?.user.id;
+      const switched = Boolean(lastUserId && userId && userId !== lastUserId);
+      if (userId) lastUserId = userId;
       // Data milik sesi lama tidak boleh terlihat oleh sesi berikutnya.
-      if (!next) queryClient.clear();
+      if (!next) {
+        queryClient.clear();
+        // ONB-D7 W2c: salinan draf wizard di perangkat ikut dihapus (sesi berakhir di tab mana pun).
+        void wipeAllDrafts();
+      } else if (switched) {
+        // Akun berganti tanpa keluar (mis. masuk akun lain di tab lain): salinan akun lama ikut dihapus.
+        void wipeAllDrafts();
+      }
     });
     return () => {
       active = false;
@@ -44,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOut: async () => {
         await supabase.auth.signOut({ scope: "local" });
         queryClient.clear();
+        await wipeAllDrafts();
       },
     }),
     [session, loading, queryClient],

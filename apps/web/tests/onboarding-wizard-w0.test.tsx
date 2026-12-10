@@ -159,9 +159,13 @@ describe("Wizard onboarding W0", () => {
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
   });
 
-  it("isian tidak hilang saat pindah langkah tanpa simpan; langkah ditandai Belum disimpan", async () => {
+  // W2c: pindah langkah = simpan otomatis; bila gagal (di sini 400), isian tetap ada & ditandai.
+  it("isian tidak hilang saat pindah langkah dan simpan otomatis gagal; langkah ditandai Belum disimpan", async () => {
     const user = userEvent.setup();
-    const calls = mockFetch(candidateMe, mine());
+    const calls = mockFetch(candidateMe, mine(), {
+      status: 400,
+      payload: { error: { code: "VALIDATION_ERROR", message: "Data tidak valid", requestId: "r" } },
+    });
     renderAt("/onboarding");
     await user.type(await screen.findByLabelText("NIK KTP (16 digit)"), "6271010101000001");
     await openStep(user, /Kontak darurat/);
@@ -172,7 +176,12 @@ describe("Wizard onboarding W0", () => {
     );
     await openStep(user, /Data pribadi/);
     expect(await screen.findByLabelText("NIK KTP (16 digit)")).toHaveValue("6271010101000001");
-    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    const puts = calls.filter((c) => c.method === "PUT");
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({
+      path: "/onboarding/me/personal",
+      body: { ktpNumber: "6271010101000001" },
+    });
   });
 
   it("id baris lama dikirim ulang saat simpan keluarga", async () => {

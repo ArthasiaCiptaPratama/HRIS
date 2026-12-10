@@ -489,7 +489,11 @@ describe("Wizard onboarding W1b", () => {
 
   it("HP: tombol 3/6 membuka lembar daftar langkah, bisa lompat (termasuk Ringkasan), draf tetap", async () => {
     const user = userEvent.setup();
-    mockFetch(candidateMe, mine());
+    // W2c: pindah langkah memicu simpan otomatis; dibuat gagal supaya isian tetap berupa draf.
+    const calls = mockFetch(candidateMe, mine(), {
+      status: 400,
+      payload: { error: { code: "VALIDATION_ERROR", message: "Data tidak valid", requestId: "r" } },
+    });
     renderAt("/onboarding");
     await user.type(await screen.findByLabelText("Tempat lahir"), "Sampit");
     expect(screen.getByText("Langkah 1 dari 6")).toBeInTheDocument();
@@ -518,6 +522,9 @@ describe("Wizard onboarding W1b", () => {
       within(await screen.findByRole("dialog")).getByRole("button", { name: /Data pribadi/ }),
     );
     expect(await screen.findByLabelText("Tempat lahir")).toHaveValue("Sampit");
+    expect(
+      calls.filter((c) => c.method === "PUT" && c.path === "/onboarding/me/personal"),
+    ).toHaveLength(1);
   });
 
   it("HP: lembar langkah tertutup sendiri bila layar melebar ke ≥ 1024 px (overlay tidak tertinggal)", async () => {
