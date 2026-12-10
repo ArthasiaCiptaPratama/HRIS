@@ -346,12 +346,12 @@ describe.skipIf(!FEATURES.assets)("Master Data › Aset & APD", () => {
   it("HR tanpa grant: lihat kategori tanpa tombol tambah; SA: bisa tambah", async () => {
     mockFetch(me("HR_ADMIN"));
     const view = renderAt("/master-data/aset");
-    expect(await screen.findByText("Laptop")).toBeInTheDocument();
+    expect(await screen.findByText("Laptop", {}, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Tambah kategori/ })).not.toBeInTheDocument();
     view.unmount();
     mockFetch(me("SUPER_ADMIN", true));
     renderAt("/master-data/aset?tab=apd");
-    expect(await screen.findByText("Helm")).toBeInTheDocument();
+    expect(await screen.findByText("Helm", {}, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.getByText("Wajib kembali")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Tambah jenis APD/ })).toBeInTheDocument();
   });

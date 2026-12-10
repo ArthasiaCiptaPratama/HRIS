@@ -31,5 +31,8 @@ export const ERROR_RESPONSES = {
   404: errorContent("NOT_FOUND: data tidak ada atau tidak boleh diketahui"),
   409: errorContent("CONFLICT: duplikat atau bentrok status"),
   422: errorContent("BUSINESS_RULE_VIOLATION: melanggar aturan bisnis"),
+  429: errorContent(
+    "RATE_LIMITED: terlalu sering; coba lagi setelah `details[0].retryAfterSeconds`",
+  ),
   500: errorContent("INTERNAL_ERROR: kesalahan tak terduga"),
 } as const;

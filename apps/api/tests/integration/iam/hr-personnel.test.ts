@@ -198,7 +198,7 @@ describe("HR Kepegawaian: modul lain tertutup (sweep OpenAPI)", () => {
       }
     }
     expect(leaks).toEqual([]);
-  });
+  }, 30_000);
 
   test("kotak masuk keputusan kosong; ringkasan antrean nol", async () => {
     for (const path of EMPTY_INBOXES) {

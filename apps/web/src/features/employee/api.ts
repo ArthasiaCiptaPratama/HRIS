@@ -88,6 +88,9 @@ export interface EmployeeListParams {
   /** D-063: hanya karyawan tanpa NIP. */
   missingNumber?: boolean | undefined;
   managerWithoutAccount?: boolean | undefined;
+  noRosterToday?: boolean | undefined;
+  withoutManager?: boolean | undefined;
+  missingKtp?: boolean | undefined;
   sort: string;
 }
 

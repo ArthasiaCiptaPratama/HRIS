@@ -555,6 +555,30 @@ describe("publish and version lifecycle", () => {
       }),
     ).toBe(1);
   });
+  test("EMP-D11: slip milik sendiri dari akun belum verifikasi identitas → NPWP & rekening tersamar", async () => {
+    const before = await prisma.employee.findUniqueOrThrow({
+      where: { id: employee },
+      select: { completionRequired: true, identityVerifiedAt: true },
+    });
+    const full = await data(await call("GET", `/payslips/me/${periodId}`, self), mySlipSchema);
+    expect(full.header.npwp).toBe("123456789012345");
+    await prisma.employee.update({
+      where: { id: employee },
+      data: { completionRequired: true, identityVerifiedAt: null },
+    });
+    const previous = process.env.ONBOARDING_IDENTITY_LOCK;
+    process.env.ONBOARDING_IDENTITY_LOCK = "off";
+    try {
+      const masked = await data(await call("GET", `/payslips/me/${periodId}`, self), mySlipSchema);
+      expect(masked.header.npwp).toBe("••••2345");
+      expect(masked.header.accountNumber).toBe("••••0123");
+    } finally {
+      if (previous === undefined) delete process.env.ONBOARDING_IDENTITY_LOCK;
+      else process.env.ONBOARDING_IDENTITY_LOCK = previous;
+      await prisma.employee.update({ where: { id: employee }, data: before });
+    }
+  });
+
   test("reimport revises only changed employee, preserves frozen header, no-op and edit revision", async () => {
     for (const revisionReason of [undefined, "", "  "]) {
       const res = await call("POST", `${period()}/import/commit`, sa, {

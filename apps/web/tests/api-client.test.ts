@@ -26,6 +26,26 @@ describe("createApiClient", () => {
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer jwt-123");
   });
 
+  it("header tambahan ikut terkirim, tetapi Authorization & Accept bawaan menang", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ data: { value: 1 } }));
+    const api = createApiClient({
+      baseUrl: "http://api.test",
+      getAccessToken: async () => "jwt-123",
+      fetchImpl,
+    });
+    await api("/x", {
+      schema,
+      method: "POST",
+      body: {},
+      headers: { "Idempotency-Key": "abc-12345", Authorization: "Bearer palsu", Accept: "x/y" },
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const h = new Headers(init.headers);
+    expect(h.get("Idempotency-Key")).toBe("abc-12345");
+    expect(h.get("Authorization")).toBe("Bearer jwt-123");
+    expect(h.get("Accept")).toBe("application/json");
+  });
+
   it("mengubah envelope error menjadi ApiError", async () => {
     const api = createApiClient({
       baseUrl: "http://api.test",

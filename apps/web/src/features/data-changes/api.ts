@@ -2,6 +2,7 @@ import type { DataChangeSection, DataChangeStatus } from "@hris/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { api } from "@/lib/api";
+import { prepareDocumentFile } from "@/lib/image";
 import { supabase } from "@/lib/supabase";
 import {
   dataChangeDetailSchema,
@@ -58,9 +59,16 @@ const resultSchema = z.object({ data: z.object({ id: z.string() }) });
 /** Unggah lampiran (buku tabungan / dokumen) ke URL bertanda tangan; kembalikan path untuk pengajuan. */
 async function uploadAttachment(
   purpose: "BANK" | "DOCUMENT",
-  file: File,
+  picked: File,
   documentTypeId?: string,
+  allowedMimeTypes?: readonly string[],
 ): Promise<string> {
+  // ONB-D7: gambar dikompres & dibersihkan dari EXIF/GPS dulu (server tetap memeriksa ulang).
+  const file = await prepareDocumentFile(picked, allowedMimeTypes).catch((error: unknown) => {
+    throw new AttachmentError(
+      error instanceof Error ? error.message : "Gambar tidak dapat dibaca.",
+    );
+  });
   const { data: upload } = await api("/self/documents/upload-url", {
     method: "POST",
     body: { purpose, documentTypeId, contentType: file.type },
@@ -91,10 +99,12 @@ export function useSubmitDataChange() {
       section,
       data,
       file,
+      allowedMimeTypes,
     }: {
       section: DataChangeSection;
       data: Record<string, unknown>;
       file?: File;
+      allowedMimeTypes?: readonly string[];
     }) => {
       let payload = data;
       if (section === "BANK" && file) {
@@ -103,7 +113,12 @@ export function useSubmitDataChange() {
       if (section === "DOCUMENT" && file) {
         payload = {
           ...data,
-          path: await uploadAttachment("DOCUMENT", file, data.documentTypeId as string),
+          path: await uploadAttachment(
+            "DOCUMENT",
+            file,
+            data.documentTypeId as string,
+            allowedMimeTypes,
+          ),
         };
       }
       return api("/data-changes", {

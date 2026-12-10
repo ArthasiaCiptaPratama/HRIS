@@ -1,22 +1,39 @@
 import { describe, expect, test } from "bun:test";
 import {
   annualShortfall,
+  DEFAULT_TIME_SETTINGS,
   isLeaveYearExpired,
+  LEAVE_CARRY_UNTIL_MARCH,
+  LEAVE_LOCATION_STATUS_LABELS,
   leaveBalanceLastDay,
   leaveCompensation,
+  leaveExpireFrom,
+  leaveLocationPhotoInputSchema,
+  leaveRequestInputSchema,
   leaveResubmitDeadline,
   leaveShortfallMessage,
+  leaveTypeInputSchema,
+  timeSettingsSchema,
 } from "../src/index.ts";
 
-// TM-D9 (grill pemilik projek 2026-10-21): hangus 31 Desember, ajukan ulang ≤ 6 bulan, uang pengganti.
+// TM-D9 (grill pemilik projek 2026-10-21) + TM-D104 (hangus 31 Maret berikutnya), ajukan ulang ≤ 6 bulan, uang pengganti.
 describe("hangus saldo cuti", () => {
-  test("saldo ≥ 2026 hangus 31 Desember tahunnya; saldo lama (2025) 31 Maret berikutnya", () => {
-    expect(leaveBalanceLastDay(2026)).toBe("2026-12-31");
+  test("TM-D104: semua saldo (termasuk 2026) masih berlaku s.d. 31 Maret tahun berikutnya", () => {
+    expect(leaveBalanceLastDay(2026)).toBe("2027-03-31");
     expect(leaveBalanceLastDay(2025)).toBe("2026-03-31");
-    expect(isLeaveYearExpired(2026, "2026-12-31")).toBe(false);
-    expect(isLeaveYearExpired(2026, "2027-01-01")).toBe(true);
+    expect(isLeaveYearExpired(2026, "2027-01-01")).toBe(false);
+    expect(isLeaveYearExpired(2026, "2027-03-31")).toBe(false);
+    expect(isLeaveYearExpired(2026, "2027-04-01")).toBe(true);
     expect(isLeaveYearExpired(2025, "2026-03-31")).toBe(false);
     expect(isLeaveYearExpired(2025, "2026-04-01")).toBe(true);
+  });
+  test("TM-D108: satu saklar; mati → kembali ke hangus 31 Desember tahunnya (TM-D9)", () => {
+    expect(LEAVE_CARRY_UNTIL_MARCH).toBe(true);
+    expect(leaveExpireFrom()).toBe("04-01");
+    expect(leaveBalanceLastDay(2026, false)).toBe("2026-12-31");
+    expect(isLeaveYearExpired(2026, "2026-12-31", false)).toBe(false);
+    expect(isLeaveYearExpired(2026, "2027-01-01", false)).toBe(true);
+    expect(leaveExpireFrom(false)).toBe("01-01");
   });
 });
 
@@ -59,6 +76,16 @@ describe("saldo cuti tidak cukup", () => {
     expect(
       leaveShortfallMessage({ category: "ANNUAL", year: 2098, available: -2, required: 1 }),
     ).toContain("sisa -2 hari (hutang)");
+    // TM-D104: memakai sisa tahun lalu → kedua tahun disebut.
+    expect(
+      leaveShortfallMessage({
+        category: "ANNUAL",
+        year: 2099,
+        fromYear: 2098,
+        available: 2,
+        required: 3,
+      }),
+    ).toStartWith("Saldo cuti tahunan 2098 + 2099 tidak cukup: sisa 2 hari");
     expect(
       leaveShortfallMessage({
         category: "PERMIT",
@@ -70,5 +97,71 @@ describe("saldo cuti tidak cukup", () => {
     ).toBe(
       "Izin melebihi jatah 1 hari; kelebihan 2 hari memotong cuti tahunan, tetapi sisa saldo 2098 hanya 0 hari.",
     );
+  });
+});
+
+// TM-D65–D73: lampiran wajib, Izin keluar kota (jatah 0), foto lokasi, saklar server.
+describe("foto lokasi & Izin keluar kota", () => {
+  test("izin jatah 0: pesan saldo kurang menyebut seluruh hari memotong cuti tahunan", () => {
+    expect(
+      leaveShortfallMessage({
+        category: "PERMIT",
+        year: 2098,
+        available: 1,
+        required: 3,
+        maxDaysPerRequest: 0,
+        typeName: "Izin keluar kota",
+      }),
+    ).toBe(
+      "Izin keluar kota memotong cuti tahunan untuk seluruh harinya (3 hari), tetapi sisa saldo 2098 hanya 1 hari.",
+    );
+  });
+
+  test("Master Cuti menerima jatah 0 (tidak minus); requiresLocationPhoto opsional", () => {
+    const base = {
+      code: "IZIN_KELUAR_KOTA",
+      name: "Izin keluar kota",
+      category: "PERMIT",
+      documentRequiredAfterDays: 0,
+      isActive: true,
+    };
+    expect(leaveTypeInputSchema.safeParse({ ...base, maxDaysPerRequest: 0 }).success).toBe(true);
+    expect(leaveTypeInputSchema.safeParse({ ...base, maxDaysPerRequest: -1 }).success).toBe(false);
+    expect(
+      leaveTypeInputSchema.safeParse({ ...base, maxDaysPerRequest: 0, requiresLocationPhoto: true })
+        .data?.requiresLocationPhoto,
+    ).toBe(true);
+  });
+
+  test("saklar kewajiban foto lokasi bawaan MATI; pengaturan lama tanpa kunci tetap valid", () => {
+    expect(DEFAULT_TIME_SETTINGS.leaveLocationPhotoRequired).toBe(false);
+    const { leaveLocationPhotoRequired: _omit, ...old } = DEFAULT_TIME_SETTINGS;
+    expect(timeSettingsSchema.parse(old).leaveLocationPhotoRequired).toBe(false);
+  });
+
+  test("input foto: koordinat & akurasi divalidasi; waktu tidak dikirim klien", () => {
+    const ok = {
+      photoPath: "dev/leave-location/x/abc.jpg",
+      latitude: -3.3,
+      longitude: 114.6,
+      accuracyM: 12,
+    };
+    expect(leaveLocationPhotoInputSchema.safeParse(ok).success).toBe(true);
+    expect(leaveLocationPhotoInputSchema.safeParse({ ...ok, latitude: 91 }).success).toBe(false);
+    expect(leaveLocationPhotoInputSchema.safeParse({ ...ok, accuracyM: -1 }).success).toBe(false);
+    expect(
+      leaveRequestInputSchema.safeParse({
+        leaveTypeId: crypto.randomUUID(),
+        startDate: "2098-01-01",
+        endDate: "2098-01-01",
+        reason: "Uji foto",
+        locationPhoto: ok,
+      }).success,
+    ).toBe(true);
+    expect(LEAVE_LOCATION_STATUS_LABELS).toMatchObject({
+      PENDING: "Belum",
+      PRESENT: "Ada",
+      MISSING: "Tidak ada",
+    });
   });
 });

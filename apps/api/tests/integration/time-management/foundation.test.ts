@@ -303,6 +303,7 @@ describe("kalender libur & pengaturan", () => {
   });
 
   test("pengaturan: bawaan terbaca; SA ubah, HR tidak; validasi rentang", async () => {
+    const rawBefore = await prisma.timeSetting.findUnique({ where: { key: "attendance" } });
     const current = await data<{ gpsAccuracyMaxM: number; timezone: string }>(
       await call("GET", "/time-settings", h.hr),
     );
@@ -324,6 +325,12 @@ describe("kalender libur & pengaturan", () => {
     ).toBe(400);
     expect((await call("PUT", "/time-settings", h.sa, next)).status).toBe(200);
     // Kembalikan nilai sebelumnya supaya test lain tidak terpengaruh.
-    await call("PUT", "/time-settings", h.sa, current);
+    // Pulihkan baris mentah (PUT objek lengkap menulis kunci bawaan baru yang semula tidak ada).
+    if (rawBefore) {
+      await prisma.timeSetting.update({
+        where: { key: "attendance" },
+        data: { value: rawBefore.value as never },
+      });
+    } else await prisma.timeSetting.deleteMany({ where: { key: "attendance" } });
   });
 });

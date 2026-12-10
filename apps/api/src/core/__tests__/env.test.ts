@@ -27,6 +27,18 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...BASE, ONBOARDING_INVITES_PER_HOUR: "x" })).toThrow();
   });
 
+  test('TM-D102: LEAVE_DAILY_GRANT_ENABLED bawaan mati; hanya "true" yang menyalakan', () => {
+    expect(parseEnv({ ...BASE }).LEAVE_DAILY_GRANT_ENABLED).toBe(false);
+    for (const value of ["", "1", "yes", "TRUE", "false"]) {
+      expect(
+        parseEnv({ ...BASE, LEAVE_DAILY_GRANT_ENABLED: value }).LEAVE_DAILY_GRANT_ENABLED,
+      ).toBe(false);
+    }
+    expect(parseEnv({ ...BASE, LEAVE_DAILY_GRANT_ENABLED: "true" }).LEAVE_DAILY_GRANT_ENABLED).toBe(
+      true,
+    );
+  });
+
   test("string kosong dianggap tidak diisi", () => {
     expect(parseEnv({ ...BASE, SMTP_HOST: "" }).SMTP_HOST).toBeUndefined();
   });

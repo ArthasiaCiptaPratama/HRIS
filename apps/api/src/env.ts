@@ -66,6 +66,11 @@ const envSchema = z
     ),
     // MOB-D4: tautan unduh APK terbaru, dikirim bersama galat APP_UPDATE_REQUIRED.
     MOBILE_APK_URL: optionalString.pipe(z.url().optional()),
+    // TM-D102: jatah cuti otomatis (cron `leave-daily` & job SA `grant`). Bawaan MATI; hanya "true" = hidup.
+    LEAVE_DAILY_GRANT_ENABLED: z
+      .string()
+      .optional()
+      .transform((value) => value === "true"),
     // PLAN §3.3: lokal `dev/<nama-developer>/` (bucket staging dipakai bersama); staging/produksi kosong.
     STORAGE_PATH_PREFIX: z
       .string()

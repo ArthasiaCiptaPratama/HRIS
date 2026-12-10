@@ -33,6 +33,7 @@ export {
   extendEmployeeContract,
   getEmployeeContracts,
   promoteEmployee,
+  registerRosterCoverage,
   scopeRequestActor,
   setEmployeeDailyWage,
   withEmployeeCompanyScope,

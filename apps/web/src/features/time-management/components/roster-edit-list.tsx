@@ -43,7 +43,7 @@ export function RosterEditList({ scope, enabled }: { scope: "inbox" | "mine"; en
     );
   }
   return (
-    <ul className="space-y-3">
+    <ul className="@container space-y-3">
       {rows.map((row) => (
         <li key={row.id}>
           <EditCard row={row} scope={scope} />
@@ -52,6 +52,9 @@ export function RosterEditList({ scope, enabled }: { scope: "inbox" | "mine"; en
     </ul>
   );
 }
+
+// Wadah sempit (bingkai HP): tombol 48 px berbagi lebar; wadah ≥ 448 px: ukuran sm seperti admin.
+const TOUCH = "h-12 flex-1 @md:h-8 @md:flex-none";
 
 function EditCard({ row, scope }: { row: RosterEdit; scope: "inbox" | "mine" }) {
   const decide = useDecideApproval();
@@ -145,12 +148,18 @@ function EditCard({ row, scope }: { row: RosterEdit; scope: "inbox" | "mine" }) 
               aria-label="Alasan menolak"
             />
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="outline" onClick={() => setRejecting(false)}>
+              <Button
+                size="sm"
+                variant="outline"
+                className={TOUCH}
+                onClick={() => setRejecting(false)}
+              >
                 Batal
               </Button>
               <Button
                 size="sm"
                 variant="destructive"
+                className={TOUCH}
                 disabled={note.trim().length === 0 || decide.isPending}
                 onClick={() => void act("REJECTED")}
               >
@@ -160,12 +169,18 @@ function EditCard({ row, scope }: { row: RosterEdit; scope: "inbox" | "mine" }) 
           </div>
         ) : (
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="outline" onClick={() => setRejecting(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className={TOUCH}
+              onClick={() => setRejecting(true)}
+            >
               <X /> Tolak
             </Button>
             <Button
               size="sm"
               variant="brand"
+              className={TOUCH}
               disabled={decide.isPending}
               onClick={() => void act("APPROVED")}
             >
@@ -179,6 +194,7 @@ function EditCard({ row, scope }: { row: RosterEdit; scope: "inbox" | "mine" }) 
           <Button
             size="sm"
             variant="ghost"
+            className="h-12 w-full @md:h-8 @md:w-auto"
             disabled={cancel.isPending}
             onClick={() =>
               cancel.mutate(row.id, {

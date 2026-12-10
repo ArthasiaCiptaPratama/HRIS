@@ -28,6 +28,7 @@ import { getMasterLookup } from "../organization/index.ts";
 import * as policy from "./employee.policy.ts";
 import * as employeeRepo from "./employee.repository.ts";
 import { diffScalars, recordFieldChanges } from "./field-change.ts";
+import { identityCheckApplies, isIdentityCheckLocked } from "./identity-check.ts";
 import * as repo from "./onboarding.repository.ts";
 import type {
   CandidateListQuery,
@@ -820,6 +821,7 @@ export async function listCandidates(ctx: OnboardingContext, query: CandidateLis
             }
           : null,
         account: account ? { hasLoggedIn: account.hasLoggedIn } : null,
+        identityCheck: identityCheckOf(r),
         cancellation: cancelledAt.has(r.id)
           ? {
               cancelledAt: (cancelledAt.get(r.id) as Date).toISOString(),
@@ -833,6 +835,62 @@ export async function listCandidates(ctx: OnboardingContext, query: CandidateLis
     total,
     counts,
   };
+}
+
+/** EMP-D11: ringkasan verifikasi identitas untuk HR (null = tidak berlaku untuk baris ini). */
+function identityCheckOf(r: {
+  onboardingStatus: string;
+  completionRequired: boolean;
+  employeeNumber: string | null;
+  identityVerifiedAt: Date | null;
+  identityCheckFailures: number;
+  personal: { birthDate: Date | null } | null;
+}) {
+  const row = { ...r, birthDate: r.personal?.birthDate ?? null };
+  if (!identityCheckApplies(row)) return null;
+  return {
+    verified: row.identityVerifiedAt !== null,
+    locked: row.identityVerifiedAt === null && isIdentityCheckLocked(row),
+    failures: row.identityCheckFailures,
+  };
+}
+
+/**
+ * EMP-D11: HR (PT dalam cakupan) / SA membuka kunci verifikasi identitas karyawan existing yang
+ * diundang. Penghitung gagal kembali 0; status terverifikasi tidak diberikan (karyawan tetap harus
+ * lolos sendiri). Diaudit.
+ */
+export async function resetIdentityCheck(ctx: OnboardingContext, employeeId: string) {
+  assertCanRun(ctx.actor);
+  const candidate = await repo.findCandidate(employeeId);
+  if (
+    !candidate ||
+    isHiddenEmployee(ctx.actor, employeeId) ||
+    !policy.canOnboardInCompany(ctx.actor, candidate.companyId)
+  ) {
+    throw new NotFoundError("Calon tidak ditemukan.");
+  }
+  await employeeRepo.withTransaction(async (tx) => {
+    await employeeRepo.lockEmployee(tx, employeeId);
+    const row = await repo.findIdentityStatus(tx, employeeId);
+    const identity = row ? { ...row, birthDate: row.personal?.birthDate ?? null } : null;
+    if (!identity || !identityCheckApplies(identity) || identity.identityVerifiedAt !== null) {
+      throw new BusinessRuleError("Tidak ada verifikasi identitas yang perlu dibuka.");
+    }
+    await repo.resetIdentityFailures(tx, employeeId);
+    await writeAudit(
+      {
+        ...auditBase(ctx),
+        action: "employee.onboarding.identity_check_reset",
+        entityType: "employee.employee",
+        entityId: employeeId,
+        before: { failures: identity.identityCheckFailures },
+        after: { failures: 0 },
+      },
+      tx,
+    );
+  });
+  return { employeeId, reset: true };
 }
 
 function emptyCounts() {

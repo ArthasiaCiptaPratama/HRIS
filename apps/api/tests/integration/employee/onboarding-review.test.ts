@@ -50,7 +50,11 @@ const ids = {
   position2: "",
   status: "",
   approve: "",
+  approveNew: "",
   revise: "",
+  reviseDocs: "",
+  legacy: "",
+  legacyBpjs: "",
   cancel: "",
   filling: "",
   existing: "",
@@ -95,7 +99,27 @@ beforeAll(async () => {
     await completeData(ids[key], owners[key].account.id);
   };
   await make("approve", "SUBMITTED");
+  await make("approveNew", "SUBMITTED");
+  await prisma.employeePersonal.update({
+    where: { employeeId: ids.approveNew },
+    data: {
+      kkNumber: null,
+      originCity: null,
+      bpjsEmploymentNumber: null,
+      bpjsEmploymentAbsent: false,
+      bpjsHealthNumber: null,
+      bpjsHealthAbsent: false,
+    },
+  });
   await make("revise", "SUBMITTED");
+  // Kiriman aturan lama (tanpa suku, gol. darah, wilayah — completeData tidak mengisinya).
+  await make("reviseDocs", "SUBMITTED");
+  await make("legacy", "SUBMITTED");
+  await make("legacyBpjs", "SUBMITTED");
+  await prisma.employeePersonal.update({
+    where: { employeeId: ids.legacyBpjs },
+    data: { bpjsHealthNumber: "0001234567890", bpjsHealthAbsent: false },
+  });
   await make("cancel", "SUBMITTED");
   await make("filling", "FILLING");
   await make("existing", "APPROVED");
@@ -165,6 +189,22 @@ describe("akses review (D-047)", () => {
     expect((await call("GET", `/onboarding/${ids.existing}`, hrGrant.headers)).status).toBe(200);
   });
 
+  test("kiriman aturan lama: halaman review tanpa kekurangan, bisa diputuskan (ONB-D4)", async () => {
+    const body = await data(await call("GET", `/onboarding/${ids.legacy}`, sa.headers));
+    expect(body.missing).toEqual([]);
+    expect(body.canDecide).toBe(true);
+  });
+
+  test("nomor BPJS ada tanpa kartu: kekurangan di review & Setujui ditolak (aturan lama tetap)", async () => {
+    const body = await data(await call("GET", `/onboarding/${ids.legacyBpjs}`, sa.headers));
+    expect(body.missing.map((m: { field: string }) => m.field)).toEqual(["BPJS_HEALTH"]);
+    const res = await call("POST", `/onboarding/${ids.legacyBpjs}/decision`, sa.headers, {
+      decision: "APPROVED",
+      ptkpStatus: "TK0",
+    });
+    expect(res.status).toBe(422);
+  });
+
   test("belum dikirim → bisa dilihat, tidak bisa diputuskan (422)", async () => {
     const body = await data(await call("GET", `/onboarding/${ids.filling}`, sa.headers));
     expect(body.canDecide).toBe(false);
@@ -221,6 +261,17 @@ describe("keputusan", () => {
     expect((await call("GET", `/employees/${ids.approve}`, sa.headers)).status).toBe(200);
   });
 
+  test("setujui data lengkap aturan baru meski tanpa KK, kota asal, dan BPJS", async () => {
+    const res = await call("POST", `/onboarding/${ids.approveNew}/decision`, hrGrant.headers, {
+      decision: "APPROVED",
+      ptkpStatus: "TK0",
+    });
+    expect(res.status).toBe(200);
+    expect(
+      await prisma.employee.findUniqueOrThrow({ where: { id: ids.approveNew } }),
+    ).toMatchObject({ onboardingStatus: "APPROVED" });
+  });
+
   test("koreksi data kerja merujuk master data tidak valid → 422", async () => {
     const res = await call("POST", `/onboarding/${ids.revise}/decision`, sa.headers, {
       decision: "APPROVED",
@@ -267,6 +318,18 @@ describe("keputusan", () => {
       },
     });
     expect(notif?.body).toContain("Rekening");
+  });
+
+  test("revisi hanya dokumen: data pribadi aturan lama tidak menghalangi kirim ulang", async () => {
+    const owner = owners.reviseDocs as Login;
+    const res = await call("POST", `/onboarding/${ids.reviseDocs}/decision`, hrGrant.headers, {
+      decision: "REVISION_REQUESTED",
+      sectionNotes: { documents: "Foto KTP buram" },
+    });
+    expect(res.status).toBe(200);
+    const mine = await data(await call("GET", "/onboarding/me", owner.headers));
+    expect(mine.missing).toEqual([]);
+    expect((await call("POST", "/onboarding/me/submit", owner.headers)).status).toBe(200);
   });
 
   test("kirim calon → notifikasi ke SA & HR ber-grant (bukan HR tanpa grant)", async () => {

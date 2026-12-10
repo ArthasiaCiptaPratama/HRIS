@@ -342,6 +342,7 @@ Validasi: api di `apps/api/src/env.ts`, web di `apps/web/src/lib/env.ts`. Variab
 | `NODE_ENV` | api | `production` (default, fail-closed) · `development` · `test`; skrip dev/test mengisi eksplisit |
 | `PORT` | api | Port HTTP lokal, default `3000` |
 | `LOG_LEVEL` | api | `debug` · `info` (default) · `warn` · `error` |
+| `ONBOARDING_IDENTITY_LOCK` | api | EMP-D11: kosong/selain `off` = karyawan existing yang belum verifikasi identitas dikunci ke wizard (bawaan); `off` = aplikasi (absen dll.) tetap bisa dipakai, verifikasi tetap diminta di wizard. Staging `off` sampai setelah 16 Des 2026 (ubah env staging = kata pengguna, catat di RELEASE) |
 | `DATABASE_URL` | api (runtime) | **Profil aktif** (ditulis `db:use`). Lokal: PostgreSQL Docker (`localhost:5432`). Staging/produksi: **transaction pooler** (port 6543; staging: `aws-0-ap-northeast-2.pooler.supabase.com:6543`, user `postgres.iwgzuwcxsxnbjibhbqgh`) |
 | `DIRECT_URL` | api (migrasi) | **Profil aktif** (ditulis `db:use`). Lokal: sama dengan `DATABASE_URL`. Staging/produksi: koneksi direct/session (port 5432) untuk `prisma migrate` |
 | `LOCAL_*`, `SUPABASE_*` (`_DATABASE_URL`/`_DIRECT_URL`/`_STORAGE_PATH_PREFIX`) | `db:use` | Profil DB untuk `bun run db:use local|supabase`. `LOCAL_*` non-rahasia (Docker); `SUPABASE_*` **rahasia** (password di URL pooler; `SUPABASE_DATABASE_URL` ≠ `SUPABASE_URL` Auth) |

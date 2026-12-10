@@ -53,6 +53,16 @@ export class BusinessRuleError extends AppError {
   }
 }
 
+/** ONB-D7: batas frekuensi per akun terlampaui. `details[0].retryAfterSeconds` untuk klien. */
+export class RateLimitedError extends AppError {
+  constructor(retryAfterSeconds: number) {
+    const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+    super(429, "RATE_LIMITED", `Terlalu sering, coba lagi dalam ${minutes} menit.`, [
+      { retryAfterSeconds },
+    ]);
+  }
+}
+
 export class AppUpdateRequiredError extends AppError {
   constructor(details: { minVersion: string; downloadUrl: string | null }) {
     super(

@@ -1,11 +1,14 @@
 import { z } from "@hono/zod-openapi";
 import {
   documentTypeSchema,
+  drivingLicenseTypeSchema,
+  identityCheckStateSchema,
   ONBOARDING_MAX_ROWS,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
   ptkpStatusSchema,
   REVIEW_SECTIONS,
+  WIZARD_SAVE_SECTIONS,
 } from "@hris/shared";
 
 // D-045 bagian a: DTO penerimaan karyawan baru (pratinjau, batch, antrean undangan, daftar calon).
@@ -91,6 +94,10 @@ export const candidateSchema = z
     /** D-045 d: calon Dibatalkan — kapan dibatalkan & batas pemulihan (lalu dihapus permanen). */
     cancellation: z
       .object({ cancelledAt: z.iso.datetime(), restorableUntil: z.iso.datetime() })
+      .nullable(),
+    /** EMP-D11: verifikasi identitas karyawan existing (null = tidak berlaku). */
+    identityCheck: z
+      .object({ verified: z.boolean(), locked: z.boolean(), failures: z.number().int() })
       .nullable(),
   })
   .openapi("OnboardingCandidate");
@@ -185,8 +192,18 @@ export const myOnboardingSchema = z
       religion: nullableString,
       maritalStatus: nullableString,
       ktpAddress: nullableString,
+      ktpVillage: nullableString,
+      ktpDistrict: nullableString,
+      ktpCity: nullableString,
+      ktpProvince: nullableString,
       domicileAddress: nullableString,
+      domicileVillage: nullableString,
+      domicileDistrict: nullableString,
+      domicileCity: nullableString,
+      domicileProvince: nullableString,
       originCity: nullableString,
+      ethnicity: nullableString,
+      bloodType: nullableString,
       phoneNumber: nullableString,
       npwpNumber: nullableString,
       npwpAbsent: z.boolean(),
@@ -199,13 +216,27 @@ export const myOnboardingSchema = z
       name: nullableString,
       relationship: nullableString,
       phone: nullableString,
+      address: nullableString,
+      contact2Name: nullableString,
+      contact2Relationship: nullableString,
+      contact2Phone: nullableString,
+      contact2Address: nullableString,
     }),
     family: z.array(
       z.object({
+        id: z.uuid(),
         name: z.string(),
         relationship: z.string(),
         birthDate: nullableString,
         phoneNumber: nullableString,
+        gender: nullableString,
+        birthPlace: nullableString,
+        education: nullableString,
+        occupation: nullableString,
+        ageAtEntry: z.number().int().nullable(),
+        workAddress: nullableString,
+        relationDetail: nullableString,
+        isDeceased: z.boolean(),
       }),
     ),
     bank: z.object({
@@ -215,21 +246,28 @@ export const myOnboardingSchema = z
     }),
     educations: z.array(
       z.object({
+        id: z.uuid(),
         level: nullableString,
         schoolName: z.string(),
         major: nullableString,
         graduationYear: z.number().int().nullable(),
+        entryYear: z.number().int().nullable(),
       }),
     ),
     trainings: z.array(
       z.object({
+        id: z.uuid(),
         trainingField: z.string(),
         organizer: nullableString,
         trainingYear: z.number().int().nullable(),
+        certificateNumber: nullableString,
       }),
     ),
+    /** ONB-D7 W2b: SIM per jenis (nomor per jenis; tanpa masa berlaku, K1). */
+    drivingLicenses: z.array(z.object({ type: z.string(), number: nullableString })),
     workExperiences: z.array(
       z.object({
+        id: z.uuid(),
         companyName: z.string(),
         position: z.string(),
         startYear: z.number().int(),
@@ -240,6 +278,12 @@ export const myOnboardingSchema = z
       z.object({
         id: z.uuid(),
         type: z.string(),
+        /** Kode jenis katalog (D-055), mis. KTP, SIM, CERT_POP. */
+        code: z.string(),
+        /** Dokumen SIM: jenis SIM dari catatannya. */
+        licenseType: nullableString,
+        /** Sertifikat: baris sertifikasi (Pelatihan) yang dilampiri. */
+        trainingId: z.uuid().nullable(),
         mimeType: z.string(),
         sizeBytes: z.number().int(),
         url: nullableString,
@@ -248,11 +292,25 @@ export const myOnboardingSchema = z
     ),
     photoUrl: nullableString,
     missing: z.array(z.object({ section: z.string(), field: z.string(), message: z.string() })),
+    /**
+     * EMP-D11: status verifikasi identitas (hanya wizard pemilik). Selama `required && !verified`,
+     * semua data pribadi dikosongkan dari respons ini.
+     */
+    identityCheck: identityCheckStateSchema.optional(),
+    /**
+     * ONB-D5 (B1): langkah Keluarga pernah disimpan pemilik (turunan audit `employee.onboarding.self_update`,
+     * BUKAN sumber kebenaran; hanya untuk isian awal "Punya anak/saudara?" di wizard). Hanya wizard pemilik.
+     */
+    familySaved: z.boolean().optional(),
   })
   .openapi("MyOnboarding");
 
+export const identityResetResultSchema = z
+  .object({ employeeId: z.uuid(), reset: z.boolean() })
+  .openapi("OnboardingIdentityReset");
+
 export const sectionParamSchema = z.object({
-  section: z.enum(["personal", "emergency", "family", "bank", "professional"]),
+  section: z.enum(WIZARD_SAVE_SECTIONS),
 });
 
 export const documentUploadUrlBodySchema = z
@@ -273,7 +331,18 @@ export const documentUploadUrlSchema = z
   .openapi("DocumentUploadUrl");
 
 export const documentConfirmBodySchema = z
-  .object({ type: documentTypeSchema, path: z.string().min(1).max(255) })
+  .object({
+    type: documentTypeSchema,
+    path: z.string().min(1).max(255),
+    /** ONB-D7 W2b: berkas SIM jenis ini (jenis SIM katalog; `type` diabaikan). */
+    licenseType: drivingLicenseTypeSchema.optional(),
+    /** ONB-D7 W2b: berkas sertifikat untuk baris sertifikasi ini (`type` diabaikan). */
+    trainingId: z.uuid().optional(),
+  })
+  .refine((b) => !(b.licenseType && b.trainingId), {
+    message: "Pilih salah satu: SIM atau sertifikat.",
+    path: ["trainingId"],
+  })
   .openapi("DocumentConfirmBody");
 
 export const documentIdParamSchema = z.object({ id: z.uuid() });

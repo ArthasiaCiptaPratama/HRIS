@@ -5,6 +5,22 @@ import { changedFields, dataChangeInputSchema, maskAccountNumber } from "../src/
 const TYPE_ID = "6b0f3a52-8c1e-4d3a-9f21-2a7c5e9d1b40";
 
 describe("dataChangeInputSchema", () => {
+  test("EMERGENCY/FAMILY: kolom wizard W1b (ONB-D5) dibuang — ESS hanya menerapkan kolom lama", () => {
+    expect(
+      dataChangeInputSchema.parse({
+        section: "EMERGENCY",
+        data: { phone: "081234567890", address: "Jl. X", contact2Name: "Ani" },
+      }),
+    ).toEqual({ section: "EMERGENCY", data: { phone: "081234567890" } });
+    const family = dataChangeInputSchema.parse({
+      section: "FAMILY",
+      data: {
+        members: [{ name: "Sri", relationship: "MOTHER", education: "SD", isDeceased: true }],
+      },
+    });
+    expect(family.data).toEqual({ members: [{ name: "Sri", relationship: "MOTHER" }] });
+  });
+
   test("PERSONAL: format dicek; nama & jenis kelamin tidak bisa diajukan", () => {
     const ok = dataChangeInputSchema.parse({
       section: "PERSONAL",

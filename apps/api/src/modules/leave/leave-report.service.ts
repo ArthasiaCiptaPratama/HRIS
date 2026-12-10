@@ -47,6 +47,7 @@ import {
   annualChargedDates,
   applyConsequence,
   assertAttachment,
+  assertCollectiveDates,
   audit,
   canSeeRequest,
   consequenceAllowed,
@@ -64,6 +65,16 @@ import {
   toIso,
 } from "./leave.service.ts";
 import { chargeYearOf, datesBetween } from "./leave-engine.ts";
+import {
+  type LocationPhotoState,
+  locationSwitchOn,
+  notifyLocationMissing,
+  phaseOf,
+  photoRequiredError,
+  preparePhoto,
+  removeReplaced,
+  writePhoto,
+} from "./leave-location.ts";
 import { notifyCompanyHr, notifyPendingApprovers, notifyPeople } from "./leave-notify.service.ts";
 
 // Tahap G Paket A — lapor cepat "Saya tidak masuk" (TM-D38–D45, TM-D55–D56), lonceng (TM-D44),
@@ -99,7 +110,16 @@ export interface LeaveReportDto {
   leaveRequestId: string | null;
   canComplete: boolean;
   canCancel: boolean;
+  /**
+   * TM-D68: foto lokasi yang diambil saat lapor cepat (dibawa ke pengajuan saat dilengkapi). Laporan tidak
+   * pernah "Tidak ada": kewajiban dinilai saat dilengkapi. `applicable` = tanpa jenis draf / jenis wajib foto.
+   */
+  locationPhoto: LocationPhotoState;
 }
+
+/** TM-D68: laporan boleh membawa foto lokasi bila jenis drafnya belum dipilih atau memakai foto. */
+export const reportTakesPhoto = (row: { type: { requiresLocationPhoto: boolean } | null }) =>
+  !row.type || row.type.requiresLocationPhoto;
 
 async function toReportDtos(
   ctx: RequestContext,
@@ -141,13 +161,23 @@ async function toReportDtos(
       leaveRequestId: row.leaveRequestId,
       canComplete: own && awaiting,
       canCancel: own && awaiting,
+      locationPhoto: {
+        applicable: reportTakesPhoto(row),
+        required: false,
+        status: row.locationPhoto
+          ? "PRESENT"
+          : awaiting && reportTakesPhoto(row)
+            ? "PENDING"
+            : "NOT_APPLICABLE",
+        capturedAt: row.locationPhoto?.capturedAt.toISOString() ?? null,
+      },
     });
   }
   return out;
 }
 
 /** TM-D45/D48: aktor (karyawan) termasuk atasan rantai pengaju saat ini. */
-async function inChainOf(requesterEmployeeId: string, actorEmployeeId: string | null) {
+export async function inChainOf(requesterEmployeeId: string, actorEmployeeId: string | null) {
   if (!actorEmployeeId) return false;
   try {
     const chain = await resolveApprovalChain(requesterEmployeeId);
@@ -234,13 +264,28 @@ async function submitReport(
     throw new BusinessRuleError(`Satu laporan paling banyak ${QUICK_REPORT_MAX_DAYS} hari.`);
   }
   await ensureDefaultTypes();
-  const draft = input.leaveTypeId ? await repository.findType(input.leaveTypeId) : null;
+  let draft = input.leaveTypeId ? await repository.findType(input.leaveTypeId) : null;
   if (input.leaveTypeId && !draft?.isActive) {
     throw new BusinessRuleError("Jenis cuti/izin tidak tersedia.");
   }
   const dates = await countedDates(employeeId, input.startDate, input.endDate);
   if (dates.length === 0) {
     throw new BusinessRuleError("Tidak ada hari kerja jadwal pada rentang ini (semua OFF/libur).");
+  }
+  if (draft) {
+    await assertCollectiveDates(draft, dates);
+  } else {
+    // TM-D94: laporan tanpa jenis yang seluruh harinya cuti bersama → draf jenis Cuti bersama.
+    const collective = await repository.collectiveType();
+    if (collective?.isActive) {
+      draft = await assertCollectiveDates(collective, dates).then(
+        () => collective,
+        (error) => {
+          if (error instanceof BusinessRuleError) return null; // ada hari bukan cuti bersama
+          throw error;
+        },
+      );
+    }
   }
   if (!(await periodsOpen(employee.companyId, dates))) {
     throw new BusinessRuleError("Periode absensi pada rentang ini sudah ditutup.");
@@ -514,7 +559,26 @@ async function completeReport(
       `Saldo cuti ${chargeYear} sudah hangus; cuti tahunan untuk tanggal tersebut tidak bisa diajukan lagi.`,
     );
   }
+  await assertCollectiveDates(type, dates);
   await assertAttachment(employeeId, type, dates.length, input.attachmentPath);
+  // TM-D68/D73/TM-OD4 b: "di dalam masa" diukur dari rentang laporan; foto saat lapor ikut terbawa.
+  const reportStart = toIso(report.startDate);
+  const reportEnd = toIso(report.endDate);
+  const phase = phaseOf(await settingsToday(now), reportStart, reportEnd);
+  const locationRequired = type.requiresLocationPhoto && (await locationSwitchOn());
+  if (input.locationPhoto && !type.requiresLocationPhoto) {
+    throw new BusinessRuleError(`${type.name} tidak memakai foto lokasi.`);
+  }
+  const photo = input.locationPhoto
+    ? await preparePhoto(
+        employeeId,
+        input.locationPhoto,
+        { start: reportStart, end: reportEnd },
+        now,
+      )
+    : null;
+  const hasPhoto = photo !== null || report.locationPhoto !== null;
+  if (locationRequired && phase === "DURING" && !hasPhoto) throw photoRequiredError(type.name);
   if (!(await periodsOpen(report.companyId, dates))) {
     throw new BusinessRuleError("Periode absensi pada rentang ini sudah ditutup.");
   }
@@ -523,6 +587,7 @@ async function completeReport(
   if ((await repository.overlapping(employeeId, toDate(first), toDate(last))).length > 0) {
     throw new ConflictError("Sudah ada pengajuan cuti/izin/sakit pada rentang ini.");
   }
+  const replaced: { path: string | null } = { path: null };
   const request = await repository.withTransaction(async (tx) => {
     const claimed = await repository.claimReport(tx, report.id, "AWAITING_REASON", {
       status: "COMPLETED",
@@ -543,12 +608,30 @@ async function completeReport(
       accountId: ctx.actor.accountId,
       // TM-D50 (TM-OD1 terjawab): lapor cepat tetap boleh; kelebihan di atas saldo tanpa upah.
       overflow: "UNPAID",
+      locationPhotoRequired: locationRequired,
     });
     await repository.updateReport(tx, report.id, { leaveRequestId: created.id });
+    if (photo) {
+      // Foto baru menimpa foto laporan (bila ada) dan sekaligus terhubung ke pengajuan.
+      replaced.path = (
+        await writePhoto(
+          tx,
+          { employeeId, companyId: report.companyId },
+          { leaveRequestId: created.id, leaveReportId: report.id },
+          photo,
+        )
+      ).replacedPath;
+    } else {
+      await repository.carryReportPhoto(tx, report.id, created.id);
+    }
     return repository.findRequest(created.id, tx);
   });
+  await removeReplaced(replaced.path);
   const row = request as repository.RequestRow;
   await notifyNewRequest(row, employee.fullName, "Pengajuan (lapor cepat)");
+  if (locationRequired && phase === "AFTER" && !hasPhoto) {
+    await notifyLocationMissing(row, employee.fullName, now);
+  }
   await audit(
     ctx,
     "leave.report.complete",
@@ -559,6 +642,9 @@ async function completeReport(
       requestId: row.id,
       type: type.code,
       days: dates.length,
+      locationPhotoRequired: locationRequired,
+      locationPhoto: hasPhoto,
+      ...(replaced.path ? { locationPhotoReplaced: true } : {}),
     },
   );
   return (await toDtos(ctx, [row]))[0] as LeaveRequestDto;
@@ -798,6 +884,8 @@ async function autoDecideReport(
     overflow: "UNPAID",
   });
   await repository.updateReport(tx, report.id, { leaveRequestId: request.id });
+  // TM-D74: foto lokasi laporan tetap dibawa ke pengajuan otomatis (tidak wajib).
+  await repository.carryReportPhoto(tx, report.id, request.id);
   await autoApproveRequest(tx, approval.id, now, AUTO_NOTE, afterCommit);
   await writeAudit(
     {

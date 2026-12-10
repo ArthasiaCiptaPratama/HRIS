@@ -113,3 +113,52 @@ export async function imageUrlToJpeg(
     bitmap.close();
   }
 }
+
+/** ONB-D7: sisi terpanjang gambar dokumen setelah dikompres (KTP/KK tetap terbaca; = batas server). */
+const DOCUMENT_IMAGE_MAX_SIDE = 3000;
+/** Gambar dokumen mentah dari kamera ponsel boleh lebih besar dari batas unggah; dikompres dulu. */
+export const DOCUMENT_IMAGE_INPUT_MAX_BYTES = 15 * 1024 * 1024;
+
+/**
+ * ONB-D7: gambar dokumen (JPG/PNG) digambar ulang ke JPEG sebelum diunggah — orientasi kamera
+ * diterapkan, EXIF/GPS tidak ikut, ukuran mengecil. PDF & tipe lain dikembalikan apa adanya (server
+ * yang memutuskan). Gagal membaca gambar → file asli (server tetap memeriksa isinya).
+ */
+export async function prepareDocumentFile(
+  file: File,
+  /** Tipe yang diizinkan jenis dokumennya; JPEG tidak diizinkan → file tidak diubah. */
+  allowed?: readonly string[],
+): Promise<File> {
+  if (file.type !== "image/jpeg" && file.type !== "image/png") return file;
+  if (allowed && !allowed.includes("image/jpeg")) return file;
+  if (file.size > DOCUMENT_IMAGE_INPUT_MAX_BYTES) {
+    throw new ImageProcessingError("Ukuran gambar maksimal 15 MB.");
+  }
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await decode(file);
+  } catch {
+    return file;
+  }
+  try {
+    const size = fitWithin(bitmap.width, bitmap.height, {
+      width: DOCUMENT_IMAGE_MAX_SIDE,
+      height: DOCUMENT_IMAGE_MAX_SIDE,
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const context = canvas.getContext("2d");
+    if (!context) return file;
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, size.width, size.height);
+    context.imageSmoothingQuality = "high";
+    context.drawImage(bitmap, 0, 0, size.width, size.height);
+    const jpeg = await toBlob(canvas, "image/jpeg", 0.88);
+    if (!jpeg) return file;
+    const name = file.name.replace(/\.[^.]+$/, "") || "dokumen";
+    return new File([jpeg], `${name}.jpg`, { type: "image/jpeg" });
+  } finally {
+    bitmap.close();
+  }
+}

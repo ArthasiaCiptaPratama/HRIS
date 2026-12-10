@@ -42,6 +42,7 @@ const ids = {
 };
 let companyId = "";
 let previousSettings: unknown = null;
+let rawBefore: { value: unknown } | null = null;
 const emp = { mgr: "", a: "" };
 let h: Record<"sa" | "hr" | "a", Record<string, string>>;
 
@@ -86,6 +87,7 @@ beforeAll(async () => {
     hr: (await auth.loginAs("HR_ADMIN", { companies: [companyId] })).headers,
     a: (await auth.loginAs("EMPLOYEE", { employeeId: emp.a, companies: [companyId] })).headers,
   };
+  rawBefore = await getPrisma().timeSetting.findUnique({ where: { key: "attendance" } });
   previousSettings = await readTimeSettings();
   const res = await call("PUT", "/time-settings", h.sa, {
     ...(previousSettings as object),
@@ -100,7 +102,13 @@ afterEach(() => {
 
 afterAll(async () => {
   setSystemTime();
-  await call("PUT", "/time-settings", h.sa, previousSettings);
+  // Pulihkan baris mentah: PUT objek lengkap menulis kunci bawaan baru yang semula tidak ada.
+  if (rawBefore) {
+    await prisma.timeSetting.update({
+      where: { key: "attendance" },
+      data: { value: rawBefore.value as never },
+    });
+  } else await prisma.timeSetting.deleteMany({ where: { key: "attendance" } });
   const corrections = await prisma.attendanceCorrection.findMany({
     where: { employeeId: { in: ids.employees } },
     select: { id: true },

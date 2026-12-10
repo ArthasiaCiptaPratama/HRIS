@@ -37,6 +37,22 @@ describe("app core", () => {
     }
   });
 
+  // Bug 2026-12-04 (TM-D77): web mengirim Idempotency-Key di POST cuti/laporan; preflight menolaknya.
+  test("preflight CORS mengizinkan header Idempotency-Key", async () => {
+    const { app } = buildApp();
+    const res = await app.request("/api/v1/leave-requests", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "http://localhost:5173",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "idempotency-key, content-type, authorization",
+      },
+    });
+    expect((res.headers.get("Access-Control-Allow-Headers") ?? "").toLowerCase()).toContain(
+      "idempotency-key",
+    );
+  });
+
   test("health 200 saat database sehat", async () => {
     const { app } = buildApp(true);
     const res = await app.request("/api/v1/health");

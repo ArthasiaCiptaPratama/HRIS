@@ -174,7 +174,7 @@ export function PivotBody({
     return (
       <div className="text-muted-foreground flex h-[180px] items-center justify-center rounded-lg border border-dashed px-6 text-center text-xs">
         {forbidden
-          ? "Widget ini memakai data pribadi (agama, status pernikahan, umur) yang butuh grant baca data pribadi."
+          ? "Widget ini memakai data pribadi (agama, status perkawinan, umur) yang butuh grant baca data pribadi."
           : "Gagal memuat data widget."}
       </div>
     );

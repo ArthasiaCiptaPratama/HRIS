@@ -33,6 +33,31 @@ export type OnboardingInvitationStatus = z.infer<typeof onboardingInvitationStat
 /** Batas baris per penerimaan (design §4.1). */
 export const ONBOARDING_MAX_ROWS = 500;
 
+// ── EMP-D11 (audit PM T7): verifikasi identitas karyawan existing yang diundang ───────────────────
+
+/** Gagal sebanyak ini → verifikasi terkunci sampai HR membukanya. */
+export const IDENTITY_CHECK_MAX_ATTEMPTS = 5;
+
+export const IDENTITY_CHECK_METHODS = ["employeeNumber", "birthDate"] as const;
+export type IdentityCheckMethod = (typeof IDENTITY_CHECK_METHODS)[number];
+
+/** Isian verifikasi: NIP **atau** tanggal lahir (YYYY-MM-DD). */
+export const identityCheckInputSchema = z.union([
+  z.object({ employeeNumber: z.string().trim().min(1).max(30) }).strict(),
+  z.object({ birthDate: z.iso.date() }).strict(),
+]);
+export type IdentityCheckInput = z.infer<typeof identityCheckInputSchema>;
+
+/** Status verifikasi untuk wizard pemilik data (tanpa nilai rujukan apa pun). */
+export const identityCheckStateSchema = z.object({
+  required: z.boolean(),
+  verified: z.boolean(),
+  locked: z.boolean(),
+  attemptsLeft: z.number().int(),
+  methods: z.array(z.enum(IDENTITY_CHECK_METHODS)),
+});
+export type IdentityCheckState = z.infer<typeof identityCheckStateSchema>;
+
 // ── Nomor induk otomatis: DD.MM.KODE-PT.NNN (tanggal & bulan join, urut berjalan per PT) ──────────
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;

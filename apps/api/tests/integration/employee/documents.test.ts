@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { ErrorBody } from "@hris/shared";
+import { Jimp } from "jimp";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { EMPLOYEE_DOCUMENT_BUCKET as BUCKET } from "../../../src/core/storage.ts";
 import { remindExpiringDocuments } from "../../../src/modules/employee/document.service.ts";
+import { derivedPath } from "../../../src/modules/employee/upload-sanitize.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
@@ -408,5 +410,56 @@ describe("cron document-expiry", () => {
     expect(note.body).toContain("SIMPER");
     await remindExpiringDocuments();
     expect(await count(emp.account.id)).toBe(1);
+  });
+});
+
+// ONB-D7 (W2a): unggahan HR juga diperiksa isinya & dibersihkan.
+describe("keamanan unggah dokumen HR (ONB-D7)", () => {
+  test("klaim PDF berisi HTML → 422 & objek dibuang; JPEG ber-EXIF → path turunan tanpa EXIF", async () => {
+    const target = ids.team;
+    const urlOf = async (contentType: string) => {
+      const res = await call("POST", `/employees/${target}/documents/upload-url`, sa.headers, {
+        documentTypeId: types.ktp,
+        contentType,
+      });
+      expect(res.status).toBe(200);
+      return ((await body(res)).data as { path: string }).path;
+    };
+    const bad = await urlOf("application/pdf");
+    const html = new TextEncoder().encode("<html><script>x</script></html>");
+    fake.putObject(BUCKET, bad, { size: html.byteLength, contentType: "application/pdf" }, html);
+    const rejected = await call("POST", `/employees/${target}/documents`, sa.headers, {
+      documentTypeId: types.ktp,
+      path: bad,
+    });
+    expect(rejected.status).toBe(422);
+    expect(fake.has(BUCKET, bad)).toBe(false);
+
+    const good = await urlOf("image/jpeg");
+    const base = new Uint8Array(
+      await new Jimp({ width: 20, height: 10, color: 0x123456ff }).getBuffer("image/jpeg"),
+    );
+    const app1 = new Uint8Array([
+      0xff,
+      0xe1,
+      0x00,
+      0x10,
+      ...new TextEncoder().encode("Exif\0\0GPS-HR-X"),
+    ]);
+    const jpeg = new Uint8Array([...base.subarray(0, 2), ...app1, ...base.subarray(2)]);
+    fake.putObject(BUCKET, good, { size: jpeg.byteLength, contentType: "image/jpeg" }, jpeg);
+    const ok = await call("POST", `/employees/${target}/documents`, sa.headers, {
+      documentTypeId: types.ktp,
+      path: good,
+    });
+    expect(ok.status, await ok.clone().text()).toBe(201);
+    const row = await prisma.employeeDocument.findFirstOrThrow({
+      where: { employeeId: target, storagePath: derivedPath(good, "image/jpeg") },
+    });
+    expect(row.mimeType).toBe("image/jpeg");
+    const stored = Buffer.from(fake.bytesOf(BUCKET, row.storagePath) as Uint8Array);
+    expect(stored.includes("Exif")).toBe(false);
+    expect(stored.includes("GPS-HR-X")).toBe(false);
+    expect(fake.has(BUCKET, good)).toBe(false);
   });
 });

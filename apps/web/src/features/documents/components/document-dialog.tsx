@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/errors";
+import { DOCUMENT_IMAGE_INPUT_MAX_BYTES } from "@/lib/image";
 import { type DocumentMeta, useDocumentTypes, useEmployeeDocumentMutations } from "../api";
 import type { DocumentType, EmployeeDocument } from "../schemas";
 
@@ -130,7 +131,16 @@ export function DocumentDialog({
       if (!file) next.file = "Pilih file dokumen.";
       else if (type && !type.allowedMimeTypes.includes(file.type)) {
         next.file = `Format harus ${type.allowedMimeTypes.map((m) => DOCUMENT_FILE_LABELS[m as keyof typeof DOCUMENT_FILE_LABELS] ?? m).join(", ")}.`;
-      } else if (type && file.size > type.maxSizeMb * 1024 * 1024) {
+      } else if (
+        type &&
+        // ONB-D7: JPG/PNG dikompres ke JPEG sebelum diunggah (hanya bila jenisnya mengizinkan
+        // JPEG), jadi batasnya batas file mentah; selain itu batas jenis dokumen.
+        file.size >
+          (type.allowedMimeTypes.includes("image/jpeg") &&
+          (file.type === "image/jpeg" || file.type === "image/png")
+            ? Math.max(DOCUMENT_IMAGE_INPUT_MAX_BYTES, type.maxSizeMb * 1024 * 1024)
+            : type.maxSizeMb * 1024 * 1024)
+      ) {
         next.file = `Ukuran maksimal ${type.maxSizeMb} MB.`;
       }
     }
@@ -143,6 +153,7 @@ export function DocumentDialog({
       } else if (file) {
         await upload.mutateAsync({
           file,
+          allowedMimeTypes: type?.allowedMimeTypes,
           meta,
           link:
             mode.kind === "version" && doc

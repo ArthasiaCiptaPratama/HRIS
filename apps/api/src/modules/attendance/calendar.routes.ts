@@ -64,6 +64,10 @@ const settingsSchema = z
       description:
         'TM-D40: kuota lapor cepat "Saya tidak masuk" per bulan (yang dibatalkan dihitung; 0 = mati)',
     }),
+    leaveLocationPhotoRequired: z.boolean().default(false).openapi({
+      description:
+        "TM-D73: kewajiban foto lokasi cuti (bawaan mati sampai app HP siap; mati = foto opsional)",
+    }),
   })
   .openapi("TimeSettings");
 const idParam = z.object({ id: z.uuid() });

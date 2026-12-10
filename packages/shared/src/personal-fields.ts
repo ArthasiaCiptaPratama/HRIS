@@ -33,6 +33,16 @@ export const DRIVING_LICENSE_LABELS: Record<DrivingLicenseType, string> = {
 };
 
 export const BLOOD_TYPE_PATTERN = /^(A|B|AB|O)[+-]?$/;
+/**
+ * ONB-D4 (review W1a): karyawan boleh menjawab "Belum tahu". Disimpan sebagai penanda pendek (kolom
+ * `blood_type` VARCHAR(3)) dan ditampilkan lewat `bloodTypeLabel`. Import Form tetap mengubah "tidak tahu" → kosong.
+ */
+export const BLOOD_TYPE_UNKNOWN = "?";
+/** Nilai gol. darah yang boleh disimpan dari wizard / profil HR (kosong ditangani pemanggil). */
+export const isBloodTypeValue = (v: string) =>
+  v === BLOOD_TYPE_UNKNOWN || BLOOD_TYPE_PATTERN.test(v);
+export const bloodTypeLabel = (v: string | null | undefined) =>
+  v === BLOOD_TYPE_UNKNOWN ? "Belum tahu" : (v ?? null);
 
 const EMPTY_LIKE =
   /^(-+|–|—|\.|0|tidak (ada|tahu|punya)|belum (ada|punya)|tdk ada|n\/?a|none|kosong|nihil)$/i;

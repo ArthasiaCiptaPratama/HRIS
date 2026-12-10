@@ -5,8 +5,9 @@ import {
   LEAVE_ATTACHMENT_MAX_BYTES,
   LEAVE_ATTACHMENT_TYPES,
   LEAVE_BALANCE_INSUFFICIENT,
+  LEAVE_COLLECTIVE_TYPE_CODE,
+  LEAVE_NOT_COLLECTIVE_DAY,
   LEAVE_REJECT_CONSEQUENCE_LABELS,
-  LEAVE_YEAR_END_EXPIRY_FROM,
   type LeaveAdjustInput,
   type LeaveBalanceImportInput,
   type LeaveLedgerKind,
@@ -29,6 +30,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  ValidationError,
 } from "../../core/errors.ts";
 import { assertOwnedPath, type StorageAdmin } from "../../core/storage.ts";
 import {
@@ -53,6 +55,7 @@ import {
   notifyEmployees,
   type RequestContext,
   relabelLeaveDays,
+  releaseNoRequestLeaveDays,
   rosteredWithoutAttendance,
   rosterMarks,
   settingsToday,
@@ -63,13 +66,26 @@ import * as repository from "./leave.repository.ts";
 import {
   allocateCharges,
   type BalanceSummary,
+  carryWindow,
+  chargeShortfall,
   chargeYearOf,
+  chargeYears,
   countLeaveDates,
   datesBetween,
   prorataDays,
   settlementDays,
   summarize,
 } from "./leave-engine.ts";
+import {
+  type LocationPhotoState,
+  locationState,
+  locationSwitchOn,
+  notifyLocationMissing,
+  phaseOf,
+  photoRequiredError,
+  preparePhoto,
+  writePhoto,
+} from "./leave-location.ts";
 import { notifyPendingApprovers } from "./leave-notify.service.ts";
 
 // Tahap E — cuti tahunan, izin, sakit (docs/features/time-management/design.md §7, D-072).
@@ -131,24 +147,32 @@ export async function audit(
 
 // ── Jenis & Master Cuti ────────────────────────────────────────────────────────
 
-/** Jenis bawaan dibuat sekali bila tabel masih kosong (SA bisa mengubah/menonaktifkan). */
-// Keterangan & berkas bawaan sama dengan migrasi `leave_type_description` (SA bisa mengubahnya).
-const DEFAULT_TYPES = [
+/**
+ * Jenis bawaan: kode yang belum ada dibuat saat pertama dipakai (`createMany` skipDuplicates), jenis yang
+ * sudah ada tidak diubah (SA mengatur lewat Master Cuti). TM-D65: semua jenis wajib lampiran
+ * (`documentRequiredAfterDays: 0`); TM-D66/TM-D75: semua jenis bawaan wajib foto lokasi; TM-D67: Izin
+ * keluar kota (jatah 0 → seluruh harinya memotong cuti tahunan) dibuat otomatis & aktif saat rilis.
+ */
+export const DEFAULT_TYPES = [
   {
     code: "CUTI_TAHUNAN",
     name: "Cuti tahunan",
     category: "ANNUAL",
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
     description:
-      "Cuti tahunan dari saldo cuti Anda. Hari OFF jadwal dan tanggal merah tidak dihitung.",
+      "Cuti tahunan dari saldo cuti Anda. Hari OFF jadwal dan tanggal merah tidak dihitung. Wajib foto lokasi selama cuti.",
+    documentLabel: "Dokumen pendukung (tiket, undangan, surat)",
     sortOrder: 0,
   },
   {
     code: "SAKIT",
     name: "Sakit",
     category: "SICK",
-    documentRequiredAfterDays: 1,
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
     description:
-      "Tidak masuk karena sakit. Lebih dari 1 hari wajib melampirkan surat keterangan dokter.",
+      "Tidak masuk karena sakit. Wajib melampirkan surat keterangan dokter dan foto lokasi selama sakit.",
     documentLabel: "Surat keterangan dokter",
     sortOrder: 10,
   },
@@ -158,7 +182,8 @@ const DEFAULT_TYPES = [
     category: "PERMIT",
     maxDaysPerRequest: 3,
     documentRequiredAfterDays: 0,
-    description: "Pernikahan karyawan sendiri.",
+    requiresLocationPhoto: true,
+    description: "Pernikahan karyawan sendiri. Wajib foto lokasi selama izin.",
     documentLabel: "Undangan pernikahan / buku nikah",
     sortOrder: 20,
   },
@@ -167,7 +192,9 @@ const DEFAULT_TYPES = [
     name: "Izin menikahkan anak",
     category: "PERMIT",
     maxDaysPerRequest: 2,
-    description: "Menikahkan anak kandung.",
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
+    description: "Menikahkan anak kandung. Wajib foto lokasi selama izin.",
     documentLabel: "Undangan pernikahan anak",
     sortOrder: 21,
   },
@@ -176,7 +203,9 @@ const DEFAULT_TYPES = [
     name: "Izin khitanan/baptis anak",
     category: "PERMIT",
     maxDaysPerRequest: 2,
-    description: "Khitanan atau pembaptisan anak.",
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
+    description: "Khitanan atau pembaptisan anak. Wajib foto lokasi selama izin.",
     documentLabel: "Undangan / surat keterangan acara",
     sortOrder: 22,
   },
@@ -185,7 +214,9 @@ const DEFAULT_TYPES = [
     name: "Izin istri melahirkan/keguguran",
     category: "PERMIT",
     maxDaysPerRequest: 2,
-    description: "Istri melahirkan atau keguguran kandungan.",
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
+    description: "Istri melahirkan atau keguguran kandungan. Wajib foto lokasi selama izin.",
     documentLabel: "Surat keterangan kelahiran / dokter / bidan",
     sortOrder: 23,
   },
@@ -194,7 +225,10 @@ const DEFAULT_TYPES = [
     name: "Izin duka (keluarga inti)",
     category: "PERMIT",
     maxDaysPerRequest: 2,
-    description: "Suami/istri, orang tua/mertua, atau anak/menantu meninggal dunia.",
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
+    description:
+      "Suami/istri, orang tua/mertua, atau anak/menantu meninggal dunia. Wajib foto lokasi selama izin.",
     documentLabel: "Surat keterangan kematian",
     sortOrder: 24,
   },
@@ -203,19 +237,85 @@ const DEFAULT_TYPES = [
     name: "Izin duka (anggota serumah)",
     category: "PERMIT",
     maxDaysPerRequest: 1,
-    description: "Anggota keluarga dalam satu rumah meninggal dunia.",
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
+    description:
+      "Anggota keluarga dalam satu rumah meninggal dunia. Wajib foto lokasi selama izin.",
     documentLabel: "Surat keterangan kematian",
     sortOrder: 25,
+  },
+  {
+    code: "IZIN_KELUAR_KOTA",
+    name: "Izin keluar kota",
+    category: "PERMIT",
+    maxDaysPerRequest: 0,
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
+    description:
+      "Bepergian ke luar kota di luar dinas. Seluruh harinya memotong saldo cuti tahunan. Wajib foto lokasi selama izin.",
+    documentLabel: "Dokumen pendukung (tiket, undangan, surat)",
+    sortOrder: 30,
   },
   {
     code: "IZIN_LAIN",
     name: "Izin lainnya",
     category: "PERMIT",
-    description: "Keperluan lain di luar jenis di atas — jelaskan di kolom alasan.",
-    documentLabel: "Dokumen pendukung (bila ada)",
+    documentRequiredAfterDays: 0,
+    requiresLocationPhoto: true,
+    description:
+      "Keperluan lain di luar jenis di atas — jelaskan di kolom alasan. Wajib foto lokasi selama izin.",
+    documentLabel: "Dokumen pendukung",
     sortOrder: 90,
   },
+  {
+    // TM-D93/D94: alur sederhana untuk hari cuti bersama kalender — tanpa lampiran & foto, saldo boleh minus.
+    code: LEAVE_COLLECTIVE_TYPE_CODE,
+    name: "Cuti bersama",
+    category: "ANNUAL",
+    documentRequiredAfterDays: null,
+    requiresLocationPhoto: false,
+    description:
+      "Tidak masuk pada hari cuti bersama di kalender. Memotong saldo cuti tahunan; tanpa lampiran dan foto.",
+    documentLabel: null,
+    sortOrder: 1,
+  },
 ] as const;
+
+/** TM-D94: jenis Cuti bersama dikenali lewat kode (aturan lain mengikuti Master Cuti, TM-OD SA). */
+export const isCollectiveType = (type: { code: string }) =>
+  type.code === LEAVE_COLLECTIVE_TYPE_CODE;
+
+/**
+ * TM-D94: Cuti bersama hanya untuk hari COLLECTIVE_LEAVE di kalender (422 bila ada hari lain).
+ * Mengembalikan alasan bawaan `Cuti bersama: {nama hari}`; jenis lain → null.
+ */
+export async function assertCollectiveDates(
+  type: { code: string; name: string },
+  dates: string[],
+): Promise<string | null> {
+  if (!isCollectiveType(type) || dates.length === 0) return null;
+  const holidays = await holidaysBetween(dates[0] as string, dates[dates.length - 1] as string);
+  const other = dates.filter((d) => holidays.get(d)?.kind !== "COLLECTIVE_LEAVE");
+  if (other.length > 0) {
+    throw new BusinessRuleError(
+      `${type.name} hanya untuk hari cuti bersama di kalender; ${other.join(", ")} bukan cuti bersama.`,
+      [{ reason: LEAVE_NOT_COLLECTIVE_DAY, dates: other }],
+    );
+  }
+  const names = [...new Set(dates.map((d) => holidays.get(d)?.name as string))];
+  return `Cuti bersama: ${names.join(", ")}`.slice(0, 500);
+}
+
+/** Pesan Zod lama untuk alasan kosong (reason kini opsional di skema karena Cuti bersama, TM-D94). */
+function reasonMissing() {
+  return new ValidationError([
+    {
+      path: "reason",
+      code: "invalid_type",
+      message: "Invalid input: expected string, received undefined",
+    },
+  ]);
+}
 
 let typesSeeded: Promise<unknown> | undefined;
 export async function ensureDefaultTypes() {
@@ -236,6 +336,8 @@ export interface LeaveTypeDto {
   /** Keterangan untuk karyawan & berkas yang diperlukan (diatur SA). */
   description: string | null;
   documentLabel: string | null;
+  /** TM-D66: wajib foto lokasi selama masa cuti. */
+  requiresLocationPhoto: boolean;
   isActive: boolean;
   sortOrder: number;
 }
@@ -248,6 +350,7 @@ const typeDto = (row: LeaveTypeDto): LeaveTypeDto => ({
   documentRequiredAfterDays: row.documentRequiredAfterDays,
   description: row.description,
   documentLabel: row.documentLabel,
+  requiresLocationPhoto: row.requiresLocationPhoto,
   isActive: row.isActive,
   sortOrder: row.sortOrder,
 });
@@ -278,6 +381,10 @@ export async function saveType(
     documentRequiredAfterDays: input.documentRequiredAfterDays,
     description: input.description?.trim() || null,
     documentLabel: input.documentLabel?.trim() || null,
+    // Klien lama tidak mengirim → nilai tersimpan dipertahankan (jenis baru: tidak wajib).
+    ...(input.requiresLocationPhoto !== undefined
+      ? { requiresLocationPhoto: input.requiresLocationPhoto }
+      : {}),
     isActive: input.isActive,
     ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
   };
@@ -375,6 +482,29 @@ async function balanceMap(employeeId: string, years: number[], tx?: repository.L
 }
 
 /**
+ * D-072/TM-D104: pembebanan per tahun (sisa tahun lalu dulu s.d. 31 Maret) + saldo tahun-tahun itu.
+ * `shortfall` = hari tak tertutup saldo (TM-D50); `year`/`available` untuk pesan 422.
+ */
+async function chargePlan(
+  employeeId: string,
+  charged: string[],
+  today: string,
+  tx?: repository.LeaveTx,
+) {
+  const balances = await balanceMap(employeeId, chargeYears(charged), tx);
+  const { byYear } = allocateCharges(charged, balances, today);
+  const years = [...byYear.keys()];
+  return {
+    byYear,
+    balances: new Map(years.map((year) => [year, balances.get(year) ?? 0])),
+    shortfall: chargeShortfall(byYear, balances),
+    year: Math.max(...years),
+    fromYear: Math.min(...years),
+    available: years.reduce((t, year) => t + (balances.get(year) ?? 0), 0),
+  };
+}
+
+/**
  * Hari yang memotong saldo cuti tahunan: cuti tahunan = semua hari; izin = hari yang melebihi batas
  * "maks. hari per pengajuan" jenisnya (hari-hari terakhir rentang; permintaan pemilik projek 2026-10-19 —
  * izin boleh melebihi batas, kelebihannya memakai cuti tahunan). TM-D50: hutang baru tidak dibolehkan —
@@ -394,18 +524,21 @@ export function annualChargedDates(
 
 /** TM-D50: 422 saldo cuti tahunan tidak cukup (`details[0].reason` = ANNUAL_BALANCE_INSUFFICIENT). */
 function insufficientBalance(
-  type: { category: string; maxDaysPerRequest: number | null },
+  type: { category: string; maxDaysPerRequest: number | null; name?: string },
   year: number,
   available: number,
   required: number,
+  fromYear?: number,
 ) {
   return new BusinessRuleError(
     leaveShortfallMessage({
       category: type.category,
       year,
+      ...(fromYear !== undefined ? { fromYear } : {}),
       available,
       required,
       maxDaysPerRequest: type.maxDaysPerRequest,
+      ...(type.name ? { typeName: type.name } : {}),
     }),
     [{ reason: LEAVE_BALANCE_INSUFFICIENT, year, available, required }],
   );
@@ -438,19 +571,18 @@ export async function previewLeave(
   const type = await repository.findType(input.leaveTypeId);
   if (!type?.isActive) throw new BusinessRuleError("Jenis cuti/izin tidak tersedia.");
   const dates = await countedDates(employeeId, input.startDate, input.endDate);
+  await assertCollectiveDates(type, dates);
   const charged = annualChargedDates(type, dates);
-  // TM-D9: seluruh pembebanan ke tahun hari terhitung pertama (tahun mulai).
   const chargeYear = chargeYearOf(dates);
   const charging = charged.length > 0 && chargeYear !== null;
-  const balances = charging
-    ? await balanceMap(employeeId, [chargeYear as number])
-    : new Map<number, number>();
-  const charges = charging ? allocateCharges(charged, chargeYear as number).byYear : new Map();
+  const today = await settingsToday();
+  // TM-D104: sisa tahun lalu dipakai lebih dulu untuk tanggal s.d. 31 Maret.
+  const plan = charging ? await chargePlan(employeeId, charged, today) : null;
+  const balances = plan?.balances ?? new Map<number, number>();
+  const charges = plan?.byYear ?? new Map<number, number>();
   return {
     expiredYear:
-      charging && isLeaveYearExpired(chargeYear as number, await settingsToday())
-        ? (chargeYear as number)
-        : null,
+      charging && isLeaveYearExpired(chargeYear as number, today) ? (chargeYear as number) : null,
     dates,
     days: dates.length,
     annualDays: charged.length,
@@ -458,9 +590,8 @@ export async function previewLeave(
     balances: [...balances.entries()]
       .map(([year, balance]) => ({ year, balance }))
       .sort((a, b) => a.year - b.year),
-    shortfallDays: charging
-      ? annualShortfall(charged.length, balances.get(chargeYear as number) ?? 0)
-      : 0,
+    // TM-D96: Cuti bersama boleh membuat saldo minus.
+    shortfallDays: plan && !isCollectiveType(type) ? plan.shortfall : 0,
     documentRequired:
       type.documentRequiredAfterDays !== null && dates.length > type.documentRequiredAfterDays,
     conflicts: await datesWithPunches(employeeId, dates),
@@ -537,6 +668,8 @@ export interface LeaveRequestDto {
   canNudge: boolean;
   /** TM-D43: aktor boleh memilih/mengubah konsekuensi penolakan sekarang. */
   canSetConsequence: boolean;
+  /** TM-D69: status bukti foto lokasi (tanpa koordinat; foto dibuka lewat endpoint ber-audit). */
+  locationPhoto: LocationPhotoState;
 }
 
 export const subjectOf = (category: string): "LEAVE" | "PERMIT" =>
@@ -714,6 +847,7 @@ export async function toDtos(
       rejectConsequenceChangedAt: row.rejectConsequenceChangedAt?.toISOString() ?? null,
       canNudge: row.status === "PENDING" && row.employeeId === ctx.actor.employeeId,
       canSetConsequence: consequenceRights.get(row.id) ?? false,
+      locationPhoto: locationState(row, today),
     };
   });
 }
@@ -758,6 +892,8 @@ export interface InsertLeaveInput {
   attachmentPath: string | null;
   resubmittedFromId?: string | null;
   idempotencyKey?: string | null;
+  /** TM-D73: snapshot kewajiban foto lokasi (saklar menyala & jenis wajib foto). */
+  locationPhotoRequired?: boolean;
   /** Akun pencatat tahanan saldo (null = sistem). */
   accountId: string | null;
   /**
@@ -774,19 +910,43 @@ export interface InsertLeaveInput {
  */
 export async function insertLeaveRequest(tx: repository.LeaveTx, input: InsertLeaveInput) {
   const charged = annualChargedDates(input.type, input.dates);
-  const chargeYear = chargeYearOf(input.dates);
-  let holdDays = 0;
-  if (charged.length > 0 && chargeYear !== null) {
-    // TM-D50: dikunci per (karyawan, tahun) & saldo dibaca di transaksi — dua pengajuan serentak yang
-    // masing-masing muat tidak bersama-sama membuat hutang.
-    await repository.lockEmployeeYear(tx, input.employeeId, chargeYear);
-    const available = (await balanceMap(input.employeeId, [chargeYear], tx)).get(chargeYear) ?? 0;
-    const shortfall = annualShortfall(charged.length, available);
-    if (shortfall > 0 && (input.overflow ?? "BLOCK") === "BLOCK") {
-      throw insufficientBalance(input.type, chargeYear, available, charged.length);
-    }
-    holdDays = charged.length - shortfall;
+  // TM-D50: dikunci per (karyawan, tahun) & saldo dibaca di transaksi — dua pengajuan serentak yang
+  // masing-masing muat tidak bersama-sama membuat hutang. TM-D98: juga tahun rentang pengajuan (urut,
+  // sama dengan kunci cron cuti bersama) agar potongan cron di rentang ini terbaca & dibatalkan sekali.
+  const years = new Set<number>();
+  for (let y = Number(input.startDate.slice(0, 4)); y <= Number(input.endDate.slice(0, 4)); y++) {
+    years.add(y);
   }
+  for (const year of chargeYears(charged)) years.add(year);
+  for (const year of [...years].sort((a, b) => a - b)) {
+    await repository.lockEmployeeYear(tx, input.employeeId, year);
+  }
+  // TM-D107: hanya pengajuan yang memotong saldo cuti tahunan (Cuti tahunan / Cuti bersama) menggantikan
+  // potongan cron; sakit/izin di hari cuti bersama tidak membatalkannya.
+  if (input.type.category === "ANNUAL") await cancelCollectiveCharges(tx, input);
+  // TM-D104: tahanan per tahun beban (sisa tahun lalu dulu s.d. 31 Maret).
+  const holds = new Map<number, number>();
+  if (charged.length > 0) {
+    const plan = await chargePlan(input.employeeId, charged, await settingsToday(), tx);
+    // TM-D96: Cuti bersama tidak dibatasi saldo (seluruh hari ditahan, saldo boleh minus).
+    const collective = isCollectiveType(input.type);
+    if (!collective && plan.shortfall > 0 && (input.overflow ?? "BLOCK") === "BLOCK") {
+      throw insufficientBalance(
+        input.type,
+        plan.year,
+        plan.available,
+        charged.length,
+        plan.fromYear,
+      );
+    }
+    for (const [year, days] of plan.byYear) {
+      const covered = collective
+        ? days
+        : days - annualShortfall(days, plan.balances.get(year) ?? 0);
+      if (covered > 0) holds.set(year, covered);
+    }
+  }
+  const holdDays = [...holds.values()].reduce((t, d) => t + d, 0);
   const created = await repository.createRequest(tx, {
     employeeId: input.employeeId,
     companyId: input.companyId,
@@ -802,12 +962,12 @@ export async function insertLeaveRequest(tx: repository.LeaveTx, input: InsertLe
     createdByEmployeeId: input.employeeId,
     resubmittedFromId: input.resubmittedFromId ?? null,
     idempotencyKey: input.idempotencyKey ?? null,
+    locationPhotoRequired: input.locationPhotoRequired ?? false,
   });
-  if (holdDays > 0 && chargeYear !== null) {
-    const { byYear } = allocateCharges(charged.slice(0, holdDays), chargeYear);
+  if (holdDays > 0) {
     await repository.addEntries(
       tx,
-      [...byYear.entries()].map(([year, days]) => ({
+      [...holds.entries()].map(([year, days]) => ({
         employeeId: input.employeeId,
         companyId: input.companyId,
         year,
@@ -829,6 +989,48 @@ export async function insertLeaveRequest(tx: repository.LeaveTx, input: InsertLe
     chain,
   });
   return { request: created, approval, charged: holdDays };
+}
+
+/**
+ * TM-D98: potongan cron cuti bersama (COLLECTIVE −1, + EXPIRE +1 pasangannya bila sisa sudah hangus) di
+ * rentang pengajuan dibatalkan dengan entri pembalik — buku besar tidak pernah dihapus — lalu label
+ * LEAVE_NO_REQUEST dilepas. Pengajuan kemudian menahan saldo seperti biasa (total tetap −1).
+ */
+async function cancelCollectiveCharges(
+  tx: repository.LeaveTx,
+  input: Pick<InsertLeaveInput, "employeeId" | "startDate" | "endDate">,
+) {
+  const rows = await repository.collectiveCharges(
+    tx,
+    input.employeeId,
+    toDate(input.startDate),
+    toDate(input.endDate),
+  );
+  const open = rows.filter(
+    (r) =>
+      (r.kind === "COLLECTIVE" ? (r._sum.days ?? 0) < 0 : (r._sum.days ?? 0) > 0) && r.workDate,
+  );
+  if (open.length === 0) return;
+  await repository.addEntries(
+    tx,
+    open.map((r) => {
+      const date = toIso(r.workDate as Date);
+      return {
+        employeeId: input.employeeId,
+        companyId: r.companyId,
+        year: r.year,
+        kind: r.kind,
+        days: -(r._sum.days ?? 0),
+        workDate: r.workDate,
+        note:
+          r.kind === "COLLECTIVE"
+            ? `Potongan cuti bersama ${date} dibatalkan — diganti pengajuan`
+            : `Cuti bersama ${date} diganti pengajuan — sisa kembali hangus`,
+      };
+    }),
+  );
+  const dates = open.filter((r) => r.kind === "COLLECTIVE").map((r) => toIso(r.workDate as Date));
+  await releaseNoRequestLeaveDays(tx, input.employeeId, dates);
 }
 
 /** TM-D46: pengajuan baru → approver yang sedang ditunggu (atasan tingkat giliran) + HR PT. */
@@ -896,11 +1098,15 @@ async function submitLeaveRequest(
   await ensureDefaultTypes();
   const type = await repository.findType(input.leaveTypeId);
   if (!type?.isActive) throw new BusinessRuleError("Jenis cuti/izin tidak tersedia.");
+  if (!input.reason && !isCollectiveType(type)) throw reasonMissing();
 
   const dates = await countedDates(employeeId, input.startDate, input.endDate);
   if (dates.length === 0) {
     throw new BusinessRuleError("Tidak ada hari kerja jadwal pada rentang ini (semua OFF/libur).");
   }
+  // TM-D94: hari wajib cuti bersama; alasan kosong (hanya boleh untuk jenis ini) → nama hari kalender.
+  const collectiveReason = await assertCollectiveDates(type, dates);
+  const reason = input.reason ?? (collectiveReason as string);
   // Izin boleh melebihi batas (kelebihan memotong cuti tahunan); batas tetap berlaku untuk sakit.
   if (
     type.category === "SICK" &&
@@ -913,7 +1119,7 @@ async function submitLeaveRequest(
   }
   const charged = annualChargedDates(type, dates);
   const today = await settingsToday();
-  // TM-D9: pembebanan ke tahun mulai; saldo tahun yang sudah hangus tidak bisa dipakai lagi.
+  // TM-D9/TM-D104: saldo tahun hari pertama sudah hangus (lewat 31 Maret berikutnya) → tidak bisa dipakai.
   const chargeYear = chargeYearOf(dates) as number;
   if (charged.length > 0 && isLeaveYearExpired(chargeYear, today)) {
     throw new BusinessRuleError(
@@ -948,13 +1154,29 @@ async function submitLeaveRequest(
   }
   // TM-D50: hutang baru tidak dibolehkan (dicek ulang di transaksi dengan kunci saldo). Setelah cek
   // kepemilikan pengajuan asal supaya pengajuan ulang milik orang lain tetap 404.
-  if (charged.length > 0) {
-    const available = (await balanceMap(employeeId, [chargeYear])).get(chargeYear) ?? 0;
-    if (annualShortfall(charged.length, available) > 0) {
-      throw insufficientBalance(type, chargeYear, available, charged.length);
+  if (charged.length > 0 && !isCollectiveType(type)) {
+    const plan = await chargePlan(employeeId, charged, today);
+    if (plan.shortfall > 0) {
+      throw insufficientBalance(type, plan.year, plan.available, charged.length, plan.fromYear);
     }
   }
   await assertAttachment(employeeId, type, dates.length, input.attachmentPath);
+  // TM-D68/D73/TM-OD4 b: foto lokasi — di dalam masa cuti wajib ada sekarang (saklar menyala).
+  const now = new Date();
+  const locationRequired = type.requiresLocationPhoto && (await locationSwitchOn());
+  const phase = phaseOf(today, input.startDate, input.endDate);
+  if (input.locationPhoto && !type.requiresLocationPhoto) {
+    throw new BusinessRuleError(`${type.name} tidak memakai foto lokasi.`);
+  }
+  const photo = input.locationPhoto
+    ? await preparePhoto(
+        employeeId,
+        input.locationPhoto,
+        { start: input.startDate, end: input.endDate },
+        now,
+      )
+    : null;
+  if (locationRequired && phase === "DURING" && !photo) throw photoRequiredError(type.name);
   for (const date of [dates[0], dates[dates.length - 1]] as string[]) {
     if (await isDateClosed(employee.companyId, date)) {
       throw new BusinessRuleError("Periode absensi pada rentang ini sudah ditutup.");
@@ -981,12 +1203,21 @@ async function submitLeaveRequest(
       dates,
       startDate: input.startDate,
       endDate: input.endDate,
-      reason: input.reason,
+      reason,
       attachmentPath: input.attachmentPath ?? null,
       resubmittedFromId: resubmitOf?.id ?? null,
       idempotencyKey: idempotencyKey ?? null,
       accountId: ctx.actor.accountId,
+      locationPhotoRequired: locationRequired,
     });
+    if (photo) {
+      await writePhoto(
+        tx,
+        { employeeId, companyId: employee.companyId },
+        { leaveRequestId: created.id },
+        photo,
+      );
+    }
     if (resubmitOf) await repository.lockRequest(tx, resubmitOf.id);
     if (
       resubmitOf &&
@@ -994,15 +1225,21 @@ async function submitLeaveRequest(
     ) {
       throw new ConflictError("Pengajuan ini sudah diajukan ulang.");
     }
-    return created;
+    return photo ? ((await repository.findRequest(created.id, tx)) ?? created) : created;
   });
   await notifyNewRequest(row, employee.fullName, resubmitOf ? "Pengajuan ulang" : "Pengajuan");
+  // TM-OD4 b: diajukan setelah masa cuti tanpa foto → boleh, HR PT diberi tahu sekali.
+  if (locationRequired && phase === "AFTER" && !photo) {
+    await notifyLocationMissing(row, employee.fullName, now);
+  }
   await audit(ctx, "leave.request.create", row.id, null, {
     type: type.code,
     startDate: input.startDate,
     endDate: input.endDate,
     days: dates.length,
     annualDays: charged.length,
+    locationPhotoRequired: locationRequired,
+    locationPhoto: photo !== null,
     ...(resubmitOf ? { resubmitOfId: resubmitOf.id } : {}),
   });
   return (await toDtos(ctx, [row]))[0] as LeaveRequestDto;
@@ -1095,35 +1332,48 @@ export async function applyConsequence(
   accountId: string | null,
 ) {
   const dates = row.workDates.map(toIso);
-  const year = chargeYearOf(dates);
-  if (year === null || from === to) return;
+  if (dates.length === 0 || from === to) return;
   const base = {
     employeeId: row.employeeId,
     companyId: row.companyId,
-    year,
     kind: "USE" as const,
     requestId: row.id,
     createdByAccount: accountId,
   };
   if (to === "ANNUAL") {
-    await repository.lockEmployeeYear(tx, row.employeeId, year);
-    const available = isLeaveYearExpired(year, await settingsToday())
-      ? 0
-      : ((await balanceMap(row.employeeId, [year], tx)).get(year) ?? 0);
-    const charge = dates.length - annualShortfall(dates.length, available);
-    if (charge > 0) {
-      await repository.addEntries(tx, [
-        { ...base, days: -charge, note: "Lapor cepat ditolak — potong cuti tahunan" },
-      ]);
+    for (const year of chargeYears(dates)) {
+      await repository.lockEmployeeYear(tx, row.employeeId, year);
     }
+    // TM-D104: sisa tahun lalu dulu s.d. 31 Maret; tahun yang sudah hangus tidak menanggung apa pun.
+    const today = await settingsToday();
+    const plan = await chargePlan(row.employeeId, dates, today, tx);
+    const entries = [...plan.byYear].flatMap(([year, days]) => {
+      const available = isLeaveYearExpired(year, today) ? 0 : (plan.balances.get(year) ?? 0);
+      const charge = days - annualShortfall(days, available);
+      return charge > 0
+        ? [{ ...base, year, days: -charge, note: "Lapor cepat ditolak — potong cuti tahunan" }]
+        : [];
+    });
+    await repository.addEntries(tx, entries);
     return;
   }
   if (from !== "ANNUAL") return;
-  const used = (await repository.usedDaysByRequest([row.id], tx)).get(row.id) ?? 0;
-  if (used <= 0) return;
-  await repository.addEntries(tx, [
-    { ...base, days: used, note: "Konsekuensi diubah ke tanpa upah — potongan dikembalikan" },
-  ]);
+  const used = await repository.heldByYear(tx, row.id, ["USE"]);
+  await repository.addEntries(
+    tx,
+    [...used].flatMap(([year, days]) =>
+      days > 0
+        ? [
+            {
+              ...base,
+              year,
+              days,
+              note: "Konsekuensi diubah ke tanpa upah — potongan dikembalikan",
+            },
+          ]
+        : [],
+    ),
+  );
 }
 
 /**
@@ -1283,8 +1533,8 @@ export async function myLeave(ctx: RequestContext, now = new Date()) {
         ledger.filter((r) => r.year === y),
       ),
     ),
-    // TM-D9: sisa tahun lalu tidak dibawa lagi mulai saldo 2026 (hangus 31 Desember tahunnya).
-    carryUntil: year - 1 < LEAVE_YEAR_END_EXPIRY_FROM ? `${year}-03-31` : null,
+    // TM-D104: sisa tahun lalu dipakai lebih dulu s.d. 31 Maret; saldo tahun ini berlaku s.d. 31 Maret depan.
+    carryUntil: leaveBalanceLastDay(year - 1),
     expiresOn: leaveBalanceLastDay(year),
     ledger: ledger.slice(0, 50).map((r) => ({
       id: r.id,
@@ -1448,6 +1698,9 @@ export async function adjustBalance(ctx: RequestContext, input: LeaveAdjustInput
   return employeeLedger(ctx, employee.id, input.year);
 }
 
+/** TM-D88: penanda entri ADJUST hasil import saldo; dibaca `grantAnnual` agar saldo import tidak didobel. */
+export const importNotePrefix = (year: number) => `Import saldo ${year}:`;
+
 export async function importBalances(
   ctx: RequestContext,
   input: LeaveBalanceImportInput,
@@ -1520,25 +1773,38 @@ export async function importBalances(
       saved: 0,
     };
   }
-  const entries = changes
-    .filter((c) => c.diff !== 0)
-    .map((c) => ({
-      employeeId: c.employee.id,
-      companyId: c.employee.companyId,
-      year: input.year,
-      kind: "ADJUST" as const,
-      days: c.diff,
-      note: `Import saldo ${input.year}: ${c.before} → ${c.after}`,
-      createdByAccount: ctx.actor.accountId,
-    }));
-  await repository.withTransaction((tx) => repository.addEntries(tx, entries));
+  // TM-D99: selisih 0 tetap dicatat (ADJUST 0 hari) sebagai penanda import agar `grantAnnual` melewatinya.
+  // TM-D100: saldo dibaca ULANG di dalam kunci grant — grant yang commit di antara pratinjau & simpan ikut
+  // diperhitungkan, jadi saldo akhir = angka import (tidak dobel).
+  const changed = await repository.withTransaction(async (tx) => {
+    await repository.lockGrantYear(tx, input.year);
+    const fresh = await repository.balances(
+      changes.map((c) => c.employee.id),
+      [input.year],
+      tx,
+    );
+    const entries = changes.map((c) => {
+      const before = fresh.get(`${c.employee.id}|${input.year}`) ?? 0;
+      return {
+        employeeId: c.employee.id,
+        companyId: c.employee.companyId,
+        year: input.year,
+        kind: "ADJUST" as const,
+        days: c.after - before,
+        note: `${importNotePrefix(input.year)} ${before} → ${c.after}`,
+        createdByAccount: ctx.actor.accountId,
+      };
+    });
+    await repository.addEntries(tx, entries);
+    return entries.filter((e) => e.days !== 0).length;
+  });
   await audit(ctx, "leave.balance.import", null, null, {
     companyId: input.companyId,
     year: input.year,
     rows: input.rows.length,
-    changed: entries.length,
+    changed,
   });
-  return { total: input.rows.length, changed: entries.length, issues, saved: entries.length };
+  return { total: input.rows.length, changed, issues, saved: changed };
 }
 
 // ── Pekerjaan harian (cron `leave-daily`) ──────────────────────────────────────
@@ -1550,69 +1816,125 @@ export async function ensureYear(year: number) {
   );
 }
 
-/** 1 Januari: jatah penuh / prorata untuk setiap karyawan aktif (idempoten per karyawan). */
-export async function grantAnnual(year: number): Promise<{ granted: number }> {
+/**
+ * Jatah penuh / prorata (TM-D103) untuk setiap karyawan aktif yang tanggal masuknya sudah tiba (≤ `today`,
+ * zona pengaturan TM). Dijalankan cron setiap hari (TM-D89): karyawan baru mendapat jatah saat mulai kerja.
+ * Karyawan yang sudah punya GRANT atau ADJUST hasil import saldo tahun itu dilewati (TM-D88; TM-D103
+ * diperbarui: GRANT lama tidak di-top-up, koreksi lewat import HR). `grantedAt` hanya diisi sekali.
+ */
+export async function grantAnnual(year: number, today?: string): Promise<{ granted: number }> {
   const master = await ensureYear(year);
   if (!master.isActive) return { granted: 0 };
-  const employees = await employeeDirectory.activeEmployeesForGrant();
-  let granted = 0;
-  for (const employee of employees) {
-    const days = prorataDays(toIso(employee.joinDate), year, master.quota);
-    if (days <= 0) continue;
-    if (await repository.hasEntry({ employeeId: employee.id, year, kind: "GRANT" })) continue;
-    await repository.withTransaction((tx) =>
-      repository.addEntries(tx, [
+  const asOf = today ?? (await settingsToday());
+  const employees = (await employeeDirectory.activeEmployeesForGrant()).filter(
+    (employee) => toIso(employee.joinDate) <= asOf,
+  );
+  // TM-D100: dikunci per tahun & daftar "sudah dapat" dibaca di transaksi — grant serentak tidak dobel.
+  const granted = await repository.withTransaction(async (tx) => {
+    await repository.lockGrantYear(tx, year);
+    const done = await repository.employeesWithGrantOrImport(year, importNotePrefix(year), tx);
+    const entries = employees.flatMap((employee) => {
+      const days = prorataDays(toIso(employee.joinDate), year, master.quota);
+      if (days <= 0 || done.has(employee.id)) return [];
+      return [
         {
           employeeId: employee.id,
           companyId: employee.companyId,
           year,
-          kind: "GRANT",
+          kind: "GRANT" as const,
           days,
-          note: days === master.quota ? "Jatah penuh" : `Prorata ${days} bulan kerja penuh`,
+          note: days === master.quota ? "Jatah penuh" : `Prorata ${days} bulan kerja`,
         },
-      ]),
-    );
-    granted++;
-  }
-  await repository.markYear(year, { grantedAt: new Date() });
+      ];
+    });
+    await repository.addEntries(tx, entries);
+    return entries.length;
+  });
+  if (!master.grantedAt) await repository.markYear(year, { grantedAt: new Date() });
   return { granted };
 }
 
-/** Akhir Januari: hutang tahun lalu dipotong dari jatah baru sebanyak yang tersedia. */
+/**
+ * Akhir Januari: hutang nyata tahun lalu dipotong dari jatah baru sebanyak yang tersedia. TM-D105 (per
+ * karyawan): hanya bila saldo `year` sudah ada (GRANT atau ADJUST import). Belum ada (mis. jatah otomatis
+ * dimatikan TM-D102) → karyawan dilewati, `settledAt` tidak diisi selama masih ada karyawan AKTIF berutang
+ * yang dilewati (cron mencoba lagi besok; nonaktif diselesaikan lewat hak keluar). Ber-import saldo `year`
+ * → angka import = saldo final HR (sudah net hutang): tidak dipotong lagi, hutang `year − 1` ditutup.
+ */
 export async function settleDebts(
   year: number,
-): Promise<{ settled: number; remainingDebt: number }> {
+): Promise<{ settled: number; remainingDebt: number; waiting: number }> {
   await ensureYear(year);
   // TM-D9: hanya hutang NYATA — tahanan pengajuan yang masih menunggu bukan hutang (bisa ditolak).
-  const previous = await repository.employeesWithLedger(year - 1, { excludeHolds: true });
+  const previous = (await repository.employeesWithLedger(year - 1, { excludeHolds: true })).filter(
+    (row) => (row._sum.days ?? 0) < 0,
+  );
+  const prefix = importNotePrefix(year);
+  const ready = await repository.employeesWithGrantOrImport(year, prefix);
+  const imported = await repository.employeesWithImport(year, prefix);
+  const people = await employeeDirectory.employeesByIds(previous.map((r) => r.employeeId));
   let settled = 0;
   let remainingDebt = 0;
+  let waiting = 0;
   for (const row of previous) {
-    const prevBalance = row._sum.days ?? 0;
-    if (prevBalance >= 0) continue;
-    if (await repository.hasEntry({ employeeId: row.employeeId, year, kind: "SETTLE" })) continue;
-    const current =
-      (await repository.balances([row.employeeId], [year])).get(`${row.employeeId}|${year}`) ?? 0;
-    const days = settlementDays(prevBalance, current);
-    if (days < -prevBalance) remainingDebt++;
-    if (days === 0) continue;
+    if (!ready.has(row.employeeId)) {
+      if (people.get(row.employeeId)?.isActive) waiting++;
+      continue;
+    }
     const base = { employeeId: row.employeeId, companyId: row.companyId, kind: "SETTLE" as const };
-    await repository.withTransaction((tx) =>
-      repository.addEntries(tx, [
+    // Dikunci per (karyawan, tahun) — urutan tetap year−1 lalu year — dan SETTLE/saldo dibaca ulang di
+    // transaksi: cron leave-daily & job SA "settle" yang jalan bersamaan tidak melunasi hutang dua kali.
+    const outcome = await repository.withTransaction(async (tx) => {
+      await repository.lockEmployeeYear(tx, row.employeeId, year - 1);
+      await repository.lockEmployeeYear(tx, row.employeeId, year);
+      if (await repository.hasEntry({ employeeId: row.employeeId, year, kind: "SETTLE" }, tx)) {
+        return "skip" as const;
+      }
+      // Hutang dibaca ulang di bawah kunci: bila proses lain sudah menutupnya (termasuk jalur import yang
+      // hanya menulis SETTLE di year−1), saldo nyata sudah ≥ 0 dan karyawan dilewati.
+      const prevBalance = await repository.realBalance(tx, row.employeeId, year - 1);
+      if (prevBalance >= 0) return "skip" as const;
+      if (imported.has(row.employeeId)) {
+        await repository.addEntries(tx, [
+          {
+            ...base,
+            year: year - 1,
+            days: -prevBalance,
+            note: `Hutang ${year - 1} ditutup — saldo ${year} hasil import HR sudah net`,
+          },
+        ]);
+        return "settled" as const;
+      }
+      const current =
+        (await repository.balances([row.employeeId], [year], tx)).get(
+          `${row.employeeId}|${year}`,
+        ) ?? 0;
+      const days = settlementDays(prevBalance, current);
+      const partial = days < -prevBalance;
+      if (days === 0) return partial ? ("remaining" as const) : ("skip" as const);
+      await repository.addEntries(tx, [
         { ...base, year, days: -days, note: `Pelunasan hutang ${year - 1}` },
         { ...base, year: year - 1, days, note: `Dilunasi dari jatah ${year}` },
-      ]),
-    );
-    settled++;
+      ]);
+      return partial ? ("settled-partial" as const) : ("settled" as const);
+    });
+    if (outcome === "settled" || outcome === "settled-partial") settled++;
+    if (outcome === "remaining" || outcome === "settled-partial") remainingDebt++;
   }
-  await repository.markYear(year, { settledAt: new Date() });
-  return { settled, remainingDebt };
+  if (waiting === 0) await repository.markYear(year, { settledAt: new Date() });
+  return { settled, remainingDebt, waiting };
 }
 
+/** "31 Maret 2027" / "31 Desember 2026" (TM-D108) untuk catatan buku besar. */
+const lastDayText = (year: number) => {
+  const last = leaveBalanceLastDay(year);
+  return `31 ${last.endsWith("-03-31") ? "Maret" : "Desember"} ${last.slice(0, 4)}`;
+};
+
 /**
- * Sisa jatah tahun lalu (`year − 1`) yang masih positif hangus. TM-D9: untuk saldo ≥ 2026 dijalankan
- * mulai 1 Januari `year` (hangus 31 Desember); saldo lama (D-072) mulai 1 April. Tahanan pengajuan yang
- * masih menunggu terlindungi (sudah mengurangi saldo); bila kemudian dilepas, dihanguskan di settleHolds.
+ * Sisa jatah tahun lalu (`year − 1`) yang masih positif hangus. D-072/TM-D104: dijalankan mulai 1 April
+ * `year` (berlaku s.d. 31 Maret; TM-D108 saklar mati → mulai 1 Januari). Tahanan pengajuan yang masih menunggu terlindungi (sudah mengurangi
+ * saldo); bila kemudian dilepas, dihanguskan di settleHolds.
  */
 export async function expireCarry(year: number): Promise<{ expired: number }> {
   await ensureYear(year);
@@ -1636,10 +1958,7 @@ export async function expireCarry(year: number): Promise<{ expired: number }> {
           ...where,
           companyId: row.companyId,
           days: -balance,
-          note:
-            year - 1 >= LEAVE_YEAR_END_EXPIRY_FROM
-              ? `Sisa ${year - 1} hangus 31 Desember ${year - 1}`
-              : `Sisa ${year - 1} hangus 31 Maret ${year}`,
+          note: `Sisa ${year - 1} hangus ${lastDayText(year - 1)}`,
         },
       ]);
       return true;
@@ -1657,15 +1976,34 @@ export async function chargeCollectiveLeave(date: string): Promise<{ charged: nu
   const candidates = await rosteredWithoutAttendance(date);
   const people = await employeeDirectory.employeesByIds(candidates);
   let charged = 0;
+  const day = toDate(date);
   for (const employeeId of candidates) {
     const employee = people.get(employeeId);
     if (!employee?.isActive) continue;
-    if (await repository.hasEntry({ employeeId, kind: "COLLECTIVE", workDate: toDate(date) }))
-      continue;
-    if ((await repository.overlapping(employeeId, toDate(date), toDate(date))).length > 0) continue;
-    await repository.withTransaction(async (tx) => {
-      const year = Number(date.slice(0, 4));
-      await repository.lockEmployeeYear(tx, employeeId, year);
+    const done = await repository.withTransaction(async (tx) => {
+      // TM-D98: semua cek dibaca di bawah kunci (karyawan, tahun) yang sama dengan insertLeaveRequest.
+      for (const year of chargeYears([date])) {
+        await repository.lockEmployeeYear(tx, employeeId, year);
+      }
+      const net = (await repository.collectiveCharges(tx, employeeId, day, day))
+        .filter((r) => r.kind === "COLLECTIVE")
+        .reduce((sum, r) => sum + (r._sum.days ?? 0), 0);
+      if (net < 0) return false; // sudah dibebankan (bersih; pembalik TM-D98 membuka lagi)
+      if ((await repository.overlapping(employeeId, day, day, tx)).length > 0) return false;
+      // Laporan cepat terbuka: pengajuan hasil pelengkapan/keputusan otomatis yang membebankan.
+      if ((await repository.overlappingReports(employeeId, day, day, undefined, tx)).length > 0) {
+        return false;
+      }
+      // TM-D104/TM-D106: acuan = TANGGAL LIBUR (bukan hari cron jalan): cuti bersama s.d. 31 Maret memakai
+      // sisa tahun lalu lebih dulu; bila sisa itu sudah dihanguskan, diambil dari yang hangus (di bawah).
+      let year = (await chargePlan(employeeId, [date], date, tx)).year;
+      if (
+        year === Number(date.slice(0, 4)) &&
+        carryWindow(date) &&
+        (await repository.expiredDays(tx, employeeId, year - 1)) > 0
+      ) {
+        year -= 1;
+      }
       // TM-D9: cuti bersama yang baru dibebankan setelah sisa tahun itu dihanguskan diambil dari sisa yang
       // hangus (bukan menjadi hutang yang memotong jatah tahun baru).
       const expiredSum = await repository.expiredDays(tx, employeeId, year);
@@ -1677,7 +2015,7 @@ export async function chargeCollectiveLeave(date: string): Promise<{ charged: nu
             year,
             kind: "EXPIRE",
             days: 1,
-            workDate: toDate(date),
+            workDate: day,
             note: `Cuti bersama ${date} dibebankan setelah hangus — diambil dari sisa yang hangus`,
           },
         ]);
@@ -1689,7 +2027,7 @@ export async function chargeCollectiveLeave(date: string): Promise<{ charged: nu
           year,
           kind: "COLLECTIVE",
           days: -1,
-          workDate: toDate(date),
+          workDate: day,
           note: `Cuti bersama: ${holiday.name}`,
         },
       ]);
@@ -1698,9 +2036,12 @@ export async function chargeCollectiveLeave(date: string): Promise<{ charged: nu
         companyId: employee.companyId,
         managerEmployeeId: employee.managerId,
         dates: [date],
+        // TM-D97: terlihat HR/Atasan di rekap — dipotong cron tanpa pengajuan.
+        labels: ["LEAVE_NO_REQUEST"],
       });
+      return true;
     });
-    charged++;
+    if (done) charged++;
   }
   return { charged };
 }

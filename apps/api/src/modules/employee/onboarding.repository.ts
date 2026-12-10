@@ -220,6 +220,10 @@ export async function listCandidates(where: CandidateWhere, skip: number, take: 
         completionRequired: true,
         onboardingBatchId: true,
         createdAt: true,
+        // EMP-D11: status verifikasi identitas (tanpa nilai rujukannya).
+        identityVerifiedAt: true,
+        identityCheckFailures: true,
+        personal: { select: { birthDate: true } },
       },
     }),
     prisma.employee.count({ where }),
@@ -302,7 +306,30 @@ export async function updateForExistingInvite(
   id: string,
   data: { personalEmail: string; completionRequired: boolean },
 ) {
-  return tx.employee.update({ where: { id }, data });
+  // EMP-D11: undangan baru = verifikasi identitas diulang dari awal (akun/penerima bisa berbeda).
+  return tx.employee.update({
+    where: { id },
+    data: { ...data, identityVerifiedAt: null, identityCheckFailures: 0 },
+  });
+}
+
+/** EMP-D11: HR membuka kunci verifikasi identitas (penghitung gagal kembali 0). */
+export async function resetIdentityFailures(tx: EmployeeTx, id: string) {
+  await tx.employee.update({ where: { id }, data: { identityCheckFailures: 0 } });
+}
+
+export async function findIdentityStatus(tx: EmployeeTx, id: string) {
+  return tx.employee.findUnique({
+    where: { id },
+    select: {
+      onboardingStatus: true,
+      completionRequired: true,
+      employeeNumber: true,
+      identityVerifiedAt: true,
+      identityCheckFailures: true,
+      personal: { select: { birthDate: true } },
+    },
+  });
 }
 
 /** Login pertama calon (D-045): DIUNDANG → MENGISI DATA, idempoten & aman bila paralel. */
