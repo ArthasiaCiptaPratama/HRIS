@@ -121,6 +121,18 @@ export const rosterDaysBetween = (employeeIds: string[], from: Date, to: Date, t
     include: { shift: true },
   });
 
+export async function employeesWithRosterOn(
+  employeeIds: string[],
+  workDate: Date,
+): Promise<Set<string>> {
+  if (!employeeIds.length) return new Set();
+  const rows = await getPrisma().rosterDay.findMany({
+    where: { employeeId: { in: employeeIds }, workDate },
+    select: { employeeId: true },
+  });
+  return new Set(rows.map(({ employeeId }) => employeeId));
+}
+
 /** TM-D23: sel non-pola (kuas / import / tukar shift disetujui) pada rentang — ditimpa saat isi template. */
 export const nonPatternDaysBetween = (
   employeeIds: string[],

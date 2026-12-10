@@ -458,7 +458,8 @@ const routes = {
     request: { params: idParamSchema, ...body(photoUploadUrlBodySchema) },
     responses: {
       200: json("Path & token unggah sekali pakai", dataEnvelope(photoUploadUrlSchema)),
-      ...errors(400, 401, 403, 404, 422, 500),
+      // ONB-D7: foto milik sendiri maksimal 30 URL per jam per akun.
+      ...errors(400, 401, 403, 404, 422, 429, 500),
     },
   }),
   photoConfirm: createRoute({

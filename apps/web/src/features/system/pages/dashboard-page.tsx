@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMe } from "@/features/auth/api";
 import type { Me } from "@/features/auth/schemas";
+import { IncompleteDataCard } from "@/features/dashboard/incomplete-data-card";
 import { useDashboard } from "@/features/employee/api";
 import { portalOn, prefersPortal } from "@/features/ess/portal";
 import { tmAccess } from "@/features/time-management/access";
@@ -182,6 +183,7 @@ export function DashboardPage() {
   return (
     <>
       <DashboardHeader me={me} />
+      {query.data.incomplete ? <IncompleteDataCard incomplete={query.data.incomplete} /> : null}
       <Suspense fallback={<DashboardSkeleton />}>
         <DashboardBoard me={me} />
       </Suspense>

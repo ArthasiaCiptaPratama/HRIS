@@ -123,7 +123,7 @@ export function EssPage({
       {embedded ? null : (
         <PageHeader
           title="Layanan Mandiri"
-          description="Lihat data diri Anda dan ajukan perubahan — data baru berlaku setelah disetujui HR. Absensi, cuti, dan slip gaji menyusul."
+          description="Lihat data diri Anda dan ajukan perubahan. Data baru berlaku setelah disetujui HR."
         />
       )}
       {mine.isPending ? (
@@ -221,7 +221,7 @@ function Card({
 }) {
   const pending = data.pendingSections.includes(section);
   return (
-    <section className="bg-card rounded-xl border p-5">
+    <section className="bg-card @container rounded-xl border p-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 font-semibold">
           <Icon className="text-muted-foreground size-4" aria-hidden /> {title}
@@ -231,7 +231,12 @@ function Card({
             <Clock /> Menunggu persetujuan
           </Badge>
         ) : (
-          <Button size="sm" variant="outline" onClick={() => onChange(section)}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="max-md:h-12"
+            onClick={() => onChange(section)}
+          >
             <Pencil /> Ajukan perubahan
           </Button>
         )}
@@ -243,7 +248,7 @@ function Card({
 
 function Fields({ value, keys }: { value: Record<string, unknown>; keys: string[] }) {
   return (
-    <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+    <dl className="grid gap-x-6 gap-y-3 @md:grid-cols-2">
       {keys.map((key) => (
         <div key={key} className="min-w-0">
           <dt className="text-muted-foreground text-xs">{FIELD_LABELS[key]}</dt>
@@ -262,45 +267,53 @@ function MyDataCards({
   onChange: (section: DataChangeSection) => void;
 }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="lg:col-span-2">
+    <div className="@container">
+      <div className="grid gap-4 @3xl:grid-cols-2">
+        <div className="@3xl:col-span-2">
+          <Card
+            title="Data pribadi"
+            icon={CircleUser}
+            section="PERSONAL"
+            data={data}
+            onChange={onChange}
+          >
+            <Fields value={data.personal} keys={PERSONAL_SHOWN} />
+          </Card>
+        </div>
         <Card
-          title="Data pribadi"
-          icon={CircleUser}
-          section="PERSONAL"
+          title="Kontak darurat"
+          icon={Phone}
+          section="EMERGENCY"
           data={data}
           onChange={onChange}
         >
-          <Fields value={data.personal} keys={PERSONAL_SHOWN} />
+          <Fields value={data.emergency} keys={["name", "relationship", "phone"]} />
         </Card>
-      </div>
-      <Card title="Kontak darurat" icon={Phone} section="EMERGENCY" data={data} onChange={onChange}>
-        <Fields value={data.emergency} keys={["name", "relationship", "phone"]} />
-      </Card>
-      <Card title="Rekening bank" icon={Landmark} section="BANK" data={data} onChange={onChange}>
-        <Fields value={data.bank} keys={["bankName", "accountNumber", "accountHolder"]} />
-        <MyBankBook employeeId={data.employeeId} />
-      </Card>
-      <div className="lg:col-span-2">
-        <Card
-          title="Keluarga"
-          icon={HeartHandshake}
-          section="FAMILY"
-          data={data}
-          onChange={onChange}
-        >
-          {data.family.length === 0 ? (
-            <p className="text-muted-foreground text-sm">Belum ada data keluarga.</p>
-          ) : (
-            <ul className="divide-y text-sm">
-              {data.family.map((m) => (
-                <li key={memberLine(m)} className="py-2">
-                  {memberLine(m)}
-                </li>
-              ))}
-            </ul>
-          )}
+        <Card title="Rekening bank" icon={Landmark} section="BANK" data={data} onChange={onChange}>
+          <Fields value={data.bank} keys={["bankName", "accountNumber", "accountHolder"]} />
+          <MyBankBook employeeId={data.employeeId} />
         </Card>
+        <div className="@3xl:col-span-2">
+          <Card
+            title="Keluarga"
+            icon={HeartHandshake}
+            section="FAMILY"
+            data={data}
+            onChange={onChange}
+          >
+            {data.family.length === 0 ? (
+              <p className="text-muted-foreground text-sm">Belum ada data keluarga.</p>
+            ) : (
+              <ul className="divide-y text-sm">
+                {data.family.map((m) => (
+                  <li key={memberLine(m)} className="py-2">
+                    {memberLine(m)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
     </div>
   );
@@ -311,7 +324,7 @@ function MyBankBook({ employeeId }: { employeeId: string }) {
   const docs = useEmployeeDocuments(employeeId);
   const book = docs.data?.documents.find((d) => d.isCurrent && d.documentType.code === "BANK_BOOK");
   return (
-    <div className="mt-4 flex items-center justify-between gap-2 border-t pt-3 text-sm">
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
       <span className="text-muted-foreground">
         Buku tabungan: {book ? `diunggah ${formatDate(book.uploadedAt.slice(0, 10))}` : "belum ada"}
       </span>
@@ -333,7 +346,7 @@ function MyDocuments({ data, onUpload }: { data: MyData; onUpload: () => void })
         <p className="text-muted-foreground text-sm">
           Dokumen yang tersimpan di HR. Unggahan Anda diperiksa HR sebelum berlaku.
         </p>
-        <Button size="sm" variant="outline" onClick={onUpload}>
+        <Button size="sm" variant="outline" className="max-md:h-12" onClick={onUpload}>
           <FileText /> Ajukan unggah dokumen
         </Button>
       </div>

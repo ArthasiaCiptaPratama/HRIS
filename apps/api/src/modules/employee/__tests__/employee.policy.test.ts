@@ -614,3 +614,35 @@ test("IAM-D3: HR & HR Kepegawaian tidak melihat HO, termasuk data sendiri", () =
     expect(canReviewOnboarding(a, target)).toBe(false);
   }
 });
+
+// EMP-D11 (saklar kunci mati): akun yang belum lolos verifikasi identitas tidak dikunci, tetapi data
+// sensitif miliknya sendiri, dokumen sensitif, pengajuan ubah data, dan ganti foto tetap tertutup.
+describe("identityUnverified (milik sendiri)", () => {
+  const state = {
+    status: "APPROVED",
+    completionRequired: true,
+    submitted: false,
+    locked: false,
+    identityPending: false,
+    identityUnverified: true,
+  };
+  const unverified = (who: Who): Actor => ({ ...actor(who), onboarding: state });
+  test.each(["EMP", "MGR", "HR", "SA"] as const)("%s: data sendiri tertutup", (who) => {
+    const a = unverified(who);
+    const self = target(who, "self");
+    expect(canViewEmployee(a, self)).toBe(true);
+    expect(canReadPersonal(a, self)).toBe(false);
+    expect(canReadBank(a, self)).toBe(false);
+    expect(canReadDocuments(a, self, true)).toBe(false);
+    expect(canReadDocuments(a, self, false)).toBe(true);
+    expect(canSubmitDataChange(a, self)).toBe(false);
+    expect(canChangePhoto(a, self)).toBe(false);
+  });
+  test("setelah verifikasi (flag false) kembali seperti biasa", () => {
+    const a: Actor = { ...actor("EMP"), onboarding: { ...state, identityUnverified: false } };
+    const self = target("EMP", "self");
+    expect(canReadPersonal(a, self)).toBe(true);
+    expect(canSubmitDataChange(a, self)).toBe(true);
+    expect(canChangePhoto(a, self)).toBe(true);
+  });
+});

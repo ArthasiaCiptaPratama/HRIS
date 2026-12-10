@@ -268,6 +268,9 @@ export function useListParams(defaults: { sort: string }) {
     homebaseId: get("hb"),
     missingNumber: get("nip") === "kosong",
     managerWithoutAccount: get("managerWithoutAccount") === "true",
+    noRosterToday: get("noRosterToday") === "true",
+    withoutManager: get("withoutManager") === "true",
+    missingKtp: get("missingKtp") === "true",
     pkwtStage: parsePkwtStage(get("tahap")),
     thlStatus: (get("thlStatus") === "APPROACHING" || get("thlStatus") === "REQUIRED"
       ? get("thlStatus")
@@ -375,6 +378,9 @@ export function EmployeeListView({
       page: list.page,
       pageSize: list.pageSize,
       managerWithoutAccount: variant === "active" && list.managerWithoutAccount ? true : undefined,
+      noRosterToday: variant === "active" && list.noRosterToday ? true : undefined,
+      withoutManager: variant === "active" && list.withoutManager ? true : undefined,
+      missingKtp: variant === "active" && list.missingKtp ? true : undefined,
       ...employeeListFilter(
         {
           q: list.q,
@@ -400,6 +406,9 @@ export function EmployeeListView({
       list.pkwtStage,
       list.thlStatus,
       list.managerWithoutAccount,
+      list.noRosterToday,
+      list.withoutManager,
+      list.missingKtp,
       list.sort,
       category,
       group,
@@ -419,7 +428,10 @@ export function EmployeeListView({
       list.workLocationId ||
       list.homebaseId ||
       list.missingNumber ||
-      list.managerWithoutAccount,
+      list.managerWithoutAccount ||
+      list.noRosterToday ||
+      list.withoutManager ||
+      list.missingKtp,
   );
 
   // Halaman di luar jangkauan (mis. setelah filter) → kembali ke halaman terakhir yang ada.
@@ -523,6 +535,30 @@ export function EmployeeListView({
               Atasan tanpa akun
             </Button>
           ) : null}
+          {/* EMP-D11 (T9): filter dari kartu "Data belum lengkap" di dashboard — chip hanya tampil saat
+              aktif (untuk melepasnya), supaya baris filter yang ada tidak bertambah sesak. */}
+          {variant === "active"
+            ? (
+                [
+                  ["noRosterToday", "Tanpa jadwal hari ini", list.noRosterToday],
+                  ["withoutManager", "Tanpa atasan", list.withoutManager],
+                  ["missingKtp", "Tanpa NIK KTP", list.missingKtp],
+                ] as const
+              )
+                .filter(([, , active]) => active)
+                .map(([key, label]) => (
+                  <Button
+                    key={key}
+                    variant="secondary"
+                    size="sm"
+                    className="h-9"
+                    aria-pressed
+                    onClick={() => list.update({ [key]: null })}
+                  >
+                    {label} <X aria-hidden />
+                  </Button>
+                ))
+            : null}
           {filtered ? (
             <Button
               variant="ghost"
@@ -537,6 +573,9 @@ export function EmployeeListView({
                   hb: null,
                   nip: null,
                   managerWithoutAccount: null,
+                  noRosterToday: null,
+                  withoutManager: null,
+                  missingKtp: null,
                   tahap: null,
                 });
               }}

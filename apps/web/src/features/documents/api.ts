@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { archiveKeys } from "@/features/archive/api";
 import { api } from "@/lib/api";
+import { prepareDocumentFile } from "@/lib/image";
 import { supabase } from "@/lib/supabase";
 import { documentTypeSchema, employeeDocumentsSchema } from "./schemas";
 
@@ -107,14 +108,23 @@ export function useEmployeeDocumentMutations(employeeId: string) {
   return {
     upload: useMutation({
       mutationFn: async ({
-        file,
+        file: picked,
+        allowedMimeTypes,
         meta,
         link,
       }: {
         file: File;
+        /** Tipe yang diizinkan jenis dokumen (gambar dikonversi ke JPEG hanya bila JPEG diizinkan). */
+        allowedMimeTypes?: readonly string[];
         meta: DocumentMeta;
         link?: { replacesId?: string; trainingId?: string; historyId?: string };
       }) => {
+        // ONB-D7: gambar dikompres & dibersihkan dari EXIF/GPS dulu (server tetap memeriksa ulang).
+        const file = await prepareDocumentFile(picked, allowedMimeTypes).catch((error: unknown) => {
+          throw new DocumentFileError(
+            error instanceof Error ? error.message : "Gambar tidak dapat dibaca.",
+          );
+        });
         const { data: upload } = await api(`${base}/upload-url`, {
           method: "POST",
           body: { documentTypeId: meta.documentTypeId, contentType: file.type },

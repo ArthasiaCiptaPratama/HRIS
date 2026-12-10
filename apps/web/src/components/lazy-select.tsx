@@ -138,7 +138,10 @@ export const LazySelect = memo(function LazySelect({
   searchable = options.length > 12,
   invalid,
   className,
+  id,
   "aria-label": ariaLabel,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -148,7 +151,11 @@ export const LazySelect = memo(function LazySelect({
   searchable?: boolean;
   invalid?: boolean;
   className?: string;
+  /** Id tombol pemicu (label `htmlFor`, fokus ke field ber-error). */
+  id?: string;
   "aria-label"?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
 }) {
   const [open, setOpen] = useState(false);
   const selected = useMemo(() => options.find((o) => o.value === value), [options, value]);
@@ -157,10 +164,12 @@ export const LazySelect = memo(function LazySelect({
       <PopoverTrigger asChild>
         <button
           type="button"
+          id={id}
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-label={ariaLabel}
-          aria-invalid={invalid || undefined}
+          aria-invalid={invalid || ariaInvalid || undefined}
+          aria-describedby={ariaDescribedBy}
           className={cn(
             "border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30 flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-left text-sm whitespace-nowrap shadow-xs outline-none focus-visible:ring-[3px]",
             !selected && "text-muted-foreground",

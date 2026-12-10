@@ -1,21 +1,29 @@
 import {
   bankSectionSchema,
+  certificationDocumentCode,
+  credentialsSectionSchema,
   DOCUMENT_TYPE_LABELS,
   type DocumentType,
+  DRIVING_LICENSE_TYPES,
+  type DrivingLicenseType,
+  drivingLicenseDocumentNote,
   emergencySectionSchema,
   familySectionSchema,
+  IDENTITY_CHECK_MAX_ATTEMPTS,
+  type IdentityCheckState,
+  identityCheckInputSchema,
   type MissingItem,
-  type OnboardingSection,
   type OnboardingSnapshot,
   onboardingCompleteness,
   personalSectionSchema,
   professionalSectionSchema,
   type ReviewSection,
+  type WizardSaveSection,
 } from "@hris/shared";
 import type { z } from "zod";
 import type { Actor } from "../../core/access/index.ts";
 import { isHiddenEmployee } from "../../core/access/index.ts";
-import { writeAudit } from "../../core/audit.ts";
+import { assertAuditRate, writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
   ConflictError,
@@ -39,10 +47,22 @@ import {
   discardDocumentUpload,
   isDocumentPathConflict,
 } from "./document-storage.ts";
+import type { EmployeeTx } from "./employee.repository.ts";
 import * as employeeRepo from "./employee.repository.ts";
 import { diffSnapshots, fieldSnapshot, recordFieldChanges } from "./field-change.ts";
+import {
+  allowedIdentityMethods,
+  type IdentityRow,
+  identityCheckApplies,
+  identityStateOf,
+  isIdentityCheckLocked,
+  isIdentityCheckPending,
+  matchesIdentity,
+  methodOf,
+} from "./identity-check.ts";
 import * as onboardingRepo from "./onboarding.repository.ts";
 import * as repo from "./onboarding-wizard.repository.ts";
+import { documentUploadRules, sanitizeUpload } from "./upload-sanitize.ts";
 
 // D-045 bagian b (design §7, D-046): wizard isi data oleh pemilik data sendiri.
 // - Calon (status Mengisi data / Perlu revisi): boleh menulis semua bagian; setelah Kirim terkunci.
@@ -68,6 +88,16 @@ const SINGLE_DOCUMENT: readonly DocumentType[] = [
   "BPJS_EMPLOYMENT",
   "BPJS_HEALTH",
 ];
+// ONB-D7 (K4): batas per akun per jam, dihitung dari audit log. Simpan bagian dibuat longgar karena
+// autosave (W2c) menyimpan saat pindah langkah dan 30 dtk setelah berhenti mengetik.
+const HOUR_MS = 60 * 60 * 1000;
+const UPLOADS_PER_HOUR = 30;
+const SAVE_PER_HOUR = 240;
+const UPLOAD_URL_ACTION = "employee.onboarding.upload_url";
+const DOCUMENT_UPLOAD_RULES = documentUploadRules(
+  EMPLOYEE_DOCUMENT_MIME_TYPES,
+  EMPLOYEE_DOCUMENT_MAX_BYTES,
+);
 const EXTENSION: Record<(typeof EMPLOYEE_DOCUMENT_MIME_TYPES)[number], string> = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
@@ -118,17 +148,64 @@ export function activeRevision(
   };
 }
 
-async function loadMine(ctx: WizardContext) {
+/**
+ * Daftar kekurangan untuk KIRIM. W1a (G2): saat revisi, bagian yang tidak dibuka reviewer dinilai dengan aturan
+ * setuju (tidak pernah lebih ketat dari aturan saat data dikirim), supaya kiriman lama tidak terkunci oleh kolom
+ * wajib baru di bagian yang tidak bisa diubah.
+ */
+function wizardMissing(row: repo.SelfRow): MissingItem[] {
+  const snapshot = snapshotOf(row);
+  const candidate = modeOf(row).mode === "candidate";
+  const submit = onboardingCompleteness(snapshot, { stage: "submit", candidate });
+  const revision = activeRevision(row);
+  if (!revision) return submit;
+  const open = (section: string) => Boolean(revision.notes[section as ReviewSection]);
+  const approve = onboardingCompleteness(snapshot, { stage: "approve" });
+  return [...submit.filter((i) => open(i.section)), ...approve.filter((i) => !open(i.section))];
+}
+
+/** `tx` diberikan → baris karyawan dikunci (FOR UPDATE) lalu dibaca di dalam transaksi itu. */
+async function loadMine(ctx: WizardContext, tx?: EmployeeTx) {
   if (!ctx.actor.employeeId || isHiddenEmployee(ctx.actor, ctx.actor.employeeId))
     throw new NotFoundError("Akun ini tidak tertaut data karyawan.");
-  const row = await repo.loadSelf(ctx.actor.employeeId);
+  if (tx) await employeeRepo.lockEmployee(tx, ctx.actor.employeeId);
+  const row = await repo.loadSelf(ctx.actor.employeeId, tx);
   if (!row) throw new NotFoundError("Data karyawan tidak ditemukan.");
-  return { row, ...modeOf(row), revision: activeRevision(row) };
+  const identity = identityRowOf(row);
+  return {
+    row,
+    ...modeOf(row),
+    revision: activeRevision(row),
+    identity,
+    identityPending: isIdentityCheckPending(identity),
+  };
 }
+
+const identityRowOf = (row: {
+  onboardingStatus: string;
+  completionRequired: boolean;
+  employeeNumber: string | null;
+  identityVerifiedAt: Date | null;
+  identityCheckFailures: number;
+  personal: { birthDate: Date | null } | null;
+}): IdentityRow => ({
+  onboardingStatus: row.onboardingStatus,
+  completionRequired: row.completionRequired,
+  employeeNumber: row.employeeNumber,
+  identityVerifiedAt: row.identityVerifiedAt,
+  identityCheckFailures: row.identityCheckFailures,
+  birthDate: row.personal?.birthDate ?? null,
+});
 
 type MineState = Awaited<ReturnType<typeof loadMine>>;
 
+const IDENTITY_FIRST = "Verifikasi identitas Anda terlebih dahulu.";
+const IDENTITY_LOCKED =
+  "Verifikasi identitas terkunci karena terlalu banyak percobaan yang tidak cocok. Hubungi HR untuk membukanya.";
+
 function assertEditable(state: MineState, section?: ReviewSection) {
+  // EMP-D11: sebelum identitas terverifikasi tidak ada yang boleh ditulis.
+  if (state.identityPending) throw new ForbiddenError(IDENTITY_FIRST);
   if (!state.mode) throw new ForbiddenError("Tidak ada data onboarding yang perlu dilengkapi.");
   if (!state.editable) {
     throw new BusinessRuleError("Data sudah dikirim dan sedang direview; tidak bisa diubah.");
@@ -157,7 +234,11 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : 
 const filled = (v: unknown) => v !== null && v !== undefined && v !== "";
 
 /** Mode lengkapi: field yang sudah terisi tidak boleh diubah (D-046 + keputusan 2026-10-02). */
-function assertOnlyEmpty(current: Record<string, unknown>, incoming: Record<string, unknown>) {
+function assertOnlyEmpty(
+  current: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+  pathPrefix = "",
+) {
   const changed = Object.entries(incoming).filter(
     ([key, value]) =>
       value !== undefined &&
@@ -167,7 +248,11 @@ function assertOnlyEmpty(current: Record<string, unknown>, incoming: Record<stri
   if (changed.length > 0) {
     throw new BusinessRuleError(
       "Data yang sudah terisi tidak bisa diubah sendiri. Hubungi HR untuk mengoreksinya.",
-      changed.map(([key]) => ({ path: key })),
+      // Pesan per field agar wizard bisa menandai isian yang tidak boleh diubah (W0).
+      changed.map(([key]) => ({
+        path: pathPrefix ? `${pathPrefix}.${key}` : key,
+        message: "Sudah terisi; koreksi lewat HR.",
+      })),
     );
   }
 }
@@ -186,8 +271,18 @@ export function personalOf(row: repo.SelfRow) {
     religion: p?.religion ?? null,
     maritalStatus: p?.maritalStatus ?? null,
     ktpAddress: p?.ktpAddress ?? null,
+    ktpVillage: p?.ktpVillage ?? null,
+    ktpDistrict: p?.ktpDistrict ?? null,
+    ktpCity: p?.ktpCity ?? null,
+    ktpProvince: p?.ktpProvince ?? null,
     domicileAddress: p?.domicileAddress ?? null,
+    domicileVillage: p?.domicileVillage ?? null,
+    domicileDistrict: p?.domicileDistrict ?? null,
+    domicileCity: p?.domicileCity ?? null,
+    domicileProvince: p?.domicileProvince ?? null,
     originCity: p?.originCity ?? null,
+    ethnicity: p?.ethnicity ?? null,
+    bloodType: p?.bloodType ?? null,
     phoneNumber: row.phoneNumber,
     npwpNumber: p?.npwpNumber ?? null,
     npwpAbsent: p?.npwpAbsent ?? false,
@@ -205,8 +300,20 @@ export function snapshotOf(row: repo.SelfRow): OnboardingSnapshot {
       name: row.emergencyContactName,
       relationship: row.emergencyContactRelationship,
       phone: row.emergencyPhone,
+      address: row.personal?.emergencyContactAddress ?? null,
     },
-    family: row.familyMembers.map((m) => ({ name: m.name, relationship: m.relationship })),
+    family: row.familyMembers.map((m) => ({
+      name: m.name,
+      relationship: m.relationship,
+      gender: m.gender,
+      birthPlace: m.birthPlace,
+      birthDate: iso(m.birthDate),
+      education: m.education,
+      occupation: m.occupation,
+      ageAtEntry: m.ageAtEntry,
+      isDeceased: m.isDeceased,
+      relationDetail: m.relationDetail,
+    })),
     bank: {
       bankName: row.bankAccount?.bankName ?? null,
       accountNumber: row.bankAccount?.accountNumber ?? null,
@@ -214,25 +321,240 @@ export function snapshotOf(row: repo.SelfRow): OnboardingSnapshot {
     },
     educations: row.educations
       .filter((e) => e.level !== null)
-      .map((e) => ({ level: e.level as string, schoolName: e.schoolName })),
+      .map((e) => ({ level: e.level as string, schoolName: e.schoolName, entryYear: e.entryYear })),
     documents: row.documents.map((d) => d.type),
     hasPhoto: row.photoPath !== null,
   };
 }
 
 export async function getMyOnboarding(ctx: WizardContext) {
-  const { row } = await loadMine(ctx);
-  return describeOnboarding(row, storageOf(ctx), ctx.actor.accountId);
+  const state = await loadMine(ctx);
+  if (state.identityPending) return redactedOnboarding(state);
+  return {
+    ...(await describeOnboarding(state.row, storageOf(ctx), ctx.actor.accountId)),
+    identityCheck: identityStateOf(state.identity),
+    familySaved: await familySavedOf(state.row.id),
+  };
+}
+
+/** ONB-D5 (B1): isian awal "Punya anak/saudara?". Audit gagal dibaca → false (wizard tidak boleh error). */
+async function familySavedOf(employeeId: string): Promise<boolean> {
+  try {
+    return await repo.hasSavedSection(employeeId, "family");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * EMP-D11: tampilan wizard sebelum identitas terverifikasi — bentuk sama, tetapi semua data pribadi
+ * (NIK, KK, tanggal lahir, alamat, rekening, keluarga, kontak darurat, pendidikan, dokumen, foto)
+ * dikosongkan. Hanya nama lengkap (ketikan HR) yang tampil supaya pemilik mengenali undangannya.
+ */
+function redactedOnboarding(
+  state: MineState,
+): MyOnboarding & { identityCheck: IdentityCheckState } {
+  const { row } = state;
+  const personal: ReturnType<typeof personalOf> = {
+    fullName: row.fullName,
+    gender: null,
+    birthPlace: null,
+    birthDate: null,
+    ktpNumber: null,
+    kkNumber: null,
+    religion: null,
+    maritalStatus: null,
+    ktpAddress: null,
+    ktpVillage: null,
+    ktpDistrict: null,
+    ktpCity: null,
+    ktpProvince: null,
+    domicileAddress: null,
+    domicileVillage: null,
+    domicileDistrict: null,
+    domicileCity: null,
+    domicileProvince: null,
+    originCity: null,
+    ethnicity: null,
+    bloodType: null,
+    phoneNumber: null,
+    npwpNumber: null,
+    npwpAbsent: false,
+    bpjsEmploymentNumber: null,
+    bpjsEmploymentAbsent: false,
+    bpjsHealthNumber: null,
+    bpjsHealthAbsent: false,
+  };
+  return {
+    employeeId: row.id,
+    status: row.onboardingStatus,
+    mode: state.mode,
+    editable: false,
+    submittedAt: null,
+    revision: null,
+    personal,
+    emergency: {
+      name: null,
+      relationship: null,
+      phone: null,
+      address: null,
+      contact2Name: null,
+      contact2Relationship: null,
+      contact2Phone: null,
+      contact2Address: null,
+    },
+    family: [],
+    bank: { bankName: null, accountNumber: null, accountHolder: null },
+    educations: [],
+    trainings: [],
+    drivingLicenses: [],
+    workExperiences: [],
+    documents: [],
+    photoUrl: null,
+    missing: [],
+    identityCheck: identityStateOf(state.identity),
+  };
+}
+
+/**
+ * EMP-D11: karyawan existing yang diundang membuktikan identitas (NIP atau tanggal lahir). Gagal
+ * dihitung di baris karyawan (terkunci setelah IDENTITY_CHECK_MAX_ATTEMPTS, dibuka HR) dan diaudit
+ * tanpa nilai yang diketik. Berhasil → penghitung kembali 0 dan data wizard dikirim utuh.
+ */
+export async function verifyMyIdentity(ctx: WizardContext, body: unknown, now = new Date()) {
+  const input = parseSection(identityCheckInputSchema, body);
+  const state = await loadMine(ctx);
+  if (!identityCheckApplies(state.identity)) {
+    throw new ForbiddenError("Akun ini tidak memerlukan verifikasi identitas.");
+  }
+  const employeeId = state.row.id;
+  const outcome = await employeeRepo.withTransaction(async (tx) => {
+    await employeeRepo.lockEmployee(tx, employeeId);
+    const fresh = await repo.findIdentityRef(tx, employeeId);
+    if (!fresh) throw new NotFoundError("Data karyawan tidak ditemukan.");
+    const identity = identityRowOf(fresh);
+    if (identity.identityVerifiedAt !== null) return "verified" as const;
+    if (isIdentityCheckLocked(identity)) return "locked" as const;
+    // Saklar kunci mati: NIP tidak diterima bila ada tanggal lahir (tidak menghitung percobaan).
+    if (!allowedIdentityMethods(identity).includes(methodOf(input))) return "method" as const;
+    if (matchesIdentity(identity, input)) {
+      await repo.setIdentityState(tx, employeeId, {
+        identityVerifiedAt: now,
+        identityCheckFailures: 0,
+      });
+      await writeAudit(
+        {
+          ...auditBase(ctx, employeeId),
+          action: "employee.onboarding.identity_verified",
+          before: { failures: identity.identityCheckFailures },
+          after: { method: methodOf(input) },
+        },
+        tx,
+      );
+      return "verified" as const;
+    }
+    const failures = identity.identityCheckFailures + 1;
+    await repo.setIdentityState(tx, employeeId, { identityCheckFailures: failures });
+    await writeAudit(
+      {
+        ...auditBase(ctx, employeeId),
+        action: "employee.onboarding.identity_check_failed",
+        // Nilai yang diketik TIDAK pernah dicatat (PROMPT §3.7) — hanya metode & urutan percobaan.
+        after: {
+          method: methodOf(input),
+          attempt: failures,
+          locked: failures >= IDENTITY_CHECK_MAX_ATTEMPTS,
+        },
+      },
+      tx,
+    );
+    return failures >= IDENTITY_CHECK_MAX_ATTEMPTS
+      ? ("locked" as const)
+      : ({ left: IDENTITY_CHECK_MAX_ATTEMPTS - failures } as const);
+  });
+  // Dilempar SETELAH transaksi selesai supaya penghitung gagal tetap tersimpan.
+  if (outcome === "locked") throw new BusinessRuleError(IDENTITY_LOCKED);
+  if (outcome === "method") {
+    throw new BusinessRuleError("Verifikasi dengan tanggal lahir.", [
+      { path: "birthDate", message: "Verifikasi dengan tanggal lahir." },
+    ]);
+  }
+  if (outcome !== "verified") {
+    throw new BusinessRuleError(
+      `Data yang Anda masukkan tidak cocok dengan data kami. Sisa percobaan: ${outcome.left}.`,
+    );
+  }
+  return getMyOnboarding(ctx);
 }
 
 /**
  * Tampilan isian onboarding satu karyawan (wizard pemilik & halaman review). `viewerAccountId` = pemilik
  * data (boleh menghapus dokumen sendiri) — reviewer memberi null.
  */
+/** SIM tersimpan per jenis (nomor per jenis; data lama: nomor tunggal milik jenis pertama). */
+function licensesOf(row: repo.SelfRow) {
+  const p = row.personal;
+  const numbers = (p?.drivingLicenseNumbers ?? {}) as Record<string, string | undefined>;
+  const types = p?.drivingLicenseTypes ?? [];
+  // Nomor per jenis yang jenisnya belum tercentang (data import) tetap ditampilkan sebagai SIM.
+  const orphanTypes = DRIVING_LICENSE_TYPES.filter((t) => !types.includes(t) && numbers[t]);
+  return [...types, ...orphanTypes].map((type, index) => ({
+    type,
+    number:
+      numbers[type] ??
+      (index === 0 && !p?.drivingLicenseNumbers ? p?.drivingLicenseNumber : null) ??
+      null,
+  }));
+}
+
+/** Nilai SIM lama yang tidak terwakili `licensesOf` (dijaga saat menyimpan). */
+function hiddenLicenseValues(row: repo.SelfRow) {
+  const p = row.personal;
+  const numbers = (p?.drivingLicenseNumbers ?? {}) as Record<string, string | undefined>;
+  const hiddenNumbers = Object.fromEntries(
+    Object.entries(numbers).filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === "string" &&
+        !DRIVING_LICENSE_TYPES.includes(entry[0] as DrivingLicenseType),
+    ),
+  );
+  const orphanNumber =
+    (p?.drivingLicenseTypes ?? []).length === 0 && !p?.drivingLicenseNumbers
+      ? (p?.drivingLicenseNumber ?? null)
+      : null;
+  return { numbers: hiddenNumbers, number: orphanNumber };
+}
+
+/** Dokumen SIM milik jenis ini: catatan "SIM A" (wizard) atau "SIM A — …" (import). */
+const isLicenseNote = (note: string | null, type: DrivingLicenseType) => {
+  const label = drivingLicenseDocumentNote(type);
+  return note === label || Boolean(note?.startsWith(`${label} — `));
+};
+
+/** Label dokumen untuk riwayat ubahan: SIM per jenis, sertifikat per nama, lainnya label enum lama. */
+const documentLabelOf = (doc: {
+  type: DocumentType;
+  note: string | null;
+  trainingId: string | null;
+}) =>
+  doc.trainingId && doc.note
+    ? `Sertifikat ${doc.note}`
+    : doc.note && DRIVING_LICENSE_TYPES.some((t) => isLicenseNote(doc.note, t))
+      ? (doc.note.split(" — ")[0] ?? doc.note)
+      : DOCUMENT_TYPE_LABELS[doc.type];
+
+/** Jenis SIM untuk dokumen (dari catatannya), atau null bila bukan dokumen SIM. */
+const licenseTypeOfDocument = (doc: { note: string | null; documentType: { code: string } }) =>
+  doc.documentType.code === "SIM"
+    ? (DRIVING_LICENSE_TYPES.find((type) => isLicenseNote(doc.note, type)) ?? null)
+    : null;
+
 export async function describeOnboarding(
   row: repo.SelfRow,
   storage: StorageAdmin,
   viewerAccountId: string | null,
+  /** Reviewer HR: kekurangan dinilai dengan aturan setuju (ONB-D4), sama dengan yang ditegakkan saat Setujui. */
+  options: { stage?: "approve" } = {},
 ) {
   const { mode, editable: rawEditable } = modeOf(row);
   const editable = viewerAccountId !== null && rawEditable;
@@ -249,7 +571,11 @@ export async function describeOnboarding(
       ? storage.createSignedUrls(EMPLOYEE_PHOTO_BUCKET, [row.photoPath], URL_TTL_SECONDS)
       : Promise.resolve(new Map<string, string>()),
   ]);
-  const missing: MissingItem[] = mode ? onboardingCompleteness(snapshotOf(row)) : [];
+  const missing: MissingItem[] = !mode
+    ? []
+    : options.stage === "approve"
+      ? onboardingCompleteness(snapshotOf(row), { stage: "approve" })
+      : wizardMissing(row);
   return {
     employeeId: row.id,
     status: row.onboardingStatus,
@@ -262,12 +588,26 @@ export async function describeOnboarding(
       name: row.emergencyContactName,
       relationship: row.emergencyContactRelationship,
       phone: row.emergencyPhone,
+      address: row.personal?.emergencyContactAddress ?? null,
+      contact2Name: row.personal?.emergencyContact2Name ?? null,
+      contact2Relationship: row.personal?.emergencyContact2Relationship ?? null,
+      contact2Phone: row.personal?.emergencyContact2Phone ?? null,
+      contact2Address: row.personal?.emergencyContact2Address ?? null,
     },
     family: row.familyMembers.map((m) => ({
+      id: m.id,
       name: m.name,
       relationship: m.relationship,
       birthDate: iso(m.birthDate),
       phoneNumber: m.phoneNumber,
+      gender: m.gender,
+      birthPlace: m.birthPlace,
+      education: m.education,
+      occupation: m.occupation,
+      ageAtEntry: m.ageAtEntry,
+      workAddress: m.workAddress,
+      relationDetail: m.relationDetail,
+      isDeceased: m.isDeceased,
     })),
     bank: {
       bankName: row.bankAccount?.bankName ?? null,
@@ -275,17 +615,23 @@ export async function describeOnboarding(
       accountHolder: row.bankAccount?.accountHolder ?? null,
     },
     educations: row.educations.map((e) => ({
+      id: e.id,
       level: e.level,
       schoolName: e.schoolName,
       major: e.major,
       graduationYear: e.graduationYear,
+      entryYear: e.entryYear,
     })),
     trainings: row.trainings.map((t) => ({
+      id: t.id,
       trainingField: t.trainingField,
       organizer: t.organizer,
       trainingYear: t.trainingYear,
+      certificateNumber: t.certificateNumber,
     })),
+    drivingLicenses: licensesOf(row),
     workExperiences: row.workExperiences.map((w) => ({
+      id: w.id,
       companyName: w.companyName,
       position: w.position,
       startYear: w.startYear,
@@ -294,6 +640,10 @@ export async function describeOnboarding(
     documents: row.documents.map((d) => ({
       id: d.id,
       type: d.type,
+      // W2b: jenis katalog (SIM, CERT_*), jenis SIM & baris sertifikat yang dilampiri.
+      code: d.documentType.code,
+      licenseType: licenseTypeOfDocument(d),
+      trainingId: d.trainingId,
       mimeType: d.mimeType,
       sizeBytes: d.sizeBytes,
       url: docUrls.get(d.storagePath) ?? null,
@@ -309,14 +659,28 @@ export async function describeOnboarding(
 }
 export type MyOnboarding = Awaited<ReturnType<typeof describeOnboarding>>;
 
+const isUniqueViolation = (error: unknown) =>
+  typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
+
 // ── Simpan draf per bagian ──────────────────────────────────────────────────────────────────
 
-export async function saveSection(ctx: WizardContext, section: OnboardingSection, body: unknown) {
-  const state = await loadMine(ctx);
-  assertEditable(state, section);
-  const { row, mode } = state;
-  const completion = mode === "completion";
+export async function saveSection(ctx: WizardContext, section: WizardSaveSection, body: unknown) {
+  await assertAuditRate(
+    ctx.actor.accountId,
+    ["employee.onboarding.self_update"],
+    SAVE_PER_HOUR,
+    HOUR_MS,
+  );
+  // Berkas dokumen unggahan sendiri yang ikut terhapus (SIM/sertifikasi dihapus) → dibuang setelah commit.
+  const removedPaths: string[] = [];
   await employeeRepo.withTransaction(async (tx) => {
+    // Dibaca & dikunci di dalam transaksi: dua simpan bersamaan (dua tab) tidak saling menimpa hasil cek
+    // mode lengkapi / pencocokan baris.
+    const state = await loadMine(ctx, tx);
+    // SIM & sertifikasi dinilai HR di bawah "Dokumen" (catatan revisi bagian itu membuka langkah ini).
+    assertEditable(state, section === "credentials" ? "documents" : section);
+    const { row, mode } = state;
+    const completion = mode === "completion";
     const sections = [
       "WORK",
       "EMERGENCY",
@@ -338,22 +702,67 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
           ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
         });
         const { fullName: _f, gender: _g, phoneNumber: _p, birthDate, ...rest } = input;
-        await repo.upsertPersonal(tx, row.id, {
-          ...rest,
-          ...(birthDate !== undefined
-            ? { birthDate: birthDate ? new Date(`${birthDate}T00:00:00.000Z`) : null }
-            : {}),
-        });
+        try {
+          await repo.upsertPersonal(tx, row.id, {
+            ...rest,
+            ...(birthDate !== undefined
+              ? { birthDate: birthDate ? new Date(`${birthDate}T00:00:00.000Z`) : null }
+              : {}),
+          });
+        } catch (error) {
+          // Jalur swalayan: selalu pesan umum. Status/PT pemilik bentrok adalah data pihak ketiga, hanya untuk
+          // HR/SA (rethrowUnique di jalur HR & persetujuan ubah data). Satu-satunya kolom unik di sini = NIK KTP.
+          if (isUniqueViolation(error))
+            throw new ConflictError("NIK KTP sudah dipakai karyawan lain.");
+          throw error;
+        }
+        // ONB-D5: calon yang tidak (lagi) menikah tidak menyimpan suami/istri. Mode lengkapi: data import tetap.
+        if (!completion && input.maritalStatus !== undefined && input.maritalStatus !== "MARRIED")
+          await repo.deleteSpouses(tx, row.id);
         break;
       }
       case "emergency": {
         const input = parseSection(emergencySectionSchema, body);
+        // KD2 dinilai atas nilai tersimpan + kiriman (bukan body saja): ada yang terisi → nama & HP wajib.
+        const stored = row.personal;
+        const second = {
+          contact2Name:
+            input.contact2Name !== undefined ? input.contact2Name : stored?.emergencyContact2Name,
+          contact2Relationship:
+            input.contact2Relationship !== undefined
+              ? input.contact2Relationship
+              : stored?.emergencyContact2Relationship,
+          contact2Phone:
+            input.contact2Phone !== undefined
+              ? input.contact2Phone
+              : stored?.emergencyContact2Phone,
+          contact2Address:
+            input.contact2Address !== undefined
+              ? input.contact2Address
+              : stored?.emergencyContact2Address,
+        };
+        if (Object.values(second).some(filled)) {
+          const issues = [
+            ...(filled(second.contact2Name)
+              ? []
+              : [{ path: "contact2Name", message: "Nama kontak darurat 2 wajib diisi." }]),
+            ...(filled(second.contact2Phone)
+              ? []
+              : [{ path: "contact2Phone", message: "No. HP kontak darurat 2 wajib diisi." }]),
+          ];
+          if (issues.length > 0) throw new ValidationError(issues);
+        }
         if (completion)
           assertOnlyEmpty(
             {
               name: row.emergencyContactName,
               relationship: row.emergencyContactRelationship,
               phone: row.emergencyPhone,
+              address: row.personal?.emergencyContactAddress,
+              contact2Name: row.personal?.emergencyContact2Name,
+              contact2Relationship: row.personal?.emergencyContact2Relationship,
+              contact2Phone: row.personal?.emergencyContact2Phone,
+              contact2Address: row.personal?.emergencyContact2Address,
             },
             input,
           );
@@ -364,22 +773,111 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
             : {}),
           ...(input.phone !== undefined ? { emergencyPhone: input.phone } : {}),
         });
+        const personal: repo.PersonalData = {};
+        if (input.address !== undefined) personal.emergencyContactAddress = input.address;
+        if (input.contact2Name !== undefined) personal.emergencyContact2Name = input.contact2Name;
+        if (input.contact2Relationship !== undefined)
+          personal.emergencyContact2Relationship = input.contact2Relationship;
+        if (input.contact2Phone !== undefined)
+          personal.emergencyContact2Phone = input.contact2Phone;
+        if (input.contact2Address !== undefined)
+          personal.emergencyContact2Address = input.contact2Address;
+        if (Object.keys(personal).length) await repo.upsertPersonal(tx, row.id, personal);
         break;
       }
       case "family": {
         const input = parseSection(familySectionSchema, body);
-        if (completion && row.familyMembers.length > 0) {
-          throw new BusinessRuleError("Data keluarga sudah terisi; koreksi lewat HR.");
+        // ONB-D5: calon tidak menikah → suami/istri ditolak per baris (status diubah di Data pribadi).
+        if (!completion && row.personal?.maritalStatus !== "MARRIED") {
+          const spouses = input.members.flatMap((m, index) =>
+            m.relationship === "SPOUSE"
+              ? [
+                  {
+                    path: `members.${index}.relationship`,
+                    message:
+                      "Status perkawinan bukan menikah; hapus data suami/istri atau ubah status di Data pribadi.",
+                  },
+                ]
+              : [],
+          );
+          if (spouses.length > 0)
+            throw new BusinessRuleError("Data suami/istri hanya untuk status menikah.", spouses);
+        }
+        if (completion) {
+          // Sama dengan repo.replaceFamily: baris ber-id diklaim dulu, lalu baris tanpa id dicocokkan nama +
+          // hubungan dengan baris lama yang belum diklaim. Nama dibandingkan tanpa beda huruf/spasi.
+          const normalize = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+          const claimed = new Set(input.members.flatMap((m) => (m.id ? [m.id] : [])));
+          for (const [index, member] of input.members.entries()) {
+            const current = member.id
+              ? row.familyMembers.find((item) => item.id === member.id)
+              : row.familyMembers.find(
+                  (item) =>
+                    !claimed.has(item.id) &&
+                    item.relationship === member.relationship &&
+                    normalize(item.name) === normalize(member.name),
+                );
+            if (!current) continue;
+            if (!member.id) claimed.add(current.id);
+            const incoming: Record<string, unknown> = {
+              name: normalize(member.name),
+              relationship: member.relationship,
+            };
+            for (const field of [
+              "birthDate",
+              "phoneNumber",
+              "gender",
+              "birthPlace",
+              "education",
+              "occupation",
+              "ageAtEntry",
+              "workAddress",
+              "relationDetail",
+              "isDeceased",
+            ] as const) {
+              if (member[field] !== undefined) incoming[field] = member[field];
+            }
+            assertOnlyEmpty(
+              {
+                name: normalize(current.name),
+                relationship: current.relationship,
+                birthDate: iso(current.birthDate),
+                phoneNumber: current.phoneNumber,
+                gender: current.gender,
+                birthPlace: current.birthPlace,
+                education: current.education,
+                occupation: current.occupation,
+                ageAtEntry: current.ageAtEntry,
+                workAddress: current.workAddress,
+                relationDetail: current.relationDetail,
+                isDeceased: current.isDeceased ? true : null,
+              },
+              incoming,
+              `members.${index}`,
+            );
+          }
         }
         await repo.replaceFamily(
           tx,
           row.id,
           input.members.map((m) => ({
+            ...(m.id ? { id: m.id } : {}),
             name: m.name,
             relationship: m.relationship,
-            birthDate: m.birthDate ? new Date(`${m.birthDate}T00:00:00.000Z`) : null,
-            phoneNumber: m.phoneNumber ?? null,
+            ...(m.birthDate !== undefined
+              ? { birthDate: m.birthDate ? new Date(`${m.birthDate}T00:00:00.000Z`) : null }
+              : {}),
+            ...(m.phoneNumber !== undefined ? { phoneNumber: m.phoneNumber } : {}),
+            ...(m.gender !== undefined ? { gender: m.gender } : {}),
+            ...(m.birthPlace !== undefined ? { birthPlace: m.birthPlace } : {}),
+            ...(m.education !== undefined ? { education: m.education } : {}),
+            ...(m.occupation !== undefined ? { occupation: m.occupation } : {}),
+            ...(m.ageAtEntry !== undefined ? { ageAtEntry: m.ageAtEntry } : {}),
+            ...(m.workAddress !== undefined ? { workAddress: m.workAddress } : {}),
+            ...(m.relationDetail !== undefined ? { relationDetail: m.relationDetail } : {}),
+            ...(m.isDeceased !== undefined ? { isDeceased: m.isDeceased } : {}),
           })),
+          { keepUnsent: completion, onlyEmpty: completion },
         );
         break;
       }
@@ -404,29 +902,302 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
         break;
       }
       case "professional": {
+        // Sertifikasi (baris Pelatihan) hanya lewat bagian `credentials`, yang menjaga berkas tertautnya.
+        if (body && typeof body === "object" && "trainings" in body)
+          throw new ValidationError([
+            {
+              path: "trainings",
+              code: "unrecognized_keys",
+              message: "Sertifikasi disimpan lewat langkah Dokumen, bukan bagian ini.",
+            },
+          ]);
         const input = parseSection(professionalSectionSchema, body);
-        if (completion && row.educations.length > 0) {
-          throw new BusinessRuleError("Data pendidikan sudah terisi; koreksi lewat HR.");
+        // Tahun (1950–2100, selesai ≥ mulai) hanya ditegakkan untuk baris baru atau tahun yang diubah: baris
+        // lama hasil import yang kebetulan janggal tidak boleh mengunci penyimpanan bagian ini. Baris lama =
+        // sama id, atau (tanpa id) isinya sama persis dengan baris yang ada.
+        const matchOf = <T extends { id?: string }, C extends { id: string }>(
+          item: T,
+          rows: C[],
+        ) => {
+          const { id, ...fields } = item;
+          return id
+            ? rows.find((current) => current.id === id)
+            : rows.find((current) =>
+                repo.sameWizardContent(current as Record<string, unknown>, fields),
+              );
+        };
+        const yearIssues: { path: string; message: string }[] = [];
+        const checkYears = <T extends { id?: string }, C extends { id: string }>(
+          list: string,
+          items: T[],
+          rows: C[],
+          fields: (keyof T & keyof C & string)[],
+          message: (field: string) => string,
+        ) => {
+          for (const [index, item] of items.entries()) {
+            const match = matchOf(item, rows);
+            for (const field of fields) {
+              const value = item[field] as unknown;
+              if (value == null) continue;
+              if (match && (match[field] as unknown) === value) continue;
+              if (!Number.isInteger(value) || (value as number) < 1950 || (value as number) > 2100)
+                yearIssues.push({ path: `${list}.${index}.${field}`, message: message(field) });
+            }
+          }
+        };
+        const YEAR_MESSAGE = "Tahun harus 4 digit antara 1950–2100.";
+        checkYears(
+          "educations",
+          input.educations,
+          row.educations,
+          ["graduationYear"],
+          () => YEAR_MESSAGE,
+        );
+        checkYears(
+          "educations",
+          input.educations,
+          row.educations,
+          ["entryYear"],
+          () => YEAR_MESSAGE,
+        );
+        checkYears(
+          "workExperiences",
+          input.workExperiences,
+          row.workExperiences,
+          ["startYear", "endYear"],
+          (field) =>
+            field === "startYear" ? "Tahun mulai harus 4 digit antara 1950–2100." : YEAR_MESSAGE,
+        );
+        for (const [index, item] of input.workExperiences.entries()) {
+          if (item.endYear == null || item.endYear >= item.startYear) continue;
+          const match = matchOf(item, row.workExperiences);
+          if (match && match.startYear === item.startYear && match.endYear === item.endYear)
+            continue;
+          yearIssues.push({
+            path: `workExperiences.${index}.endYear`,
+            message: "Tahun selesai tidak boleh sebelum tahun mulai.",
+          });
         }
-        await repo.replaceProfessional(tx, row.id, {
-          educations: input.educations.map((e) => ({
-            level: e.level,
-            schoolName: e.schoolName,
-            major: e.major ?? null,
-            graduationYear: e.graduationYear ?? null,
-          })),
-          trainings: input.trainings.map((t) => ({
-            trainingField: t.trainingField,
-            organizer: t.organizer ?? null,
-            trainingYear: t.trainingYear ?? null,
-          })),
-          workExperiences: input.workExperiences.map((w) => ({
-            companyName: w.companyName,
-            position: w.position,
-            startYear: w.startYear,
-            endYear: w.endYear ?? null,
-          })),
+        for (const [index, item] of input.educations.entries()) {
+          if (
+            item.entryYear == null ||
+            item.graduationYear == null ||
+            item.graduationYear >= item.entryYear
+          )
+            continue;
+          const match = matchOf(item, row.educations);
+          if (
+            match &&
+            match.entryYear === item.entryYear &&
+            match.graduationYear === item.graduationYear
+          )
+            continue;
+          yearIssues.push({
+            path: `educations.${index}.graduationYear`,
+            message: "Tahun lulus tidak boleh sebelum tahun masuk.",
+          });
+        }
+        if (yearIssues.length > 0) throw new ValidationError(yearIssues);
+        if (completion) {
+          const assertRows = <T extends { id?: string }, C extends { id: string }>(
+            rows: T[],
+            currentRows: C[],
+            values: (row: T) => Record<string, unknown>,
+            currentValues: (row: C) => Record<string, unknown>,
+            path: string,
+          ) => {
+            for (const [index, item] of rows.entries()) {
+              const current = item.id
+                ? currentRows.find((candidate) => candidate.id === item.id)
+                : null;
+              if (current)
+                assertOnlyEmpty(currentValues(current), values(item), `${path}.${index}`);
+            }
+          };
+          assertRows(
+            input.educations,
+            row.educations,
+            (item) => ({
+              level: item.level,
+              schoolName: item.schoolName,
+              major: item.major ?? null,
+              graduationYear: item.graduationYear ?? null,
+              ...(item.entryYear !== undefined ? { entryYear: item.entryYear } : {}),
+            }),
+            (item) => ({
+              level: item.level,
+              schoolName: item.schoolName,
+              major: item.major,
+              graduationYear: item.graduationYear,
+              entryYear: item.entryYear,
+            }),
+            "educations",
+          );
+          assertRows(
+            input.workExperiences,
+            row.workExperiences,
+            (item) => ({
+              companyName: item.companyName,
+              position: item.position,
+              startYear: item.startYear,
+              endYear: item.endYear ?? null,
+            }),
+            (item) => ({
+              companyName: item.companyName,
+              position: item.position,
+              startYear: item.startYear,
+              endYear: item.endYear,
+            }),
+            "workExperiences",
+          );
+        }
+        await repo.upsertProfessional(
+          tx,
+          row.id,
+          {
+            educations: input.educations.map((e) => ({
+              ...(e.id ? { id: e.id } : {}),
+              level: e.level,
+              schoolName: e.schoolName,
+              major: e.major ?? null,
+              graduationYear: e.graduationYear ?? null,
+              ...(e.entryYear !== undefined ? { entryYear: e.entryYear } : {}),
+            })),
+            workExperiences: input.workExperiences.map((w) => ({
+              ...(w.id ? { id: w.id } : {}),
+              companyName: w.companyName,
+              position: w.position,
+              startYear: w.startYear,
+              endYear: w.endYear ?? null,
+            })),
+          },
+          { keepUnsent: completion, onlyEmpty: completion },
+        );
+        break;
+      }
+      case "credentials": {
+        const input = parseSection(credentialsSectionSchema, body);
+        const current = licensesOf(row);
+        let licenses = input.drivingLicenses.map((l) => ({
+          type: l.type,
+          number: l.number ?? null,
+        }));
+        if (completion) {
+          // Mode lengkapi: SIM hasil import tetap (tidak bisa dihapus sendiri), nomor terisi tidak diubah.
+          const changed = licenses.flatMap((l, index) => {
+            const number = current.find((c) => c.type === l.type)?.number;
+            return number &&
+              l.number &&
+              repo.normalizeWizardValue(number) !== repo.normalizeWizardValue(l.number)
+              ? [
+                  {
+                    path: `drivingLicenses.${index}.number`,
+                    message: "Sudah terisi; koreksi lewat HR.",
+                  },
+                ]
+              : [];
+          });
+          if (changed.length > 0)
+            throw new BusinessRuleError(
+              "Data yang sudah terisi tidak bisa diubah sendiri. Hubungi HR untuk mengoreksinya.",
+              changed,
+            );
+          licenses = [
+            ...current.filter((c) => !licenses.some((l) => l.type === c.type)),
+            ...licenses.map((l) => ({
+              type: l.type,
+              number: current.find((c) => c.type === l.type)?.number ?? l.number,
+            })),
+          ];
+        }
+        // SIM hanya ditulis bila berubah, agar simpan sertifikasi saja tidak menyentuh data SIM (import).
+        const licensesChanged =
+          JSON.stringify(licenses.map((l) => [l.type, l.number])) !==
+          JSON.stringify(current.map((c) => [c.type, c.number]));
+        if (licensesChanged) {
+          // Jenis SIM yang dihapus: berkas dari HR/import menahan penghapusan (pola sertifikasi); berkas
+          // unggahan sendiri (semua versi) ikut diarsipkan. Hanya jenis yang sebelumnya tercatat.
+          const removedTypes = current
+            .map((c) => c.type)
+            .filter((type) => !licenses.some((l) => l.type === type));
+          const removedLicenseDocs =
+            removedTypes.length === 0
+              ? []
+              : (await repo.findActiveLicenseDocuments(row.id, tx, { allVersions: true })).filter(
+                  (d) => removedTypes.some((type) => isLicenseNote(d.note, type)),
+                );
+          const foreignLicenseDoc = removedLicenseDocs.find(
+            (d) => d.uploadedBy !== ctx.actor.accountId,
+          );
+          if (foreignLicenseDoc)
+            throw new BusinessRuleError(
+              `${foreignLicenseDoc.note?.split(" — ")[0] ?? "SIM"} punya berkas dari HR; penghapusan lewat HR.`,
+            );
+          await repo.saveDrivingLicenses(tx, row.id, licenses, hiddenLicenseValues(row));
+          await repo.archiveDocuments(
+            tx,
+            removedLicenseDocs.map((d) => d.id),
+            new Date(),
+          );
+          removedPaths.push(...removedLicenseDocs.map((d) => d.storagePath));
+        }
+        // Tahun hanya ditegakkan untuk baris baru/yang diubah (pola ONB-D3).
+        const yearIssues = input.certifications.flatMap((item, index) => {
+          const value = item.trainingYear;
+          if (value == null) return [];
+          const match = item.id
+            ? row.trainings.find((t) => t.id === item.id)
+            : row.trainings.find((t) =>
+                repo.sameWizardContent(t as Record<string, unknown>, {
+                  trainingField: item.trainingField,
+                  certificateNumber: item.certificateNumber ?? null,
+                  trainingYear: value,
+                }),
+              );
+          if (match?.trainingYear === value) return [];
+          return value < 1950 || value > 2100
+            ? [
+                {
+                  path: `certifications.${index}.trainingYear`,
+                  message: "Tahun harus 4 digit antara 1950–2100.",
+                },
+              ]
+            : [];
         });
+        if (yearIssues.length > 0) throw new ValidationError(yearIssues);
+        const certifications = input.certifications.map((c) => ({
+          ...(c.id ? { id: c.id } : {}),
+          trainingField: c.trainingField,
+          certificateNumber: c.certificateNumber ?? null,
+          trainingYear: c.trainingYear ?? null,
+        }));
+        if (completion) {
+          for (const [index, item] of certifications.entries()) {
+            const existing = item.id ? row.trainings.find((t) => t.id === item.id) : null;
+            if (existing) {
+              const { id: _id, ...values } = item;
+              assertOnlyEmpty(
+                {
+                  trainingField: existing.trainingField,
+                  certificateNumber: existing.certificateNumber,
+                  trainingYear: existing.trainingYear,
+                },
+                values,
+                `certifications.${index}`,
+              );
+            }
+          }
+        }
+        removedPaths.push(
+          ...(await repo.upsertCertifications(
+            tx,
+            row.id,
+            certifications,
+            ctx.actor.accountId,
+            new Date(),
+            { keepUnsent: completion, onlyEmpty: completion },
+          )),
+        );
         break;
       }
     }
@@ -444,10 +1215,20 @@ export async function saveSection(ctx: WizardContext, section: OnboardingSection
       });
     // Audit tanpa nilai (data pribadi): cukup bagian yang diubah.
     await writeAudit(
-      { ...auditBase(ctx, row.id), action: "employee.onboarding.self_update", after: { section } },
+      {
+        ...auditBase(ctx, row.id),
+        action: "employee.onboarding.self_update",
+        after: { section },
+      },
       tx,
     );
   });
+  // Data sudah tersimpan: gagal membuang objek tidak boleh membuat simpan tampak gagal (objek yatim
+  // tidak dirujuk baris aktif mana pun).
+  if (removedPaths.length > 0)
+    await storageOf(ctx)
+      .removeObjects(EMPLOYEE_DOCUMENT_BUCKET, removedPaths)
+      .catch(() => undefined);
   return getMyOnboarding(ctx);
 }
 
@@ -459,8 +1240,15 @@ export async function createDocumentUploadUrl(
 ) {
   const state = await loadMine(ctx);
   assertEditable(state, "documents");
+  await assertAuditRate(ctx.actor.accountId, [UPLOAD_URL_ACTION], UPLOADS_PER_HOUR, HOUR_MS);
   const path = `${documentDir(ctx, state.row.id)}${crypto.randomUUID()}.${EXTENSION[input.contentType]}`;
   const upload = await storageOf(ctx).createSignedUploadUrl(EMPLOYEE_DOCUMENT_BUCKET, path);
+  // Dicatat supaya bisa dihitung untuk batas frekuensi (tanpa path/isi file).
+  await writeAudit({
+    ...auditBase(ctx, state.row.id),
+    action: UPLOAD_URL_ACTION,
+    after: { type: input.type },
+  });
   return {
     bucket: EMPLOYEE_DOCUMENT_BUCKET,
     path,
@@ -472,33 +1260,91 @@ export async function createDocumentUploadUrl(
 
 export async function confirmDocument(
   ctx: WizardContext,
-  input: { type: DocumentType; path: string },
+  input: {
+    type: DocumentType;
+    path: string;
+    /** W2b: berkas SIM untuk jenis ini (jenis harus sudah tersimpan di langkah SIM & sertifikasi). */
+    licenseType?: DrivingLicenseType | undefined;
+    /** W2b: berkas sertifikat untuk baris sertifikasi (Pelatihan) ini. */
+    trainingId?: string | undefined;
+  },
   now = new Date(),
 ) {
   const state = await loadMine(ctx);
   assertEditable(state, "documents");
   const { row } = state;
+  // Jenis katalog, catatan, tautan & label untuk SIM/sertifikat; dokumen lain memakai enum lama.
+  let target: {
+    type: DocumentType;
+    code?: string;
+    note?: string;
+    trainingId?: string;
+    label: string;
+    findActive: () => ReturnType<typeof repo.findActiveTrainingDocuments>;
+  };
+  if (input.licenseType) {
+    const licenseType = input.licenseType;
+    if (!licensesOf(row).some((l) => l.type === licenseType))
+      throw new BusinessRuleError("Simpan jenis SIM ini dulu sebelum mengunggah berkasnya.");
+    const note = drivingLicenseDocumentNote(licenseType);
+    target = {
+      type: "OTHER",
+      code: "SIM",
+      note,
+      label: note,
+      findActive: async () =>
+        (await repo.findActiveLicenseDocuments(row.id)).filter((d) =>
+          isLicenseNote(d.note, licenseType),
+        ),
+    };
+  } else if (input.trainingId) {
+    const trainingId = input.trainingId;
+    const training = await repo.findTraining(row.id, trainingId);
+    if (!training) throw new NotFoundError("Sertifikasi tidak ditemukan; muat ulang halaman.");
+    const code = certificationDocumentCode(training.trainingField);
+    target = {
+      // Sertifikat lainnya punya padanan enum lama; POP/POM/POU tidak (pola import: OTHER).
+      type: code === "CERT_OTHER" ? "CERTIFICATE" : "OTHER",
+      code,
+      note: training.trainingField,
+      trainingId,
+      label: `Sertifikat ${training.trainingField}`,
+      findActive: () => repo.findActiveTrainingDocuments(row.id, trainingId),
+    };
+  } else {
+    const type = input.type;
+    target = {
+      type,
+      label: DOCUMENT_TYPE_LABELS[type],
+      findActive: async () =>
+        SINGLE_DOCUMENT.includes(type) ? repo.findActiveDocuments(row.id, type) : [],
+    };
+  }
   // Path wajib milik karyawan ini di lingkungan ini (pola D-037).
   assertOwnedPath(input.path, documentDir(ctx, row.id), "Dokumen tidak valid untuk karyawan ini.");
   await assertUnusedDocumentPath(input.path);
   const storage = storageOf(ctx);
-  const info = await storage.getObjectInfo(EMPLOYEE_DOCUMENT_BUCKET, input.path);
-  if (!info) throw new BusinessRuleError("Dokumen belum terunggah. Coba unggah ulang.");
-  const allowed = (EMPLOYEE_DOCUMENT_MIME_TYPES as readonly string[]).includes(
-    info.contentType ?? "",
+  const upload = await sanitizeUpload(
+    storage,
+    EMPLOYEE_DOCUMENT_BUCKET,
+    input.path,
+    DOCUMENT_UPLOAD_RULES,
+    () => discardDocumentUpload(storage, input.path),
   );
-  if (!allowed || info.size <= 0 || info.size > EMPLOYEE_DOCUMENT_MAX_BYTES) {
+  const discard = async () => {
+    await upload.rollback();
     await discardDocumentUpload(storage, input.path);
-    throw new BusinessRuleError("Dokumen harus PDF, JPG, atau PNG maksimal 5 MB.");
-  }
-  const replaced = SINGLE_DOCUMENT.includes(input.type)
-    ? await repo.findActiveDocuments(row.id, input.type)
-    : [];
-  if (replaced.some((d) => d.uploadedBy !== ctx.actor.accountId)) {
-    await discardDocumentUpload(storage, input.path);
-    throw new BusinessRuleError(
-      `${DOCUMENT_TYPE_LABELS[input.type]} sudah ada; penggantian dilakukan lewat HR.`,
-    );
+  };
+  let replaced: Awaited<ReturnType<typeof repo.findActiveDocuments>> = [];
+  try {
+    replaced = await target.findActive();
+    if (replaced.some((d) => d.uploadedBy !== ctx.actor.accountId)) {
+      throw new BusinessRuleError(`${target.label} sudah ada; penggantian dilakukan lewat HR.`);
+    }
+  } catch (error) {
+    // Gagal sebelum transaksi (termasuk galat DB) → hasil olahan & objek mentah tidak tertinggal.
+    await discard();
+    throw error;
   }
   const created = await employeeRepo
     .withTransaction(async (tx) => {
@@ -507,14 +1353,20 @@ export async function confirmDocument(
         replaced.map((d) => d.id),
         now,
       );
-      const doc = await repo.createDocument(tx, {
-        employeeId: row.id,
-        type: input.type,
-        storagePath: input.path,
-        mimeType: info.contentType ?? "application/octet-stream",
-        sizeBytes: info.size,
-        uploadedBy: ctx.actor.accountId,
-      });
+      const doc = await repo.createDocument(
+        tx,
+        {
+          employeeId: row.id,
+          type: target.type,
+          ...(target.note ? { note: target.note } : {}),
+          ...(target.trainingId ? { trainingId: target.trainingId } : {}),
+          storagePath: upload.path,
+          mimeType: upload.contentType,
+          sizeBytes: upload.size,
+          uploadedBy: ctx.actor.accountId,
+        },
+        target.code,
+      );
       if (state.mode === "completion")
         await recordFieldChanges(tx, {
           employeeId: row.id,
@@ -525,10 +1377,8 @@ export async function confirmDocument(
             {
               section: "DOCUMENT",
               field: "document",
-              oldValue: replaced.length
-                ? `${DOCUMENT_TYPE_LABELS[input.type]} · v${replaced[0]?.version ?? 1}`
-                : null,
-              newValue: `${DOCUMENT_TYPE_LABELS[input.type]} · v${doc.version}`,
+              oldValue: replaced.length ? `${target.label} · v${replaced[0]?.version ?? 1}` : null,
+              newValue: `${target.label} · v${doc.version}`,
             },
           ],
         });
@@ -536,18 +1386,22 @@ export async function confirmDocument(
         {
           ...auditBase(ctx, row.id),
           action: "employee.document.upload",
-          after: { type: input.type, replaced: replaced.length },
+          after: { type: target.code ?? target.type, replaced: replaced.length },
         },
         tx,
       );
       return doc;
     })
     .catch(async (error: unknown) => {
-      if (await isDocumentPathConflict(error, input.path)) {
+      if (await isDocumentPathConflict(error, upload.path)) {
+        // Path turunan milik dokumen lain: hanya objek mentah (tak dirujuk siapa pun) yang dibuang.
+        if (upload.rewritten) await discardDocumentUpload(storage, input.path);
         throw new ConflictError("File sudah digunakan oleh dokumen lain. Unggah file baru.");
       }
+      await discard();
       throw error;
     });
+  await upload.commit();
   if (replaced.length > 0) {
     await storage.removeObjects(
       EMPLOYEE_DOCUMENT_BUCKET,
@@ -579,7 +1433,7 @@ export async function deleteDocument(ctx: WizardContext, documentId: string, now
           {
             section: "DOCUMENT",
             field: "document",
-            oldValue: `${DOCUMENT_TYPE_LABELS[doc.type]} · v${doc.version}`,
+            oldValue: `${documentLabelOf(doc)} · v${doc.version}`,
             newValue: null,
           },
         ],
@@ -588,7 +1442,7 @@ export async function deleteDocument(ctx: WizardContext, documentId: string, now
       {
         ...auditBase(ctx, state.row.id),
         action: "employee.document.delete",
-        after: { type: doc.type },
+        after: { type: doc.type, label: documentLabelOf(doc) },
       },
       tx,
     );
@@ -602,7 +1456,7 @@ export async function deleteDocument(ctx: WizardContext, documentId: string, now
 export async function submitMyOnboarding(ctx: WizardContext, now = new Date()) {
   const state = await loadMine(ctx);
   assertEditable(state);
-  const missing = onboardingCompleteness(snapshotOf(state.row));
+  const missing = wizardMissing(state.row);
   if (missing.length > 0) {
     throw new BusinessRuleError("Data belum lengkap.", missing);
   }

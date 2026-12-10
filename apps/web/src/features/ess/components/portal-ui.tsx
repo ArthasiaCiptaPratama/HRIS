@@ -19,20 +19,18 @@ export function PortalTile({
   to,
   icon: Icon,
   label,
-  tone,
 }: {
   to?: string | undefined;
   icon: LucideIcon;
   label: string;
-  tone: string;
 }) {
   const inner = (
     <>
-      <span className={cn("grid size-11 place-items-center rounded-xl", tone)}>
+      <span className={"bg-brand-soft text-brand grid size-11 place-items-center rounded-xl"}>
         <Icon className="size-5" />
       </span>
-      <span className="text-center text-[11px] leading-tight font-medium">{label}</span>
-      {to ? null : <span className="text-muted-foreground text-[10px]">Segera</span>}
+      <span className="text-center text-xs leading-tight font-medium">{label}</span>
+      {to ? null : <span className="text-muted-foreground text-xs">Segera</span>}
     </>
   );
   const cls = "flex flex-col items-center gap-1.5 rounded-xl p-2";
@@ -57,12 +55,12 @@ export function DecisionsCard({ me }: { me: Me }) {
       to="/absen/approval"
       className="bg-card flex items-center gap-3 rounded-2xl border p-3 shadow-xs transition active:scale-[0.99]"
     >
-      <span className="grid size-10 place-items-center rounded-xl bg-teal-100 text-teal-700">
+      <span className="grid size-10 place-items-center bg-brand-soft text-brand rounded-xl">
         <ClipboardCheck className="size-5" />
       </span>
       <span className="min-w-0 flex-1 text-sm font-medium">Perlu keputusan Anda</span>
       {total > 0 ? (
-        <span className="min-w-6 rounded-full bg-red-600 px-1.5 text-center text-xs leading-6 font-semibold text-white">
+        <span className="min-w-6 bg-destructive rounded-full px-1.5 text-center text-xs leading-6 font-semibold text-white">
           {total > 99 ? "99+" : total}
         </span>
       ) : null}

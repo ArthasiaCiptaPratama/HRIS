@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   allocateCharges,
+  carryWindow,
+  chargeShortfall,
   chargeYearOf,
+  chargeYears,
   countLeaveDates,
   datesBetween,
   prorataDays,
@@ -10,21 +13,26 @@ import {
   summarize,
 } from "../leave-engine.ts";
 
-// D-072 + TM-D9: jatah prorata, hitung hari roster, pembebanan tahun mulai, hutang & pelunasan.
+// D-072 + TM-D103/D104: jatah prorata, hitung hari roster, pembebanan (sisa tahun lalu dulu), hutang.
 
-describe("prorata jatah 1 Januari", () => {
-  test("masa kerja penuh tahun sebelumnya → kuota penuh", () => {
+describe("prorata jatah (TM-D103)", () => {
+  test("masuk sebelum tahun jatah → kuota penuh (prorata tidak dihitung dua kali)", () => {
     expect(prorataDays("2020-06-20", 2026, 12)).toBe(12);
-    expect(prorataDays("2025-01-15", 2026, 12)).toBe(12);
+    expect(prorataDays("2025-12-20", 2026, 12)).toBe(12);
   });
-  test("1 hari per bulan kerja penuh; tanggal 1–15 bulan itu dihitung", () => {
-    expect(prorataDays("2025-11-10", 2026, 12)).toBe(2); // Nov + Des
-    expect(prorataDays("2025-11-16", 2026, 12)).toBe(1); // mulai Des
-    expect(prorataDays("2025-12-31", 2026, 12)).toBe(0);
-    expect(prorataDays("2025-01-16", 2026, 12)).toBe(11);
+  test("masuk di tahun jatah → prorata langsung; tanggal 1–15 bulan itu dihitung, ≥ 16 mulai bulan berikutnya", () => {
+    expect(prorataDays("2026-03-10", 2026, 12)).toBe(10);
+    expect(prorataDays("2026-03-15", 2026, 12)).toBe(10);
+    expect(prorataDays("2026-03-16", 2026, 12)).toBe(9);
+    expect(prorataDays("2026-03-20", 2026, 12)).toBe(9);
+    expect(prorataDays("2026-01-01", 2026, 12)).toBe(12);
+    expect(prorataDays("2026-12-15", 2026, 12)).toBe(1);
+    expect(prorataDays("2026-12-20", 2026, 12)).toBe(0);
   });
-  test("masuk di tahun jatah → 0; kuota lebih kecil membatasi", () => {
-    expect(prorataDays("2026-01-02", 2026, 12)).toBe(0);
+  test("masuk setelah tahun jatah → 0; kuota lebih kecil membatasi", () => {
+    expect(prorataDays("2027-01-02", 2026, 12)).toBe(0);
+    expect(prorataDays("2026-01-05", 2026, 6)).toBe(6);
+    expect(prorataDays("2026-10-05", 2026, 6)).toBe(3);
     expect(prorataDays("2025-03-01", 2026, 6)).toBe(6);
   });
 });
@@ -56,25 +64,90 @@ describe("hari terhitung", () => {
   });
 });
 
-describe("pembebanan saldo (TM-D9: tahun mulai, tanpa sisa tahun lalu)", () => {
-  test("cuti lintas tahun 29 Des – 3 Jan seluruhnya memakai saldo tahun mulai", () => {
-    const dates = ["2027-01-02", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"];
-    const year = chargeYearOf(dates);
-    expect(year).toBe(2026);
-    const result = allocateCharges(dates, year as number);
-    expect(result.byYear).toEqual(new Map([[2026, 5]]));
-    expect(result.perDate.every((p) => p.year === 2026)).toBe(true);
-  });
-  test("Jan–Mar tidak lagi memakai sisa tahun lalu", () => {
+describe("pembebanan saldo (TM-D104: sisa tahun lalu dulu s.d. 31 Maret)", () => {
+  const TODAY = "2027-01-10";
+  test("Jan–Mar memakai sisa tahun lalu lebih dulu, sisanya saldo tahun berjalan", () => {
+    const dates = ["2027-03-30", "2027-01-05", "2027-04-01"];
+    expect(chargeYears(dates)).toEqual([2026, 2027]);
     const result = allocateCharges(
-      ["2027-03-30", "2027-01-05"],
-      chargeYearOf(["2027-03-30", "2027-01-05"]) as number,
+      dates,
+      new Map([
+        [2026, 1],
+        [2027, 12],
+      ]),
+      TODAY,
     );
-    expect(result.byYear).toEqual(new Map([[2027, 2]]));
+    expect(result.byYear).toEqual(
+      new Map([
+        [2026, 1],
+        [2027, 2],
+      ]),
+    );
+    expect(result.perDate).toEqual([
+      { date: "2027-01-05", year: 2026 },
+      { date: "2027-03-30", year: 2027 },
+      { date: "2027-04-01", year: 2027 },
+    ]);
+  });
+  test("cuti lintas tahun 29 Des – 3 Jan: Desember tahun itu, Januari dari sisanya selama masih ada", () => {
+    const dates = ["2027-01-02", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"];
+    expect(chargeYearOf(dates)).toBe(2026);
+    const result = allocateCharges(
+      dates,
+      new Map([
+        [2026, 4],
+        [2027, 12],
+      ]),
+      "2026-12-01",
+    );
+    expect(result.byYear).toEqual(
+      new Map([
+        [2026, 4],
+        [2027, 1],
+      ]),
+    );
+  });
+  test("sisa tahun lalu sudah hangus (lewat 31 Maret) atau tidak positif → saldo tahun berjalan", () => {
+    const balances = new Map([
+      [2026, 5],
+      [2027, 12],
+    ]);
+    expect(allocateCharges(["2027-03-30"], balances, "2027-04-01").byYear).toEqual(
+      new Map([[2027, 1]]),
+    );
+    expect(allocateCharges(["2027-02-01"], new Map([[2026, -1]]), TODAY).byYear).toEqual(
+      new Map([[2027, 1]]),
+    );
+  });
+  test("kekurangan saldo dijumlah per tahun beban", () => {
+    const balances = new Map([
+      [2026, 1],
+      [2027, 1],
+    ]);
+    const { byYear } = allocateCharges(["2027-01-04", "2027-01-05", "2027-01-06"], balances, TODAY);
+    expect(chargeShortfall(byYear, balances)).toBe(1);
+  });
+  test("TM-D108 saklar mati: semua hari ke tahun hari pertama (TM-D9), tanpa sisa tahun lalu", () => {
+    const balances = new Map([
+      [2026, 5],
+      [2027, 12],
+    ]);
+    expect(chargeYears(["2027-01-05", "2027-03-30"], false)).toEqual([2027]);
+    expect(allocateCharges(["2027-01-05"], balances, TODAY, false).byYear).toEqual(
+      new Map([[2027, 1]]),
+    );
+    // Lintas tahun 29 Des – 4 Jan: seluruhnya saldo tahun mulai.
+    expect(chargeYears(["2026-12-29", "2027-01-04"], false)).toEqual([2026]);
+    expect(allocateCharges(["2027-01-04", "2026-12-29"], balances, TODAY, false).byYear).toEqual(
+      new Map([[2026, 2]]),
+    );
+    expect(carryWindow("2027-03-31", false)).toBe(false);
+    expect(carryWindow("2027-03-31", true)).toBe(true);
+    expect(carryWindow("2027-04-01", true)).toBe(false);
   });
   test("tanpa hari terhitung → tanpa pembebanan", () => {
     expect(chargeYearOf([])).toBeNull();
-    expect(allocateCharges([], 2026).byYear.size).toBe(0);
+    expect(allocateCharges([], new Map(), TODAY).byYear.size).toBe(0);
   });
   test("saldo nyata mengabaikan tahanan pengajuan yang masih menunggu", () => {
     expect(

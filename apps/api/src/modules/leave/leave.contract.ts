@@ -3,6 +3,7 @@ import {
   LEAVE_CATEGORIES,
   LEAVE_EXIT_STATUSES,
   LEAVE_LEDGER_KINDS,
+  LEAVE_LOCATION_STATUSES,
   LEAVE_REJECT_CONSEQUENCES,
   LEAVE_REPORT_STATUSES,
   OVERTIME_FORMULAS,
@@ -19,9 +20,12 @@ import type {
 } from "./leave.service.ts";
 import type * as daily from "./leave-daily.service.ts";
 import type { LeaveDailyResult } from "./leave-daily.service.ts";
+import type { LeaveDraftDto } from "./leave-draft.service.ts";
 import type { BalanceSummary } from "./leave-engine.ts";
 import type * as exits from "./leave-exit.service.ts";
 import type { ExitSettlementView } from "./leave-exit.service.ts";
+import type * as locations from "./leave-location.service.ts";
+import type { LeaveLocationPhotoView } from "./leave-location.service.ts";
 import type * as reports from "./leave-report.service.ts";
 import type { LeaveReportDto, NudgeResult } from "./leave-report.service.ts";
 
@@ -44,6 +48,22 @@ export const leaveRejectConsequenceSchema = z
   .enum(LEAVE_REJECT_CONSEQUENCES)
   .openapi("LeaveRejectConsequence");
 
+/** TM-D69: status bukti foto lokasi (PENDING = Belum, PRESENT = Ada, MISSING = Tidak ada). */
+export const leaveLocationStatusSchema = z
+  .enum(LEAVE_LOCATION_STATUSES)
+  .openapi("LeaveLocationStatus");
+/** TM-D66–D73: status foto lokasi pada pengajuan/laporan — tanpa koordinat (dibuka lewat endpoint ber-audit). */
+export const leaveLocationPhotoStateSchema = z
+  .object({
+    applicable: z.boolean().openapi({ description: "Jenis memakai foto lokasi (TM-D66)" }),
+    required: z.boolean().openapi({
+      description: "Wajib saat diajukan (saklar server menyala & jenis wajib, TM-D73)",
+    }),
+    status: leaveLocationStatusSchema,
+    capturedAt: z.iso.datetime().nullable(),
+  })
+  .openapi("LeaveLocationPhotoState");
+
 const employeeRef = z.object({
   id: z.uuid(),
   fullName: z.string(),
@@ -60,6 +80,7 @@ export const leaveTypeSchema = z
     documentRequiredAfterDays: z.number().int().nullable(),
     description: z.string().nullable(),
     documentLabel: z.string().nullable(),
+    requiresLocationPhoto: z.boolean(),
     isActive: z.boolean(),
     sortOrder: z.number().int(),
   })
@@ -177,6 +198,7 @@ export const leaveRequestSchema = z
     rejectConsequenceChangedAt: z.iso.datetime().nullable(),
     canNudge: z.boolean().openapi({ description: "TM-D44: pemilik boleh membunyikan lonceng" }),
     canSetConsequence: z.boolean(),
+    locationPhoto: leaveLocationPhotoStateSchema,
   })
   .openapi("LeaveRequest");
 assertExact<z.infer<typeof leaveRequestSchema>, LeaveRequestDto>(true);
@@ -185,7 +207,7 @@ export const leaveMeSchema = z
   .object({
     year: z.number().int(),
     balances: z.array(leaveBalanceSummarySchema),
-    carryUntil: z.iso.date().nullable(),
+    carryUntil: z.iso.date(),
     expiresOn: z.iso.date(),
     ledger: z.array(
       z.object({
@@ -302,6 +324,7 @@ export const leaveReportSchema = z
     leaveRequestId: z.uuid().nullable(),
     canComplete: z.boolean(),
     canCancel: z.boolean(),
+    locationPhoto: leaveLocationPhotoStateSchema,
   })
   .openapi("LeaveReport");
 assertExact<z.infer<typeof leaveReportSchema>, LeaveReportDto>(true);
@@ -340,8 +363,15 @@ const leaveDailyResultSchema = z
     }),
     grant: z.object({ granted: z.number().int() }).optional(),
     expire: z.object({ expired: z.number().int() }).optional(),
-    settle: z.object({ settled: z.number().int(), remainingDebt: z.number().int() }).optional(),
+    settle: z
+      .object({
+        settled: z.number().int(),
+        remainingDebt: z.number().int(),
+        waiting: z.number().int(),
+      })
+      .optional(),
     exits: z.object({ created: z.number().int(), cancelled: z.number().int() }),
+    drafts: z.object({ purged: z.number().int() }),
   })
   .openapi("LeaveDailyResult");
 assertExact<z.infer<typeof leaveDailyResultSchema>, LeaveDailyResult>(true);
@@ -349,7 +379,11 @@ assertExact<z.infer<typeof leaveDailyResultSchema>, LeaveDailyResult>(true);
 export const leaveJobResultSchema = z
   .union([
     z.object({ granted: z.number().int() }),
-    z.object({ settled: z.number().int(), remainingDebt: z.number().int() }),
+    z.object({
+      settled: z.number().int(),
+      remainingDebt: z.number().int(),
+      waiting: z.number().int(),
+    }),
     z.object({ expired: z.number().int() }),
     z.object({ charged: z.number().int() }),
     leaveDailyResultSchema,
@@ -358,3 +392,55 @@ export const leaveJobResultSchema = z
 assertExact<z.infer<typeof leaveJobResultSchema>, Awaited<ReturnType<typeof daily.runLeaveJob>>>(
   true,
 );
+
+export const leaveLocationPhotoUploadResultSchema = z
+  .object({
+    bucket: z.string(),
+    path: z.string(),
+    token: z.string(),
+    signedUrl: z.string(),
+    maxBytes: z.number().int(),
+  })
+  .openapi("LeaveLocationPhotoUpload");
+assertExact<
+  z.infer<typeof leaveLocationPhotoUploadResultSchema>,
+  Awaited<ReturnType<typeof locations.createLocationPhotoUpload>>
+>(true);
+
+/** TM-D70/D71: foto lokasi + koordinat (setiap pemanggilan dicatat di audit). */
+export const leaveLocationPhotoSchema = z
+  .object({
+    id: z.uuid(),
+    url: z.string().nullable(),
+    latitude: z.number(),
+    longitude: z.number(),
+    accuracyM: z.number().int(),
+    altitudeM: z.number().int().nullable(),
+    isMock: z.boolean(),
+    capturedAt: z.iso.datetime(),
+    workDate: z.iso.date(),
+    mapUrl: z.string(),
+    purged: z.boolean(),
+  })
+  .openapi("LeaveLocationPhoto");
+assertExact<z.infer<typeof leaveLocationPhotoSchema>, LeaveLocationPhotoView>(true);
+
+/** TM-D81: draf pengajuan (setengah jadi; tanpa foto lokasi). */
+export const leaveDraftSchema = z
+  .object({
+    id: z.uuid(),
+    employeeId: z.uuid(),
+    leaveTypeId: z.uuid().nullable(),
+    startDate: z.iso.date().nullable(),
+    endDate: z.iso.date().nullable(),
+    reason: z.string().nullable(),
+    attachmentPath: z.string().nullable(),
+    resubmitOfId: z.uuid().nullable(),
+    expiresAt: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .openapi("LeaveDraft");
+assertExact<z.infer<typeof leaveDraftSchema>, LeaveDraftDto>(true);
+
+export const leaveDeletedSchema = z.object({ id: z.uuid() }).openapi("LeaveDeleted");

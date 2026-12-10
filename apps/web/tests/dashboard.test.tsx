@@ -25,6 +25,12 @@ function mockBackend(role: Parameters<typeof me>[0], dashboardStatus = 500) {
       if (path === "/dashboard" && dashboardStatus === 200)
         return json(200, {
           data: {
+            incomplete: {
+              noRosterToday: 2,
+              withoutManager: 1,
+              managerWithoutAccount: 0,
+              missingKtp: 1,
+            },
             overview: { total: 12, active: 10, inactive: 2, avgTenureYears: 3.4 },
             byCategory: [],
             byLocation: [],
@@ -86,6 +92,19 @@ describe("Dashboard", () => {
     expect(
       await screen.findByText("Pendidikan per Kategori", {}, { timeout: 15000 }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Data belum lengkap")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Tanpa jadwal hari ini/ })).toHaveAttribute(
+      "href",
+      "/personal/pegawai-aktif/semua?noRosterToday=true",
+    );
+    expect(screen.getByRole("link", { name: /Tanpa atasan/ })).toHaveAttribute(
+      "href",
+      "/personal/pegawai-aktif/semua?withoutManager=true",
+    );
+    expect(screen.getByRole("link", { name: /Tanpa NIK KTP/ })).toHaveAttribute(
+      "href",
+      "/personal/pegawai-aktif/semua?missingKtp=true",
+    );
     expect(screen.getByText("Lokasi Kerja per Kategori")).toBeInTheDocument();
     expect(screen.getByText("Distribusi Unit per Kategori")).toBeInTheDocument();
     expect(await screen.findByText("12")).toBeInTheDocument();

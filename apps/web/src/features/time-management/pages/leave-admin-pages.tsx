@@ -1,6 +1,7 @@
 import {
   EXIT_REASON_LABELS,
   type ExitReason,
+  LEAVE_CARRY_UNTIL_MARCH,
   LEAVE_CATEGORIES,
   LEAVE_CATEGORY_LABELS,
   LEAVE_LEDGER_KIND_LABELS,
@@ -55,6 +56,7 @@ import { tmAccess } from "../access";
 import { useDecideApproval } from "../api";
 import { StepBadge, workDateLabel } from "../components/display";
 import { LeaveExitStatusBadge, LeaveStatusBadge } from "../components/leave-status";
+import { LocationPhotoView } from "../components/location-photo";
 import { RefreshButton } from "../components/refresh-button";
 import {
   type BalanceRow,
@@ -107,7 +109,7 @@ export function LeaveApprovalsPage() {
     <div>
       <PageHeader
         title="Persetujuan Cuti & Izin"
-        description="Setiap pengajuan disetujui Atasan dan HR. Lampiran (mis. surat dokter) dapat dibuka dari kartu pengajuan."
+        description="Setiap pengajuan disetujui Atasan dan HR"
         actions={
           <div className="flex items-center gap-2">
             {companies.length > 1 ? (
@@ -164,13 +166,13 @@ export function LeaveApprovalsPage() {
             <thead className="bg-muted/40 text-muted-foreground border-b text-xs">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">Karyawan</th>
-                <th className="px-3 py-2 text-left font-medium">Kategori</th>
+                <th className="px-3 py-2 text-left font-medium">Jenis</th>
                 <th className="px-3 py-2 text-left font-medium">Tgl mulai</th>
                 <th className="px-3 py-2 text-left font-medium">Tgl selesai</th>
                 <th className="px-3 py-2 text-right font-medium">Hari</th>
                 <th className="px-3 py-2 text-center font-medium">Bukti</th>
                 <th className="px-3 py-2 text-center font-medium">Atasan</th>
-                <th className="px-3 py-2 text-center font-medium">HRD</th>
+                <th className="px-3 py-2 text-center font-medium">HR</th>
                 <th className="px-3 py-2 text-right font-medium">Kontrol</th>
               </tr>
             </thead>
@@ -231,7 +233,7 @@ function DecisionRow({ request, onOpen }: { request: LeaveRequest; onOpen: () =>
         {request.type.category !== "ANNUAL" && request.annualDays > 0 ? (
           <span
             className="block text-[11px] text-amber-700 dark:text-amber-300"
-            title="Izin melebihi jatah jenisnya; kelebihannya memotong cuti tahunan"
+            title="Kelebihan dari jatah izin memotong cuti tahunan"
           >
             {request.annualDays} potong cuti
           </span>
@@ -307,6 +309,10 @@ function DecisionSheet({ request, onClose }: { request: LeaveRequest; onClose: (
   const [noteFor, setNoteFor] = useState<"APPROVED" | "REJECTED" | null>(null);
   const [changing, setChanging] = useState(false);
   const detail = useLeaveRequest(showAttachment ? request.id : null);
+  // TM-D65: lampiran wajib mengikuti aturan jenisnya (Master Cuti); jenis tak dikenal → tanpa label.
+  const rule = useLeaveTypes().data?.find((t) => t.id === request.type.id);
+  const attachmentRequired =
+    rule?.documentRequiredAfterDays != null && request.days > rule.documentRequiredAfterDays;
   const approval = request.approval;
   const canAct = approval?.status === "PENDING" && (approval.canDecide || approval.canOverride);
   const overrideOnly = Boolean(approval && !approval.canDecide && approval.canOverride);
@@ -376,14 +382,26 @@ function DecisionSheet({ request, onClose }: { request: LeaveRequest; onClose: (
             </a>
           ) : (
             <span className="text-muted-foreground text-xs">
-              {detail.isPending ? "Memuat lampiran…" : "Tanpa lampiran."}
+              {detail.isPending
+                ? "Memuat lampiran…"
+                : attachmentRequired
+                  ? "Lampiran wajib, belum ada."
+                  : "Tanpa lampiran."}
             </span>
           )
         ) : (
-          <Button size="xs" variant="outline" onClick={() => setShowAttachment(true)}>
-            Lihat lampiran
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="xs" variant="outline" onClick={() => setShowAttachment(true)}>
+              Lihat lampiran
+            </Button>
+            {attachmentRequired ? (
+              <span className="text-muted-foreground text-xs">Lampiran wajib</span>
+            ) : null}
+          </div>
         )}
+        {request.locationPhoto.status === "PRESENT" ? (
+          <LocationPhotoView target={{ kind: "request", id: request.id }} />
+        ) : null}
       </RequestDetailSheet>
       {noteFor && approval ? (
         <DecisionNoteDialog
@@ -459,8 +477,8 @@ function DecisionNoteDialog({
           <DialogTitle>{rejecting ? "Tolak pengajuan" : "Setujui sebagai pengganti"}</DialogTitle>
           <DialogDescription>
             {rejecting
-              ? "Alasan penolakan wajib diisi dan terlihat oleh karyawan."
-              : "Mengambil alih keputusan wajib menulis alasan."}
+              ? "Wajib diisi, terlihat oleh karyawan"
+              : "Mengambil alih keputusan wajib disertai alasan"}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -539,9 +557,7 @@ function ConsequenceChoice({
           </span>
         </label>
       ))}
-      <p className="text-muted-foreground text-xs">
-        Alasan penolakan di atas ikut menjadi catatan konsekuensi.
-      </p>
+      <p className="text-muted-foreground text-xs">Alasan penolakan ikut menjadi catatannya</p>
     </fieldset>
   );
 }
@@ -576,8 +592,8 @@ function ConsequenceDialog({ request, onClose }: { request: LeaveRequest; onClos
         <DialogHeader>
           <DialogTitle>Ubah konsekuensi</DialogTitle>
           <DialogDescription>
-            Saat ini: {LEAVE_REJECT_CONSEQUENCE_LABELS[current]}. Penolak dapat mengubahnya dalam 24
-            jam; HR dan Super Admin kapan saja selama periode absensi masih terbuka.
+            Saat ini: {LEAVE_REJECT_CONSEQUENCE_LABELS[current]}. Penolak bisa mengubah dalam 24
+            jam, HR dan Super Admin selama periode absensi masih terbuka.
           </DialogDescription>
         </DialogHeader>
         <ConsequenceChoice
@@ -677,7 +693,11 @@ export function LeaveBalancesPage() {
     <div>
       <PageHeader
         title="Saldo Cuti"
-        description="Saldo per tahun jatah; sisa hangus 31 Desember dan tidak dibawa ke tahun berikutnya. Saldo minus = hutang yang dilunasi akhir Januari."
+        description={
+          LEAVE_CARRY_UNTIL_MARCH
+            ? "Sisa tahun lalu dipakai lebih dulu s.d. 31 Maret, lalu hangus. Saldo minus adalah hutang, dilunasi akhir Januari."
+            : "Saldo hanya berlaku s.d. 31 Desember tahun jatahnya, lalu hangus. Saldo minus adalah hutang, dilunasi akhir Januari."
+        }
         actions={
           tab === "balances" ? (
             <Button variant="outline" onClick={() => setImportOpen(true)} disabled={!companyId}>
@@ -843,7 +863,7 @@ function ExitSettlementsTab({ companyId }: { companyId: string | undefined }) {
       <EmptyState
         icon={UserMinus}
         title="Belum ada karyawan keluar"
-        description="Hak cuti dihitung otomatis saat karyawan dinonaktifkan: sisa saldo dibayar, hutang dipotong di payroll akhir."
+        description="Dihitung otomatis saat karyawan dinonaktifkan: sisa dibayar, hutang dipotong di payroll akhir"
       />
     );
   return (
@@ -999,8 +1019,8 @@ function MarkExitPaidDialog({ row, onClose }: { row: ExitSettlement; onClose: ()
         <DialogHeader>
           <DialogTitle>Tandai diproses · {row.employee.fullName}</DialogTitle>
           <DialogDescription>
-            Sisa {row.remainingDays} hari dibayar dan hutang {row.debtDays} hari dipotong di payroll
-            akhir. Setelah ditandai, angka tidak bisa dihitung ulang.
+            Sisa {row.remainingDays} hari dibayar, hutang {row.debtDays} hari dipotong di payroll
+            akhir. Setelah ini angka tidak bisa dihitung ulang.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -1059,7 +1079,7 @@ function LedgerDialog({
             {row.employee.fullName} · saldo {year}
           </DialogTitle>
           <DialogDescription>
-            Setiap perubahan saldo tercatat di buku besar dan audit log.
+            Setiap perubahan tercatat di buku besar dan audit log
           </DialogDescription>
         </DialogHeader>
         {ledger.isPending ? (
@@ -1170,9 +1190,8 @@ function BalanceImportDialog({
         <DialogHeader>
           <DialogTitle>Import saldo awal {year}</DialogTitle>
           <DialogDescription>
-            File .xlsx/.csv berkolom <b>NIP</b> dan <b>Saldo</b>. Saldo karyawan diatur menjadi
-            nilai itu (selisihnya dicatat sebagai penyesuaian). Disimpan hanya bila semua baris
-            valid.
+            File .xlsx/.csv dengan kolom NIP dan Saldo. Selisihnya dicatat sebagai penyesuaian,
+            disimpan hanya bila semua baris valid.
           </DialogDescription>
         </DialogHeader>
         <Input type="file" accept=".xlsx,.csv" onChange={(e) => void onFile(e.target.files?.[0])} />
@@ -1234,7 +1253,7 @@ export function LeaveMasterPage() {
     <div>
       <PageHeader
         title="Master Cuti"
-        description="Kuota cuti tahunan per tahun (dibagikan otomatis 1 Januari, prorata untuk karyawan baru) dan jenis izin/sakit."
+        description="Kuota cuti tahunan dibagikan otomatis per tahun; karyawan baru prorata sejak bulan masuk, diberikan saat tanggal masuk tiba"
       />
       <Tabs defaultValue="years">
         <TabsList>
@@ -1304,13 +1323,13 @@ function YearsTab({ manage }: { manage: boolean }) {
         <EmptyState
           icon={Scale}
           title="Belum ada Master Cuti"
-          description="Tahun berjalan dibuat otomatis (12 hari) saat cron pertama."
+          description="Tahun berjalan dibuat otomatis (12 hari) saat cron pertama"
         />
       ) : (
         <ul className="bg-card divide-y rounded-xl border text-sm">
           {(years.data ?? []).map((y) => (
             <li key={y.year} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              <span className="w-16 font-semibold tabular-nums">{y.year}</span>
+              <span className="w-16 font-medium tabular-nums">{y.year}</span>
               <span>{y.quota} hari</span>
               {!y.isActive ? <Badge variant="muted">Nonaktif</Badge> : null}
               <span className="text-muted-foreground ml-auto text-xs">
@@ -1365,11 +1384,16 @@ function TypesTab({ manage }: { manage: boolean }) {
                 {LEAVE_CATEGORY_LABELS[t.category]}
               </Badge>
               <span className="text-muted-foreground text-xs">
-                {t.maxDaysPerRequest ? `maks ${t.maxDaysPerRequest} hari` : "tanpa batas"}
+                {t.maxDaysPerRequest
+                  ? `maks ${t.maxDaysPerRequest} hari`
+                  : t.maxDaysPerRequest === 0
+                    ? "semua hari memotong cuti tahunan"
+                    : "tanpa batas"}
                 {t.documentRequiredAfterDays !== null
-                  ? ` · dokumen wajib ${t.documentRequiredAfterDays === 0 ? "selalu" : `> ${t.documentRequiredAfterDays} hari`}`
+                  ? ` · lampiran wajib ${t.documentRequiredAfterDays === 0 ? "selalu" : `> ${t.documentRequiredAfterDays} hari`}`
                   : ""}
               </span>
+              {t.requiresLocationPhoto ? <Badge variant="brand">Wajib foto lokasi</Badge> : null}
               {!t.isActive ? <Badge variant="muted">Nonaktif</Badge> : null}
               {manage ? (
                 <Button
@@ -1403,6 +1427,7 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
     description: type?.description ?? "",
     documentLabel: type?.documentLabel ?? "",
     isActive: type?.isActive ?? true,
+    requiresLocationPhoto: type?.requiresLocationPhoto ?? false,
   });
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
   const submit = () =>
@@ -1417,6 +1442,7 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
         description: form.description.trim() || null,
         documentLabel: form.documentLabel.trim() || null,
         isActive: form.isActive,
+        requiresLocationPhoto: form.requiresLocationPhoto,
       },
       {
         onSuccess: () => {
@@ -1432,8 +1458,7 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
         <DialogHeader>
           <DialogTitle>{type ? `Ubah ${type.name}` : "Tambah jenis"}</DialogTitle>
           <DialogDescription>
-            Cuti tahunan memotong saldo. Izin yang melebihi maks hari/pengajuan memotong cuti
-            tahunan untuk kelebihannya. Keterangan & berkas tampil di form pengajuan karyawan.
+            Keterangan dan berkas tampil di form pengajuan karyawan
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
@@ -1472,9 +1497,14 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
               value={form.maxDaysPerRequest}
               onChange={(e) => setForm({ ...form, maxDaysPerRequest: e.target.value })}
             />
+            {form.category === "PERMIT" ? (
+              <p className="text-muted-foreground text-xs">
+                Kelebihan memotong cuti tahunan. 0 = semua hari.
+              </p>
+            ) : null}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="lt-doc">Dokumen wajib bila &gt; hari</Label>
+            <Label htmlFor="lt-doc">Lampiran wajib bila &gt; hari</Label>
             <Input
               id="lt-doc"
               type="number"
@@ -1482,6 +1512,7 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
               value={form.documentRequiredAfterDays}
               onChange={(e) => setForm({ ...form, documentRequiredAfterDays: e.target.value })}
             />
+            <p className="text-muted-foreground text-xs">0 = selalu, kosong = opsional</p>
           </div>
           <div className="col-span-2 space-y-1.5">
             <Label htmlFor="lt-desc">Keterangan untuk karyawan</Label>
@@ -1503,11 +1534,22 @@ function TypeDialog({ type, onClose }: { type: LeaveType | null; onClose: () => 
               value={form.documentLabel}
               onChange={(e) => setForm({ ...form, documentLabel: e.target.value })}
             />
-            <p className="text-muted-foreground text-xs">
-              Wajib/opsional mengikuti "Dokumen wajib bila &gt; hari". Kosongkan kolom itu agar
-              lampiran tetap opsional.
-            </p>
           </div>
+          <label className="col-span-2 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="accent-brand mt-0.5 size-4"
+              checked={form.requiresLocationPhoto}
+              onChange={(e) => setForm({ ...form, requiresLocationPhoto: e.target.checked })}
+            />
+            <span>
+              Wajib foto lokasi
+              <span className="text-muted-foreground block text-xs">
+                Kamera + GPS selama masa cuti. Wajib hanya bila saklar di Pengaturan Time Management
+                menyala.
+              </span>
+            </span>
+          </label>
           <label className="col-span-2 flex items-center gap-2 text-sm">
             <input
               type="checkbox"

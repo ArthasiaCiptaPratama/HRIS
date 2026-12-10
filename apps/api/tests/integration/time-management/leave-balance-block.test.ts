@@ -8,6 +8,7 @@ import { deleteAttendanceData, patchAttendanceSettings } from "../../helpers/att
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { createTestCompany } from "../../helpers/company.ts";
+import { leaveDocUploader } from "../../helpers/leave-doc.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // TM-D50 (ratifikasi pemilik projek via Oatse 2026-12-01) + TM-D64: hutang cuti baru tidak dibolehkan.
@@ -17,12 +18,13 @@ import { createFakeStorage } from "../../helpers/storage.ts";
 const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
 const auth = createAuthFixture(RUN.toLowerCase());
 const prisma = getPrisma();
+const fake = createFakeStorage();
 const app = createApp({
   logger: createLogger("error", () => {}),
   tokenVerifier: testVerifier,
   authAdmin: createFakeAuthAdmin().admin,
   appUrl: "http://localhost:5173",
-  storage: createFakeStorage().storage,
+  storage: fake.storage,
 });
 const call = (method: string, path: string, headers: Record<string, string>, body?: unknown) =>
   app.request(`/api/v1${path}`, {
@@ -31,6 +33,8 @@ const call = (method: string, path: string, headers: Record<string, string>, bod
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 const data = async <T>(res: Response) => ((await res.json()) as { data: T }).data;
+// TM-D65: semua jenis bawaan wajib lampiran.
+const doc = leaveDocUploader(call, fake);
 const D = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const addDays = (iso: string, n: number) =>
   new Date(D(iso).getTime() + n * 86_400_000).toISOString().slice(0, 10);
@@ -74,8 +78,9 @@ const adjust = (employeeId: string, year: number, days: number) =>
   prisma.leaveLedger.create({
     data: { employeeId, companyId: ids.company, year, kind: "ADJUST", days, note: `uji ${RUN}` },
   });
-const request = (who: Emp, leaveTypeId: string, startDate: string, endDate = startDate) =>
+const request = async (who: Emp, leaveTypeId: string, startDate: string, endDate = startDate) =>
   call("POST", "/leave-requests", h[who], {
+    attachmentPath: await doc(h[who]),
     leaveTypeId,
     startDate,
     endDate,
@@ -324,6 +329,7 @@ describe("lapor cepat: kelebihan di atas saldo tanpa upah (TM-OD1, TM-D64)", () 
     const p = await preview("r2", types.CUTI_TAHUNAN as string, yesterday(), today);
     expect(p.shortfallDays).toBe(2);
     const res = await call("POST", `/leave-reports/${reportId}/complete`, h.r2, {
+      attachmentPath: await doc(h.r2),
       leaveTypeId: types.CUTI_TAHUNAN,
       reason: "Ada keperluan mendadak",
     });
@@ -345,6 +351,7 @@ describe("lapor cepat: kelebihan di atas saldo tanpa upah (TM-OD1, TM-D64)", () 
     const reportId = await report("r3");
     const req = await data<RequestDto>(
       await call("POST", `/leave-reports/${reportId}/complete`, h.r3, {
+        attachmentPath: await doc(h.r3),
         leaveTypeId: types.IZIN_LAIN,
         reason: "Urusan keluarga",
       }),

@@ -80,6 +80,7 @@ function mockFetch(role: ReturnType<typeof me>) {
             completionRequired: true,
             invitation: { status: "SENT", sentAt: "2026-10-02T03:00:00.000Z", errorCode: null },
             account: { hasLoggedIn: true },
+            identityCheck: { verified: false, locked: true, failures: 5 },
           }),
           candidateRow(3, "CANCELLED", {
             account: { hasLoggedIn: true },
@@ -143,6 +144,8 @@ function mockFetch(role: ReturnType<typeof me>) {
       });
     if (path.endsWith("/invitation") && method === "DELETE")
       return json(200, { data: { employeeId: ID(7), cancelled: true, authUserRetired: true } });
+    if (path.endsWith("/identity-reset") && method === "POST")
+      return json(200, { data: { employeeId: ID(9), reset: true } });
     if (path.endsWith("/resend-invitation"))
       return json(200, { data: { employeeId: ID(6), queued: true } });
     return json(404, { error: { code: "NOT_FOUND", message: "x", requestId: "r" } });
@@ -223,6 +226,20 @@ describe.skipIf(!FEATURES.onboarding)("Penerimaan Karyawan Baru (D-045)", () => 
       expect(
         calls.some((c) => c.method === "DELETE" && c.path === `/onboarding/${ID(7)}/invitation`),
       ).toBe(true),
+    );
+  });
+
+  it("EMP-D11: verifikasi identitas terkunci → badge + Buka kunci verifikasi", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(me("HR_ADMIN"));
+    renderAt("/penerimaan");
+    const table = await screen.findByRole("table", { name: "Daftar calon karyawan" });
+    expect(await within(table).findByText("Verifikasi terkunci")).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "Buka kunci verifikasi" }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/identity-reset"))).toBe(
+        true,
+      ),
     );
   });
 

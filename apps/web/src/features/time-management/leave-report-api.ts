@@ -6,7 +6,14 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { api } from "@/lib/api";
-import { leaveKeys, leaveRequestSchema, uploadAttachment } from "./leave-api";
+import {
+  type CapturedLocationPhoto,
+  leaveKeys,
+  leaveRequestSchema,
+  locationPhotoStateSchema,
+  uploadAttachment,
+  uploadedFix,
+} from "./leave-api";
 
 // TM-D38–D45 — lapor cepat "Saya tidak masuk", lonceng, konsekuensi penolakan.
 
@@ -38,6 +45,8 @@ export const leaveReportSchema = z.object({
   leaveRequestId: z.string().nullable(),
   canComplete: z.boolean(),
   canCancel: z.boolean(),
+  /** TM-D68/D69: foto lokasi lapor cepat (dibawa ke pengajuan saat dilengkapi). */
+  locationPhoto: locationPhotoStateSchema,
 });
 export type LeaveReport = z.infer<typeof leaveReportSchema>;
 
@@ -94,22 +103,37 @@ export function useLeaveReports(params: { companyId?: string | undefined }, enab
 export function useLeaveReportActions() {
   const refresh = useRefresh();
   const create = useMutation({
-    mutationFn: (input: LeaveReportInput) =>
-      api("/leave-reports", { method: "POST", body: input, schema: one(leaveReportSchema) }).then(
-        (r) => r.data,
-      ),
+    mutationFn: ({
+      idempotencyKey,
+      ...input
+    }: LeaveReportInput & { idempotencyKey?: string | undefined }) =>
+      api("/leave-reports", {
+        method: "POST",
+        ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
+        body: input,
+        schema: one(leaveReportSchema),
+      }).then((r) => r.data),
     onSuccess: refresh,
   });
   const complete = useMutation({
     mutationFn: async ({
       id,
       file,
+      locationPhoto,
       ...input
-    }: Omit<LeaveReportCompleteInput, "attachmentPath"> & { id: string; file?: File | null }) => {
+    }: Omit<LeaveReportCompleteInput, "attachmentPath" | "locationPhoto"> & {
+      id: string;
+      file?: File | null;
+      locationPhoto?: CapturedLocationPhoto | null | undefined;
+    }) => {
       const attachmentPath = file ? await uploadAttachment(file) : undefined;
       return api(`/leave-reports/${id}/complete`, {
         method: "POST",
-        body: { ...input, attachmentPath },
+        body: {
+          ...input,
+          attachmentPath,
+          ...(locationPhoto ? { locationPhoto: await uploadedFix(locationPhoto) } : {}),
+        },
         schema: one(leaveRequestSchema),
       }).then((r) => r.data);
     },

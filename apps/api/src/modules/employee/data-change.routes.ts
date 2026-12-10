@@ -67,9 +67,14 @@ export function registerDataChangeRoutes(
         tags: TAGS,
         summary:
           "URL unggah lampiran pengajuan (buku tabungan / dokumen yang boleh diunggah karyawan)",
+        description: "429 RATE_LIMITED = lebih dari 30 URL unggah per jam per akun (ONB-D7).",
         security,
         request: body(myUploadUrlBodySchema),
-        responses: { 200: json("URL unggah", dataEnvelope(documentUploadUrlSchema)), ...write },
+        responses: {
+          200: json("URL unggah", dataEnvelope(documentUploadUrlSchema)),
+          ...write,
+          429: ERROR_RESPONSES[429],
+        },
       }),
     ),
     async (c) => c.json(ok(await service.createMyUploadUrl(ctx(c), c.req.valid("json"))), 200),

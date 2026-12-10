@@ -102,3 +102,39 @@ export function canAdjustBalance(
     !(isHr(actor) && actor.employeeId === target.employeeId)
   );
 }
+
+/** TM-D68/D70: mengambil/mengganti foto lokasi cuti — hanya karyawan pemilik pengajuan/laporan. */
+export const canSubmitLeaveLocationPhoto = (actor: Actor, employeeId: string) =>
+  canRequestLeave(actor, employeeId);
+
+/**
+ * TM-D71 (yes eksplisit pengguna 2026-12-03): melihat foto lokasi + koordinat pengajuan = sama dengan
+ * lampiran cuti — pemilik, atasan langsung/approver rantai (`chainApprover`, dihitung service), HR PT, SA;
+ * IAM-D3 berlaku. Setiap tampilan diaudit oleh service.
+ */
+export const canViewLeaveLocationPhoto = (
+  actor: Actor,
+  target: LeaveTarget,
+  chainApprover = false,
+): boolean => canViewEmployeeLeave(actor, target, chainApprover);
+
+/** TM-D71: foto lokasi lapor cepat — sama dengan yang boleh melihat laporannya. */
+export const canViewLeaveReportLocationPhoto = (
+  actor: Actor,
+  target: Pick<LeaveTarget, "employeeId" | "companyId">,
+  inChain: boolean,
+): boolean => canViewLeaveReport(actor, target, inChain);
+
+/**
+ * TM-D84: draf pengajuan cuti — pemilik (akun terhubung karyawan itu) atau SA; HR/atasan/rekan
+ * tidak (service membalas 404 agar keberadaan tidak bocor). IAM-D3 berlaku juga untuk SA. Akses SA
+ * ke milik orang lain diaudit oleh service.
+ */
+export function canManageOwnLeaveDraft(actor: Actor, ownerEmployeeId: string): boolean {
+  if (isHiddenEmployee(actor, ownerEmployeeId)) return false;
+  return isSa(actor) || canRequestLeave(actor, ownerEmployeeId);
+}
+
+/** TM-D84: mengirim draf menjadi pengajuan hanya oleh pemiliknya (SA tidak mengajukan atas nama orang). */
+export const canSubmitLeaveDraft = (actor: Actor, ownerEmployeeId: string) =>
+  !isHiddenEmployee(actor, ownerEmployeeId) && canRequestLeave(actor, ownerEmployeeId);

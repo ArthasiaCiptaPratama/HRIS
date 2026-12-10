@@ -306,6 +306,19 @@ export const NAV_GROUPS: NavGroup[] = [
             summaryKey: "CONTRACTS_ENDING",
             keywords: "pkwt masa percobaan kontrak habis berakhir perpanjang lewat",
           },
+          // PK-D1: prototipe dev-only; saat saklar mati item tidak ada (bukan "Segera").
+          ...(FEATURES.appraisalPrototype
+            ? [
+                {
+                  id: "appraisal",
+                  label: "Penilaian Kinerja",
+                  to: "/personal/penilaian-kinerja",
+                  icon: ClipboardCheck,
+                  visible: manage,
+                  keywords: "penilaian kinerja appraisal evaluasi nilai predikat semester",
+                },
+              ]
+            : []),
           {
             id: "inactive",
             maintenance: !FEATURES.inactiveEmployees,

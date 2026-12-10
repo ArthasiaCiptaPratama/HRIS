@@ -64,13 +64,16 @@ model LeaveType {
   description               String?       @db.VarChar(300)
   /// Berkas yang diperlukan (mis. "Surat keterangan dokter"); wajib/opsional tetap dari documentRequiredAfterDays.
   documentLabel             String?       @map("document_label") @db.VarChar(120)
+  /// TM-D66: wajib foto lokasi (kamera langsung + GPS) selama masa cuti; bawaan per jenis di DEFAULT_TYPES.
+  requiresLocationPhoto     Boolean       @default(false) @map("requires_location_photo")
   isActive                  Boolean       @default(true) @map("is_active")
   sortOrder                 Int           @default(0) @map("sort_order") @db.SmallInt
   createdAt                 DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  requests LeaveRequest[]
-  reports  LeaveReport[]
+  requests  LeaveRequest[]
+  reports   LeaveReport[]
+  drafts    LeaveRequestDraft[]
 
   @@map("leave_types")
   @@schema("leave")
@@ -145,10 +148,22 @@ model LeaveRequest {
   rejectConsequenceChangedByAccountId String?                 @map("reject_consequence_changed_by_account_id") @db.Uuid
   rejectConsequenceChangedAt          DateTime?               @map("reject_consequence_changed_at") @db.Timestamptz(6)
 
-  type   LeaveType           @relation(fields: [leaveTypeId], references: [id])
+  /// TM-D73: snapshot saat diajukan/dilengkapi — jenis wajib foto lokasi & saklar server aktif. Data lama = false.
+  locationPhotoRequired       Boolean   @default(false) @map("location_photo_required")
+  /// TM-D69: pengingat ke karyawan hari pertama / hari terakhir cuti bila belum ada foto (idempoten cron).
+  locationReminderFirstSentAt DateTime? @map("location_reminder_first_sent_at") @db.Timestamptz(6)
+  locationReminderLastSentAt  DateTime? @map("location_reminder_last_sent_at") @db.Timestamptz(6)
+  /// TM-D69/TM-OD4: HR PT diberi tahu foto tidak ada (hari+1 setelah cuti, atau pengajuan terlambat tanpa foto).
+  locationMissingNotifiedAt   DateTime? @map("location_missing_notified_at") @db.Timestamptz(6)
+
+  type           LeaveType           @relation(fields: [leaveTypeId], references: [id])
   /// TM-D38: laporan cepat asal pengajuan ini (FK ada di leave_reports.leave_request_id).
-  report LeaveReport?
-  nudges LeaveRequestNudge[]
+  report         LeaveReport?
+  nudges         LeaveRequestNudge[]
+  /// TM-D68: satu foto lokasi per pengajuan (FK ada di leave_location_photos.leave_request_id).
+  locationPhoto  LeaveLocationPhoto?
+  /// TM-D79: draf ajukan-ulang yang merujuk pengajuan ini (FK SET NULL).
+  resubmitDrafts LeaveRequestDraft[]
 
   @@index([employeeId, startDate])
   @@index([resubmittedFromId])
@@ -186,14 +201,81 @@ model LeaveReport {
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  type    LeaveType?    @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
-  request LeaveRequest? @relation(fields: [leaveRequestId], references: [id], onDelete: Restrict)
+  type          LeaveType?          @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  request       LeaveRequest?       @relation(fields: [leaveRequestId], references: [id], onDelete: Restrict)
+  /// TM-D68: foto lokasi saat lapor cepat; dibawa ke LeaveRequest saat dilengkapi.
+  locationPhoto LeaveLocationPhoto?
 
   @@index([employeeId, reportedAt])
   @@index([status, reportedAt])
   @@index([companyId, status])
   @@index([leaveTypeId])
   @@map("leave_reports")
+  @@schema("leave")
+}
+
+/// TM-D66/D68/D70/D72: foto lokasi cuti — satu per pengajuan, kamera langsung + GPS + waktu SERVER, bucket
+/// privat `leave-location-photos`. Foto ulang menimpa baris yang sama (diaudit service). Dari lapor cepat:
+/// baris yang sama diberi leave_request_id saat dilengkapi. CHECK minimal satu induk ada di migrasi.
+/// Dihapus mengikuti retensi selfie absen (path tetap, photo_purged_at diisi — sama seperti selfie).
+model LeaveLocationPhoto {
+  id             String    @id @default(uuid()) @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  leaveRequestId String?   @unique @map("leave_request_id") @db.Uuid
+  leaveReportId  String?   @unique @map("leave_report_id") @db.Uuid
+  /// TM-D101: satu objek foto hanya untuk satu baris (unique = jaring pengaman validasi aplikasi).
+  storagePath    String    @unique @map("storage_path") @db.VarChar(300)
+  latitude       Decimal   @db.Decimal(9, 6)
+  longitude      Decimal   @db.Decimal(9, 6)
+  accuracyM      Int       @map("accuracy_m")
+  /// Ketinggian (m dpl) dari GPS HP bila tersedia.
+  altitudeM      Int?      @map("altitude_m")
+  /// Lokasi palsu dilaporkan perangkat (meniru MOCK_LOCATION absen); web selalu false.
+  isMock         Boolean   @default(false) @map("is_mock")
+  /// Waktu SERVER saat foto diterima (TM-D70).
+  capturedAt     DateTime  @map("captured_at") @db.Timestamptz(6)
+  /// Tanggal lokal TM saat foto diambil — dicek berada di masa cuti.
+  workDate       DateTime  @map("work_date") @db.Date
+  photoPurgedAt  DateTime? @map("photo_purged_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  request LeaveRequest? @relation(fields: [leaveRequestId], references: [id], onDelete: Restrict)
+  report  LeaveReport?  @relation(fields: [leaveReportId], references: [id], onDelete: Restrict)
+
+  @@index([capturedAt])
+  @@index([employeeId])
+  @@map("leave_location_photos")
+  @@schema("leave")
+}
+
+/// TM-D79/D81/D82: draf pengajuan cuti di server — semua isi opsional (boleh setengah jadi), tanpa foto lokasi.
+/// expiresAt diisi service: min(updatedAt + 30 hari, startDate + 7 hari); lampiran draf dihapus dari Storage
+/// oleh API/cron. Maks 10 per karyawan & akses pemilik + SA (TM-D84) dijaga API. CHECK tanggal di migrasi.
+model LeaveRequestDraft {
+  id                String    @id @default(uuid()) @db.Uuid
+  employeeId        String    @map("employee_id") @db.Uuid
+  leaveTypeId       String?   @map("leave_type_id") @db.Uuid
+  startDate         DateTime? @map("start_date") @db.Date
+  endDate           DateTime? @map("end_date") @db.Date
+  reason            String?   @db.VarChar(500)
+  /// Path di bucket `leave-attachments` (sudah diunggah).
+  attachmentPath    String?   @map("attachment_path") @db.VarChar(300)
+  /// TM-D9: draf ajukan ulang dari pengajuan yang ditolak.
+  resubmittedFromId String?   @map("resubmitted_from_id") @db.Uuid
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  type            LeaveType?    @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  resubmittedFrom LeaveRequest? @relation(fields: [resubmittedFromId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, updatedAt(sort: Desc)])
+  @@index([expiresAt])
+  @@index([resubmittedFromId])
+  @@index([leaveTypeId])
+  @@map("leave_request_drafts")
   @@schema("leave")
 }
 

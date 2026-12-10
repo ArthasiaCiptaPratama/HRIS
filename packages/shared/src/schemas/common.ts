@@ -12,6 +12,8 @@ export const ERROR_CODES = [
   "APP_UPDATE_REQUIRED",
   // 503: database aktif belum memuat migrasi yang dibutuhkan fitur (tabel/kolom belum ada).
   "SCHEMA_OUTDATED",
+  // ONB-D7: terlalu sering dalam satu jam (429), dihitung per akun dari audit log.
+  "RATE_LIMITED",
   "INTERNAL_ERROR",
 ] as const;
 

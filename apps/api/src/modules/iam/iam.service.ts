@@ -401,8 +401,15 @@ export async function getMe(actor: Actor, now: Date = new Date()): Promise<MeRes
         permission: PERMISSION_CODE[grant.permission],
         expiresAt: grant.expiresAt?.toISOString() ?? null,
       })),
-    onboarding: actor.onboarding ?? null,
+    onboarding: publicOnboarding(actor.onboarding),
   };
+}
+
+/** Bentuk `/me.onboarding` sesuai kontrak; flag internal (`identityUnverified`, EMP-D11) tidak dikirim. */
+function publicOnboarding(state: Actor["onboarding"]) {
+  if (!state) return null;
+  const { identityUnverified: _internal, ...rest } = state;
+  return rest;
 }
 
 // ---------------------------------------------------------------------------

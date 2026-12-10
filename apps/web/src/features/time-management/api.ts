@@ -644,9 +644,10 @@ export function useRosterChangeActions() {
 
 // ── Kalender libur & pengaturan ────────────────────────────────────────────────
 
-export function useHolidays(year: number) {
+export function useHolidays(year: number, enabled = true) {
   return useQuery({
     queryKey: tmKeys.holidays(year),
+    enabled,
     queryFn: ({ signal }) =>
       api(`/holidays?year=${year}`, { schema: many(holidaySchema), signal }).then((r) => r.data),
   });

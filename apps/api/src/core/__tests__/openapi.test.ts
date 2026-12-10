@@ -123,6 +123,50 @@ describe("kontrak OpenAPI untuk app mobile", () => {
     );
   });
 
+  test("TM-D66–D73: foto lokasi cuti memakai nama app & skema bernama tanpa koordinat di LeaveRequest", async () => {
+    const doc = (await spec()) as unknown as Doc;
+    const names = {
+      "POST /api/v1/leave/location-photo-upload": "createLeaveLocationPhotoUpload",
+      "PUT /api/v1/leave-requests/{id}/location-photo": "setLeaveRequestLocationPhoto",
+      "GET /api/v1/leave-requests/{id}/location-photo": "getLeaveRequestLocationPhoto",
+      "PUT /api/v1/leave-reports/{id}/location-photo": "setLeaveReportLocationPhoto",
+      "GET /api/v1/leave-reports/{id}/location-photo": "getLeaveReportLocationPhoto",
+    };
+    for (const [key, name] of Object.entries(names)) {
+      const [method, path] = key.split(" ") as [string, string];
+      expect(doc.paths[path]?.[method.toLowerCase()]?.operationId).toBe(name);
+    }
+    const schemas = doc.components.schemas as Record<
+      string,
+      { properties?: Record<string, { $ref?: string }> }
+    >;
+    for (const owner of ["LeaveRequest", "LeaveReport"]) {
+      expect(schemas[owner]?.properties?.locationPhoto?.$ref).toBe(
+        "#/components/schemas/LeaveLocationPhotoState",
+      );
+    }
+    expect(schemas.LeaveLocationPhotoState?.properties).not.toHaveProperty("latitude");
+    expect(schemas.LeaveLocationPhoto?.properties).toHaveProperty("mapUrl");
+  });
+
+  test("TM-D79/D81–D84: draf cuti memakai nama app; draf tanpa foto lokasi", async () => {
+    const doc = (await spec()) as unknown as Doc;
+    const names = {
+      "GET /api/v1/leave-drafts": "listLeaveDrafts",
+      "POST /api/v1/leave-drafts": "createLeaveDraft",
+      "PUT /api/v1/leave-drafts/{id}": "updateLeaveDraft",
+      "DELETE /api/v1/leave-drafts/{id}": "deleteLeaveDraft",
+      "POST /api/v1/leave-drafts/{id}/submit": "submitLeaveDraft",
+    };
+    for (const [key, name] of Object.entries(names)) {
+      const [method, path] = key.split(" ") as [string, string];
+      expect(doc.paths[path]?.[method.toLowerCase()]?.operationId).toBe(name);
+    }
+    const schemas = doc.components.schemas as Record<string, { properties?: object }>;
+    expect(schemas.LeaveDraft?.properties).not.toHaveProperty("locationPhoto");
+    expect(schemas.LeaveTemplate).toBeUndefined();
+  });
+
   test("LeaveRequest.type = skema bernama LeaveRequestType (bukan objek inline yang bentrok nama di codegen)", async () => {
     const doc = (await spec()) as unknown as Doc;
     const schemas = doc.components.schemas as Record<

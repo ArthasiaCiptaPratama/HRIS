@@ -10,7 +10,7 @@ import {
   PERSONAL_CHANGE_FIELDS,
   type Permission,
 } from "@hris/shared";
-import { writeAudit } from "../../core/audit.ts";
+import { assertAuditRate, writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
   ConflictError,
@@ -52,6 +52,7 @@ import {
   archiveEmployeeWhere,
   employeeTargetOf,
   type RequestContext,
+  rethrowUnique,
   todayInJakarta,
 } from "./employee.service.ts";
 import {
@@ -64,6 +65,7 @@ import {
 } from "./field-change.ts";
 import * as wizard from "./onboarding-wizard.repository.ts";
 import { personalOf } from "./onboarding-wizard.service.ts";
+import { documentUploadRules, sanitizeUpload } from "./upload-sanitize.ts";
 
 // D-054 / OD-6 (Arsip gelombang 1c, docs/features/arsip/design.md §6.2, §7.1, §8): karyawan mengajukan
 // perubahan data dirinya; data baru berlaku setelah disetujui SA / HR ber-grant. Isi pengajuan sensitif:
@@ -104,6 +106,12 @@ const isSensitiveSection = (section: DataChangeSection, sensitiveDocument: boole
 async function loadMine(ctx: RequestContext) {
   const employeeId = ctx.actor.employeeId;
   if (!employeeId) throw new NotFoundError("Akun Anda belum terhubung ke data karyawan.");
+  // EMP-D11 (saklar kunci mati): "Data saya" memuat tanggal lahir/NIK/keluarga → baru setelah verifikasi.
+  if (ctx.actor.onboarding?.identityUnverified) {
+    throw new ForbiddenError(
+      "Verifikasi identitas Anda terlebih dahulu di halaman pengisian data.",
+    );
+  }
   const row = await wizard.loadSelf(employeeId);
   if (row?.onboardingStatus !== "APPROVED") {
     throw new NotFoundError("Akun Anda belum terhubung ke data karyawan.");
@@ -151,6 +159,10 @@ export async function getMyData(ctx: RequestContext) {
   };
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+const UPLOADS_PER_HOUR = 30;
+const UPLOAD_URL_ACTION = "employee.data_change.upload_url";
+
 export async function createMyUploadUrl(
   ctx: RequestContext,
   input: { purpose: "BANK" | "DOCUMENT"; documentTypeId?: string | undefined; contentType: string },
@@ -160,8 +172,17 @@ export async function createMyUploadUrl(
   if (!type.allowedMimeTypes.includes(input.contentType)) {
     throw new BusinessRuleError(`Format file tidak diizinkan untuk ${type.name}.`);
   }
+  // ONB-D7 (K4): unggahan karyawan dibatasi per akun per jam (dihitung dari audit log).
+  await assertAuditRate(ctx.actor.accountId, [UPLOAD_URL_ACTION], UPLOADS_PER_HOUR, HOUR_MS);
   const path = `${documentDir(ctx, row.id)}${crypto.randomUUID()}.${EXTENSION[input.contentType]}`;
   const upload = await storageOf(ctx).createSignedUploadUrl(EMPLOYEE_DOCUMENT_BUCKET, path);
+  await writeAudit({
+    ...auditBase(ctx),
+    action: UPLOAD_URL_ACTION,
+    entityType: "employee.employee",
+    entityId: row.id,
+    after: { purpose: input.purpose, documentTypeId: type.id },
+  });
   return {
     bucket: EMPLOYEE_DOCUMENT_BUCKET,
     path,
@@ -196,17 +217,18 @@ async function verifyUpload(
   assertOwnedPath(path, documentDir(ctx, employeeId), "Dokumen tidak valid untuk karyawan ini.");
   await assertUnusedDocumentPath(path);
   const storage = storageOf(ctx);
-  const info = await storage.getObjectInfo(EMPLOYEE_DOCUMENT_BUCKET, path);
-  if (!info) throw new BusinessRuleError("Dokumen belum terunggah. Coba unggah ulang.");
-  if (
-    !type.allowedMimeTypes.includes(info.contentType ?? "") ||
-    info.size <= 0 ||
-    info.size > type.maxSizeMb * MB
-  ) {
-    await discardDocumentUpload(storage, path);
-    throw new BusinessRuleError(`File harus sesuai format & maksimal ${type.maxSizeMb} MB.`);
-  }
-  return info;
+  // ONB-D7: isi file diperiksa (magic-byte), gambar di-encode ulang tanpa EXIF/GPS.
+  return sanitizeUpload(
+    storage,
+    EMPLOYEE_DOCUMENT_BUCKET,
+    path,
+    documentUploadRules(
+      type.allowedMimeTypes,
+      type.maxSizeMb * MB,
+      `File harus sesuai format & maksimal ${type.maxSizeMb} MB.`,
+    ),
+    () => discardDocumentUpload(storage, path),
+  );
 }
 
 const pick = (source: Record<string, unknown>, keys: string[]) =>
@@ -314,6 +336,7 @@ export async function submitDataChange(ctx: RequestContext, body: unknown) {
 
   const info = upload ? await verifyUpload(ctx, row.id, upload.path, upload.type) : null;
   const discard = async () => {
+    await info?.rollback();
     if (upload) await discardDocumentUpload(storageOf(ctx), upload.path);
   };
   let created: { id: string };
@@ -332,8 +355,8 @@ export async function submitDataChange(ctx: RequestContext, body: unknown) {
               // Belum berlaku sampai pengajuan disetujui.
               isCurrent: false,
               status: "PENDING_REVIEW",
-              storagePath: upload.path,
-              mimeType: info.contentType ?? "application/octet-stream",
+              storagePath: info.path,
+              mimeType: info.contentType,
               sizeBytes: info.size,
               uploadedBy: ctx.actor.accountId,
             })
@@ -358,7 +381,9 @@ export async function submitDataChange(ctx: RequestContext, body: unknown) {
       return request;
     });
   } catch (error) {
-    if (upload && (await isDocumentPathConflict(error, upload.path))) {
+    if (info && (await isDocumentPathConflict(error, info.path))) {
+      // Path turunan milik dokumen lain: hanya objek mentah (tak dirujuk siapa pun) yang dibuang.
+      if (info.rewritten && upload) await discardDocumentUpload(storageOf(ctx), upload.path);
       throw new ConflictError("File sudah digunakan oleh dokumen lain. Unggah file baru.");
     }
     await discard();
@@ -369,6 +394,7 @@ export async function submitDataChange(ctx: RequestContext, body: unknown) {
     }
     throw error;
   }
+  await info?.commit();
 
   const reviewers = (
     await listDataChangeReviewers(
@@ -614,6 +640,7 @@ async function apply(
     }
     case "FAMILY": {
       const members = payload.members as {
+        id?: string;
         name: string;
         relationship: Parameters<typeof wizard.replaceFamily>[2][number]["relationship"];
         birthDate: string | null;
@@ -622,7 +649,9 @@ async function apply(
       await wizard.replaceFamily(
         tx,
         row.employeeId,
-        members.map((m) => ({ ...m, birthDate: dateOrNull(m.birthDate) })),
+        // W0: pengajuan tetap dicocokkan per nama + hubungan seperti sebelumnya; `id` dari payload dibuang
+        // supaya pengajuan lama yang anggotanya sudah berubah tidak menggagalkan persetujuan HR.
+        members.map(({ id: _id, ...m }) => ({ ...m, birthDate: dateOrNull(m.birthDate) })),
       );
       return { members: familyCurrent(self) };
     }
@@ -687,9 +716,12 @@ async function activateDocument(
 export async function decideDataChange(ctx: RequestContext, id: string, body: unknown) {
   const input = parse(dataChangeDecisionSchema, body);
   let dropped: string | null = null;
+  // T10: dibaca di dalam transaksi untuk pesan bentrok NIK di `.catch` (variabel `row` luar belum terisi di sana).
+  let subject: { employeeId: string; payload: unknown } | null = null;
   const row = await employees
     .withTransaction(async (tx) => {
       const { row, owner, reviewer, target } = await loadRequest(ctx, id, tx);
+      subject = { employeeId: row.employeeId, payload: row.payload };
       if (!reviewer) {
         // Pemilik tidak memeriksa pengajuannya sendiri; pemeriksa tanpa grant bagian → 403; di luar
         // cakupan → 404 (keberadaan pengajuan tidak dibocorkan).
@@ -768,8 +800,18 @@ export async function decideDataChange(ctx: RequestContext, id: string, body: un
       );
       return row;
     })
-    .catch((error: unknown) => {
-      if (isUnique(error)) throw new BusinessRuleError("NIK KTP sudah dipakai karyawan lain.");
+    .catch(async (error: unknown) => {
+      const known = subject as { employeeId: string; payload: unknown } | null;
+      if (isUnique(error) && known) {
+        const employee = await wizard.loadSelf(known.employeeId);
+        const ktpNumber = (known.payload as Record<string, unknown> | null)?.ktpNumber;
+        await rethrowUnique(error, {
+          actor: ctx.actor,
+          selfId: known.employeeId,
+          companyId: employee?.companyId,
+          values: { ktpNumber: typeof ktpNumber === "string" ? ktpNumber : undefined },
+        });
+      }
       throw error;
     });
   if (dropped) await storageOf(ctx).removeObjects(EMPLOYEE_DOCUMENT_BUCKET, [dropped]);
