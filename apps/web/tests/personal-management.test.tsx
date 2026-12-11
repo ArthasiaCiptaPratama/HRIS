@@ -142,7 +142,6 @@ describe("navigation.ts (satu sumber menu per role)", () => {
           "Semua Karyawan Internal",
         ],
       ],
-      ["Program Magang", ["Magang"]],
       ["Tenaga Kerja Eksternal", ["Outsourcing", "Vendor", "Semua Tenaga Kerja Eksternal"]],
     ]);
     expect(personal?.sections[1]?.items.map((i) => i.label)).toEqual([
@@ -160,7 +159,6 @@ describe("navigation.ts (satu sumber menu per role)", () => {
   it.each([
     ["pkwt", "Karyawan Internal", "PKWT"],
     ["internal", "Karyawan Internal", "Semua Karyawan Internal"],
-    ["magang", "Program Magang", "Magang"],
     ["vendor", "Tenaga Kerja Eksternal", "Vendor"],
     ["eksternal", "Tenaga Kerja Eksternal", "Semua Tenaga Kerja Eksternal"],
   ])("slug %s ↔ breadcrumb grup %s › %s", (slug, item, child) => {
@@ -169,6 +167,12 @@ describe("navigation.ts (satu sumber menu per role)", () => {
     expect(trail?.section.label).toBe("Data Karyawan Aktif");
     expect(trail?.item.label).toBe(item);
     expect(trail?.child?.label).toBe(child);
+  });
+
+  it("EMP-D12: magang pindah ke Data Arsip → Data Magang (tautan ke daftar group=INTERNSHIP)", () => {
+    const trail = activeTrail(visibleGroups(me("HR_ADMIN")), "/personal/pegawai-aktif/magang");
+    expect(trail?.section.label).toBe("Arsip");
+    expect(trail?.item.label).toBe("Data Magang");
   });
 
   it("slug semua → item Semua Karyawan Aktif (tanpa anak)", () => {
@@ -207,7 +211,7 @@ describe("halaman Personal Management", () => {
     // Badge jumlah di sidebar dari /employees/summary: aktif 7, PKWT 2, gabungan grup dijumlahkan.
     const side = screen.getByRole("navigation", { name: "Menu samping" });
     await waitFor(() =>
-      expect(within(side).getByText("Semua Karyawan Aktif").closest("a")).toHaveTextContent("7"),
+      expect(within(side).getByText("Semua Karyawan Aktif").closest("a")).toHaveTextContent("6"),
     );
     expect(within(side).getByText("PKWT").closest("a")).toHaveTextContent("2");
     expect(within(side).getByText("Semua Karyawan Internal").closest("a")).toHaveTextContent("4");
@@ -386,6 +390,9 @@ describe("halaman Personal Management", () => {
     expect(listCall?.searchParams.get("group")).toBe("EXTERNAL");
     expect(listCall?.searchParams.has("category")).toBe(false);
     expect(await screen.findByText("Belum ada karyawan aktif di kelompok ini")).toBeTruthy();
+    // EMP-D12: chip grup Magang tidak muncul di halaman grup lain.
+    const chipNav = screen.getByRole("navigation", { name: "Kategori karyawan" });
+    expect(within(chipNav).queryByRole("link", { name: /Magang/ })).toBeNull();
   });
 
   it("D-038: halaman Semua Karyawan Aktif → chip per grup", async () => {
@@ -405,12 +412,39 @@ describe("halaman Personal Management", () => {
           .getAllByRole("link")
           .map((a) => a.textContent),
       ).toEqual([
-        "Semua Karyawan Aktif7",
+        // EMP-D12: total 7 − magang 1; grup Magang tidak jadi chip.
+        "Semua Karyawan Aktif6",
         "Karyawan Internal4",
-        "Program Magang1",
         "Tenaga Kerja Eksternal2",
       ]),
     );
+  });
+
+  it("EMP-D12: Semua Karyawan Aktif → API excludeInternship=true; Data Magang → group=INTERNSHIP tanpa excludeInternship", async () => {
+    const fetchMock = mockApi({
+      "/me": [200, { data: me("HR_ADMIN") }],
+      "/health": [200, health],
+      "/notifications": [200, emptyNotifications],
+      "/employees/summary": [200, summary],
+      "/master-data": [200, masterData],
+      "/employees": [200, { data: [], meta: { page: 1, pageSize: 20, total: 0 } }],
+    });
+    const listCalls = () =>
+      fetchMock.mock.calls
+        .map(([input]) => new URL(String(input)))
+        .filter((url) => url.pathname.endsWith("/employees"));
+    const view = renderAt("/personal/pegawai-aktif/semua");
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));
+    expect(listCalls()[0]?.searchParams.get("excludeInternship")).toBe("true");
+    view.unmount();
+    renderAt("/personal/pegawai-aktif/magang");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Data Magang");
+    expect(screen.queryByRole("navigation", { name: "Kategori karyawan" })).toBeNull();
+    await waitFor(() =>
+      expect(listCalls().some((u) => u.searchParams.get("category") === "INTERNSHIP")).toBe(true),
+    );
+    const magang = listCalls().find((u) => u.searchParams.get("category") === "INTERNSHIP");
+    expect(magang?.searchParams.has("excludeInternship")).toBe(false);
   });
 
   it("pencarian tersinkron ke URL (debounce) dan dikirim sebagai ?q=", async () => {

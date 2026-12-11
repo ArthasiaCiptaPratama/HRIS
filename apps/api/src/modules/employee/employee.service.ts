@@ -547,6 +547,10 @@ export function buildWhere(
     const ids = statusIdsForCategories(lookup, categories);
     and.push({ employmentStatusId: { in: ids.length > 0 ? ids : [NO_MATCH] } });
   }
+  if (query.excludeInternship) {
+    const ids = statusIdsForCategories(lookup, ["INTERNSHIP"]);
+    if (ids.length > 0) and.push({ employmentStatusId: { notIn: ids } });
+  }
   if (query.companyId) and.push({ companyId: query.companyId });
   if (query.pkwtStage) {
     if (query.pkwtStage === "NONE") {
@@ -877,7 +881,8 @@ export async function getDashboard(
   return {
     overview: {
       total: rows.length,
-      active: active.length,
+      // EMP-D12: magang tidak dihitung sebagai "karyawan aktif" (tampil di Data Arsip → Data Magang).
+      active: active.filter((row) => categoryOf(row.employmentStatusId) !== "INTERNSHIP").length,
       inactive: rows.length - active.length,
       avgTenureYears,
     },
