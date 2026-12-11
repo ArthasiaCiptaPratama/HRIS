@@ -6,7 +6,9 @@ import {
   type OnboardingBatchInput,
   type OnboardingCandidateInput,
   type OnboardingDecisionInput,
+  type OnboardingEmailInviteInput,
   type OnboardingStatus,
+  type OnboardingWorkCheckInput,
   type WizardSaveSection,
 } from "@hris/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +21,7 @@ import {
   batchSchema,
   candidatePageSchema,
   documentUploadUrlSchema,
+  emailInviteResultSchema,
   inviteExistingResultSchema,
   type MyOnboarding,
   myOnboardingSchema,
@@ -170,6 +173,20 @@ export function useResetIdentityCheck() {
       api(`/onboarding/${employeeId}/identity-reset`, {
         method: "POST",
         schema: one(z.object({ employeeId: z.string(), reset: z.boolean() })),
+      }).then((r) => r.data),
+    onSuccess: invalidate,
+  });
+}
+
+/** ONB W3: undang satu calon lewat email (data kerja dari HR), email langsung dicoba kirim. */
+export function useInviteByEmail() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: OnboardingEmailInviteInput) =>
+      api("/onboarding/invite-email", {
+        method: "POST",
+        body,
+        schema: one(emailInviteResultSchema),
       }).then((r) => r.data),
     onSuccess: invalidate,
   });
@@ -351,6 +368,20 @@ export function useDeleteDocument() {
         schema: one(z.object({ id: z.string() })),
       }),
     onSuccess: () => refresh(),
+  });
+}
+
+/** ONB W3: jawab kartu "Data kerja" (sudah benar / perlu dikoreksi). */
+export function useSaveWorkCheck() {
+  const refresh = useRefreshMine();
+  return useMutation({
+    mutationFn: (body: OnboardingWorkCheckInput) =>
+      api("/onboarding/me/work-check", {
+        method: "PUT",
+        body,
+        schema: one(myOnboardingSchema),
+      }).then((r) => r.data),
+    onSuccess: (data) => refresh(data),
   });
 }
 

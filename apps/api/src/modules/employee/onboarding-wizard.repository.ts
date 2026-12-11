@@ -79,6 +79,12 @@ export async function loadSelf(employeeId: string, db: EmployeeTx = getPrisma())
       completionSubmittedAt: true,
       identityVerifiedAt: true,
       identityCheckFailures: true,
+      // ONB W3: kartu "Data kerja" di Ringkasan wizard (calon) + jawaban pemeriksaannya.
+      onboardingWorkCheckedAt: true,
+      onboardingWorkNote: true,
+      company: { select: { name: true } },
+      employmentStatus: { select: { name: true } },
+      position: { select: { name: true, department: { select: { name: true } } } },
       personal: true,
       bankAccount: true,
       familyMembers: { orderBy: { createdAt: "asc" } },
@@ -120,6 +126,19 @@ export async function loadSelf(employeeId: string, db: EmployeeTx = getPrisma())
   });
 }
 export type SelfRow = NonNullable<Awaited<ReturnType<typeof loadSelf>>>;
+
+/** ONB W3: jawaban calon atas data kerja dari HR (note null = "Sudah benar"). */
+export async function setWorkCheck(
+  tx: EmployeeTx,
+  id: string,
+  data: { checkedAt: Date; note: string | null },
+) {
+  return tx.employee.update({
+    where: { id },
+    data: { onboardingWorkCheckedAt: data.checkedAt, onboardingWorkNote: data.note },
+    select: { id: true },
+  });
+}
 
 export async function updateEmployeeBasics(
   tx: EmployeeTx,

@@ -206,6 +206,10 @@ describe("sebelum verifikasi", () => {
     });
     expect(save.status).toBe(403);
     expect((await call("POST", "/onboarding/me/submit", invited.headers)).status).toBe(403);
+    // ONB W3: kartu Data kerja juga tertutup sebelum verifikasi identitas.
+    expect(
+      (await call("PUT", "/onboarding/me/work-check", invited.headers, { correct: true })).status,
+    ).toBe(403);
   });
 
   test("isian tidak valid → 400 tanpa menghitung gagal", async () => {

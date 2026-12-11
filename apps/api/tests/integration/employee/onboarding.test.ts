@@ -3,6 +3,7 @@ import type { ErrorBody } from "@hris/shared";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
+import { claimInvitation } from "../../../src/modules/employee/onboarding.repository.ts";
 import { bearer, createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
@@ -66,13 +67,20 @@ const candidate = (n: string, extra: Record<string, unknown> = {}) => ({
 async function cleanupCandidates() {
   const employees = await prisma.employee.findMany({
     where: { fullName: { startsWith: `Calon ${RUN}` } },
-    select: { id: true },
+    select: { id: true, onboardingBatchId: true },
   });
   const employeeIds = employees.map((e) => e.id);
+  // ONB W3: penerimaan "Undangan email <tanggal>" dibuat per undangan.
+  const emailBatches = employees
+    .map((e) => e.onboardingBatchId)
+    .filter((id): id is string => Boolean(id));
   await prisma.account.deleteMany({
     where: { employeeId: { in: [...employeeIds, ids.existing] } },
   });
   await prisma.employee.deleteMany({ where: { id: { in: employeeIds } } });
+  await prisma.onboardingBatch.deleteMany({
+    where: { id: { in: emailBatches }, name: { startsWith: "Undangan email" } },
+  });
 }
 
 beforeAll(async () => {
@@ -591,6 +599,141 @@ describe("ubah email & batalkan undangan (ONB-D1)", () => {
     );
     expect(spec.paths["/api/v1/onboarding/{employeeId}/invitation"]?.delete?.operationId).toBe(
       "cancelOnboardingInvitation",
+    );
+  });
+});
+
+describe("ONB W3: undang lewat email", () => {
+  const invite = (n: string, extra: Record<string, unknown> = {}) => {
+    const { sourceRow: _s, ...rest } = candidate(n, extra);
+    return rest;
+  };
+
+  test("HR mengundang satu calon: NIP otomatis, penerimaan baru, email langsung terkirim", async () => {
+    const res = await call("POST", "/onboarding/invite-email", hr.headers, invite("40"));
+    expect(res.status).toBe(201);
+    const result = await data(res);
+    expect(result.invitation).toBe("SENT");
+    expect(result.employeeNumber).toMatch(/^25\.11\.ACP\.\d{3,}$/);
+    expect(fake.invited).toContain(email("40"));
+    const row = await prisma.employee.findUniqueOrThrow({
+      where: { id: result.employeeId },
+      include: { onboardingBatch: true, onboardingInvitations: true },
+    });
+    expect(row).toMatchObject({
+      onboardingStatus: "INVITED",
+      employeeNumber: result.employeeNumber,
+    });
+    expect(row.onboardingBatch?.name).toMatch(/^Undangan email \d{2}\/\d{2}\/\d{4}$/);
+    expect(row.onboardingInvitations.map((i) => i.status)).toEqual(["SENT"]);
+    const audit = await prisma.auditLog.findMany({
+      where: { entityId: result.employeeId, action: "employee.onboarding.create" },
+    });
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.after).toMatchObject({ source: "invite-email" });
+  });
+
+  test("dua HR mengundang serentak dengan NIP otomatis → keduanya tersimpan dengan NIP berbeda", async () => {
+    const [a, b] = await Promise.all([
+      call("POST", "/onboarding/invite-email", hr.headers, invite("50")),
+      call("POST", "/onboarding/invite-email", hr.headers, invite("51")),
+    ]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    const [ra, rb] = [await data(a), await data(b)];
+    expect(ra.employeeNumber).not.toBe(rb.employeeNumber);
+  });
+
+  test("NIP isian dipakai; email terpakai / jabatan terarsip / PT di luar cakupan → 422 per field", async () => {
+    const own = await data(
+      await call(
+        "POST",
+        "/onboarding/invite-email",
+        sa.headers,
+        invite("41", { employeeNumber: `INV-${RUN}` }),
+      ),
+    );
+    expect(own.employeeNumber).toBe(`INV-${RUN}`);
+    const cases: [Login, Record<string, unknown>, string][] = [
+      [hr, invite("42", { personalEmail: email("40") }), "personalEmail"],
+      [hr, invite("43", { positionId: ids.archivedPosition }), "positionId"],
+      [hrOther, invite("44"), "companyId"],
+      [hr, invite("45", { employeeNumber: `INV-${RUN}` }), "employeeNumber"],
+    ];
+    for (const [who, body, path] of cases) {
+      const res = await call("POST", "/onboarding/invite-email", who.headers, body);
+      expect(res.status).toBe(422);
+      const err = (await res.json()) as ErrorBody;
+      expect(JSON.stringify(err.error.details)).toContain(`"path":"${path}"`);
+    }
+    expect(
+      await prisma.employee.count({ where: { personalEmail: { in: [email("42"), email("44")] } } }),
+    ).toBe(0);
+  });
+
+  test("akses & validasi: MANAGER 403, tanpa token 401, email tidak valid 400", async () => {
+    expect(
+      await code(await call("POST", "/onboarding/invite-email", mgr.headers, invite("46"))),
+    ).toBe("FORBIDDEN");
+    expect((await call("POST", "/onboarding/invite-email", {}, invite("46"))).status).toBe(401);
+    const bad = await call(
+      "POST",
+      "/onboarding/invite-email",
+      hr.headers,
+      invite("46", { personalEmail: "bukan-email" }),
+    );
+    expect(bad.status).toBe(400);
+  });
+
+  test("kuota per jam penuh → tetap di antrean (QUEUED), tidak dikirim", async () => {
+    const full = makeApp(0);
+    const res = await call("POST", "/onboarding/invite-email", hr.headers, invite("47"), full);
+    expect(res.status).toBe(201);
+    const result = await data(res);
+    expect(result.invitation).toBe("QUEUED");
+    expect(fake.invited).not.toContain(email("47"));
+    const queued = await prisma.onboardingInvitation.findFirstOrThrow({
+      where: { employeeId: result.employeeId },
+    });
+    expect(queued.status).toBe("QUEUED");
+  });
+
+  test("kirim gagal → tetap 201 (calon tersimpan), undangan FAILED dan bisa dikirim ulang", async () => {
+    fake.failInviteFor(email("48"));
+    const res = await call("POST", "/onboarding/invite-email", hr.headers, invite("48"));
+    expect(res.status).toBe(201);
+    const result = await data(res);
+    expect(result.invitation).toBe("FAILED");
+    const row = await prisma.onboardingInvitation.findFirstOrThrow({
+      where: { employeeId: result.employeeId },
+    });
+    expect(row).toMatchObject({ status: "FAILED", lastErrorCode: "INVITE_FAILED", attempts: 1 });
+  });
+
+  test("klaim undangan atomik: pemroses kedua dengan baris yang sama tidak mengirim ulang", async () => {
+    const full = makeApp(0);
+    const result = await data(
+      await call("POST", "/onboarding/invite-email", hr.headers, invite("49"), full),
+    );
+    const queued = await prisma.onboardingInvitation.findFirstOrThrow({
+      where: { employeeId: result.employeeId },
+    });
+    // Dua pemroses mengambil baris yang sama (attempts 0): hanya klaim pertama yang berhasil.
+    expect(await claimInvitation(queued.id, 0)).toBe(true);
+    expect(await claimInvitation(queued.id, 0)).toBe(false);
+    await call("POST", "/onboarding-invitations/process", sa.headers);
+    // Baris yang sudah diklaim (attempts 1) tetap bisa diproses sekali oleh pemroses berikutnya.
+    expect(fake.invited.filter((e) => e === email("49"))).toHaveLength(1);
+  });
+
+  test("kontrak: operationId inviteOnboardingByEmail & saveMyOnboardingWorkCheck", async () => {
+    const spec = (await (await app.request("/api/v1/openapi.json")).json()) as {
+      paths: Record<string, Record<string, { operationId?: string }>>;
+    };
+    expect(spec.paths["/api/v1/onboarding/invite-email"]?.post?.operationId).toBe(
+      "inviteOnboardingByEmail",
+    );
+    expect(spec.paths["/api/v1/onboarding/me/work-check"]?.put?.operationId).toBe(
+      "saveMyOnboardingWorkCheck",
     );
   });
 });

@@ -672,6 +672,7 @@ function WorkCard({ data }: { data: OnboardingReview }) {
     id ? (list?.find((x) => x.id === id)?.name ?? "…") : null;
   return (
     <SectionCard title="Data kerja" icon={Briefcase}>
+      <WorkCheckNotice data={data} />
       <Facts
         columns={2}
         items={[
@@ -684,6 +685,34 @@ function WorkCard({ data }: { data: OnboardingReview }) {
         ]}
       />
     </SectionCard>
+  );
+}
+
+/** ONB W3: jawaban calon atas data kerja dari HR (calon saja). */
+function WorkCheckNotice({ data }: { data: OnboardingReview }) {
+  const check = data.workCheck;
+  if (!check) return null;
+  // Setelah diputuskan, jawaban kosong bisa berarti HR mengubah data kerja saat menyetujui → tanpa label.
+  if (!check.checkedAt)
+    return data.status === "SUBMITTED" ? (
+      <p className="text-muted-foreground mb-3 text-xs">Calon belum memeriksa data kerja.</p>
+    ) : null;
+  if (!check.note)
+    return (
+      <p className="text-success-soft-foreground bg-success-soft mb-3 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs">
+        <Check className="size-3.5" aria-hidden /> Dikonfirmasi calon sudah benar
+      </p>
+    );
+  return (
+    <div
+      role="note"
+      className="border-warning/40 bg-warning-soft/60 text-warning-soft-foreground mb-3 rounded-lg border px-3 py-2 text-sm"
+    >
+      <p className="flex items-center gap-1.5 font-medium">
+        <TriangleAlert className="size-4 shrink-0" aria-hidden /> Koreksi dari calon
+      </p>
+      <p className="text-foreground mt-1 break-words whitespace-pre-line">{check.note}</p>
+    </div>
   );
 }
 
@@ -764,6 +793,7 @@ function DecisionDialog({
               </div>
               {data.reviewMode === "candidate" ? (
                 <>
+                  <WorkCheckNotice data={data} />
                   <p className="text-muted-foreground text-xs">
                     Koreksi data kerja bila perlu (tercatat di riwayat kepegawaian).
                   </p>
