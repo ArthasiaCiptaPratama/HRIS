@@ -123,6 +123,8 @@ Enum (skema `employee`): `Gender`, `MaritalStatus`, `Religion` (6 agama resmi + 
 
 **Direktori untuk slip gaji (E1a, 2026-11-30):** `directory.service.ts` `listPayslipEmployees(companyId, from, to)` (karyawan APPROVED yang aktif kapan pun dalam rentang, PT saat ini) + `getPayslipHeaders(ids)` (NIP, nama, jabatan, unit, PT, grade/level, PTKP, NPWP, bank, tanggal lahir — data sensitif, modul payroll wajib menerapkan policy & masking); query di `directory.repository.ts`, diekspor lewat `index.ts`.
 
+**Direktori untuk Penilaian Kinerja (PK-T2, 2026-12-11):** `directory.service.ts` `getCandidateEmployeeIds(ids)` (id yang masih calon onboarding, belum APPROVED) lewat `directory.repository.ts` `findCandidateIds`; diekspor lewat `index.ts`, dipakai `appraisal.service.ts` untuk menolak calon dengan 422.
+
 **Direktori untuk Time Management/analitik (merge Mat 2026-10-21):** `directory.service.ts` + `directory.repository.ts` — `EmployeeBrief.gradeId`, `listExitedEmployees` (TM-D9), `getEmployeeExitStatuses` (TM-D9), `listAnalyticsEmployees` (DSB-D1, `employmentStatusId` + `birthDate` opsional); diekspor lewat `index.ts`, dipakai `attendance/directory.ts`.
 
 **Kontrak app (2026-10-26, `HRIS/mobile-app`):** `employee-import.schema.ts` objek `masterData` pratinjau impor = skema bernama `EmployeeImportMasterData` (sebelumnya inline, dinamai `MasterData` oleh codegen app dan menimpa skema `GET /master-data`).

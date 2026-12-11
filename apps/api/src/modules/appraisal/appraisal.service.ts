@@ -20,7 +20,12 @@ import {
   ValidationError,
 } from "../../core/errors.ts";
 import type { Appraisal } from "../../generated/prisma/client.ts";
-import { type EmployeeBrief, getEmployeeBriefs, listEmployeeBriefs } from "../employee/index.ts";
+import {
+  type EmployeeBrief,
+  getCandidateEmployeeIds,
+  getEmployeeBriefs,
+  listEmployeeBriefs,
+} from "../employee/index.ts";
 import { employeesWithActiveAccount } from "../iam/index.ts";
 import { companyExists, getMasterLookup, type MasterLookup } from "../organization/index.ts";
 import * as policy from "./appraisal.policy.ts";
@@ -83,6 +88,44 @@ function personForHr(ctx: RequestContext, directory: Map<string, EmployeeBrief>,
   const person = directory.get(id);
   if (!person || isHiddenEmployee(ctx.actor, id)) throw new NotFoundError();
   return person;
+}
+
+type PersonRole = "employee" | "appraiser" | "superior";
+const PERSON_RULES: Record<PersonRole, { candidate: string; inactive: string }> = {
+  employee: {
+    candidate: "Calon karyawan belum bisa dinilai.",
+    inactive: "Karyawan yang dinilai harus aktif.",
+  },
+  appraiser: {
+    candidate: "Calon karyawan tidak bisa menjadi penilai.",
+    inactive: "Penilai harus karyawan aktif.",
+  },
+  superior: {
+    candidate: "Calon karyawan tidak bisa menjadi superior.",
+    inactive: "Superior harus karyawan aktif.",
+  },
+};
+
+/**
+ * PK-T2 (1): calon onboarding & karyawan nonaktif ditolak (422) sebagai karyawan/penilai/superior.
+ * Calon tidak pernah tercatat di appraisal, jadi batal calon (hapus-keras) tidak kena FK RESTRICT.
+ * `directory` hanya berisi karyawan resmi; id di luar itu dicek apakah calon, selain itu 404.
+ */
+async function assertAssignable(
+  ctx: RequestContext,
+  directory: Map<string, EmployeeBrief>,
+  people: readonly (readonly [PersonRole, string | null | undefined])[],
+) {
+  const named = people.flatMap(([role, id]) => (id ? [[role, id] as const] : []));
+  if (named.some(([, id]) => isHiddenEmployee(ctx.actor, id))) throw new NotFoundError();
+  const missing = named.filter(([, id]) => !directory.has(id)).map(([, id]) => id);
+  const candidates = missing.length ? await getCandidateEmployeeIds(missing) : new Set<string>();
+  for (const [role, id] of named) {
+    const person = directory.get(id);
+    if (!person && candidates.has(id)) throw new BusinessRuleError(PERSON_RULES[role].candidate);
+    if (!person) throw new NotFoundError();
+    if (!person.isActive) throw new BusinessRuleError(PERSON_RULES[role].inactive);
+  }
 }
 
 async function loadVisible(ctx: RequestContext, id: string, tx?: repo.AppraisalTx) {
@@ -348,13 +391,17 @@ const duplicate = () => new ConflictError("Penilaian untuk periode ini sudah ada
 export async function create(ctx: RequestContext, input: AppraisalCreateInput) {
   assertHr(ctx);
   const employees = await getEmployeeBriefs([input.employeeId]);
+  // Calon tidak ada di `employees` → 422; tidak ditemukan → 404 (personForHr).
+  if (!employees.has(input.employeeId)) {
+    await assertAssignable(ctx, employees, [["employee", input.employeeId]]);
+  }
   const employee = personForHr(ctx, employees, input.employeeId);
   if (
     !policy.isAppraisalHr(ctx.actor, { companyId: employee.companyId, employeeId: employee.id })
   ) {
     throw new ForbiddenError();
   }
-  if (!employee.isActive) throw new BusinessRuleError("Karyawan yang dinilai harus aktif.");
+  if (!employee.isActive) throw new BusinessRuleError(PERSON_RULES.employee.inactive);
   enforcePeople(
     policy.appraisalPeopleViolation(
       { employeeId: employee.id, appraiserId: null, superiorId: null },
@@ -365,6 +412,10 @@ export async function create(ctx: RequestContext, input: AppraisalCreateInput) {
   const [people, lookup] = await Promise.all([
     draftDirectory([employee], [input]),
     getMasterLookup(),
+  ]);
+  await assertAssignable(ctx, people, [
+    ["appraiser", input.appraiserId],
+    ["superior", input.superiorId],
   ]);
   const plan = draftPlan(ctx, employee, input, people, lookup);
   const codes = warningsFor(plan, people, await employeesWithActiveAccount(assignees([plan])));
@@ -463,6 +514,14 @@ export async function bulkDrafts(ctx: RequestContext, input: AppraisalBulkDraftI
     ),
     getMasterLookup(),
   ]);
+  await assertAssignable(
+    ctx,
+    directory,
+    pending.flatMap(({ draft }) => [
+      ["appraiser", draft.appraiserId] as const,
+      ["superior", draft.superiorId] as const,
+    ]),
+  );
   const plans = pending.map(({ employee, draft, index }) => ({
     index,
     plan: draftPlan(ctx, employee, draft, directory, lookup),
@@ -539,6 +598,10 @@ function assigneeChanges(
     changed,
     snapshot: async (employees: Map<string, EmployeeBrief>) => {
       if (!changed.appraiser && !changed.superior) return {};
+      await assertAssignable(ctx, employees, [
+        ["appraiser", changed.appraiser ? next.appraiserId : null],
+        ["superior", changed.superior ? next.superiorId : null],
+      ]);
       const lookup = await getMasterLookup();
       const job = (id: string | null) =>
         id ? position(lookup, personForHr(ctx, employees, id)).name : null;

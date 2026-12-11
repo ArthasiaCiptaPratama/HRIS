@@ -25,6 +25,16 @@ export async function findBriefsByIds(ids: string[]) {
   });
 }
 
+/** Id karyawan yang masih calon onboarding (belum APPROVED). */
+export async function findCandidateIds(ids: string[]) {
+  if (ids.length === 0) return [];
+  const rows = await getPrisma().employee.findMany({
+    where: { id: { in: ids }, onboardingStatus: { not: "APPROVED" } },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
+}
+
 export async function findBriefs(filter: {
   actor?: Actor;
   companyIds: string[] | null;

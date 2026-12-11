@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   APPRAISAL_STATUSES,
   APPRAISAL_TRANSITIONS,
+  maxScore,
+  TEMPLATE_CODES,
   TEMPLATE_REVISION,
   TEMPLATES,
 } from "@hris/shared";
@@ -204,6 +206,28 @@ describe("alur PK", () => {
       ).rejects.toMatchObject({ status: 422 });
       expect(events).toHaveLength(0);
       expect(audits).toHaveLength(0);
+    }
+  });
+
+  // PK-T2 (2), review Oatse: DB tidak mengikat rating ke pita predikat, jadi service yang menjaga.
+  // Sapuan setiap total yang mungkin per templat: rating tersimpan = pita yang memuat total itu.
+  test.each([...TEMPLATE_CODES])("submit %s: rating selalu sesuai pita predikat", async (code) => {
+    const { criteria, bands } = TEMPLATES[code];
+    const max = maxScore(code);
+    for (const band of bands) {
+      for (let total = band.min; total <= band.max; total++) {
+        // Bagi total ke kriteria, tiap nilai 1–4.
+        let extra = total - criteria.length;
+        const scores = criteria.map(({ code: criterionCode }) => {
+          const add = Math.min(3, extra);
+          extra -= add;
+          return { criterionCode, score: 1 + add };
+        });
+        const row = { ...rowOf("AWAITING_APPRAISER"), templateCode: code, maxScore: max };
+        const { tx } = fixture(row, { scores });
+        const next = await applyTransition(tx, contextFor("SUBMIT"), row, "SUBMIT", { now: NOW });
+        expect([total, next.totalScore, next.rating]).toEqual([total, total, band.rating]);
+      }
     }
   });
 

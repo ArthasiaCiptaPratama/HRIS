@@ -1,7 +1,6 @@
 import type { AppraisalListQuery, AppraisalScorePatch } from "@hris/shared";
 import { getPrisma } from "../../core/db.ts";
 import { type Appraisal, Prisma } from "../../generated/prisma/client.ts";
-import type { AppraisalListScope } from "./appraisal.policy.ts";
 
 export type AppraisalTx = Prisma.TransactionClient;
 export const transaction = <T>(run: (tx: AppraisalTx) => Promise<T>) =>
@@ -88,6 +87,21 @@ export const events = (tx: AppraisalTx, appraisalId: string) =>
     where: { appraisalId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
+
+/**
+ * Cakupan daftar dari `appraisalListScope` (policy). Ditulis ulang secara struktural di sini karena
+ * repository tidak boleh mengimpor policy (aturan `repository-is-lowest`); typecheck menjamin cocok.
+ */
+export type AppraisalListScope =
+  | { kind: "all"; excludedEmployeeIds: string[] }
+  | { kind: "companies"; companyIds: string[]; excludedEmployeeIds: string[] }
+  | {
+      kind: "appraiser" | "superior" | "self";
+      employeeId: string;
+      statuses: Appraisal["status"][];
+      excludedEmployeeIds: string[];
+    }
+  | { kind: "empty" };
 
 type Scope = Exclude<AppraisalListScope, { kind: "empty" }>;
 
