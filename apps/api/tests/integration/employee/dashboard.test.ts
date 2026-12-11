@@ -19,7 +19,13 @@ const app = createApp({
 const get = (headers: Record<string, string>) => app.request("/api/v1/dashboard", { headers });
 
 interface Dashboard {
-  overview: { total: number; active: number; inactive: number; avgTenureYears: number | null };
+  overview: {
+    total: number;
+    active: number;
+    inactive: number;
+    internship: number;
+    avgTenureYears: number | null;
+  };
   byDepartment: { id: string | null; name: string; count: number }[];
   byLocation: { id: string | null; name: string; city: string | null; count: number }[];
   byPosition: { id: string | null; count: number }[];
@@ -146,5 +152,43 @@ describe("GET /dashboard", () => {
     // D-040: karyawan ACP tidak terhitung untuk HR yang hanya ditugaskan ke PT lain.
     const otherAfter = await read(await get(hrOtherHeaders));
     expect(otherAfter.overview.total).toBe(otherBefore.overview.total);
+  });
+
+  test("EMP-D12: magang aktif tidak dihitung di active, terpisah di internship; total = active + internship + inactive", async () => {
+    const before = await read(await get(headers.HR_ADMIN));
+    // Kategori unik: pakai status INTERNSHIP milik seed bila ada (DB developer), buat sendiri bila kosong (CI).
+    const existing = await prisma.employmentStatus.findUnique({
+      where: { category: "INTERNSHIP" },
+    });
+    const statusId =
+      existing?.id ??
+      (
+        await prisma.employmentStatus.create({
+          data: { name: `Magang Dash ${RUN}`, category: "INTERNSHIP" },
+        })
+      ).id;
+    const intern = await prisma.employee.create({
+      data: {
+        companyId: await acpCompanyId(),
+        employmentStatusId: statusId,
+        // Jabatan dari test agregat di atas (dibuat sendiri, aman di DB kosong CI).
+        positionId: ids.position || (await prisma.position.findFirstOrThrow()).id,
+        employeeNumber: `DSH-${RUN}-I`,
+        fullName: `Dash Magang ${RUN}`,
+        joinDate: new Date("2026-01-05T00:00:00.000Z"),
+      },
+    });
+    try {
+      const after = await read(await get(headers.HR_ADMIN));
+      expect(after.overview.total - before.overview.total).toBe(1);
+      expect(after.overview.internship - before.overview.internship).toBe(1);
+      expect(after.overview.active).toBe(before.overview.active);
+      expect(after.overview.inactive).toBe(before.overview.inactive);
+      const o = after.overview;
+      expect(o.active + o.internship + o.inactive).toBe(o.total);
+    } finally {
+      await prisma.employee.delete({ where: { id: intern.id } });
+      if (!existing) await prisma.employmentStatus.delete({ where: { id: statusId } });
+    }
   });
 });

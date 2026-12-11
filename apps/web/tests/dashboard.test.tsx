@@ -31,7 +31,7 @@ function mockBackend(role: Parameters<typeof me>[0], dashboardStatus = 500) {
               managerWithoutAccount: 0,
               missingKtp: 1,
             },
-            overview: { total: 12, active: 10, inactive: 2, avgTenureYears: 3.4 },
+            overview: { total: 14, active: 10, inactive: 2, internship: 2, avgTenureYears: 3.4 },
             byCategory: [],
             byLocation: [],
             byDepartment: [],
@@ -107,7 +107,10 @@ describe("Dashboard", () => {
     );
     expect(screen.getByText("Lokasi Kerja per Kategori")).toBeInTheDocument();
     expect(screen.getByText("Distribusi Unit per Kategori")).toBeInTheDocument();
-    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect(await screen.findByText("14")).toBeInTheDocument();
+    // EMP-D12: kartu Total merinci magang aktif (Aktif 10 + Magang 2 + Tidak aktif 2 = 14).
+    expect(screen.getByText("Aktif + nonaktif, termasuk 2 magang")).toBeInTheDocument();
+    expect(screen.getByText("14% dari total")).toBeInTheDocument();
     await waitFor(() => expect(paths).toContain("/me/dashboard-layout"));
     await waitFor(() => expect(paths).toContain("/dashboard/pivot"));
 

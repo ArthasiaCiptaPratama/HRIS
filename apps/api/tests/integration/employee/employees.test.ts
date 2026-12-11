@@ -93,7 +93,7 @@ async function makeEmployee(
 }
 
 // Kategori unik: pakai milik seed bila ada (DB developer), buat sendiri bila DB kosong (CI).
-async function categoryStatus(category: "OUTSOURCING" | "VENDOR") {
+async function categoryStatus(category: "OUTSOURCING" | "VENDOR" | "INTERNSHIP") {
   const existing = await prisma.employmentStatus.findUnique({ where: { category } });
   if (existing) return existing.id;
   const created = await prisma.employmentStatus.create({
@@ -198,6 +198,31 @@ describe("GET /employees (daftar)", () => {
     );
     expect(byDept.meta).toEqual({ page: 2, pageSize: 2, total: 4 });
     expect(byDept.data).toHaveLength(2);
+  });
+
+  test("EMP-D12: excludeInternship=true menyembunyikan magang; group=INTERNSHIP & default tetap memuatnya", async () => {
+    const internEmp = await makeEmployee("I1", { statusId: await categoryStatus("INTERNSHIP") });
+    const idsOf = async (query: string) =>
+      (
+        await body(await call("GET", `/employees?q=${RUN}&pageSize=50${query}`, hr.headers))
+      ).data.map((r: { id: string }) => r.id);
+    // Default (tanpa opt-in) tidak berubah: magang tetap ikut.
+    expect(await idsOf("")).toContain(internEmp);
+    expect(await idsOf("&excludeInternship=false")).toContain(internEmp);
+    // Opt-in "Semua Karyawan Aktif": magang tidak ikut daftar maupun total, karyawan lain tetap.
+    const excluded = await body(
+      await call("GET", `/employees?q=${RUN}&pageSize=50&excludeInternship=true`, hr.headers),
+    );
+    expect(excluded.data.map((r: { id: string }) => r.id)).not.toContain(internEmp);
+    expect(excluded.data.map((r: { id: string }) => r.id)).toContain(ids.otherEmp);
+    const all = await body(await call("GET", `/employees?q=${RUN}&pageSize=50`, hr.headers));
+    expect(excluded.meta.total).toBe(all.meta.total - 1);
+    // Tampilan Data Magang tetap menampilkan magang aktif.
+    expect(await idsOf("&group=INTERNSHIP")).toEqual([internEmp]);
+    expect(await code(await call("GET", "/employees?excludeInternship=ya", sa.headers))).toBe(
+      "VALIDATION_ERROR",
+    );
+    await prisma.employee.delete({ where: { id: internEmp } });
   });
 
   test("D-038 filter grup: EXTERNAL = Outsourcing + Vendor; INTERNAL tanpa keduanya; MANAGER tetap tim", async () => {
