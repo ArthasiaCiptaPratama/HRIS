@@ -238,6 +238,70 @@ describe.skipIf(!FEATURES.onboarding)("Review onboarding (D-045 c)", () => {
     );
   });
 
+  it("ONB W3: koreksi data kerja dari calon tampil di kartu Data kerja & dialog Setujui", async () => {
+    const user = userEvent.setup();
+    reviewOver = {
+      workCheck: {
+        companyName: "PT ACP",
+        departmentName: "Operasional",
+        positionName: "Operator",
+        employmentStatusName: "Kontrak",
+        joinDate: "2026-11-25",
+        employeeNumber: "25.11.ACP.001",
+        checkedAt: "2026-12-10T03:00:00.000Z",
+        note: "Tanggal masuk saya 1 Desember.",
+      },
+    };
+    mockFetch(hrWithGrant);
+    renderAt(`/penerimaan/${EMP}`);
+    expect(await screen.findByText("Tanggal masuk saya 1 Desember.")).toBeInTheDocument();
+    expect(screen.getByText("Koreksi dari calon")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Setujui" }));
+    expect(await screen.findAllByText("Tanggal masuk saya 1 Desember.")).toHaveLength(2);
+  });
+
+  it("ONB W3: calon yang mengonfirmasi data kerja ditandai", async () => {
+    reviewOver = {
+      workCheck: {
+        companyName: "PT ACP",
+        departmentName: "Operasional",
+        positionName: "Operator",
+        employmentStatusName: "Kontrak",
+        joinDate: "2026-11-25",
+        employeeNumber: null,
+        checkedAt: "2026-12-10T03:00:00.000Z",
+        note: null,
+      },
+    };
+    mockFetch(hrWithGrant);
+    renderAt(`/penerimaan/${EMP}`);
+    expect(await screen.findByText("Dikonfirmasi calon sudah benar")).toBeInTheDocument();
+  });
+
+  it("ONB W3: belum diperiksa hanya ditandai saat menunggu review", async () => {
+    const unchecked = {
+      companyName: "PT ACP",
+      departmentName: "Operasional",
+      positionName: "Operator",
+      employmentStatusName: "Kontrak",
+      joinDate: "2026-11-25",
+      employeeNumber: null,
+      checkedAt: null,
+      note: null,
+    };
+    reviewOver = { workCheck: unchecked };
+    mockFetch(hrWithGrant);
+    const first = renderAt(`/penerimaan/${EMP}`);
+    expect(await screen.findByText("Calon belum memeriksa data kerja.")).toBeInTheDocument();
+    first.unmount();
+    // Sudah disetujui (jawaban dikosongkan karena HR mengubah data kerja) → tanpa label.
+    reviewOver = { status: "APPROVED", workCheck: unchecked };
+    mockFetch(hrWithGrant);
+    renderAt(`/penerimaan/${EMP}`);
+    expect(await screen.findByRole("heading", { name: /Data kerja/ })).toBeInTheDocument();
+    expect(screen.queryByText("Calon belum memeriksa data kerja.")).not.toBeInTheDocument();
+  });
+
   it("minta revisi: catatan per bagian dikirim", async () => {
     const user = userEvent.setup();
     const calls = mockFetch({ ...me("SUPER_ADMIN") });

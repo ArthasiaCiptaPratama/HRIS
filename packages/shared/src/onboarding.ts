@@ -209,3 +209,38 @@ export const onboardingDecisionSchema = z.discriminatedUnion("decision", [
 ]);
 export type OnboardingDecisionInput = z.input<typeof onboardingDecisionSchema>;
 export type OnboardingDecisionBody = z.output<typeof onboardingDecisionSchema>;
+
+// ── ONB W3: undang lewat email (satu orang) & calon memeriksa data kerja ─────────────────────────
+
+/**
+ * Penerimaan › "Undang lewat email": satu calon dengan data kerja dari HR (sama seperti baris Impor calon).
+ * NIP kosong = usulan otomatis server.
+ */
+export const onboardingEmailInviteSchema = onboardingCandidateSchema.omit({
+  sourceRow: true,
+  invite: true,
+});
+export type OnboardingEmailInviteInput = z.input<typeof onboardingEmailInviteSchema>;
+
+export const ONBOARDING_WORK_NOTE_MAX = 500;
+
+/** Wizard › Ringkasan: "Sudah benar" atau "Ada yang perlu dikoreksi" + catatan untuk HR. */
+export const onboardingWorkCheckSchema = z
+  .object({
+    correct: z.boolean({ error: "Pilih salah satu." }),
+    note: z
+      .string()
+      .trim()
+      .max(ONBOARDING_WORK_NOTE_MAX, `Maksimal ${ONBOARDING_WORK_NOTE_MAX} karakter.`)
+      .nullable()
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.correct && (value.note ?? "").length < 3)
+      ctx.addIssue({
+        code: "custom",
+        path: ["note"],
+        message: "Tulis bagian yang perlu dikoreksi.",
+      });
+  });
+export type OnboardingWorkCheckInput = z.input<typeof onboardingWorkCheckSchema>;

@@ -2,9 +2,11 @@ import {
   ONBOARDING_STATUSES,
   type OnboardingBatchInput,
   type OnboardingCandidate,
+  type OnboardingEmailInviteInput,
   type OnboardingStatus,
   onboardingBatchInputSchema,
   onboardingCandidateSchema,
+  onboardingEmailInviteSchema,
   suggestEmployeeNumbers,
 } from "@hris/shared";
 import type { Actor } from "../../core/access/index.ts";
@@ -15,7 +17,9 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  ValidationError,
 } from "../../core/errors.ts";
+import type { Logger } from "../../core/logger.ts";
 import type { AuthAdmin } from "../../core/supabase-admin.ts";
 import {
   accountEmailsInUse,
@@ -54,6 +58,8 @@ export interface InvitationDeps {
   redirectTo: string;
   /** Batas undangan per jam seluruh sistem (di bawah limit email Supabase Auth). */
   perHour: number;
+  /** W3: mencatat kegagalan kirim yang tidak dilempar ke pengguna. */
+  logger?: Logger;
 }
 
 const PROCESS_BATCH = 10;
@@ -267,7 +273,18 @@ export async function createBatch(
       problems.map((r) => ({ sourceRow: r.sourceRow, issues: r.issues })),
     );
   }
+  const { batchId } = await persistBatch(ctx, input);
+  return getBatch(ctx, batchId);
+}
+
+/** Simpan batch tervalidasi dalam satu transaksi → id batch + id calon (urutan = `input.candidates`). */
+async function persistBatch(
+  ctx: OnboardingContext,
+  input: ReturnType<typeof onboardingBatchInputSchema.parse>,
+  source: "onboarding" | "invite-email" = "onboarding",
+): Promise<{ batchId: string; employeeIds: string[] }> {
   const companyIds = [...new Set(input.candidates.map((c) => c.companyId))];
+  const employeeIds: string[] = [];
   try {
     const batchId = await employeeRepo.withTransaction(async (tx) => {
       const invitedCount = input.candidates.filter((c) => c.invite).length;
@@ -298,6 +315,7 @@ export async function createBatch(
           onboardingStatus: status,
           onboardingBatchId: batch.id,
         });
+        employeeIds.push(employee.id);
         await repo.addEvent(tx, {
           employeeId: employee.id,
           fromStatus: null,
@@ -318,14 +336,14 @@ export async function createBatch(
             entityType: "employee.employee",
             entityId: employee.id,
             // Tanpa email/nama (data pribadi calon) — cukup rujukan & status.
-            after: { batchId: batch.id, companyId: c.companyId, status, source: "onboarding" },
+            after: { batchId: batch.id, companyId: c.companyId, status, source },
           },
           tx,
         );
       }
       return batch.id;
     });
-    return getBatch(ctx, batchId);
+    return { batchId, employeeIds };
   } catch (error) {
     if (
       typeof error === "object" &&
@@ -394,60 +412,9 @@ export async function processInvitations(
   let sent = 0;
   let failed = 0;
   for (const item of queue) {
-    // ONB-D1: undangan bisa dibatalkan / diganti emailnya setelah diambil dari antrean.
-    if (!(await repo.isInvitationQueued(item.id))) continue;
-    const outcome = await inviteEmployeeAccount({
-      email: item.email,
-      employeeId: item.employeeId,
-      actorAccountId: item.queuedBy,
-      authAdmin: deps.authAdmin,
-      redirectTo: deps.redirectTo,
-    });
-    if (outcome.ok) {
-      sent += 1;
-      await repo.markInvitation(item.id, {
-        status: "SENT",
-        attempts: item.attempts + 1,
-        sentAt: now,
-      });
-    } else if (outcome.code === "EMPLOYEE_HAS_ACCOUNT") {
-      // Akun sudah ada (mis. kirim ulang setelah akun dibuat): kirim tautan atur password saja — HANYA
-      // bila email antrean = email user Auth akun. Supabase diam-diam tidak mengirim apa pun ke alamat
-      // yang tidak terdaftar, jadi selain itu dicatat gagal (ONB-D1, dulu salah tercatat SENT).
-      const [account] = await getEmployeeAccountStates([item.employeeId]);
-      if (!account || account.authEmail.toLowerCase() !== item.email.trim().toLowerCase()) {
-        failed += 1;
-        await repo.markInvitation(item.id, {
-          status: "FAILED",
-          attempts: item.attempts + 1,
-          lastErrorCode: "EMAIL_MISMATCH",
-        });
-        continue;
-      }
-      try {
-        await deps.authAdmin.sendPasswordSetupEmail(item.email, deps.redirectTo);
-        sent += 1;
-        await repo.markInvitation(item.id, {
-          status: "SENT",
-          attempts: item.attempts + 1,
-          sentAt: now,
-        });
-      } catch {
-        failed += 1;
-        await repo.markInvitation(item.id, {
-          status: "FAILED",
-          attempts: item.attempts + 1,
-          lastErrorCode: "INVITE_FAILED",
-        });
-      }
-    } else {
-      failed += 1;
-      await repo.markInvitation(item.id, {
-        status: "FAILED",
-        attempts: item.attempts + 1,
-        lastErrorCode: outcome.code,
-      });
-    }
+    const outcome = await deliverInvitation(item, deps, now);
+    if (outcome === "sent") sent += 1;
+    else if (outcome === "failed") failed += 1;
   }
   const remaining = await repo.countQueued(scope, actor);
   return {
@@ -457,6 +424,203 @@ export async function processInvitations(
     remaining,
     rateLimited: remaining > 0 && sentLastHour + sent >= deps.perHour,
   };
+}
+
+type QueuedInvitation = Awaited<ReturnType<typeof repo.takeQueued>>[number];
+
+/** Kirim satu undangan antrean → "sent" | "failed" | "skipped" (sudah dibatalkan / diganti). */
+async function deliverInvitation(
+  item: QueuedInvitation,
+  deps: InvitationDeps,
+  now: Date,
+): Promise<"sent" | "failed" | "skipped"> {
+  // ONB-D1: undangan bisa dibatalkan / diganti emailnya setelah diambil dari antrean; W3: pemroses lain
+  // bisa mengambil baris yang sama → klaim atomik dulu.
+  if (!(await repo.claimInvitation(item.id, item.attempts))) return "skipped";
+  const outcome = await inviteEmployeeAccount({
+    email: item.email,
+    employeeId: item.employeeId,
+    actorAccountId: item.queuedBy,
+    authAdmin: deps.authAdmin,
+    redirectTo: deps.redirectTo,
+  });
+  if (outcome.ok) {
+    await markSent(item, deps, now);
+    return "sent";
+  }
+  if (outcome.code === "EMPLOYEE_HAS_ACCOUNT") {
+    // Akun sudah ada (mis. kirim ulang setelah akun dibuat): kirim tautan atur password saja — HANYA
+    // bila email antrean = email user Auth akun. Supabase diam-diam tidak mengirim apa pun ke alamat
+    // yang tidak terdaftar, jadi selain itu dicatat gagal (ONB-D1, dulu salah tercatat SENT).
+    const [account] = await getEmployeeAccountStates([item.employeeId]);
+    if (!account || account.authEmail.toLowerCase() !== item.email.trim().toLowerCase()) {
+      await repo.markInvitation(item.id, {
+        status: "FAILED",
+        attempts: item.attempts + 1,
+        lastErrorCode: "EMAIL_MISMATCH",
+      });
+      return "failed";
+    }
+    try {
+      await deps.authAdmin.sendPasswordSetupEmail(item.email, deps.redirectTo);
+    } catch {
+      await repo.markInvitation(item.id, {
+        status: "FAILED",
+        attempts: item.attempts + 1,
+        lastErrorCode: "INVITE_FAILED",
+      });
+      return "failed";
+    }
+    await markSent(item, deps, now);
+    return "sent";
+  }
+  await repo.markInvitation(item.id, {
+    status: "FAILED",
+    attempts: item.attempts + 1,
+    lastErrorCode: outcome.code,
+  });
+  return "failed";
+}
+
+/**
+ * Email sudah terkirim → tandai SENT. Gagal menulis status (DB sesaat bermasalah) dicoba sekali lagi; bila
+ * tetap gagal dicatat di log sebagai error (baris masih QUEUED → pemroses berikutnya akan mengirim ulang
+ * tautan atur password), tetapi hasil tetap "sent" karena email memang terkirim.
+ */
+async function markSent(item: QueuedInvitation, deps: InvitationDeps, now: Date) {
+  const data = { status: "SENT" as const, attempts: item.attempts + 1, sentAt: now };
+  try {
+    await repo.markInvitation(item.id, data);
+  } catch {
+    try {
+      await repo.markInvitation(item.id, data);
+    } catch (error) {
+      deps.logger?.error("onboarding invitation sent but not marked", {
+        invitationId: item.id,
+        employeeId: item.employeeId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
+
+// ── ONB W3: undang satu calon lewat email ────────────────────────────────────────────────────────
+
+const WIB_DATE = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+/**
+ * Penerimaan › "Undang lewat email" (Q1a: HR mengisi data kerja, calon memeriksanya di wizard). Memakai
+ * jalur Impor calon (analisis baris + batch satu transaksi), lalu langsung mencoba mengirim undangannya
+ * bila kuota per jam masih ada (Q4a); bila penuh tetap di antrean.
+ */
+export async function inviteByEmail(
+  ctx: OnboardingContext,
+  body: unknown,
+  deps: InvitationDeps,
+  now = new Date(),
+) {
+  assertCanRun(ctx.actor);
+  const parsed = onboardingEmailInviteSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((issue) => ({
+        path: issue.path.map(String).join("."),
+        code: issue.code,
+        message: issue.message,
+      })),
+    );
+  }
+  const raw = { ...parsed.data, sourceRow: 1, invite: true };
+  // NIP otomatis bisa direbut HR lain di antara usulan & simpan (409) → coba sekali lagi dengan usulan baru.
+  const autoNumber = !raw.employeeNumber;
+  let saved: { employeeId: string; employeeNumber: string } | null = null;
+  for (let attempt = 0; saved === null; attempt++) {
+    const employeeNumber = await proposeInvite(ctx, raw);
+    const input = onboardingBatchInputSchema.parse({
+      name: `Undangan email ${WIB_DATE.format(now)}`,
+      candidates: [{ ...raw, employeeNumber }],
+    });
+    try {
+      const { employeeIds } = await persistBatch(ctx, input, "invite-email");
+      saved = { employeeId: employeeIds[0] as string, employeeNumber };
+    } catch (error) {
+      if (!(error instanceof ConflictError)) throw error;
+      if (autoNumber && attempt === 0) continue;
+      throw new ConflictError(
+        autoNumber
+          ? "NIP usulan atau email baru saja dipakai data lain. Tekan Undang sekali lagi."
+          : "NIP atau email baru saja dipakai data lain. Periksa lalu tekan Undang lagi.",
+      );
+    }
+  }
+  const { employeeId, employeeNumber } = saved;
+  // Calon sudah tersimpan: gagal kirim sekarang tidak boleh menjadi error (HR akan mengulang → 409).
+  // Undangan tetap di antrean / tercatat gagal dan bisa dikirim ulang dari daftar.
+  let invitation: "SENT" | "QUEUED" | "FAILED" = "QUEUED";
+  try {
+    invitation = await sendNow(employeeId, deps, now);
+  } catch (error) {
+    deps.logger?.error("onboarding invite-email: send failed after candidate saved", {
+      employeeId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    invitation = await currentInvitationStatus(employeeId);
+  }
+  return { employeeId, employeeNumber, invitation };
+}
+
+/** Pratinjau server satu undangan: validasi rujukan & cakupan + usulan NIP bila kosong. Masalah → per field. */
+async function proposeInvite(
+  ctx: OnboardingContext,
+  raw: OnboardingEmailInviteInput & { sourceRow: number; invite: boolean },
+): Promise<string> {
+  const [row] = await analyze(ctx.actor, [raw], { requireNumber: false });
+  if (!row || row.issues.length > 0) {
+    const issues = row?.issues ?? [];
+    throw new BusinessRuleError(
+      issues.some((i) => i.code === "LOCATION_OUT_OF_SCOPE")
+        ? "Lokasi kerja ini di luar cakupan Anda."
+        : "Data undangan belum valid.",
+      issues.map((i) => ({ path: i.field ?? "", code: i.code, message: i.message })),
+    );
+  }
+  const employeeNumber = row.employeeNumber as string;
+  const [final] = await analyze(ctx.actor, [{ ...raw, employeeNumber }], { requireNumber: true });
+  if (final && final.issues.length > 0) {
+    throw new BusinessRuleError(
+      "Data undangan belum valid.",
+      final.issues.map((i) => ({ path: i.field ?? "", code: i.code, message: i.message })),
+    );
+  }
+  return employeeNumber;
+}
+
+/** Status undangan yang tercatat (dipakai bila pengiriman langsung melempar error). */
+async function currentInvitationStatus(employeeId: string): Promise<"SENT" | "QUEUED" | "FAILED"> {
+  try {
+    return (await repo.findLatestInvitationStatus(employeeId)) ?? "QUEUED";
+  } catch {
+    return "QUEUED";
+  }
+}
+
+/** Coba kirim undangan antrean milik satu calon sekarang (dalam kuota per jam seluruh sistem). */
+async function sendNow(
+  employeeId: string,
+  deps: InvitationDeps,
+  now: Date,
+): Promise<"SENT" | "QUEUED" | "FAILED"> {
+  const sentLastHour = await repo.countSentSince(new Date(now.getTime() - 60 * 60 * 1000));
+  if (sentLastHour >= deps.perHour) return "QUEUED";
+  const item = await repo.findQueuedInvitation(employeeId);
+  if (!item) return "QUEUED";
+  const outcome = await deliverInvitation(item, deps, now);
+  return outcome === "sent" ? "SENT" : outcome === "failed" ? "FAILED" : "QUEUED";
 }
 
 /** Kirim ulang / undang sekarang (status Belum diundang, Diundang, atau undangan gagal). */

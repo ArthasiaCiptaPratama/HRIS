@@ -302,8 +302,34 @@ export const myOnboardingSchema = z
      * BUKAN sumber kebenaran; hanya untuk isian awal "Punya anak/saudara?" di wizard). Hanya wizard pemilik.
      */
     familySaved: z.boolean().optional(),
+    /**
+     * ONB W3: data kerja dari HR + jawaban pemeriksaan calon (kartu Ringkasan; juga dibaca reviewer).
+     * null = bukan calon (mode lengkapi) atau identitas belum terverifikasi. `checkedAt` null = belum
+     * dijawab (Kirim → 422); `note` null = "Sudah benar", terisi = koreksi untuk HR.
+     */
+    workCheck: z
+      .object({
+        companyName: z.string(),
+        departmentName: z.string(),
+        positionName: z.string(),
+        employmentStatusName: z.string(),
+        joinDate: z.string(),
+        employeeNumber: nullableString,
+        checkedAt: z.iso.datetime().nullable(),
+        note: nullableString,
+      })
+      .nullable(),
   })
   .openapi("MyOnboarding");
+
+export const onboardingEmailInviteResultSchema = z
+  .object({
+    employeeId: z.uuid(),
+    employeeNumber: z.string(),
+    /** SENT = email terkirim sekarang; QUEUED = kuota per jam penuh, dikirim dari antrean; FAILED = gagal. */
+    invitation: z.enum(["SENT", "QUEUED", "FAILED"]),
+  })
+  .openapi("OnboardingEmailInviteResult");
 
 export const identityResetResultSchema = z
   .object({ employeeId: z.uuid(), reset: z.boolean() })

@@ -114,6 +114,25 @@ export async function takeQueued(companyIds: string[] | null, limit: number, act
   });
 }
 
+/** ONB W3: undangan antrean milik satu calon (kirim langsung setelah "Undang lewat email"). */
+export async function findQueuedInvitation(employeeId: string) {
+  return getPrisma().onboardingInvitation.findFirst({
+    where: { employeeId, status: "QUEUED" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, employeeId: true, email: true, attempts: true, queuedBy: true },
+  });
+}
+
+/** W3: status undangan terbaru milik calon (jawaban jujur bila pengiriman langsung melempar error). */
+export async function findLatestInvitationStatus(employeeId: string) {
+  const row = await getPrisma().onboardingInvitation.findFirst({
+    where: { employeeId },
+    orderBy: { createdAt: "desc" },
+    select: { status: true },
+  });
+  return row?.status ?? null;
+}
+
 export async function countQueued(companyIds: string[] | null, actor: Actor | null) {
   return getPrisma().onboardingInvitation.count({
     where: {
@@ -149,9 +168,18 @@ export async function markInvitation(
   return count;
 }
 
-/** ONB-D1: undangan antrean masih QUEUED? (cek ulang tepat sebelum mengundang). */
-export async function isInvitationQueued(id: string) {
-  return (await getPrisma().onboardingInvitation.count({ where: { id, status: "QUEUED" } })) > 0;
+/**
+ * Klaim satu undangan antrean sebelum dikirim (ONB-D1 + W3): hanya berhasil bila baris MASIH `QUEUED`
+ * dengan jumlah percobaan yang sama seperti saat diambil — pemroses lain (cron, "Kirim antrean", undang
+ * lewat email) yang mengambil baris yang sama gagal mengklaim, sehingga email tidak terkirim dua kali.
+ * Undangan yang dibatalkan / diganti emailnya juga gagal diklaim.
+ */
+export async function claimInvitation(id: string, attempts: number) {
+  const { count } = await getPrisma().onboardingInvitation.updateMany({
+    where: { id, status: "QUEUED", attempts },
+    data: { attempts: attempts + 1 },
+  });
+  return count === 1;
 }
 
 export async function hasOpenInvitation(employeeId: string) {

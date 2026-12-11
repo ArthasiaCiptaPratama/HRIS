@@ -582,8 +582,53 @@ describe("calon: draf, dokumen, kirim", () => {
     });
     expect(me.educations[0]).toMatchObject({ entryYear: 2018, graduationYear: 2022 });
     expect(me.missing).toEqual([]);
+    // ONB W3: kartu Data kerja (dari HR) wajib dijawab sebelum kirim.
+    expect(me.workCheck).toEqual({
+      companyName: expect.any(String),
+      departmentName: `Dept WZ ${RUN}`,
+      positionName: `Jab WZ ${RUN}`,
+      employmentStatusName: `Status WZ ${RUN}`,
+      joinDate: "2026-11-25",
+      employeeNumber: `WZ-${RUN}-1`,
+      checkedAt: null,
+      note: null,
+    });
+    const unchecked = await call("POST", "/onboarding/me/submit", candidate.headers);
+    expect(unchecked.status).toBe(422);
+    expect(JSON.stringify(await unchecked.json())).toContain("workCheck");
+    const noNote = await call("PUT", "/onboarding/me/work-check", candidate.headers, {
+      correct: false,
+    });
+    expect(noNote.status).toBe(400);
+    expect(JSON.stringify(await noNote.json())).toContain("note");
+    const corrected = await data(
+      await call("PUT", "/onboarding/me/work-check", candidate.headers, {
+        correct: false,
+        note: "  Tanggal masuk saya 1 Desember.  ",
+      }),
+    );
+    expect(corrected.workCheck).toMatchObject({ note: "Tanggal masuk saya 1 Desember." });
+    expect(corrected.workCheck.checkedAt).toEqual(expect.any(String));
+    const confirmed = await data(
+      await call("PUT", "/onboarding/me/work-check", candidate.headers, {
+        correct: true,
+        note: "diabaikan",
+      }),
+    );
+    expect(confirmed.workCheck.note).toBeNull();
+    const audits = await prisma.auditLog.findMany({
+      where: { entityId: ids.candidate, action: "employee.onboarding.self_update" },
+    });
+    const workAudits = audits.filter((a) => JSON.stringify(a.after).includes('"work"'));
+    expect(workAudits).toHaveLength(2);
+    expect(JSON.stringify(workAudits)).not.toContain("Desember");
     const submitted = await data(await call("POST", "/onboarding/me/submit", candidate.headers));
     expect(submitted).toMatchObject({ status: "SUBMITTED", editable: false });
+    // Sudah terkirim → kartu Data kerja tidak bisa dijawab lagi.
+    const afterSubmit = await call("PUT", "/onboarding/me/work-check", candidate.headers, {
+      correct: true,
+    });
+    expect(afterSubmit.status).toBe(422);
     expect(
       await prisma.onboardingEvent.count({
         where: { employeeId: ids.candidate, toStatus: "SUBMITTED" },
@@ -598,6 +643,13 @@ describe("calon: draf, dokumen, kirim", () => {
 });
 
 describe("karyawan existing: hanya mengisi field kosong", () => {
+  test("ONB W3: mode lengkapi tanpa kartu Data kerja; jawabannya ditolak", async () => {
+    const me = await data(await call("GET", "/onboarding/me", existing.headers));
+    expect(me.workCheck).toBeNull();
+    const res = await call("PUT", "/onboarding/me/work-check", existing.headers, { correct: true });
+    expect(res.status).toBe(422);
+  });
+
   test("field terisi tidak bisa diubah; field kosong boleh; keluarga lama tetap dan anggota baru ditambahkan", async () => {
     expect(
       await code(
