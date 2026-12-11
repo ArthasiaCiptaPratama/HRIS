@@ -2,7 +2,9 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   identityCheckInputSchema,
   onboardingBatchInputSchema,
+  onboardingEmailInviteSchema,
   onboardingStatusSchema,
+  onboardingWorkCheckSchema,
 } from "@hris/shared";
 import type { Context, MiddlewareHandler } from "hono";
 import { API_BASE_PATH, BEARER_SCHEME } from "../../core/openapi.ts";
@@ -27,6 +29,7 @@ import {
   inviteExistingBodySchema,
   inviteExistingResultSchema,
   myOnboardingSchema,
+  onboardingEmailInviteResultSchema,
   onboardingReviewSchema,
   previewBodySchema,
   previewResultSchema,
@@ -186,6 +189,24 @@ const routes = {
       ...errors(401, 403, 404, 422, 500),
     },
   }),
+  inviteByEmail: createRoute({
+    method: "post",
+    path: `${P}/onboarding/invite-email`,
+    operationId: "inviteOnboardingByEmail",
+    tags: TAGS,
+    summary: "Undang satu calon lewat email (data kerja dari HR) dan langsung coba kirim (ONB W3)",
+    description:
+      "Sama seperti satu baris Impor calon (validasi, cakupan PT, email/NIP unik, antrean, audit) dalam " +
+      'penerimaan baru bernama "Undangan email <tanggal>". NIP kosong = usulan otomatis. Email langsung ' +
+      "dicoba kirim bila kuota per jam masih ada; bila penuh tetap di antrean (`invitation: QUEUED`). " +
+      "422 BUSINESS_RULE_VIOLATION = isian tidak valid, `details[].path` per field. 409 = NIP/email terpakai.",
+    security,
+    request: body(onboardingEmailInviteSchema),
+    responses: {
+      201: json("Calon diundang", dataEnvelope(onboardingEmailInviteResultSchema)),
+      ...errors(400, 401, 403, 409, 422, 500),
+    },
+  }),
   inviteExisting: createRoute({
     method: "post",
     path: `${P}/onboarding/invite-existing`,
@@ -223,6 +244,23 @@ const wizardRoutes = {
     responses: {
       200: json("Terverifikasi; data wizard utuh", dataEnvelope(myOnboardingSchema)),
       ...errors(400, 401, 403, 404, 422, 500),
+    },
+  }),
+  workCheck: createRoute({
+    method: "put",
+    path: `${P}/onboarding/me/work-check`,
+    operationId: "saveMyOnboardingWorkCheck",
+    tags: TAGS,
+    summary:
+      "Wizard: jawab kartu Data kerja (sudah benar / perlu dikoreksi) — hanya calon (ONB W3)",
+    description:
+      "Wajib dijawab sebelum Kirim (422). Calon tidak mengubah kolom kerja/NIP; koreksi berupa catatan " +
+      "≤ 500 karakter yang dibaca HR saat review. 422 juga untuk mode lengkapi (karyawan terdaftar).",
+    security,
+    request: body(onboardingWorkCheckSchema),
+    responses: {
+      200: json("Onboarding", dataEnvelope(myOnboardingSchema)),
+      ...errors(400, 401, 403, 404, 422, 429, 500),
     },
   }),
   save: createRoute({
@@ -431,6 +469,9 @@ export function registerOnboardingRoutes(
   app.openapi(guard(routes.resetIdentityCheck), async (c) =>
     c.json(ok(await service.resetIdentityCheck(ctx(c), c.req.valid("param").employeeId)), 200),
   );
+  app.openapi(guard(routes.inviteByEmail), async (c) =>
+    c.json(ok(await service.inviteByEmail(ctx(c), c.req.valid("json"), deps.invitations)), 201),
+  );
   app.openapi(guard(routes.inviteExisting), async (c) =>
     c.json(ok(await service.inviteExisting(ctx(c), c.req.valid("json"))), 200),
   );
@@ -446,6 +487,10 @@ export function registerOnboardingRoutes(
   );
   app.openapi(guard(wizardRoutes.verifyIdentity), async (c) =>
     c.json(ok(await wizard.verifyMyIdentity(wctx(c), c.req.valid("json"))), 200),
+  );
+  // Didaftarkan sebelum `/onboarding/me/{section}` agar "work-check" tidak ditangkap rute bagian.
+  app.openapi(guard(wizardRoutes.workCheck), async (c) =>
+    c.json(ok(await wizard.saveWorkCheck(wctx(c), c.req.valid("json"))), 200),
   );
   app.openapi(guard(wizardRoutes.save), async (c) =>
     c.json(

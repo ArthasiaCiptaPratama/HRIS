@@ -15,6 +15,7 @@ import {
   type MissingItem,
   type OnboardingSnapshot,
   onboardingCompleteness,
+  onboardingWorkCheckSchema,
   personalSectionSchema,
   professionalSectionSchema,
   type ReviewSection,
@@ -412,6 +413,7 @@ function redactedOnboarding(
     documents: [],
     photoUrl: null,
     missing: [],
+    workCheck: null,
     identityCheck: identityStateOf(state.identity),
   };
 }
@@ -549,6 +551,24 @@ const licenseTypeOfDocument = (doc: { note: string | null; documentType: { code:
     ? (DRIVING_LICENSE_TYPES.find((type) => isLicenseNote(doc.note, type)) ?? null)
     : null;
 
+/**
+ * ONB W3: data kerja dari HR + jawaban pemeriksaan calon. Hanya calon (Q5: mode lengkapi tanpa kartu —
+ * data kerja karyawan terdaftar diubah lewat menu Karyawan).
+ */
+function workCheckOf(row: repo.SelfRow, mode: Mode | null) {
+  if (mode !== "candidate") return null;
+  return {
+    companyName: row.company.name,
+    departmentName: row.position.department.name,
+    positionName: row.position.name,
+    employmentStatusName: row.employmentStatus.name,
+    joinDate: row.joinDate.toISOString().slice(0, 10),
+    employeeNumber: row.employeeNumber,
+    checkedAt: row.onboardingWorkCheckedAt?.toISOString() ?? null,
+    note: row.onboardingWorkNote,
+  };
+}
+
 export async function describeOnboarding(
   row: repo.SelfRow,
   storage: StorageAdmin,
@@ -655,6 +675,7 @@ export async function describeOnboarding(
     })),
     photoUrl: row.photoPath ? (photoUrls.get(row.photoPath) ?? null) : null,
     missing,
+    workCheck: workCheckOf(row, mode),
   };
 }
 export type MyOnboarding = Awaited<ReturnType<typeof describeOnboarding>>;
@@ -1451,6 +1472,47 @@ export async function deleteDocument(ctx: WizardContext, documentId: string, now
   return { id: doc.id };
 }
 
+// ── ONB W3: calon memeriksa data kerja ────────────────────────────────────────────────────────
+
+const WORK_CHECK_REQUIRED = "Periksa data kerja di langkah Ringkasan sebelum mengirim.";
+
+/**
+ * Jawaban kartu "Data kerja": sudah benar, atau koreksi (teks ≤ 500) untuk HR. Calon tidak menulis kolom
+ * kerja/NIP langsung; HR memperbaikinya saat Setujui. Boleh diubah selama wizard bisa diedit (termasuk
+ * saat revisi). Audit tanpa isi catatan.
+ */
+export async function saveWorkCheck(ctx: WizardContext, body: unknown, now = new Date()) {
+  await assertAuditRate(
+    ctx.actor.accountId,
+    ["employee.onboarding.self_update"],
+    SAVE_PER_HOUR,
+    HOUR_MS,
+  );
+  const input = parseSection(onboardingWorkCheckSchema, body);
+  await employeeRepo.withTransaction(async (tx) => {
+    const state = await loadMine(ctx, tx);
+    assertEditable(state);
+    if (state.mode !== "candidate") {
+      throw new BusinessRuleError(
+        "Data kerja karyawan terdaftar diubah lewat menu Karyawan (tercatat di riwayat).",
+      );
+    }
+    await repo.setWorkCheck(tx, state.row.id, {
+      checkedAt: now,
+      note: input.correct ? null : (input.note ?? null),
+    });
+    await writeAudit(
+      {
+        ...auditBase(ctx, state.row.id),
+        action: "employee.onboarding.self_update",
+        after: { section: "work", correct: input.correct },
+      },
+      tx,
+    );
+  });
+  return getMyOnboarding(ctx);
+}
+
 // ── Kirim untuk direview ───────────────────────────────────────────────────────────────────────
 
 export async function submitMyOnboarding(ctx: WizardContext, now = new Date()) {
@@ -1459,6 +1521,12 @@ export async function submitMyOnboarding(ctx: WizardContext, now = new Date()) {
   const missing = wizardMissing(state.row);
   if (missing.length > 0) {
     throw new BusinessRuleError("Data belum lengkap.", missing);
+  }
+  // ONB W3: calon wajib menjawab kartu "Data kerja" (sudah benar / perlu dikoreksi) sebelum mengirim.
+  if (state.mode === "candidate" && !state.row.onboardingWorkCheckedAt) {
+    throw new BusinessRuleError(WORK_CHECK_REQUIRED, [
+      { section: "work", field: "workCheck", message: WORK_CHECK_REQUIRED },
+    ]);
   }
   await employeeRepo.withTransaction(async (tx) => {
     if (state.mode === "candidate") {
