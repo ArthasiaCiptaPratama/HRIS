@@ -88,6 +88,13 @@ export const candidatePageSchema = z.object({
   }),
 });
 
+/** ONB W3: hasil "Undang lewat email". */
+export const emailInviteResultSchema = z.object({
+  employeeId: z.string(),
+  employeeNumber: z.string(),
+  invitation: z.enum(["SENT", "QUEUED", "FAILED"]),
+});
+
 export const inviteExistingResultSchema = z.object({
   queued: z.number(),
   skipped: z.array(z.object({ employeeId: z.string(), code: z.string(), message: z.string() })),
@@ -227,6 +234,20 @@ export const myOnboardingSchema = z.object({
   identityCheck: identityCheckStateSchema.optional(),
   // ONB-D5 (B1): langkah Keluarga pernah disimpan (turunan audit; hanya untuk isian awal ya/belum).
   familySaved: z.boolean().default(false),
+  /** ONB W3: data kerja dari HR + jawaban calon (null = mode lengkapi). */
+  workCheck: z
+    .object({
+      companyName: z.string(),
+      departmentName: z.string(),
+      positionName: z.string(),
+      employmentStatusName: z.string(),
+      joinDate: z.string(),
+      employeeNumber: z.string().nullable(),
+      checkedAt: z.string().nullable(),
+      note: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 export type MyOnboarding = z.infer<typeof myOnboardingSchema>;
 

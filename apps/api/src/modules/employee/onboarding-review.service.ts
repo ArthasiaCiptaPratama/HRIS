@@ -234,7 +234,14 @@ export async function decide(
         const employmentStatusId = work.employmentStatusId ?? row.employmentStatusId;
         const positionId = work.positionId ?? row.positionId;
         toStatus = "APPROVED";
+        // ONB W3: jawaban kartu "Data kerja" calon berlaku untuk data yang ia lihat. HR mengubah kolom yang
+        // ditampilkan di kartu → jawaban dikosongkan agar "Dikonfirmasi calon" tidak menempel ke data baru.
+        const workChanged =
+          joinDate.getTime() !== row.joinDate.getTime() ||
+          employmentStatusId !== row.employmentStatusId ||
+          positionId !== row.positionId;
         await employeeRepo.updateEmployee(tx, row.id, {
+          ...(workChanged ? { onboardingWorkCheckedAt: null, onboardingWorkNote: null } : {}),
           onboardingStatus: "APPROVED",
           joinDate,
           employmentStatusId,

@@ -246,6 +246,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     authAdmin: deps.authAdmin,
     redirectTo: `${deps.appUrl.replace(/\/+$/, "")}/auth/callback`,
     perHour: deps.onboardingInvitesPerHour,
+    logger: deps.logger,
   };
   configureNotification({
     sender: deps.emailSender,

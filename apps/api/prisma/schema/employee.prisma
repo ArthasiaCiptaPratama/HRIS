@@ -194,6 +194,10 @@ model Employee {
   // sebelum data sensitifnya tampil. Null = belum. Gagal dihitung; batas di @hris/shared.
   identityVerifiedAt           DateTime?              @map("identity_verified_at") @db.Timestamptz(6)
   identityCheckFailures        Int                    @default(0) @map("identity_check_failures")
+  // ONB W3: calon memeriksa data kerja dari HR di Ringkasan wizard. checkedAt null = belum dijawab;
+  // note null = "Sudah benar", terisi = koreksi untuk HR (dibaca reviewer, diaudit tanpa isi).
+  onboardingWorkCheckedAt      DateTime?              @map("onboarding_work_checked_at") @db.Timestamptz(6)
+  onboardingWorkNote           String?                @map("onboarding_work_note") @db.VarChar(500)
   documents                    EmployeeDocument[]
   dataChangeRequests           DataChangeRequest[]
   workExperiences              WorkExperience[]

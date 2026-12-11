@@ -88,6 +88,13 @@ beforeAll(async () => {
           personalEmail: `rv-${RUN.toLowerCase()}-${key}@example.test`,
           onboardingStatus: status,
           ...(status === "APPROVED" ? { completionRequired: true } : {}),
+          // ONB W3: calon yang sudah mengirim sudah menjawab kartu Data kerja; satu dengan koreksi.
+          ...(status === "SUBMITTED"
+            ? {
+                onboardingWorkCheckedAt: new Date(),
+                onboardingWorkNote: key === "approve" ? "Tanggal masuk saya 1 Desember." : null,
+              }
+            : {}),
         },
       })
     ).id;
@@ -164,6 +171,12 @@ describe("akses review (D-047)", () => {
       ptkpStatus: null,
     });
     expect(body.personal.ktpNumber).toMatch(/^62\d{14}$/);
+    // ONB W3: reviewer membaca koreksi data kerja dari calon.
+    expect(body.workCheck).toMatchObject({
+      employeeNumber: `RV-${RUN}-approve`,
+      note: "Tanggal masuk saya 1 Desember.",
+    });
+    expect(body.workCheck.checkedAt).toEqual(expect.any(String));
     expect(body.documents).toHaveLength(4);
     expect(body.documents.every((d: { removable: boolean }) => !d.removable)).toBe(true);
     expect((await call("GET", `/onboarding/${ids.approve}`, hrNoGrant.headers)).status).toBe(404);
@@ -247,6 +260,24 @@ describe("keputusan", () => {
     expect(row.histories).toHaveLength(1);
     expect(row.histories[0]).toMatchObject({ changeType: "HIRED", toPositionId: ids.position2 });
     expect(row.onboardingReviews[0]).toMatchObject({ decision: "APPROVED", completion: false });
+    // ONB W3: HR mengubah jabatan & tanggal masuk → jawaban kartu calon untuk data lama dikosongkan.
+    expect(row).toMatchObject({ onboardingWorkCheckedAt: null, onboardingWorkNote: null });
+    // Sudah disetujui → wizard tertutup (403, sama seperti simpan bagian lain); kartu tidak bisa dijawab.
+    const late = await call("PUT", "/onboarding/me/work-check", (owners.approve as Login).headers, {
+      correct: true,
+    });
+    expect(late.status).toBe(403);
+    const lateSave = await call(
+      "PUT",
+      "/onboarding/me/emergency",
+      (owners.approve as Login).headers,
+      {
+        name: "X",
+        relationship: "Saudara",
+        phone: "0811111111",
+      },
+    );
+    expect(lateSave.status).toBe(403);
     const notif = await prisma.notification.findFirst({
       where: { recipientAccountId: owners.approve?.account.id },
     });
@@ -267,9 +298,10 @@ describe("keputusan", () => {
       ptkpStatus: "TK0",
     });
     expect(res.status).toBe(200);
-    expect(
-      await prisma.employee.findUniqueOrThrow({ where: { id: ids.approveNew } }),
-    ).toMatchObject({ onboardingStatus: "APPROVED" });
+    const approved = await prisma.employee.findUniqueOrThrow({ where: { id: ids.approveNew } });
+    expect(approved).toMatchObject({ onboardingStatus: "APPROVED" });
+    // Data kerja tidak diubah HR → jawaban calon tetap.
+    expect(approved.onboardingWorkCheckedAt).toBeInstanceOf(Date);
   });
 
   test("koreksi data kerja merujuk master data tidak valid → 422", async () => {

@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   FileUp,
   LockOpen,
+  Mail,
   MailPlus,
   MoreHorizontal,
   Pencil,
@@ -57,6 +58,7 @@ import {
   useResetIdentityCheck,
   useRestoreOnboarding,
 } from "../api";
+import { InviteEmailDialog } from "../invite-email-dialog";
 import type { OnboardingCandidateRow } from "../schemas";
 
 // D-045 bagian a: Administrasi › Penerimaan Karyawan Baru — daftar calon per status + undangan.
@@ -96,6 +98,7 @@ export function OnboardingPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [emailInviteOpen, setEmailInviteOpen] = useState(false);
   const list = useOnboardingCandidates({
     status: tab === "ALL" ? undefined : tab,
     q,
@@ -330,11 +333,14 @@ export function OnboardingPage() {
     <div>
       <PageHeader
         title="Penerimaan Karyawan Baru"
-        description="Impor calon dari portal, pilih yang lolos, kirim undangan aktivasi. Calon tampil di Data Karyawan setelah datanya disetujui."
+        description="Undang calon lewat email atau impor dari portal, lalu kirim undangan aktivasi. Calon tampil di Data Karyawan setelah datanya disetujui."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setInviteOpen(true)}>
               <UserPlus /> Undang Karyawan Terdaftar
+            </Button>
+            <Button variant="outline" onClick={() => setEmailInviteOpen(true)}>
+              <Mail /> Undang lewat email
             </Button>
             <Button variant="brand" asChild>
               <Link to="/penerimaan/impor">
@@ -426,6 +432,7 @@ export function OnboardingPage() {
         />
       </ListPanel>
       <InviteExistingDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+      <InviteEmailDialog open={emailInviteOpen} onOpenChange={setEmailInviteOpen} />
       <ChangeInvitationEmailDialog target={emailTarget} onClose={() => setEmailTarget(null)} />
       <Dialog open={cancelTarget !== null} onOpenChange={(open) => !open && setCancelTarget(null)}>
         <DialogContent>
