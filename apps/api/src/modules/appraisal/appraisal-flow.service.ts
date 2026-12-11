@@ -1,0 +1,326 @@
+import {
+  APPRAISAL_STATUS_LABELS,
+  APPRAISAL_TRANSITIONS,
+  type AppraisalEventAction,
+  computeResult,
+  missingCriteria,
+  periodStartDate,
+  TEMPLATE_CODES,
+  TEMPLATE_REVISION,
+} from "@hris/shared";
+import type { Actor } from "../../core/access/index.ts";
+import { writeAudit } from "../../core/audit.ts";
+import {
+  BusinessRuleError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../../core/errors.ts";
+import type { Appraisal, Prisma } from "../../generated/prisma/client.ts";
+import type { EmployeeBrief } from "../employee/index.ts";
+import {
+  type AppraisalAction,
+  type AppraisalDecision,
+  type AppraisalPeople,
+  appraisalPeopleViolation,
+  checkAppraisalAction,
+} from "./appraisal.policy.ts";
+import * as repo from "./appraisal.repository.ts";
+
+export interface RequestContext {
+  actor: Actor;
+  requestId?: string | undefined;
+  ip?: string | undefined;
+}
+
+export const WARNING_CODES = [
+  "APPRAISER_MISSING",
+  "APPRAISER_INACTIVE",
+  "APPRAISER_NO_ACCOUNT",
+  "SUPERIOR_MISSING",
+  "SUPERIOR_INACTIVE",
+  "SUPERIOR_NO_ACCOUNT",
+] as const;
+export type AppraisalWarning = (typeof WARNING_CODES)[number];
+
+export function enforce(decision: AppraisalDecision, row: Appraisal): void {
+  switch (decision) {
+    case "not_found":
+      throw new NotFoundError();
+    case "forbidden":
+      throw new ForbiddenError();
+    case "invalid_state":
+      throw new BusinessRuleError(
+        `Tindakan ini tidak tersedia pada status ${APPRAISAL_STATUS_LABELS[row.status]}.`,
+      );
+  }
+}
+
+export function enforcePeople(violation: string | null) {
+  if (violation) throw new BusinessRuleError(violation);
+}
+
+export function warningsFor(
+  people: AppraisalPeople,
+  directory: Map<string, EmployeeBrief>,
+  activeAccounts: Set<string>,
+): AppraisalWarning[] {
+  const warnings: AppraisalWarning[] = [];
+  for (const [kind, id] of [
+    ["APPRAISER", people.appraiserId],
+    ["SUPERIOR", people.superiorId],
+  ] as const) {
+    if (!id) warnings.push(`${kind}_MISSING`);
+    else if (!directory.get(id)?.isActive) warnings.push(`${kind}_INACTIVE`);
+    else if (!activeAccounts.has(id)) warnings.push(`${kind}_NO_ACCOUNT`);
+  }
+  return warnings;
+}
+
+export function requireReadyPeople(warnings: AppraisalWarning[]) {
+  if (warnings.some((warning) => warning.endsWith("_MISSING"))) {
+    throw new BusinessRuleError("Penilai dan superior wajib diisi.");
+  }
+  if (warnings.length) {
+    throw new BusinessRuleError("Penilai dan superior harus aktif dan memiliki akun aktif.");
+  }
+}
+
+export function templateCode(value: string) {
+  const code = TEMPLATE_CODES.find((code) => code === value);
+  if (!code) throw new BusinessRuleError("Templat penilaian tidak tersedia.");
+  return code;
+}
+
+export function scoringTemplate(row: Appraisal) {
+  if (row.templateRevision !== TEMPLATE_REVISION) {
+    throw new BusinessRuleError("Revisi templat penilaian tidak tersedia.");
+  }
+  return templateCode(row.templateCode);
+}
+
+export async function lock(
+  tx: repo.AppraisalTx,
+  ctx: RequestContext,
+  row: Appraisal,
+  changes: repo.AppraisalChanges = {},
+  expectedUpdatedAt?: string,
+) {
+  if (expectedUpdatedAt && Date.parse(expectedUpdatedAt) !== row.updatedAt.getTime()) {
+    throw new ConflictError("Penilaian ini baru saja berubah. Muat ulang.");
+  }
+  const [updated] = await repo.updateIfCurrent(tx, row, ctx.actor.accountId, changes);
+  if (!updated) throw new ConflictError("Penilaian ini baru saja berubah. Muat ulang.");
+  return updated;
+}
+
+const auditActions = {
+  CREATE: "create",
+  SEND_TO_APPRAISER: "send",
+  SUBMIT: "submit",
+  APPROVE: "approve",
+  REJECT: "reject",
+  REOPEN: "reopen",
+  REASSIGN_APPRAISER: "reassign",
+  REASSIGN_SUPERIOR: "reassign",
+  DELETE: "delete",
+} satisfies Record<AppraisalEventAction, string>;
+
+export function auditState(row: Appraisal) {
+  return {
+    employeeId: row.employeeId,
+    companyId: row.companyId,
+    appraiserId: row.appraiserId,
+    superiorId: row.superiorId,
+    status: row.status,
+    revision: row.revision,
+  };
+}
+
+export function audit(
+  tx: repo.AppraisalTx,
+  ctx: RequestContext,
+  action: string,
+  entityId: string | null,
+  after: Record<string, unknown>,
+  before?: Record<string, unknown>,
+) {
+  return writeAudit(
+    {
+      actorAccountId: ctx.actor.accountId,
+      action: `appraisal.appraisal.${action}`,
+      entityType: "appraisal",
+      entityId,
+      after,
+      ...(before ? { before } : {}),
+      requestId: ctx.requestId ?? null,
+      ip: ctx.ip ?? null,
+    },
+    tx,
+  );
+}
+
+export const resultOf = (row: Appraisal) =>
+  row.totalScore !== null && row.percentage !== null && row.rating !== null
+    ? {
+        totalScore: row.totalScore,
+        maxScore: row.maxScore,
+        percentage: Number(row.percentage),
+        rating: row.rating,
+      }
+    : null;
+
+export async function recordEvent(
+  tx: repo.AppraisalTx,
+  ctx: RequestContext,
+  row: Appraisal,
+  action: AppraisalEventAction,
+  fromStatus: Appraisal["status"] | null,
+  options: { note?: string | undefined; details?: Prisma.InputJsonObject; sequence?: number } = {},
+) {
+  // PostgreSQL's now() is constant within a transaction. Preserve order for CREATE + SEND
+  // and for the two events when both assignees change together.
+  return repo.addEvent(tx, {
+    appraisalId: row.id,
+    action,
+    fromStatus,
+    toStatus: action === "DELETE" ? null : row.status,
+    revision: row.revision,
+    actorAccountId: ctx.actor.accountId,
+    actorEmployeeId: ctx.actor.employeeId,
+    note: options.note ?? null,
+    createdAt: new Date(row.updatedAt.getTime() + (options.sequence ?? 0)),
+    ...(options.details ? { details: options.details } : {}),
+  });
+}
+
+const simpleActions = {
+  SEND_TO_APPRAISER: "send",
+  SUBMIT: "submit",
+  APPROVE: "approve",
+  REJECT: "reject",
+  REOPEN: "reopen",
+  DELETE: "delete",
+} satisfies Partial<Record<AppraisalEventAction, AppraisalAction>>;
+
+export type FlowAction = keyof typeof simpleActions;
+
+const JAKARTA_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" });
+const clearResult = {
+  totalScore: null,
+  percentage: null,
+  rating: null,
+  submittedAt: null,
+  approvedAt: null,
+};
+
+export async function applyTransition(
+  tx: repo.AppraisalTx,
+  ctx: RequestContext,
+  row: Appraisal,
+  action: FlowAction,
+  options: { note?: string | undefined; warnings?: AppraisalWarning[]; now?: Date } = {},
+) {
+  enforce(checkAppraisalAction(ctx.actor, row, simpleActions[action]), row);
+  const transition = APPRAISAL_TRANSITIONS[action].find((t) => t.fromStatus === row.status);
+  if (!transition) throw new BusinessRuleError("Transisi penilaian tidak tersedia.");
+  if (transition.noteRequired && !options.note?.trim()) {
+    throw new ValidationError(undefined, "Catatan atau alasan wajib diisi.");
+  }
+
+  const now = options.now ?? new Date();
+  const changes: repo.AppraisalChanges = {
+    status: transition.toStatus ?? row.status,
+    revision: row.revision + transition.revisionIncrement,
+  };
+  if (action === "SEND_TO_APPRAISER") {
+    enforcePeople(appraisalPeopleViolation(row));
+    requireReadyPeople(options.warnings ?? []);
+  }
+  if (action === "REOPEN") {
+    enforcePeople(appraisalPeopleViolation(row, { actorEmployeeId: ctx.actor.employeeId }));
+  }
+  if (action === "REJECT" || action === "REOPEN") Object.assign(changes, clearResult);
+  if (action === "APPROVE") changes.approvedAt = now;
+  if (action === "DELETE") {
+    changes.deletedAt = now;
+    changes.deletedByAccountId = ctx.actor.accountId;
+  }
+
+  // SUBMIT locks before reading scores, with the status update deferred until the result is known.
+  let updated = await lock(tx, ctx, row, action === "SUBMIT" ? {} : changes);
+  if (action === "SUBMIT") {
+    requireReadyPeople(options.warnings ?? []);
+    if (
+      periodStartDate({ year: row.periodYear, semester: row.periodSemester }) >
+      JAKARTA_DATE.format(now)
+    ) {
+      throw new BusinessRuleError("Periode penilaian belum dimulai.");
+    }
+    const code = scoringTemplate(row);
+    const scoreMap = Object.fromEntries(
+      (await repo.scores(tx, row.id)).map(({ criterionCode, score }) => [criterionCode, score]),
+    );
+    const result = computeResult(code, scoreMap);
+    if (!result.complete || !result.rating || result.max !== row.maxScore) {
+      throw new BusinessRuleError(
+        "Lengkapi nilai semua kriteria penilaian.",
+        missingCriteria(code, scoreMap).map((criterionCode) => ({ criterionCode })),
+      );
+    }
+    updated = await repo.finishLockedUpdate(tx, row.id, {
+      ...changes,
+      updatedAt: updated.updatedAt,
+      totalScore: result.total,
+      percentage: result.percent,
+      rating: result.rating,
+      submittedAt: now,
+    });
+  }
+  const result =
+    action === "SUBMIT" || action === "APPROVE"
+      ? resultOf(updated)
+      : action === "REOPEN" || action === "REJECT"
+        ? resultOf(row)
+        : null;
+  await recordEvent(tx, ctx, updated, action, row.status, {
+    note: options.note,
+    ...(result ? { details: { result } } : {}),
+  });
+  await audit(
+    tx,
+    ctx,
+    auditActions[action],
+    row.id,
+    {
+      ...auditState(updated),
+      ...(action === "DELETE" ? { deleted: true } : {}),
+      ...(action === "SUBMIT" ? { scoresChanged: true } : {}),
+      ...(options.note ? { decisionNoteChanged: true } : {}),
+    },
+    auditState(row),
+  );
+  return updated;
+}
+
+export function auditReassignment(
+  tx: repo.AppraisalTx,
+  ctx: RequestContext,
+  before: Appraisal,
+  after: Appraisal,
+) {
+  return audit(
+    tx,
+    ctx,
+    auditActions.REASSIGN_APPRAISER,
+    before.id,
+    {
+      ...auditState(after),
+      appraiserChanged: before.appraiserId !== after.appraiserId,
+      superiorChanged: before.superiorId !== after.superiorId,
+      decisionNoteChanged: true,
+    },
+    auditState(before),
+  );
+}

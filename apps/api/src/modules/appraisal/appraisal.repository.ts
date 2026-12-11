@@ -1,0 +1,222 @@
+import type { AppraisalListQuery, AppraisalScorePatch } from "@hris/shared";
+import { getPrisma } from "../../core/db.ts";
+import { type Appraisal, Prisma } from "../../generated/prisma/client.ts";
+import type { AppraisalListScope } from "./appraisal.policy.ts";
+
+export type AppraisalTx = Prisma.TransactionClient;
+export const transaction = <T>(run: (tx: AppraisalTx) => Promise<T>) =>
+  getPrisma().$transaction(run);
+export const readSnapshot = <T>(run: (tx: AppraisalTx) => Promise<T>) =>
+  getPrisma().$transaction(run, { isolationLevel: "RepeatableRead" });
+
+export const find = (id: string, tx: AppraisalTx = getPrisma()) =>
+  tx.appraisal.findFirst({ where: { id, deletedAt: null } });
+
+export const findPeriod = (key: Pick<Appraisal, "employeeId" | "periodYear" | "periodSemester">) =>
+  getPrisma().appraisal.findFirst({
+    where: {
+      employeeId: key.employeeId,
+      periodYear: key.periodYear,
+      periodSemester: key.periodSemester,
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+
+export const create = (tx: AppraisalTx, data: Prisma.AppraisalUncheckedCreateInput) =>
+  tx.appraisal.create({ data });
+
+export type AppraisalChanges = Prisma.AppraisalUncheckedUpdateManyInput;
+
+export const updateIfCurrent = (
+  tx: AppraisalTx,
+  row: Appraisal,
+  accountId: string,
+  changes: AppraisalChanges,
+) =>
+  tx.appraisal.updateManyAndReturn({
+    where: {
+      id: row.id,
+      status: row.status,
+      appraiserId: row.appraiserId,
+      revision: row.revision,
+      updatedAt: row.updatedAt,
+      deletedAt: null,
+    },
+    data: {
+      ...changes,
+      updatedByAccountId: accountId,
+      // Advance even when two writes occur in the same millisecond or their clocks disagree.
+      updatedAt: new Date(Math.max(Date.now(), row.updatedAt.getTime() + 2)),
+    },
+  });
+
+export const finishLockedUpdate = (tx: AppraisalTx, id: string, data: AppraisalChanges) =>
+  tx.appraisal.update({ where: { id }, data });
+
+export const scores = (tx: AppraisalTx, appraisalId: string) =>
+  tx.appraisalScore.findMany({
+    where: { appraisalId },
+    orderBy: { criterionCode: "asc" },
+    select: { criterionCode: true, score: true },
+  });
+
+export async function patchScores(
+  tx: AppraisalTx,
+  appraisalId: string,
+  patches: AppraisalScorePatch[],
+) {
+  for (const { criterionCode, score } of patches) {
+    const key = { appraisalId, criterionCode };
+    if (score === null) {
+      await tx.appraisalScore.deleteMany({ where: key });
+    } else {
+      await tx.appraisalScore.upsert({
+        where: { appraisalId_criterionCode: key },
+        create: { ...key, score },
+        update: { score },
+      });
+    }
+  }
+}
+
+export const addEvent = (tx: AppraisalTx, data: Prisma.AppraisalEventUncheckedCreateInput) =>
+  tx.appraisalEvent.create({ data, select: { id: true } });
+
+export const events = (tx: AppraisalTx, appraisalId: string) =>
+  tx.appraisalEvent.findMany({
+    where: { appraisalId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+
+type Scope = Exclude<AppraisalListScope, { kind: "empty" }>;
+
+function filters(scope: Scope, query: AppraisalListQuery) {
+  const conditions = [
+    Prisma.sql`deleted_at IS NULL`,
+    Prisma.sql`employee_id <> ALL(${scope.excludedEmployeeIds}::uuid[])`,
+  ];
+  if (scope.kind === "companies")
+    conditions.push(Prisma.sql`company_id = ANY(${scope.companyIds}::uuid[])`);
+  if (scope.kind === "appraiser" || scope.kind === "superior" || scope.kind === "self") {
+    const column = {
+      appraiser: Prisma.sql`appraiser_id`,
+      superior: Prisma.sql`superior_id`,
+      self: Prisma.sql`employee_id`,
+    }[scope.kind];
+    conditions.push(
+      Prisma.sql`${column} = ${scope.employeeId}::uuid`,
+      Prisma.sql`status = ANY(${scope.statuses}::appraisal."AppraisalStatus"[])`,
+    );
+  }
+  if (query.status)
+    conditions.push(Prisma.sql`status = ANY(${query.status}::appraisal."AppraisalStatus"[])`);
+  if (query.companyId) conditions.push(Prisma.sql`company_id = ${query.companyId}::uuid`);
+  if (query.employeeId) conditions.push(Prisma.sql`employee_id = ${query.employeeId}::uuid`);
+  if (query.periodYear) conditions.push(Prisma.sql`period_year = ${query.periodYear}`);
+  if (query.periodSemester)
+    conditions.push(
+      Prisma.sql`period_semester = ${query.periodSemester}::appraisal."AppraisalSemester"`,
+    );
+  if (query.templateCode) conditions.push(Prisma.sql`template_code = ${query.templateCode}`);
+  if (query.rating)
+    conditions.push(Prisma.sql`rating = ${query.rating}::appraisal."AppraisalRating"`);
+  return Prisma.join(conditions, " AND ");
+}
+
+export const listPeople = (scope: Scope, query: AppraisalListQuery) =>
+  getPrisma().$queryRaw<Pick<Appraisal, "employeeId" | "appraiserId" | "superiorId">[]>`
+    SELECT DISTINCT employee_id AS "employeeId", appraiser_id AS "appraiserId", superior_id AS "superiorId"
+    FROM appraisal.appraisals WHERE ${filters(scope, query)}
+  `;
+
+type DirectoryFilters = {
+  matchedEmployeeIds?: string[];
+  orderedEmployeeIds?: string[];
+  readyAssigneeIds?: string[];
+};
+
+export async function list(scope: Scope, query: AppraisalListQuery, directory: DirectoryFilters) {
+  const {
+    matchedEmployeeIds: matches,
+    orderedEmployeeIds: names,
+    readyAssigneeIds: ready,
+  } = directory;
+  const needsReassignment = ready
+    ? Prisma.sql`(
+        (status = 'AWAITING_APPRAISER' AND NOT COALESCE(appraiser_id = ANY(${ready}::uuid[]), false))
+        OR (status IN ('AWAITING_APPRAISER', 'AWAITING_SUPERIOR')
+            AND NOT COALESCE(superior_id = ANY(${ready}::uuid[]), false))
+      )`
+    : Prisma.sql`false`;
+  const where = Prisma.sql`${filters(scope, query)}
+    ${matches ? Prisma.sql`AND employee_id = ANY(${matches}::uuid[])` : Prisma.empty}
+    ${query.needsReassignment ? Prisma.sql`AND ${needsReassignment}` : Prisma.empty}`;
+
+  const nameOrder = Prisma.sql`array_position(${names ?? []}::uuid[], employee_id)`;
+  const order = {
+    "period:desc": Prisma.sql`period_year DESC, period_semester DESC`,
+    "period:asc": Prisma.sql`period_year ASC, period_semester ASC`,
+    "employeeName:asc": Prisma.sql`${nameOrder} ASC NULLS LAST`,
+    "employeeName:desc": Prisma.sql`${nameOrder} DESC NULLS LAST`,
+    "percentage:asc": Prisma.sql`percentage ASC NULLS LAST`,
+    "percentage:desc": Prisma.sql`percentage DESC NULLS LAST`,
+    "updatedAt:desc": Prisma.sql`updated_at DESC`,
+  }[query.sort];
+
+  return readSnapshot(async (tx) => {
+    const [page, counts] = await Promise.all([
+      tx.$queryRaw<{ id: string; needsReassignment: boolean }[]>`
+        SELECT id, ${needsReassignment} AS "needsReassignment"
+        FROM appraisal.appraisals WHERE ${where} ORDER BY ${order}, id
+        LIMIT ${query.pageSize} OFFSET ${BigInt(query.page - 1) * BigInt(query.pageSize)}
+      `,
+      tx.$queryRaw<{ total: number }[]>`
+        SELECT count(*)::int AS total FROM appraisal.appraisals WHERE ${where}
+      `,
+    ]);
+    const rows = await tx.appraisal.findMany({
+      where: { id: { in: page.map(({ id }) => id) } },
+      omit: { notes: true, developmentAreas: true },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return {
+      rows: page.flatMap(({ id, needsReassignment }) => {
+        const row = byId.get(id);
+        return row ? [{ row, needsReassignment }] : [];
+      }),
+      total: counts[0]?.total ?? 0,
+    };
+  });
+}
+
+export async function taskCounts(appraiser: AppraisalListScope, superior: AppraisalListScope) {
+  const count = (scope: AppraisalListScope, status: AppraisalListQuery["status"]) =>
+    scope.kind === "empty"
+      ? [{ total: 0 }]
+      : getPrisma().$queryRaw<{ total: number }[]>`
+          SELECT count(*)::int AS total FROM appraisal.appraisals
+          WHERE ${filters(scope, { page: 1, pageSize: 1, sort: "period:desc", status })}
+        `;
+  const [[appraisals], [approvals]] = await Promise.all([
+    count(appraiser, ["AWAITING_APPRAISER"]),
+    count(superior, ["AWAITING_SUPERIOR"]),
+  ]);
+  return { toAppraise: appraisals?.total ?? 0, toApprove: approvals?.total ?? 0 };
+}
+
+export async function existingDrafts(
+  employeeIds: string[],
+  period: Pick<Appraisal, "periodYear" | "periodSemester">,
+) {
+  const rows = await getPrisma().appraisal.findMany({
+    where: {
+      employeeId: { in: employeeIds },
+      periodYear: period.periodYear,
+      periodSemester: period.periodSemester,
+      deletedAt: null,
+    },
+    select: { id: true, employeeId: true },
+  });
+  return new Map(rows.map(({ id, employeeId }) => [employeeId, id]));
+}

@@ -1,11 +1,12 @@
-import { MAX_SCORE, type Predikat, TEMPLATES, type TemplateCode } from "./templates";
+import { type AppraisalRating, MAX_SCORE, TEMPLATES, type TemplateCode } from "./templates.ts";
 
 // PK-D3/PK-D4: hitung total, persen, predikat. Semua fungsi murni (tanpa React/localStorage).
 
 export type Scores = Readonly<Record<string, number | undefined>>;
-export type Semester = "S1" | "S2";
+export const APPRAISAL_SEMESTERS = ["S1", "S2"] as const;
+export type AppraisalSemester = (typeof APPRAISAL_SEMESTERS)[number];
 
-export const SEMESTER_LABELS: Record<Semester, string> = {
+export const SEMESTER_LABELS: Record<AppraisalSemester, string> = {
   S1: "Januari s/d Juni",
   S2: "Juli s/d Desember",
 };
@@ -45,9 +46,9 @@ export function percentage(total: number, max: number): number {
 export const formatPercent = (value: number): string => `${value.toFixed(2)}%`;
 
 /** Predikat dari TOTAL; null bila total di bawah batas terendah (belum lengkap). */
-export function predikat(code: TemplateCode, total: number): Predikat | null {
+export function rating(code: TemplateCode, total: number): AppraisalRating | null {
   const band = TEMPLATES[code].bands.find((b) => total >= b.min && total <= b.max);
-  return band?.label ?? null;
+  return band?.rating ?? null;
 }
 
 export interface Result {
@@ -56,7 +57,7 @@ export interface Result {
   percent: number;
   complete: boolean;
   /** Hanya terisi bila semua kriteria bernilai. */
-  predikat: Predikat | null;
+  rating: AppraisalRating | null;
 }
 
 export function computeResult(code: TemplateCode, scores: Scores): Result {
@@ -68,7 +69,7 @@ export function computeResult(code: TemplateCode, scores: Scores): Result {
     max,
     percent: percentage(total, max),
     complete,
-    predikat: complete ? predikat(code, total) : null,
+    rating: complete ? rating(code, total) : null,
   };
 }
 
@@ -83,7 +84,7 @@ export function templateFromGrade(gradeName: string | null | undefined): Templat
 }
 
 export interface Period {
-  semester: Semester;
+  semester: AppraisalSemester;
   year: number;
 }
 
@@ -92,6 +93,12 @@ export const periodLabel = ({ semester, year }: Period): string =>
 
 export function currentPeriod(now = new Date()): Period {
   return { semester: now.getMonth() < 6 ? "S1" : "S2", year: now.getFullYear() };
+}
+
+/** Tanggal kalender (YYYY-MM-DD) untuk dibandingkan dengan hari ini di Asia/Jakarta. */
+export function periodStartDate({ semester, year }: Period): string {
+  const month = semester === "S1" ? "01" : "07";
+  return `${year}-${month}-01`;
 }
 
 /** PK-D4: satu penilaian per karyawan per periode; `ignoreId` = rekaman yang sedang diubah. */

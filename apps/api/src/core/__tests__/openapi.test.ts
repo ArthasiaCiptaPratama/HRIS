@@ -366,3 +366,39 @@ describe("kontrak OpenAPI untuk app mobile", () => {
     expect(me.required).toContain("employeeCompanyId");
   });
 });
+
+describe("kontrak OpenAPI penilaian kinerja", () => {
+  test("semua endpoint inti dan skema PK terdaftar tanpa operasi klien mobile", async () => {
+    const doc = (await spec()) as unknown as Doc;
+    for (const [suffix, methods] of [
+      ["/appraisal-templates", ["get"]],
+      ["/appraisals", ["get", "post"]],
+      ["/appraisals/my-tasks", ["get"]],
+      ["/appraisals/bulk-drafts", ["post"]],
+      ["/appraisals/{id}", ["get", "patch", "delete"]],
+      ...["send", "submit", "approve", "reject", "reopen", "reassign"].map(
+        (action) => [`/appraisals/{id}/${action}`, ["post"]] as const,
+      ),
+      ["/appraisals/{id}/events", ["get"]],
+    ] as const) {
+      for (const method of methods) {
+        expect(doc.paths[`/api/v1${suffix}`]?.[method]).toBeDefined();
+      }
+    }
+    for (const name of [
+      "AppraisalTemplate",
+      "AppraisalListItem",
+      "AppraisalDetail",
+      "AppraisalDetailWithWarnings",
+      "AppraisalTaskCounts",
+      "AppraisalEvent",
+      "AppraisalBulkResult",
+      "AppraisalDeleted",
+    ]) {
+      expect(doc.components.schemas[name]).toBeDefined();
+    }
+    expect(Object.keys(APP_OPERATION_IDS).some((key) => key.includes(" /api/v1/appraisal"))).toBe(
+      false,
+    );
+  });
+});

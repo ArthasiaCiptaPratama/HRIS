@@ -1,3 +1,4 @@
+import { computeResult, formatPercent, periodLabel, TEMPLATES } from "@hris/shared";
 import { ClipboardList, Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -23,9 +24,7 @@ import {
 } from "@/components/ui/table";
 import { AppraisalFormDialog } from "../components/appraisal-form-dialog";
 import { PredikatBadge } from "../components/result-panel";
-import { computeResult, formatPercent, periodLabel } from "../scoring";
 import { type Appraisal, loadAppraisals, saveAppraisals } from "../storage";
-import { TEMPLATES } from "../templates";
 
 // PK-D1: prototipe Penilaian Kinerja (hanya dev, data di localStorage). Akses SA & HR_ADMIN.
 export function AppraisalPage() {
@@ -134,7 +133,7 @@ export function AppraisalPage() {
                       {formatPercent(result.percent)}
                     </TableCell>
                     <TableCell>
-                      <PredikatBadge value={result.predikat} />
+                      <PredikatBadge value={result.rating} />
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">

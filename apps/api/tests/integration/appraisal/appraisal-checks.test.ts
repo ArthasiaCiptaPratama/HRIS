@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { maxScore, percentage, TEMPLATE_CODES } from "@hris/shared";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import type { Prisma } from "../../../src/generated/prisma/client.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
 
 // PK T1 (migrasi pk_appraisals, rancangan-skema-api.md §3.5): CHECK & index unik parsial skema appraisal
-// di PostgreSQL lokal. Sapuan semua kombinasi rumus persen vs @hris/shared menyusul di T2 (§12).
+// di PostgreSQL lokal. Sapuan rumus persen memakai semua templat shared (§12).
 // Semua data bertanda __test + RUN, tanpa nama asli (D-042); dihapus di afterAll.
 const prisma = getPrisma();
 const RUN = crypto.randomUUID().slice(0, 8);
@@ -147,30 +148,71 @@ describe("skema appraisal (PK T1)", () => {
     ).rejects.toThrow(/appraisals_result_check/);
   });
 
-  test("rumus persen: nilai benar diterima, ±0,01 ditolak; total di luar [maks/4, maks] ditolak", async () => {
-    // (total, maks, persen benar): 2 desimal setengah-naik (PK-D3).
-    const cases: [number, number, string][] = [
-      [33, 44, "75.00"],
-      [11, 44, "25.00"],
-      [44, 44, "100.00"],
-      [29, 52, "55.77"],
-      [13, 52, "25.00"],
-      [37, 52, "71.15"],
-      [41, 44, "93.18"],
-    ];
-    for (const [total, max, pct] of cases) {
-      const ok = await prisma.appraisal.create({ data: submitted(total, max, pct) });
-      expect(ok.percentage?.toFixed(2)).toBe(pct);
-      const cents = Math.round(Number(pct) * 100);
-      for (const wrong of [cents - 1, cents + 1]) {
-        await expect(create(submitted(total, max, (wrong / 100).toFixed(2)))).rejects.toThrow(
-          /appraisals_result_check/,
-        );
+  test("semua total per templat cocok dengan CHECK PostgreSQL (23514)", async () => {
+    for (const code of TEMPLATE_CODES) {
+      const max = maxScore(code);
+      const min = max / 4;
+      const insert = (
+        status: "DRAFT" | "AWAITING_SUPERIOR" | "APPROVED",
+        total: number | null,
+        pct: number | null,
+      ) =>
+        prisma.$executeRaw`
+          INSERT INTO appraisal.appraisals (
+            id, employee_id, company_id, status, template_code, template_revision, period_year, period_semester,
+            appraiser_id, superior_id, employee_position_name, employee_department_name, max_score,
+            total_score, percentage, rating, submitted_at, approved_at,
+            created_by_account_id, updated_by_account_id, updated_at
+          ) VALUES (
+            ${crypto.randomUUID()}::uuid, ${people.other}::uuid, ${ids.companyId}::uuid,
+            ${status}::appraisal."AppraisalStatus", ${code}, 'RDA-FRM-HMC-06 Rev 00', 2100, 'S2',
+            ${people.appraiser}::uuid, ${people.superior}::uuid, ${TAG}, ${TAG}, ${max},
+            ${total}, ${pct}, CASE WHEN ${total}::int IS NULL THEN NULL ELSE 'GOOD'::appraisal."AppraisalRating" END,
+            CASE WHEN ${status} = 'DRAFT' THEN NULL ELSE now() END,
+            CASE WHEN ${status} = 'APPROVED' THEN now() ELSE NULL END,
+            ${account}::uuid, ${account}::uuid, now()
+          )`;
+      async function sqlState(run: PromiseLike<unknown>) {
+        try {
+          await run;
+          return null;
+        } catch (error) {
+          return (
+            (
+              error as {
+                meta?: {
+                  code?: string;
+                  driverAdapterError?: { cause?: { originalCode?: string } };
+                };
+              }
+            ).meta?.driverAdapterError?.cause?.originalCode ??
+            (error as { meta?: { code?: string } }).meta?.code
+          );
+        }
       }
+      for (let total = min; total <= max; total++) {
+        const pct = percentage(total, max);
+        expect(await insert("AWAITING_SUPERIOR", total, pct)).toBe(1);
+        await prisma.appraisal.deleteMany({
+          where: { employeeId: people.other, periodYear: 2100, periodSemester: "S2" },
+        });
+        expect(
+          await sqlState(insert("AWAITING_SUPERIOR", total, Number((pct - 0.01).toFixed(2)))),
+        ).toBe("23514");
+        expect(
+          await sqlState(insert("AWAITING_SUPERIOR", total, Number((pct + 0.01).toFixed(2)))),
+        ).toBe("23514");
+      }
+      expect(await sqlState(insert("AWAITING_SUPERIOR", min - 1, percentage(min - 1, max)))).toBe(
+        "23514",
+      );
+      expect(await sqlState(insert("AWAITING_SUPERIOR", max + 1, percentage(max + 1, max)))).toBe(
+        "23514",
+      );
+      expect(await sqlState(insert("DRAFT", min, percentage(min, max)))).toBe("23514");
+      expect(await sqlState(insert("APPROVED", null, null))).toBe("23514");
     }
-    await expect(create(submitted(10, 44, "22.73"))).rejects.toThrow(/appraisals_result_check/);
-    await expect(create(submitted(45, 44, "102.27"))).rejects.toThrow(/appraisals_result_check/);
-  });
+  }, 30_000);
 
   test("penilai/superior wajib di luar DRAFT; tidak boleh = karyawan; penilai ≠ superior", async () => {
     // DRAFT boleh tanpa penilai/superior.
