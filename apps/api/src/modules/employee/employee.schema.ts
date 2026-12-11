@@ -69,6 +69,12 @@ export const listEmployeesQuerySchema = z.object({
     .enum(employmentCategoryGroupSchema.options)
     .openapi("EmploymentCategoryGroup")
     .optional(),
+  // EMP-D12: opt-in khusus "Semua Karyawan Aktif" — sembunyikan kategori Magang. Default (tanpa param) tidak berubah.
+  excludeInternship: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true")
+    .openapi("EmployeeExcludeInternshipFilter"),
   // D-040: filter perusahaan (tetap dibatasi cakupan PT aktor).
   companyId: z.uuid().optional(),
   statusId: z.uuid().optional(),
@@ -568,6 +574,8 @@ export const dashboardSchema = z
       total: z.number().int(),
       active: z.number().int(),
       inactive: z.number().int(),
+      /** EMP-D12: magang aktif (tidak dihitung di `active`); total = active + internship + inactive. */
+      internship: z.number().int(),
       /** Rata-rata masa kerja karyawan aktif (tahun, 1 desimal); null bila belum ada karyawan aktif. */
       avgTenureYears: z.number().nullable(),
     }),

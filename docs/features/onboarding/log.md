@@ -13,6 +13,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-11 — Perbaikan race NIP otomatis "Undang lewat email" (W3) (Oatse)
+- **Dikerjakan:** item W3 sub-poin "(tambahan 2026-12-11) Race NIP otomatis" (serah-terima supervisor). Penyebab: `proposeInvite` menganalisis dua kali (usulan, lalu cek ulang NIP final) di luar `try`; bila HR lain menyimpan NIP yang sama di antara keduanya, cek ulang melempar 422 `NUMBER_TAKEN` dan retry (hanya untuk 409 dari `persistBatch`) tidak jalan. Helper murni baru `onboarding-invite-retry.ts`: `finalCheckError` (NIP usulan + hanya `NUMBER_TAKEN` → `ConflictError`, selain itu 422 per field) dan `saveWithFreshNumber` (NIP otomatis: 409 pertama diulang sekali; kedua kali / NIP manual → 409 dengan pesan lama); `inviteByEmail` menjalankan usulan → cek ulang → simpan di dalamnya.
+- **Keputusan:** — (perilaku ONB-D8 diperjelas: tabrakan NIP otomatis 409 maupun 422-NIP-terpakai dicoba ulang sekali).
+- **Verifikasi:** reproduksi sebelum perbaikan: `onboarding.test.ts` 20× → 1 gagal `[422, 201]` (sama dengan CI). Sesudah: unit `onboarding-invite-retry.test.ts` 11 ✔ (stub, tanpa timing); `onboarding.test.ts` 30× → 0 gagal (31/31 tiap putaran); typecheck ✔ · `biome ci` ✔ (991 file) · boundaries ✔ (729 modul) · api 2026/2028 — 2 gagal sama seperti #147/#148 (`leave.test` jenis bawaan, `quick-report` hari ke-7; juga gagal di HEAD bersih = data cuti lama DB lokal).
+- **Masalah / catatan:** jalur Impor calon (`createBatch`) tidak diubah (di luar cakupan).
+- **Berikutnya:** commit + push develop (persetujuan supervisor atas nama pengguna), ikut rilis gel. 54.
+
 ### 2026-12-10 — W3 undang lewat email + calon memeriksa data kerja (ONB-D8) (Oatse)
 - **Dikerjakan:** migrasi `employee_onboarding_work_check`; shared `onboardingEmailInviteSchema`, `onboardingWorkCheckSchema`; API `POST /onboarding/invite-email` (`inviteByEmail` = `persistBatch` + `sendNow`), `PUT /onboarding/me/work-check` (`saveWorkCheck`), `workCheck` di `MyOnboarding` dan detail review, submit 422 `WORK_CHECK_REQUIRED`; `deliverInvitation` diekstrak + `claimInvitation` atomik; web `InviteEmailDialog`, `WorkCheckCard`, `WorkCheckNotice`, petunjuk di Akun.
 - **Keputusan:** ONB-D8 (Q1–Q5).
