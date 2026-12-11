@@ -79,6 +79,8 @@ export interface EmployeeListParams {
   /** KTR-D5 (K2): kontrak aktif berakhir ≤ N hari lagi, termasuk yang sudah lewat. */
   contractEndsWithin?: number | undefined;
   group?: EmploymentCategoryGroup | undefined;
+  /** EMP-D12: sembunyikan kategori Magang (opt-in, hanya Semua Karyawan Aktif). */
+  excludeInternship?: boolean | undefined;
   /** D-040: perusahaan terpilih di top bar (tanpa = semua dalam cakupan). */
   companyId?: string | undefined;
   departmentId?: string | undefined;

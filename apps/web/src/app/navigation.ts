@@ -52,10 +52,11 @@ import {
 import type { Me } from "@/features/auth/schemas";
 import {
   ACTIVE_BASE,
-  ACTIVE_GROUPS,
   type ActiveFilter,
   type ActiveView,
   ALL_ACTIVE_VIEW,
+  INTERNSHIP_VIEW,
+  SIDEBAR_ACTIVE_GROUPS,
 } from "@/features/employee/active-views";
 import { MASTER_DATA_BASE, MASTER_DATA_PAGES } from "@/features/organization/config";
 import { tmAccess } from "@/features/time-management/access";
@@ -255,7 +256,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Data Karyawan Aktif",
         items: [
           { ...activeItem(ALL_ACTIVE_VIEW), keywords: "karyawan pegawai daftar direktori" },
-          ...ACTIVE_GROUPS.map(
+          ...SIDEBAR_ACTIVE_GROUPS.map(
             (group): NavItem => ({
               id: `group-${group.group.toLowerCase()}`,
               label: group.label,
@@ -343,6 +344,12 @@ export const NAV_GROUPS: NavGroup[] = [
         id: "archive",
         label: "Arsip",
         items: [
+          // EMP-D12: magang tidak dihitung di Semua Karyawan Aktif; daftarnya di sini (rute tetap di ACTIVE_BASE).
+          {
+            ...activeItem(INTERNSHIP_VIEW, GraduationCap),
+            id: "archive-magang",
+            keywords: "magang intern program magang peserta",
+          },
           archive("kontak", "Data Kontak", Contact, "telepon alamat darurat"),
           archive("keluarga", "Data Keluarga", HeartHandshake, "pasangan anak"),
           archive("pendidikan", "Data Pendidikan", GraduationCap, "sekolah kuliah"),

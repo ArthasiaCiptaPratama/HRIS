@@ -3,6 +3,14 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-11 — Magang keluar dari Semua Karyawan Aktif, pindah ke Data Arsip → Data Magang (EMP-D12)
+- **Sumber:** permintaan pemilik projek via supervisor 2026-12-11 (staging seharusnya 61, bukan 73; magang tetap aktif, login, NIP/email utuh).
+- **Dikerjakan:** api `employee.schema` query opt-in `excludeInternship` (default `false`) + `buildWhere` (`employmentStatusId notIn` status INTERNSHIP; kolom non-null jadi tidak ada yang hilang) + `getDashboard` `overview.active` tanpa magang. Web: `active-views.ts` (`ALL_ACTIVE_VIEW.filter.excludeInternship`, `activeCount` = total − magang, `SIDEBAR_ACTIVE_GROUPS`, `INTERNSHIP_VIEW`), `api.ts` & `EmployeeListView` meneruskan flag, halaman aktif menyembunyikan chip bila hanya satu, `navigation.ts` item Arsip "Data Magang" (menaut ke `/personal/pegawai-aktif/magang`) dan grup Program Magang dihapus dari sidebar aktif. Tidak diubah: picker, export, approval, laporan, endpoint summary, akses/policy.
+- **Keputusan:** EMP-D12 (mengubah D-038 untuk total aktif & grup Magang).
+- **Verifikasi:** lihat laporan supervisor (typecheck/biome/boundaries; web `personal-management.test.tsx`; api `employees.test.ts`, `dashboard.test.ts` lokal). Test baru: API excludeInternship (default tak berubah, opt-in menyembunyikan, `group=INTERNSHIP` tetap ada, nilai salah 422), web (param API, chip, breadcrumb Arsip).
+- **Catatan codemap (belum diedit, branch teman):** `docs/codemap` perlu menambah: `active-views.ts` ekspor `SIDEBAR_ACTIVE_GROUPS` & `INTERNSHIP_VIEW`; `ActiveFilter.excludeInternship`; query `GET /employees?excludeInternship`; menu Arsip memuat "Data Magang".
+- **Catatan:** export dari "Semua Karyawan Aktif" tetap memuat magang (sengaja, di luar lingkup).
+
 ### 2026-12-10 — Saklar kunci verifikasi identitas EMP-D11 (Oatse)
 - **Sumber:** KUTIPAN PENGGUNA 10:46 WIB "Untuk pertanyaan 1-3 setuju semua" (butir 1 = opsi b) lewat supervisor-23; rencana 1–5 + Q1 (a) disetujui supervisor atas nama pengguna. Konteks: absensi PWA dipakai nyata 16 Des di staging, rilis gel. 52 membawa EMP-D11 dan akan mengunci ±36 karyawan aktif.
 - **Dikerjakan:** api `identity-check.ts` `identityLockEnabled()` (env `ONBOARDING_IDENTITY_LOCK`, hanya `off` mematikan, nilai lain gagal tertutup); `employee.service.scopeWithEmployee` menghitung `identityPending` hanya bila saklar menyala → `/me` & `onboarding-lock` tidak mengunci karyawan existing saat `off`. Gerbang verifikasi di wizard (`onboarding-wizard.service`) tidak diubah (Q1 a). `.env.example` + CODEMAP §8. Web tidak diubah: banner "HR meminta Anda melengkapi data…" & teks verifikasi tidak menyiratkan akun terkunci; tombol "Kembali ke aplikasi" muncul karena `locked` false.

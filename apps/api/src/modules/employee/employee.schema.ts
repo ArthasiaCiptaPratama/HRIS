@@ -69,6 +69,12 @@ export const listEmployeesQuerySchema = z.object({
     .enum(employmentCategoryGroupSchema.options)
     .openapi("EmploymentCategoryGroup")
     .optional(),
+  // EMP-D12: opt-in khusus "Semua Karyawan Aktif" — sembunyikan kategori Magang. Default (tanpa param) tidak berubah.
+  excludeInternship: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true")
+    .openapi("EmployeeExcludeInternshipFilter"),
   // D-040: filter perusahaan (tetap dibatasi cakupan PT aktor).
   companyId: z.uuid().optional(),
   statusId: z.uuid().optional(),
