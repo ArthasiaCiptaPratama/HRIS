@@ -292,7 +292,10 @@ export function employeeListFilter(
     "q" | "departmentId" | "workLocationId" | "homebaseId" | "missingNumber" | "sort"
   > &
     Partial<Pick<ReturnType<typeof useListParams>, "pkwtStage" | "thlStatus">>,
-  view: Pick<EmployeeListParams, "active" | "category" | "group" | "companyId"> &
+  view: Pick<
+    EmployeeListParams,
+    "active" | "category" | "group" | "companyId" | "excludeInternship"
+  > &
     Partial<Pick<EmployeeListParams, "contractEndsWithin">>,
 ): Omit<EmployeeListParams, "page" | "pageSize"> {
   return {
@@ -315,6 +318,7 @@ export function EmployeeListView({
   variant,
   category,
   group,
+  excludeInternship,
   columns,
   onRowClick,
   emptyTitle,
@@ -327,6 +331,7 @@ export function EmployeeListView({
   variant: ListVariant;
   category?: EmploymentCategory | undefined;
   group?: EmploymentCategoryGroup | undefined;
+  excludeInternship?: boolean | undefined;
   columns: DataColumn<EmployeeListItem>[];
   onRowClick?: (row: EmployeeListItem) => void;
   emptyTitle: string;
@@ -392,7 +397,14 @@ export function EmployeeListView({
           thlStatus: list.thlStatus,
           sort: list.sort,
         },
-        { active: variant === "active", category, group, companyId, contractEndsWithin },
+        {
+          active: variant === "active",
+          category,
+          group,
+          excludeInternship,
+          companyId,
+          contractEndsWithin,
+        },
       ),
     }),
     [
@@ -412,6 +424,7 @@ export function EmployeeListView({
       list.sort,
       category,
       group,
+      excludeInternship,
       companyId,
       contractEndsWithin,
       variant,

@@ -16,6 +16,8 @@ export const ACTIVE_BASE = "/personal/pegawai-aktif";
 export interface ActiveFilter {
   category?: EmploymentCategory;
   group?: EmploymentCategoryGroup;
+  /** EMP-D12: opt-in API `excludeInternship` — hanya dipakai tampilan "Semua Karyawan Aktif". */
+  excludeInternship?: boolean;
 }
 
 export interface ActiveView {
@@ -73,8 +75,8 @@ const GROUP_ALL: Partial<Record<EmploymentCategoryGroup, { label: string; descri
 export const ALL_ACTIVE_VIEW: ActiveView = {
   slug: "semua",
   label: "Semua Karyawan Aktif",
-  description: "Seluruh karyawan aktif dari semua kategori.",
-  filter: {},
+  description: "Seluruh karyawan aktif, di luar peserta magang (lihat Data Arsip → Data Magang).",
+  filter: { excludeInternship: true },
 };
 
 export function categoryView(category: EmploymentCategory): ActiveView {
@@ -109,8 +111,17 @@ export const ACTIVE_GROUPS: ActiveGroupView[] = EMPLOYMENT_CATEGORY_GROUPS.map((
   };
 });
 
+/** EMP-D12: grup Magang pindah ke Data Arsip → Data Magang; sidebar Data Karyawan Aktif tidak memuatnya. */
+export const SIDEBAR_ACTIVE_GROUPS = ACTIVE_GROUPS.filter((g) => g.group !== "INTERNSHIP");
+
+/** Tampilan "Data Magang" (rute tetap di bawah ACTIVE_BASE; dirujuk dari menu Data Arsip). */
+export const INTERNSHIP_VIEW: ActiveView = { ...categoryView("INTERNSHIP"), label: "Data Magang" };
+
 const VIEWS_BY_SLUG = new Map<string, ActiveView>(
-  [ALL_ACTIVE_VIEW, ...ACTIVE_GROUPS.flatMap((g) => g.views)].map((view) => [view.slug, view]),
+  [ALL_ACTIVE_VIEW, ...ACTIVE_GROUPS.flatMap((g) => g.views), INTERNSHIP_VIEW].map((view) => [
+    view.slug,
+    view,
+  ]),
 );
 
 export function findActiveView(slug: string): ActiveView | undefined {
@@ -120,10 +131,11 @@ export function findActiveView(slug: string): ActiveView | undefined {
 /** Chip di halaman: saudara dalam grup yang sama; di "semua" (atau grup satu kategori) → semua + tiap grup. */
 export function siblingViews(view: ActiveView): ActiveView[] {
   const owner = ACTIVE_GROUPS.find((g) => g.views.some((v) => v.slug === view.slug));
+  if (view.slug === INTERNSHIP_VIEW.slug) return [view];
   if (owner && owner.views.length > 1) return owner.views;
   return [
     ALL_ACTIVE_VIEW,
-    ...ACTIVE_GROUPS.map((g) => {
+    ...SIDEBAR_ACTIVE_GROUPS.map((g) => {
       const last = g.views[g.views.length - 1] as ActiveView;
       return { ...last, label: g.label };
     }),
@@ -137,6 +149,7 @@ export function activeCount(
 ): number | undefined {
   if (!summary) return undefined;
   const { byCategory, total } = summary.active;
+  if (filter.excludeInternship) return total - (byCategory.INTERNSHIP ?? 0);
   if (filter.category) return byCategory[filter.category];
   if (filter.group)
     return CATEGORIES_BY_GROUP[filter.group].reduce((sum, c) => sum + (byCategory[c] ?? 0), 0);

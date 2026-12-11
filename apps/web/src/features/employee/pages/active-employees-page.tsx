@@ -44,7 +44,7 @@ export function ActiveEmployeesPage() {
     const legacy = LEGACY_SLUGS[slug];
     return <Navigate to={`${ACTIVE_BASE}/${legacy ?? ALL_ACTIVE_VIEW.slug}`} replace />;
   }
-  const { category, group } = view.filter;
+  const { category, group, excludeInternship } = view.filter;
   const title = view.label;
   const defaultStatusId = category
     ? master.data?.employmentStatuses.find((s) => s.category === category)?.id
@@ -80,34 +80,37 @@ export function ActiveEmployeesPage() {
         }
       />
 
-      <nav
-        aria-label="Kategori karyawan"
-        className="animate-fade-up -mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0"
-      >
-        {chips.map((chip) => (
-          <NavLink
-            key={chip.slug}
-            to={`${ACTIVE_BASE}/${chip.slug}`}
-            className={({ isActive }) =>
-              cn(
-                "inline-flex h-8 shrink-0 items-center gap-2 rounded-full border px-3 text-sm transition-all active:scale-[0.98]",
-                isActive
-                  ? "border-foreground bg-foreground text-background"
-                  : "bg-card text-muted-foreground hover:text-foreground hover:border-foreground/30",
-              )
-            }
-          >
-            {chip.label}
-            <span className="font-mono text-xs tabular-nums">{chip.count ?? "·"}</span>
-          </NavLink>
-        ))}
-      </nav>
+      {chips.length > 1 && (
+        <nav
+          aria-label="Kategori karyawan"
+          className="animate-fade-up -mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0"
+        >
+          {chips.map((chip) => (
+            <NavLink
+              key={chip.slug}
+              to={`${ACTIVE_BASE}/${chip.slug}`}
+              className={({ isActive }) =>
+                cn(
+                  "inline-flex h-8 shrink-0 items-center gap-2 rounded-full border px-3 text-sm transition-all active:scale-[0.98]",
+                  isActive
+                    ? "border-foreground bg-foreground text-background"
+                    : "bg-card text-muted-foreground hover:text-foreground hover:border-foreground/30",
+                )
+              }
+            >
+              {chip.label}
+              <span className="font-mono text-xs tabular-nums">{chip.count ?? "·"}</span>
+            </NavLink>
+          ))}
+        </nav>
+      )}
 
       <EmployeeListView
         key={slug}
         variant="active"
         category={category}
         group={group}
+        excludeInternship={excludeInternship}
         columns={columns}
         onRowClick={(row) => sheet.open(row.id)}
         emptyTitle={
