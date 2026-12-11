@@ -120,6 +120,8 @@ export const dashboardSchema = z.object({
     total: z.number(),
     active: z.number(),
     inactive: z.number(),
+    /** EMP-D12: magang aktif, tidak termasuk `active` (opsional agar respons lama tetap terbaca). */
+    internship: z.number().optional(),
     avgTenureYears: z.number().nullable(),
   }),
   byCategory: z.array(countRow.extend({ category: employmentCategorySchema.nullable() })),
