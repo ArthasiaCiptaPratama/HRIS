@@ -3,6 +3,13 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-14 — Catatan: "Semua Karyawan Internal" paling atas di grup sidebar (Mat)
+- **Sumber:** permintaan pemilik projek (via Mat) 2026-12-11; dicatat atas pertanyaan review Oatse (commit di luar PK di branch `HRIS/Mat/Mac`).
+- **Dikerjakan:** `b675edb4` — `active-views.ts` menaruh view "Semua …" di urutan pertama tiap grup sidebar (Karyawan Internal: Semua, Tetap, Percobaan, PKWT, Pekerja Harian; Eksternal: Semua, Outsourcing, Vendor) dan `siblingViews` memakai view pertama; test `personal-management.test.tsx` menyesuaikan urutan sidebar & chip.
+- **Keputusan:** — (urutan tampilan D-038; tanpa perubahan API).
+- **Verifikasi:** test web `personal-management.test.tsx` ✔ (56/56 bersama test cuti, 2026-12-14) · CI `e16ec8bf` ✔.
+- **Berikutnya:** ikut merge PK T2a ke develop.
+
 ### 2026-12-14 — Sisa temuan G5 EMP-D11: arsip, pengajuan, dan jalur penebak tanggal lahir milik sendiri (Oatse)
 - **Sumber:** permintaan pengguna "fokus ke 5-7" lewat supervisor; rencana disetujui supervisor atas nama pengguna, perluasan butir 1–3 temuan reviewer juga disetujui supervisor. Rilis: pengguna (lewat supervisor, ±13:3x WIB) "biarkan dlu" → tidak ada rilis staging; kandidat gel. 55.
 - **Dikerjakan:** api `data-change.service` (`sensitiveEmployeeWhere` melewati karyawan aktor yang belum verifikasi → Arsip Keluarga/Data Bank + ekspor; `loadRequest` 403 `VERIFY_IDENTITY_FIRST` untuk pengajuan milik sendiri), `document.service.listArchiveDocuments` (`NOT {employeeId: aktor, documentType.sensitive}`), `onboarding.service.resetIdentityCheck` (reset diri sendiri 403), `payroll.service` (`isUnverifiedOwnSlip`: unduh PDF 403, `pdfAvailable` false), `report-batch2.service` (`withoutUnverifiedSelf` untuk Ulang Tahun & Demografi); web teks petunjuk PDF portal. Test baru `identity-unverified-archive.test.ts` (9).

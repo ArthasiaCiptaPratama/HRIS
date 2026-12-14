@@ -48,6 +48,10 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
     - [ ] (5) Draf massal: error selain P2002 di tengah membuat potongan sebelumnya sudah commit tanpa audit `bulk_create`. Tangkap per baris atau tulis audit di `finally`
     - [ ] (6) `listPeople` cakupan HR membaca DISTINCT seluruh penilaian di tiap permintaan; awasi saat data besar
     - [ ] (7) `note` berisi spasi saja dinormalkan ke `null`
+    - [ ] Review ulang Oatse (2026-12-14, minor): komentar `appraisal.service.ts` reassign menyebut approve ikut menolak, padahal hanya SUBMIT/SEND
+    - [ ] Selaraskan `rancangan-skema-api.md` §2 (baris ±113) dengan OD-1: reassign hanya mewajibkan orang yang diganti siap
+    - [ ] Test reassign: pengganti aktif tetapi tanpa akun aktif → 422
+    - [ ] `lockWaiters()` di test balapan disaring per sesi (pid transaksi yang diuji), supaya tidak flaky bila ada sesi lain menunggu kunci
 - [ ] T2b notifikasi per langkah, PDF RDA-FRM-HMC-06 (hanya DISETUJUI), rekap per PT per periode + ekspor Excel
 - [ ] T3a web HR (Personal Management › Pengelolaan Karyawan › Penilaian Kinerja)
 - [ ] T3b antrean Penilai/Superior (letak: PK-OD17)

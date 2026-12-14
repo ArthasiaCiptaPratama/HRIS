@@ -3,6 +3,14 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-14 — Catatan: pemberitahuan saldo cuti minus dihapus dari tampilan karyawan (Mat)
+- **Sumber:** permintaan pemilik projek (via Mat) 2026-12-11; dicatat atas pertanyaan review Oatse (commit di luar PK di branch `HRIS/Mat/Mac`).
+- **Dikerjakan:** `fe53d9ae` — hapus tugas "Saldo cuti minus" (`personal-tasks.ts`), warna merah saldo negatif (`personal-dashboard.tsx`), teks "boleh sampai minus" di dialog cuti bersama (`leave-collective.tsx`). Aturan saldo tetap (minus tetap diizinkan). Mobile tidak diubah.
+- **Keputusan:** TM-D109.
+- **Verifikasi:** typecheck web ✔ · biome ✔ · test web `leave-collective`, `leave`, `personal-management` 56/56 (2026-12-14) · CI `e16ec8bf` ✔.
+- **Masalah / catatan:** —
+- **Berikutnya:** ikut merge PK T2a ke develop.
+
 ### 2026-12-14 — Baris status faktual setelah merge ke develop (Oatse, audit docs develop)
 - **Dikerjakan:** hanya baris status (keputusan tidak diubah): kepala README (branch `HRIS/Mat/Mac`, merge `68ef1e1` 2026-12-10, staging gel. 52); checklist "(TM-D98..D102; lokal, belum di-commit)" → commit `6568364`; sub-item baru `settleDebts` dikunci (`766de50`); catatan status staging di TM-D90 (`leaveLocationPhotoRequired` menyala di staging sejak gel. 52 K4, 2026-12-10 14:32); TM-D91 "diatasi TM-D100"; OD berikutnya `TM-OD30` (TM-OD27–29 sudah dipakai); codemap leave 1 baris 2026-12-10. Indeks PLAN §8 ditambah TM-D20–D24 dan TM-D38–D108.
 - **Keputusan:** —
