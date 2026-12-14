@@ -24,6 +24,7 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Codex** (luna-high, 1 ronde) memigrasi Akun/Audit/Penerimaan/Pengajuan ke pola filter; diff dibaca utuh. Dua perbaikan Claude: memo kolom Pengajuan (isi filter header basi) dan filter Entitas jadi pilihan (API mencocokkan persis).
 - **Data uji lokal:** 4 akun `qa.*@example.test` (HR aktif dengan grant, HR nonaktif, Manager, Karyawan bekas ganti role) — hanya DB lokal.
 - **Verifikasi:** test api `grants-accounts.test.ts` (baru, 3) + `accounts.test.ts` (nama) + iam/contract 159 ✔; web typecheck, `biome ci`, boundaries ✔; test web terkait ✔. Screenshot `QA/2026-12-14-ui-admin/01–14`.
+- **Susulan (uji asap):** kotak cari berisi spasi saja mengirim `q=" "` → 400 (bug lama). Helper query web iam & data-changes kini men-trim teks dan tidak mengirim nilai kosong (Penerimaan sudah men-trim); test `admin-pages` "cari berisi spasi saja".
 - **Batasan:** pilihan Aktor di Audit memuat 100 akun pertama.
 - **Berikutnya:** ikut rilis staging berikutnya (setelah freeze 18 Des) bila pengguna memutuskan.
 
