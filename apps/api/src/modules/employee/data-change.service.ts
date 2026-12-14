@@ -103,15 +103,14 @@ const isSensitiveSection = (section: DataChangeSection, sensitiveDocument: boole
 
 // ── Data milik sendiri ──────────────────────────────────────────────────────
 
+const VERIFY_IDENTITY_FIRST =
+  "Verifikasi identitas Anda terlebih dahulu di halaman pengisian data.";
+
 async function loadMine(ctx: RequestContext) {
   const employeeId = ctx.actor.employeeId;
   if (!employeeId) throw new NotFoundError("Akun Anda belum terhubung ke data karyawan.");
   // EMP-D11 (saklar kunci mati): "Data saya" memuat tanggal lahir/NIK/keluarga → baru setelah verifikasi.
-  if (ctx.actor.onboarding?.identityUnverified) {
-    throw new ForbiddenError(
-      "Verifikasi identitas Anda terlebih dahulu di halaman pengisian data.",
-    );
-  }
+  if (ctx.actor.onboarding?.identityUnverified) throw new ForbiddenError(VERIFY_IDENTITY_FIRST);
   const row = await wizard.loadSelf(employeeId);
   if (row?.onboardingStatus !== "APPROVED") {
     throw new NotFoundError("Akun Anda belum terhubung ke data karyawan.");
@@ -472,6 +471,11 @@ export async function listMyDataChanges(ctx: RequestContext) {
 async function loadRequest(ctx: RequestContext, id: string, tx?: employees.EmployeeTx) {
   const row = await repo.findRequest(id, tx);
   if (!row) throw new NotFoundError("Pengajuan tidak ditemukan.");
+  // EMP-D11: pengajuan milik sendiri tertutup sampai verifikasi identitas — 403 dengan pesan yang sama
+  // seperti daftarnya (bukan 404 seolah tidak ada).
+  if (row.employeeId === ctx.actor.employeeId && ctx.actor.onboarding?.identityUnverified) {
+    throw new ForbiddenError(VERIFY_IDENTITY_FIRST);
+  }
   const target = employeeTargetOf(row.employee);
   const sensitiveDocument = row.document?.documentType.sensitive ?? false;
   const owner = policy.canSubmitDataChange(ctx.actor, target);
@@ -857,7 +861,7 @@ function sensitiveEmployeeWhere(
   lookup: Awaited<ReturnType<typeof getMasterLookup>>,
 ) {
   if (!policy.canReadArchive(ctx.actor)) throw new ForbiddenError();
-  return archiveEmployeeWhere(
+  const where = archiveEmployeeWhere(
     ctx.actor,
     {
       companyId: query.companyId,
@@ -866,6 +870,13 @@ function sensitiveEmployeeWhere(
     },
     lookup,
   );
+  // EMP-D11: HR/SA yang belum lolos verifikasi identitas tidak melihat keluarga & rekening miliknya
+  // sendiri lewat Arsip (juga ekspor); baris karyawan lain dalam cakupan tetap tampil.
+  const self = ctx.actor.employeeId;
+  if (self && ctx.actor.onboarding?.identityUnverified) {
+    return { AND: [where, { id: { not: self } }] } satisfies employees.EmployeeWhere;
+  }
+  return where;
 }
 
 export async function listFamilyArchive(ctx: RequestContext, query: SensitiveArchiveQuery) {

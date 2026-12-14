@@ -130,10 +130,23 @@ export async function tenureReport(ctx: RequestContext, raw: unknown, now = new 
 
 // --- (6) Demografi (agregat saja) ---
 
+/**
+ * EMP-D11: tanggal lahir = kunci verifikasi identitas. Laporan yang diturunkan dari tanggal lahir
+ * (ulang tahun, kelompok usia) melewati karyawan aktor sendiri selama ia belum lolos verifikasi.
+ */
+function withoutUnverifiedSelf<T extends { id: string }>(ctx: RequestContext, rows: T[]) {
+  const self = ctx.actor.employeeId;
+  if (!self || ctx.actor.onboarding?.identityUnverified !== true) return rows;
+  return rows.filter((e) => e.id !== self);
+}
+
 export async function demographicsReport(ctx: RequestContext, raw: unknown, now = new Date()) {
   const { employees } = await scopedEmployees(ctx, raw);
   const today = todayInJakarta(now);
-  const active = employees.filter((e) => e.isActive);
+  const active = withoutUnverifiedSelf(
+    ctx,
+    employees.filter((e) => e.isActive),
+  );
   const facts = await listDemographicFacts(
     active.map((e) => e.id),
     today,
@@ -278,7 +291,10 @@ export async function movementsReport(ctx: RequestContext, raw: unknown, now = n
 export async function birthdaysReport(ctx: RequestContext, raw: unknown, now = new Date()) {
   const query = parse(monthQuerySchema, raw);
   const { employees, lookup } = await scopedEmployees(ctx, raw);
-  const active = employees.filter((e) => e.isActive);
+  const active = withoutUnverifiedSelf(
+    ctx,
+    employees.filter((e) => e.isActive),
+  );
   const byId = new Map(active.map((e) => [e.id, e]));
   const birthdays = await listBirthdaysInMonth(
     active.map((e) => e.id),

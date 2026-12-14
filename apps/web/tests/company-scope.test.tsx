@@ -187,7 +187,8 @@ describe("Halaman Akun: penugasan perusahaan (SA)", () => {
     const table = await screen.findByRole("table", { name: "Daftar akun" });
     await within(table).findByText("hr.uji@example.test");
     const user = userEvent.setup();
-    await user.click(within(table).getByRole("button", { name: "Atur PT" }));
+    await user.click(within(table).getByRole("button", { name: "Kelola hr.uji@example.test" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Atur PT" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("status")).toHaveTextContent("Memuat daftar perusahaan");
     const save = within(dialog).getByRole("button", { name: "Simpan" });
@@ -212,7 +213,8 @@ describe("Halaman Akun: penugasan perusahaan (SA)", () => {
     const table = await screen.findByRole("table", { name: "Daftar akun" });
     await waitFor(() => expect(within(table).getByText("ACP")).toBeTruthy());
     const user = userEvent.setup();
-    await user.click(within(table).getByRole("button", { name: "Atur PT" }));
+    await user.click(within(table).getByRole("button", { name: "Kelola hr.uji@example.test" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Atur PT" }));
     const dialog = await screen.findByRole("dialog");
     const group = within(dialog).getByRole("group", { name: "Perusahaan yang dikelola" });
     await user.click(within(group).getAllByRole("checkbox")[0] as HTMLElement);
@@ -236,7 +238,8 @@ describe("Halaman Akun: penugasan perusahaan (SA)", () => {
     await within(table).findByText("hr.uji@example.test");
     await waitFor(() => expect(within(table).getByText("ACP")).toBeTruthy());
     const user = userEvent.setup();
-    await user.click(within(table).getByRole("button", { name: "Atur PT" }));
+    await user.click(within(table).getByRole("button", { name: "Kelola hr.uji@example.test" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Atur PT" }));
     const dialog = await screen.findByRole("dialog");
     const boxes = within(
       within(dialog).getByRole("group", { name: "Perusahaan yang dikelola" }),

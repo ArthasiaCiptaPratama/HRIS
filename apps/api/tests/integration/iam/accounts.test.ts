@@ -108,6 +108,22 @@ describe("GET /accounts & /accounts/:id", () => {
     expect((await call("GET", "/accounts", {})).status).toBe(401);
   });
 
+  test("daftar membawa nama karyawan tertaut; cari cocok email ATAU nama (UI Admin 2026-12-14)", async () => {
+    const employeeId = await makeEmployee("NAMA", true);
+    const linked = await auth.loginAs("EMPLOYEE", { employeeId });
+    const byName = await data(await call("GET", `/accounts?q=Auth%20${RUN}%20NAMA`, sa.headers));
+    expect(byName.map((a: { id: string }) => a.id)).toEqual([linked.account.id]);
+    expect(byName[0].employeeName).toBe(`Auth ${RUN} NAMA`);
+    const byEmail = await data(await call("GET", `/accounts?q=auth-${RUN}`, sa.headers));
+    const unlinked = byEmail.find((a: { id: string }) => a.id === sa.account.id);
+    expect(unlinked.employeeName).toBeNull();
+    // Filter lain tetap berlaku bersama pencarian nama.
+    const wrongRole = await data(
+      await call("GET", `/accounts?q=Auth%20${RUN}%20NAMA&role=HR_ADMIN`, sa.headers),
+    );
+    expect(wrongRole).toEqual([]);
+  });
+
   test("filter tidak valid → 400", async () => {
     expect(await code(await call("GET", "/accounts?role=RAJA", sa.headers))).toBe(
       "VALIDATION_ERROR",
