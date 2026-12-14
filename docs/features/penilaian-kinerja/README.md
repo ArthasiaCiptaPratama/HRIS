@@ -31,7 +31,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 ### Pekerjaan setelah rancangan disetujui (urutan [rancangan §19](rancangan-skema-api.md#19-urutan-kerja-setelah-disetujui))
 - [x] T1 skema `appraisal` (4 enum, `appraisals`, `appraisal_scores`, `appraisal_events`) + satu migrasi aditif `20261210092249_pk_appraisals` di DB lokal + test CHECK `apps/api/tests/integration/appraisal/appraisal-checks.test.ts`
 - [~] T2a shared + API inti: policy (TDD), CRUD draf, draf massal per PT per periode, state machine (kirim, ajukan, setujui, tolak, buka ulang, ganti penilai/superior, hapus), riwayat, antrean
-  - [ ] N1 kunci baris bersyarat di setiap PATCH Penilai/HR + test balapan (PATCH vs submit/reassign/delete) — [rancangan §2.2](rancangan-skema-api.md#n1)
+  - [~] N1 kunci baris bersyarat di setiap PATCH Penilai/HR + test balapan (PATCH vs submit/reassign/delete) — [rancangan §2.2](rancangan-skema-api.md#n1). PATCH vs submit sungguhan di Postgres ✔ (`appraisals.test.ts`, 2026-12-14); reassign/DELETE belum
   - [ ] N2 `needsReassignment` dihitung di SQL supaya total paginasi benar
   - [ ] N3 HR yang reassign tidak bisa menunjuk dirinya sebagai Superior (422), atau minimal teraudit
   - [ ] N4 karyawan yang dinonaktifkan di tengah alur tetap berjalan, dengan lencana di daftar HR
@@ -40,6 +40,14 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
   - [x] Review Oatse T1 (1): calon onboarding & karyawan nonaktif ditolak 422 sebagai karyawan/penilai/superior (buat, draf massal, PATCH, ganti orang); skrip `seed-qa-tahap-g`, `seed-dashboard-demo`, `import-org-local` menghapus appraisal sebelum karyawan (FK RESTRICT); test `appraisal-people.test.ts`
   - [x] Review Oatse T1 (2): rating = pita predikat per templat dijaga service (dihitung `computeResult` saat SUBMIT) + sapuan semua total di `appraisal-flow.service.test.ts`
   - [x] Review Oatse T1 (4): develop `cd821627` (ONB W3) di-merge ke `HRIS/Mat/Mac`
+  - [x] Review Oatse T2a (1) (2026-12-14): reassign hanya mewajibkan orang yang **diganti** aktif + berakun (`appraisal.service.ts` `reassign`); sebelumnya penilaian di AWAITING_SUPERIOR dengan penilai & superior nonaktif macet permanen. Peran yang tidak diganti tetap ditandai `needsReassignment`, dan SUBMIT tetap 422 sampai semuanya siap (OD-1 Mat: hanya orang yang diganti)
+  - [x] Review Oatse T2a (2) (2026-12-14): `apps/api/tests/integration/appraisal/appraisals.test.ts` lewat HTTP: karyawan tidak melihat draf/dibuka ulang (daftar + detail), MANAGER bukan penilai/HR PT lain/HR_PERSONNEL 404, cakupan daftar + `my-tasks`, reassign tidak macet, dan **balapan sungguhan di Postgres** PATCH skor vs submit (urutan dipaksa lewat kunci baris; PATCH 409, skor tidak berubah). Balapan PATCH vs reassign/DELETE masih tx tiruan di test alur
+  - [ ] Backlog T2b dari review Oatse T2a (boleh menyusul):
+    - [ ] (3) `updateIfCurrent` ikut mencocokkan `updatedAt`: ganti superior membatalkan PATCH penilai dan 2 autosave paralel saling 409. Pakai `updatedAt` hanya bila `expectedUpdatedAt` dikirim, atau dokumentasikan
+    - [ ] (4) N3 konsisten: HR tidak boleh menunjuk dirinya sebagai penilai/superior juga lewat create, PATCH DRAFT, dan override draf massal (sekarang baru reassign)
+    - [ ] (5) Draf massal: error selain P2002 di tengah membuat potongan sebelumnya sudah commit tanpa audit `bulk_create`. Tangkap per baris atau tulis audit di `finally`
+    - [ ] (6) `listPeople` cakupan HR membaca DISTINCT seluruh penilaian di tiap permintaan; awasi saat data besar
+    - [ ] (7) `note` berisi spasi saja dinormalkan ke `null`
 - [ ] T2b notifikasi per langkah, PDF RDA-FRM-HMC-06 (hanya DISETUJUI), rekap per PT per periode + ekspor Excel
 - [ ] T3a web HR (Personal Management › Pengelolaan Karyawan › Penilaian Kinerja)
 - [ ] T3b antrean Penilai/Superior (letak: PK-OD17)
