@@ -733,7 +733,14 @@ export async function reassign(ctx: RequestContext, id: string, input: Appraisal
   );
   const directory = await readPeople([people.next]);
   const changes = await people.snapshot(directory.employees);
-  requireReadyPeople(warnings(people.next, directory));
+  // Review Oatse T2a (1): hanya orang yang DIGANTI yang wajib aktif + berakun. Peran yang tidak diganti boleh
+  // tetap bermasalah (ditandai `needsReassignment`; submit/approve tetap menolak). Bila keduanya dicek, penilaian
+  // di AWAITING_SUPERIOR dengan penilai & superior nonaktif macet permanen (ganti penilai ditolak policy).
+  requireReadyPeople(
+    warnings(people.next, directory).filter((warning) =>
+      warning.startsWith("APPRAISER_") ? people.changed.appraiser : people.changed.superior,
+    ),
+  );
   const snapshot = await repo.transaction(async (tx) => {
     const updated = await lock(tx, ctx, row, changes);
 
