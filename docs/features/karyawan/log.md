@@ -3,6 +3,14 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-14 — Sisa temuan G5 EMP-D11: arsip, pengajuan, dan jalur penebak tanggal lahir milik sendiri (Oatse)
+- **Sumber:** permintaan pengguna "fokus ke 5-7" lewat supervisor; rencana disetujui supervisor atas nama pengguna, perluasan butir 1–3 temuan reviewer juga disetujui supervisor. Rilis: pengguna (lewat supervisor, ±13:3x WIB) "biarkan dlu" → tidak ada rilis staging; kandidat gel. 55.
+- **Dikerjakan:** api `data-change.service` (`sensitiveEmployeeWhere` melewati karyawan aktor yang belum verifikasi → Arsip Keluarga/Data Bank + ekspor; `loadRequest` 403 `VERIFY_IDENTITY_FIRST` untuk pengajuan milik sendiri), `document.service.listArchiveDocuments` (`NOT {employeeId: aktor, documentType.sensitive}`), `onboarding.service.resetIdentityCheck` (reset diri sendiri 403), `payroll.service` (`isUnverifiedOwnSlip`: unduh PDF 403, `pdfAvailable` false), `report-batch2.service` (`withoutUnverifiedSelf` untuk Ulang Tahun & Demografi); web teks petunjuk PDF portal. Test baru `identity-unverified-archive.test.ts` (9).
+- **Keputusan:** — (penegakan EMP-D11; tanpa keputusan baru).
+- **Verifikasi:** test baru 9/9; saat kode lama dikembalikan, 4 test arsip/pengajuan dan 3 test penebak tanggal lahir gagal (dicek per kelompok). typecheck ✔ · `biome ci .` ✔ · boundaries ✔ · shared 577 ✔ · web 940 (+1 skip) ✔ · api 2037/2039 (2 gagal `leave.test.ts`, sama sebelum perubahan ini: data cuti lama DB lokal). `/code-review high`: 0 temuan; reviewer independen baca-saja: 1 BLOCKER + 2 PENTING (ditutup di commit ini) + 1 KECIL (dicatat).
+- **Masalah / catatan:** belum ditutup (butuh grant HR, risiko rendah): impor payroll memberi tanda cocok/tidak untuk tebakan rekening sendiri; pivot dashboard (kelompok usia) dan analitik pensiun bisa dipersempit sampai satu orang. Semua celah hanya berlaku saat saklar `off` (staging sekarang); K6 menutup semuanya.
+- **Berikutnya:** keputusan pengguna soal rilis gel. 55 / K6.
+
 ### 2026-12-14 — Audit docs develop: status EMP-D11/D12 disamakan dengan staging (Oatse)
 - **Dikerjakan:** kepala status README (EMP-D12 ✔ develop + staging gel. 54; EMP-D11 + saklar ✔ staging gel. 52, saklar `off`); sub-item saklar `ONBOARDING_IDENTITY_LOCK` `[~]`→`[x]`. Indeks PLAN §8 ditambah EMP-D7, EMP-D9, EMP-D12 (sebelumnya tidak terdaftar). Dokumen saja.
 - **Keputusan:** —
