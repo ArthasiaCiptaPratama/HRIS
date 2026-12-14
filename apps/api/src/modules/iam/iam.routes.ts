@@ -17,6 +17,7 @@ import {
   createGrantBatchBodySchema,
   createGrantBodySchema,
   dashboardLayoutResponseSchema,
+  grantAccountSchema,
   grantBatchResultSchema,
   grantSchema,
   idParamSchema,
@@ -25,6 +26,7 @@ import {
   linkSuggestionSchema,
   listAccountsQuerySchema,
   listAuditLogsQuerySchema,
+  listGrantAccountsQuerySchema,
   listGrantsQuerySchema,
   meResponseSchema,
   revokeGrantBatchBodySchema,
@@ -273,6 +275,18 @@ const routes = {
       ...errors(400, 401, 403, 500),
     },
   }),
+  listGrantAccounts: createRoute({
+    method: "get",
+    path: `${P}/grants/accounts`,
+    tags: ["IAM"],
+    summary: "Ringkasan grant per akun: izin aktif, kedaluwarsa terdekat, status (SUPER_ADMIN)",
+    security,
+    request: { query: listGrantAccountsQuerySchema },
+    responses: {
+      200: json("Ringkasan per akun", paginatedEnvelope(grantAccountSchema)),
+      ...errors(400, 401, 403, 500),
+    },
+  }),
   createGrant: createRoute({
     method: "post",
     path: `${P}/grants`,
@@ -432,6 +446,9 @@ export function registerIamRoutes(app: OpenAPIHono, deps: IamRouteDeps): void {
   );
   app.openapi(guard(routes.listGrants), async (c) =>
     c.json(await service.listGrants(ctxOf(c), c.req.valid("query")), 200),
+  );
+  app.openapi(guard(routes.listGrantAccounts), async (c) =>
+    c.json(await service.listGrantAccounts(ctxOf(c), c.req.valid("query")), 200),
   );
   app.openapi(guard(routes.createGrant), async (c) =>
     c.json(ok(await service.createGrant(ctxOf(c), c.req.valid("json"))), 201),
