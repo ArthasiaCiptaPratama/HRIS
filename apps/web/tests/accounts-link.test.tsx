@@ -119,8 +119,11 @@ describe("ONB-D2: akun wajib tertaut karyawan", () => {
     const fetch = setup();
     renderAt("/akun");
     const table = await screen.findByRole("table", { name: "Daftar akun" });
-    expect(await within(table).findByText("Belum tertaut")).toBeInTheDocument();
-    await user.click(within(table).getByRole("button", { name: /Tautkan/ }));
+    const flag = await within(table).findByText("Belum tertaut");
+    // UI Admin 2026-12-14: aksi per baris di menu "Kelola".
+    const row = flag.closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: /^Kelola / }));
+    await user.click(await screen.findByRole("menuitem", { name: "Tautkan ke karyawan" }));
     const dialog = await screen.findByRole("dialog", { name: "Tautkan ke karyawan" });
     const suggestions = await within(dialog).findByRole("list", { name: "Saran karyawan" });
     const suggestion = within(suggestions).getByRole("button", { name: /Seifal Uji/ });

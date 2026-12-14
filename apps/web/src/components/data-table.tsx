@@ -2,6 +2,7 @@ import { type ColumnDef, type RowData, tableFeatures, useTable } from "@tanstack
 import { ArrowDown, ArrowUp, ChevronsUpDown, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { EmptyState } from "@/components/empty-state";
+import { ColumnFilterButton, type ColumnFilterMeta } from "@/components/table-filters";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,8 @@ export interface DataColumnMeta {
   sortKey?: string;
   className?: string;
   headerClassName?: string;
+  /** UI Admin 2026-12-14: ikon corong + popover filter di header (`useTableFilters().column(key)`). */
+  filter?: ColumnFilterMeta;
 }
 
 export type DataColumn<T extends RowData> = ColumnDef<Features, T, unknown> & {
@@ -101,29 +104,34 @@ export function DataTable<T extends RowData & { id: string }>({
                         meta?.headerClassName,
                       )}
                     >
-                      {header.isPlaceholder ? null : sortKey && onSortChange ? (
-                        <button
-                          type="button"
-                          className="hover:text-foreground -mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors"
-                          onClick={() =>
-                            onSortChange({
-                              field: sortKey,
-                              direction: active === "asc" ? "desc" : "asc",
-                            })
-                          }
-                        >
+                      <span className="inline-flex items-center gap-1">
+                        {header.isPlaceholder ? null : sortKey && onSortChange ? (
+                          <button
+                            type="button"
+                            className="hover:text-foreground -mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors"
+                            onClick={() =>
+                              onSortChange({
+                                field: sortKey,
+                                direction: active === "asc" ? "desc" : "asc",
+                              })
+                            }
+                          >
+                            <table.FlexRender header={header} />
+                            {active === "asc" ? (
+                              <ArrowUp className="text-foreground size-3.5" aria-hidden />
+                            ) : active === "desc" ? (
+                              <ArrowDown className="text-foreground size-3.5" aria-hidden />
+                            ) : (
+                              <ChevronsUpDown className="size-3.5 opacity-50" aria-hidden />
+                            )}
+                          </button>
+                        ) : (
                           <table.FlexRender header={header} />
-                          {active === "asc" ? (
-                            <ArrowUp className="text-foreground size-3.5" aria-hidden />
-                          ) : active === "desc" ? (
-                            <ArrowDown className="text-foreground size-3.5" aria-hidden />
-                          ) : (
-                            <ChevronsUpDown className="size-3.5 opacity-50" aria-hidden />
-                          )}
-                        </button>
-                      ) : (
-                        <table.FlexRender header={header} />
-                      )}
+                        )}
+                        {meta?.filter && !header.isPlaceholder ? (
+                          <ColumnFilterButton filter={meta.filter} />
+                        ) : null}
+                      </span>
                     </th>
                   );
                 })}

@@ -648,6 +648,10 @@ export async function listArchiveDocuments(ctx: RequestContext, query: DocumentL
     employee: employeeWhere,
     // Jenis sensitif hanya untuk SA / pemegang grant baca (cakupan baris tetap per role).
     ...(policy.seesAllSensitiveDocuments(ctx.actor) ? {} : { documentType: { sensitive: false } }),
+    // EMP-D11: dokumen sensitif milik sendiri tertutup sampai verifikasi identitas (juga ekspor).
+    ...(ctx.actor.employeeId && ctx.actor.onboarding?.identityUnverified
+      ? { NOT: { employeeId: ctx.actor.employeeId, documentType: { sensitive: true } } }
+      : {}),
     ...(query.documentTypeId ? { documentTypeId: query.documentTypeId } : {}),
     ...(query.category ? { AND: [{ documentType: { category: query.category } }] } : {}),
     ...expiryWhere(query.expiry, today),

@@ -935,12 +935,26 @@ export async function getMyPayslip(ctx: RequestContext, periodId: string) {
     period: periodDto(s.period),
     ...(await supporting(s, s.period)),
     versions,
-    pdfAvailable: payslipPdfPassword(birthDate) !== null,
+    pdfAvailable: !isUnverifiedOwnSlip(ctx, s) && payslipPdfPassword(birthDate) !== null,
   };
 }
+
+/**
+ * EMP-D11: sandi PDF = tanggal lahir (PAY-D11), padahal tanggal lahir adalah kunci verifikasi identitas.
+ * Selama pemilik slip belum lolos verifikasi, PDF slip miliknya sendiri tidak diunduh (portal maupun admin)
+ * agar sandinya tidak bisa ditebak offline.
+ */
+function isUnverifiedOwnSlip(ctx: RequestContext, s: { employeeId: string }) {
+  return s.employeeId === ctx.actor.employeeId && ctx.actor.onboarding?.identityUnverified === true;
+}
+
 export async function downloadPdf(ctx: RequestContext, id: string, own: boolean) {
   const loaded = own ? await loadOwn(ctx, id) : null;
   const { s, p } = loaded ? { s: loaded, p: loaded.period } : await loadAdminSlip(ctx, id);
+  if (isUnverifiedOwnSlip(ctx, s))
+    throw new ForbiddenError(
+      "Verifikasi identitas Anda terlebih dahulu di halaman pengisian data.",
+    );
   const birthDate = (await getPayslipHeaders([s.employeeId])).get(s.employeeId)?.birthDate;
   const password = payslipPdfPassword(birthDate);
   if (!password)

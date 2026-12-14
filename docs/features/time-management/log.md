@@ -3,6 +3,13 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-14 — Baris status faktual setelah merge ke develop (Oatse, audit docs develop)
+- **Dikerjakan:** hanya baris status (keputusan tidak diubah): kepala README (branch `HRIS/Mat/Mac`, merge `68ef1e1` 2026-12-10, staging gel. 52); checklist "(TM-D98..D102; lokal, belum di-commit)" → commit `6568364`; sub-item baru `settleDebts` dikunci (`766de50`); catatan status staging di TM-D90 (`leaveLocationPhotoRequired` menyala di staging sejak gel. 52 K4, 2026-12-10 14:32); TM-D91 "diatasi TM-D100"; OD berikutnya `TM-OD30` (TM-OD27–29 sudah dipakai); codemap leave 1 baris 2026-12-10. Indeks PLAN §8 ditambah TM-D20–D24 dan TM-D38–D108.
+- **Keputusan:** —
+- **Verifikasi:** merge `68ef1e1` CI ✔ #48492940793 (bersama `7d37a71`); staging dari `HRIS-rilis/docs/RELEASE.md` §4.
+- **Masalah / catatan (untuk Mat):** belum diperbarui dan sengaja diserahkan ke Mat: `design.md` contoh prorata/hangus 31 Des/pelunasan akhir Januari (baris ±132–139, 232) yang sudah diganti TM-D103–D105/D93/D98; test case QA TM-D98–D108 belum ada di `qa/cases/time-management.md`.
+- **Berikutnya:** Mat merge develop ke branchnya (baris di atas bisa bentrok ringan di README TM).
+
 ### 2026-12-01 — Tahap G web, target LEAVE_REPORT, seed QA lokal (Mat)
 - **Dikerjakan:** (1) `LEAVE_REPORT` di `TM_NOTIFICATION_TARGETS` (aditif; `leave.report_new` + pengingat hari ke-5 ke karyawan; notifikasi pengajuan tetap `LEAVE_REQUEST`; tanpa migrasi). (2) Web W-A: lapor cepat "Saya tidak masuk" (Dialog, kartu, Lengkapi, Batalkan), lonceng "Ingatkan approver", tab "Menunggu alasan", pilihan konsekuensi tolak + "Ubah konsekuensi", kuota di Pengaturan; peta status tunggal diperluas; `/absen/cuti` ikut tanpa mengubah file ESS. (3) Web W-B: `ApprovalSteps` berjenjang (label per tingkat, nama approver, "Menunggu tingkat N"), kolom "Tingkat approval" di Master Data › Unit; skema web + `mode`/`level`/`approverName` + `quickReportsPerMonth`. (4) Seed QA lokal `db:seed:qa-tahap-g` (data bertanda QA-TG, `--reset` hanya baris bertanda) + rencana uji per role diperbarui ke langkah UI dan akun `qa-tg.*`.
 - **Keputusan:** — (TM-D57: kontrak aditif).

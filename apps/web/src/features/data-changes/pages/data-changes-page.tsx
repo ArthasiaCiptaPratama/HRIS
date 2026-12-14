@@ -12,10 +12,10 @@ import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { type DataColumn, DataTable, type tableFeaturesNone } from "@/components/data-table";
-import { FormSelect } from "@/components/form-select";
 import { ListPanel } from "@/components/list-panel";
 import { PageHeader } from "@/components/page-header";
 import { SearchField } from "@/components/search-field";
+import { ActiveFilters, FilterToolbar, useTableFilters } from "@/components/table-filters";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,10 +52,34 @@ export function DataChangesPage() {
   const openId = params.get("id");
   const [search, setSearch] = useState("");
   const q = useDeferredValue(search.trim());
-  const [status, setStatus] = useState<DataChangeStatus | "">("PENDING");
-  const [section, setSection] = useState<DataChangeSection | "">("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const filters = useTableFilters(
+    [
+      {
+        key: "status",
+        label: "Status",
+        kind: "select",
+        defaultValue: "PENDING",
+        options: DATA_CHANGE_STATUSES.map((s) => ({
+          value: s,
+          label: DATA_CHANGE_STATUS_LABELS[s],
+        })),
+      },
+      {
+        key: "bagian",
+        label: "Bagian",
+        kind: "select",
+        options: DATA_CHANGE_SECTIONS.map((s) => ({
+          value: s,
+          label: DATA_CHANGE_SECTION_LABELS[s],
+        })),
+      },
+    ],
+    { onChange: () => setPage(1) },
+  );
+  const status = filters.values.status as DataChangeStatus | "";
+  const section = filters.values.bagian as DataChangeSection | "";
   const list = useDataChangeQueue({
     page,
     pageSize,
@@ -98,6 +122,7 @@ export function DataChangesPage() {
       col({
         id: "section",
         header: "Bagian",
+        meta: { filter: filters.column("bagian") },
         cell: ({ row }) => (
           <div className="min-w-0 text-sm">
             <p>
@@ -124,6 +149,7 @@ export function DataChangesPage() {
       col({
         id: "status",
         header: "Status",
+        meta: { filter: filters.column("status") },
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       }),
       col({
@@ -148,7 +174,8 @@ export function DataChangesPage() {
           ),
       }),
     ],
-    [open],
+    // Isi filter di header ikut nilai filter saat ini (column() memotret nilainya).
+    [open, filters],
   );
 
   return (
@@ -159,7 +186,7 @@ export function DataChangesPage() {
       />
       <ListPanel
         toolbar={
-          <div className="flex w-full flex-col gap-2 lg:flex-row lg:items-center">
+          <FilterToolbar filters={filters}>
             <SearchField
               value={search}
               onChange={(value) => {
@@ -169,37 +196,7 @@ export function DataChangesPage() {
               placeholder="Cari nama atau NIP…"
               aria-label="Cari pengajuan"
             />
-            <FormSelect
-              aria-label="Status"
-              className="h-9 lg:w-56"
-              value={status}
-              onChange={(value) => {
-                setStatus(value as DataChangeStatus | "");
-                setPage(1);
-              }}
-              placeholder="Semua status"
-              noneLabel="Semua status"
-              options={DATA_CHANGE_STATUSES.map((s) => ({
-                value: s,
-                label: DATA_CHANGE_STATUS_LABELS[s],
-              }))}
-            />
-            <FormSelect
-              aria-label="Bagian"
-              className="h-9 lg:w-48"
-              value={section}
-              onChange={(value) => {
-                setSection(value as DataChangeSection | "");
-                setPage(1);
-              }}
-              placeholder="Semua bagian"
-              noneLabel="Semua bagian"
-              options={DATA_CHANGE_SECTIONS.map((s) => ({
-                value: s,
-                label: DATA_CHANGE_SECTION_LABELS[s],
-              }))}
-            />
-          </div>
+          </FilterToolbar>
         }
         footer={
           list.data && list.data.meta.total > 0 ? (
@@ -216,6 +213,7 @@ export function DataChangesPage() {
           ) : null
         }
       >
+        <ActiveFilters filters={filters} />
         <DataTable
           label="Daftar pengajuan perubahan data"
           columns={columns}

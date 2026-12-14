@@ -64,7 +64,7 @@ export function PortalPayslipDetailPage() {
             <Link to="/absen/profil/data" className="text-foreground underline">
               Ubah data
             </Link>{" "}
-            untuk mengunduh PDF.
+            untuk mengunduh PDF (bila Anda diminta verifikasi identitas, selesaikan dulu).
           </p>
         )}
         <Button

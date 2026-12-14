@@ -68,6 +68,8 @@ export const accountSchema = z
     /** IAM-D3: "Tanpa akses karyawan Head Office" (HR_ADMIN/HR_PERSONNEL). */
     restrictHeadOffice: z.boolean(),
     employeeId: z.uuid().nullable(),
+    /** UI Admin 2026-12-14: nama karyawan tertaut (hanya di daftar akun; null = belum tertaut / tidak dimuat). */
+    employeeName: z.string().nullable().optional(),
     // D-040: perusahaan yang ditugaskan (dipakai HR_ADMIN; role lain kosong).
     companyIds: z.array(z.uuid()),
     lastLoginAt: z.iso.datetime().nullable(),
@@ -167,6 +169,33 @@ export const listGrantsQuerySchema = z.object({
   active: booleanQuery.optional(),
 });
 export type ListGrantsQuery = z.infer<typeof listGrantsQuerySchema>;
+
+// UI Admin 2026-12-14: Grant izin dikelompokkan per akun (1 baris per akun, kelola di dialog).
+export const GRANT_ACCOUNT_STATUSES = ["ACTIVE", "EXPIRED", "REVOKED"] as const;
+export const listGrantAccountsQuerySchema = z.object({
+  ...pagination,
+  /** Cari email akun (sebagian, tanpa beda huruf besar/kecil). */
+  q: z.string().trim().min(1).max(100).optional(),
+  permissions: csv(permissionSchema).optional(),
+  /** ACTIVE = punya ≥1 izin aktif; EXPIRED/REVOKED = tanpa izin aktif. Kosong = semua. */
+  status: z.enum(GRANT_ACCOUNT_STATUSES).optional(),
+});
+export type ListGrantAccountsQuery = z.infer<typeof listGrantAccountsQuerySchema>;
+export const grantAccountSchema = z
+  .object({
+    accountId: z.uuid(),
+    email: z.string(),
+    role: roleSchema,
+    accountActive: z.boolean(),
+    /** Izin aktif (urut sesuai daftar izin). */
+    activePermissions: z.array(permissionSchema),
+    totalGrants: z.number().int(),
+    /** Kedaluwarsa terdekat di antara izin aktif; null = semua tanpa batas / tidak ada yang aktif. */
+    nearestExpiry: z.iso.datetime().nullable(),
+    status: z.enum(GRANT_ACCOUNT_STATUSES),
+  })
+  .openapi("GrantAccountSummary");
+export type GrantAccountDto = z.infer<typeof grantAccountSchema>;
 
 export const createGrantBodySchema = z
   .object({

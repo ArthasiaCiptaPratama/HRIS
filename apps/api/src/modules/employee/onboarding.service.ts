@@ -1019,6 +1019,11 @@ export async function resetIdentityCheck(ctx: OnboardingContext, employeeId: str
   ) {
     throw new NotFoundError("Calon tidak ditemukan.");
   }
+  // Batas percobaan tidak boleh dibuka untuk diri sendiri (HR/SA yang juga belum verifikasi akan bisa
+  // menebak tanggal lahirnya tanpa batas).
+  if (ctx.actor.employeeId === employeeId) {
+    throw new ForbiddenError("Kunci verifikasi identitas Anda sendiri dibuka oleh HR/SA lain.");
+  }
   await employeeRepo.withTransaction(async (tx) => {
     await employeeRepo.lockEmployee(tx, employeeId);
     const row = await repo.findIdentityStatus(tx, employeeId);
