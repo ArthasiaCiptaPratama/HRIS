@@ -7,6 +7,8 @@ import {
   accountInviteQueuedSchema,
   accountSchema,
   auditLogSchema,
+  type GrantAccountStatus,
+  grantAccountSchema,
   grantBatchResultSchema,
   grantSchema,
   linkSuggestionSchema,
@@ -18,6 +20,8 @@ import {
 export const iamKeys = {
   accounts: (params: Record<string, unknown>) => ["iam", "accounts", params] as const,
   grants: (params: Record<string, unknown>) => ["iam", "grants", params] as const,
+  grantAccounts: (params: Record<string, unknown>) =>
+    ["iam", "grants", "accounts", params] as const,
   auditLogs: (params: Record<string, unknown>) => ["iam", "audit-logs", params] as const,
 };
 
@@ -232,6 +236,27 @@ export function useGrants(params: GrantsParams) {
   });
 }
 
+export interface GrantAccountsParams {
+  page: number;
+  pageSize?: number | undefined;
+  q?: string | undefined;
+  /** Kode izin dipisah koma. */
+  permissions?: string | undefined;
+  status?: GrantAccountStatus | undefined;
+}
+
+export function useGrantAccounts(params: GrantAccountsParams) {
+  return useQuery({
+    queryKey: iamKeys.grantAccounts({ ...params }),
+    queryFn: ({ signal }) =>
+      api(`/grants/accounts${query({ pageSize: 20, ...params })}`, {
+        schema: page(grantAccountSchema),
+        signal,
+      }),
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useCreateGrant() {
   const invalidate = useInvalidate();
   return useMutation({
@@ -263,6 +288,7 @@ export interface AuditParams {
   pageSize?: number | undefined;
   action?: string | undefined;
   entityType?: string | undefined;
+  actorAccountId?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
 }

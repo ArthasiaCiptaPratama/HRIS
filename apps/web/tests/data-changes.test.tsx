@@ -265,6 +265,18 @@ describe.skipIf(!FEATURES.selfService)("Layanan Mandiri › data saya (OD-6)", (
 });
 
 describe.skipIf(!FEATURES.selfService)("Administrasi › Pengajuan Perubahan Data", () => {
+  it("filter Status dikirim ke API dan URL", async () => {
+    const calls = mockFetch(me("SUPER_ADMIN", true));
+    renderAt("/pengajuan-data");
+    await userEvent.click(await screen.findByRole("button", { name: "Filter Status (aktif)" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Disetujui" }));
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.path === "/data-changes" && c.search.includes("status=APPROVED")),
+      ).toBe(true),
+    );
+  });
+
   it("HR ber-grant: baris tanpa grant bagian 'Butuh izin'; periksa → perbandingan; tolak wajib alasan; setujui", async () => {
     const calls = mockFetch(
       withGrants(me("HR_ADMIN"), [

@@ -71,13 +71,34 @@ function stubApi() {
         const rows = url.searchParams.get("role") === "MANAGER" ? [mgr] : [hr];
         return json(200, { data: rows, meta: meta(1) });
       }
+      case "/grants/accounts":
+        return json(200, {
+          data: [
+            {
+              accountId: "acc-hr",
+              email: "hr.uji@example.test",
+              role: "HR_ADMIN",
+              accountActive: true,
+              activePermissions: ["employee.personal.read", "employee.bank.read"],
+              totalGrants: 3,
+              nearestExpiry: null,
+              status: "ACTIVE",
+            },
+          ],
+          meta: meta(1),
+        });
       case "/grants":
         return json(200, {
           data: [
             grant("g1", "acc-hr", "employee.bank.read"),
-            grant("g2", "acc-mgr", "asset.manage"),
+            grant("g2", "acc-hr", "employee.personal.read"),
+            {
+              ...grant("g3", "acc-hr", "contract.manage"),
+              isActive: false,
+              revokedAt: "2026-12-01T00:00:00.000Z",
+            },
           ],
-          meta: meta(2),
+          meta: meta(3),
         });
       case "/grants/batch": {
         const dry = (body as { dryRun?: boolean }).dryRun === true;
@@ -156,47 +177,61 @@ describe("Grant izin — banyak sekaligus (IAM-D2)", () => {
     expect(saves).toHaveLength(1);
   });
 
-  it("daftar: centang semua → Cabut terpilih → konfirmasi + alasan → revoke-batch", async () => {
+  it("daftar per akun: Kelola → izin dikelompokkan, riwayat terlipat → cabut satu izin + alasan", async () => {
     const calls = stubApi();
     renderAt("/grant");
-    const table = await screen.findByRole("table", { name: "Daftar grant" });
-    await within(table).findByText("hr.uji@example.test");
-    expect(screen.queryByRole("button", { name: /Cabut terpilih/ })).not.toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Grant per akun" });
+    const row = (await within(table).findByText("hr.uji@example.test")).closest(
+      "tr",
+    ) as HTMLElement;
+    expect(within(row).getByText("2 izin")).toBeInTheDocument();
+    expect(within(row).getByText(/Data pribadi, Rekening/)).toBeInTheDocument();
+    // Status bawaan "punya izin aktif" dikirim ke server.
+    expect(calls.find((c) => c.path === "/grants/accounts")?.query.get("status")).toBe("ACTIVE");
 
-    await userEvent.click(
-      within(table).getByRole("checkbox", { name: "Pilih semua grant aktif di halaman ini" }),
+    await userEvent.click(within(row).getByRole("button", { name: "Kelola" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: /Kelola izin — hr\.uji@example\.test/,
+    });
+    await within(dialog).findByText("Lihat nomor rekening");
+    expect(calls.some((c) => c.path === "/grants" && c.query.get("accountIds") === "acc-hr")).toBe(
+      true,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Cabut terpilih (2)" }));
-    const dialog = await screen.findByRole("dialog", { name: "Cabut 2 grant?" });
-    expect(
-      within(dialog).getByText(/hr\.uji@example\.test · Lihat nomor rekening/),
-    ).toBeInTheDocument();
-    await userEvent.type(within(dialog).getByLabelText(/Alasan/), "selesai audit");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cabut 2 grant" }));
+    expect(within(dialog).getByRole("region", { name: "Rekening" })).toBeInTheDocument();
+    // Riwayat (dicabut) terlipat.
+    expect(within(dialog).queryByText(/Dicabut 1 Des/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: /Riwayat/ }));
+    expect(within(dialog).getByText(/Dicabut/)).toBeInTheDocument();
 
+    const bank = within(dialog).getByRole("region", { name: "Rekening" });
+    await userEvent.click(within(bank).getByRole("button", { name: "Cabut" }));
+    const confirm = await screen.findByRole("dialog", { name: "Cabut 1 izin?" });
+    await userEvent.type(within(confirm).getByLabelText(/Alasan/), "selesai audit");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cabut 1 izin" }));
     await waitFor(() =>
       expect(calls.find((c) => c.path === "/grants/revoke-batch")?.body).toEqual({
-        ids: ["g1", "g2"],
+        ids: ["g1"],
         reason: "selesai audit",
       }),
     );
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /Cabut terpilih/ })).not.toBeInTheDocument(),
-    );
   });
 
-  it("filter akun & izin dikirim sebagai accountIds/permissions", async () => {
+  it("filter Izin dari ikon corong di header → permissions ke server + chip filter aktif", async () => {
     const calls = stubApi();
     renderAt("/grant");
-    await screen.findByRole("table", { name: "Daftar grant" });
-    await userEvent.click(screen.getByRole("combobox", { name: "Filter izin" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Lihat nomor rekening" }));
+    const table = await screen.findByRole("table", { name: "Grant per akun" });
+    await userEvent.click(within(table).getByRole("button", { name: "Filter Izin" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Lihat nomor rekening" }));
     await waitFor(() =>
       expect(
         calls.some(
-          (c) => c.path === "/grants" && c.query.get("permissions") === "employee.bank.read",
+          (c) =>
+            c.path === "/grants/accounts" && c.query.get("permissions") === "employee.bank.read",
         ),
       ).toBe(true),
     );
+    expect(screen.getByRole("button", { name: "Hapus filter Izin" })).toBeInTheDocument();
+    // Status bawaan + Izin = 2 filter aktif.
+    expect(screen.getByRole("button", { name: "Semua filter (2 aktif)" })).toBeInTheDocument();
   });
 });

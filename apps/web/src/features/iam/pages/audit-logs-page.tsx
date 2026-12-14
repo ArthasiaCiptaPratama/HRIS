@@ -1,27 +1,31 @@
 import { createColumnHelper } from "@tanstack/react-table";
-import { History, SearchX, X } from "lucide-react";
+import { History, SearchX } from "lucide-react";
 import { useState } from "react";
 import { type DataColumn, DataTable, type tableFeaturesNone } from "@/components/data-table";
+import { LazySelect } from "@/components/lazy-select";
 import { ListPanel } from "@/components/list-panel";
 import { PageHeader } from "@/components/page-header";
 import { SearchField } from "@/components/search-field";
+import { ActiveFilters, FilterToolbar, useTableFilters } from "@/components/table-filters";
 import { TablePagination } from "@/components/table-pagination";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
-import { useAuditLogs } from "../api";
+import { useAccounts, useAuditLogs } from "../api";
 import { AUDIT_ACTION_LABELS, AUDIT_ENTITY_LABELS } from "../audit-labels";
 import type { AuditLog } from "../schemas";
 
 const helper = createColumnHelper<typeof tableFeaturesNone, AuditLog>();
 
-const columns: DataColumn<AuditLog>[] = [
+const columnsFor = (filters: ReturnType<typeof useTableFilters>): DataColumn<AuditLog>[] => [
   helper.display({
     id: "occurredAt",
     header: "Waktu",
-    meta: { className: "whitespace-nowrap tabular-nums align-top" },
+    meta: {
+      className: "whitespace-nowrap tabular-nums align-top",
+      filter: filters.column("waktu"),
+    },
     cell: ({ row }) => formatDateTime(row.original.occurredAt),
   }) as DataColumn<AuditLog>,
   helper.display({
@@ -38,7 +42,7 @@ const columns: DataColumn<AuditLog>[] = [
   helper.display({
     id: "entity",
     header: "Entitas",
-    meta: { className: "text-sm align-top min-w-[180px]" },
+    meta: { className: "text-sm align-top min-w-[180px]", filter: filters.column("entitas") },
     cell: ({ row }) => (
       <div>
         <p>
@@ -61,6 +65,7 @@ const columns: DataColumn<AuditLog>[] = [
     meta: {
       headerClassName: "hidden md:table-cell",
       className: "hidden md:table-cell text-sm align-top",
+      filter: filters.column("aktor"),
     },
     cell: ({ row }) =>
       row.original.actorEmail ??
@@ -96,21 +101,87 @@ export function AuditLogsPage() {
   const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState("");
   const action = useDebouncedValue(search, 300);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const filters = useTableFilters(
+    [
+      {
+        // API mencocokkan entityType persis → pilihan, bukan teks bebas.
+        key: "entitas",
+        label: "Entitas",
+        kind: "select",
+        options: Object.entries(AUDIT_ENTITY_LABELS).map(([value, label]) => ({ value, label })),
+      },
+      {
+        key: "aktor",
+        label: "Aktor",
+        kind: "custom",
+        render: (value, onChange) => (
+          <LazySelect
+            value={value}
+            onChange={onChange}
+            options={actorOptions}
+            placeholder="Semua akun"
+            aria-label="Pilih aktor"
+          />
+        ),
+        format: (value) => actorOptions.find((o) => o.value === value)?.label ?? value,
+      },
+      {
+        key: "waktu",
+        label: "Waktu",
+        kind: "custom",
+        render: (value, onChange) => {
+          const [from = "", to = ""] = value.split("~");
+          return (
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                type="date"
+                aria-label="Dari tanggal"
+                value={from}
+                onChange={(e) => {
+                  const nextFrom = e.target.value;
+                  onChange(nextFrom || to ? `${nextFrom}~${to}` : "");
+                }}
+              />
+              <Input
+                type="date"
+                aria-label="Sampai tanggal"
+                value={to}
+                onChange={(e) => {
+                  const nextTo = e.target.value;
+                  onChange(from || nextTo ? `${from}~${nextTo}` : "");
+                }}
+              />
+            </div>
+          );
+        },
+        format: (value) => {
+          const [from, to] = value.split("~");
+          return `${from || "…"} – ${to || "…"}`;
+        },
+      },
+    ],
+    { onChange: () => setPage(1) },
+  );
+  const [from, to] = (filters.values.waktu ?? "~").split("~");
+  const accounts = useAccounts({ page: 1, pageSize: 100 });
+  const actorOptions = (accounts.data?.data ?? []).map((account) => ({
+    value: account.id,
+    label: account.email,
+  }));
+  const entityType = filters.values.entitas;
+  const actorAccountId = filters.values.aktor;
   const logs = useAuditLogs({
     page,
     pageSize,
     action: action || undefined,
+    entityType: entityType || undefined,
+    actorAccountId: actorAccountId || undefined,
     from: from ? new Date(`${from}T00:00:00+07:00`).toISOString() : undefined,
     to: to ? new Date(`${to}T23:59:59+07:00`).toISOString() : undefined,
   });
-  const filtered = Boolean(action || from || to);
+  const filtered = Boolean(action || entityType || actorAccountId || from || to);
   const total = logs.data?.meta.total ?? 0;
-  const setDate = (fn: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    fn(e.target.value);
-    setPage(1);
-  };
+  const columns = columnsFor(filters);
 
   return (
     <div>
@@ -120,7 +191,7 @@ export function AuditLogsPage() {
       />
       <ListPanel
         toolbar={
-          <>
+          <FilterToolbar filters={filters}>
             <SearchField
               value={search}
               onChange={(value) => {
@@ -130,38 +201,7 @@ export function AuditLogsPage() {
               placeholder="Aksi, mis. iam.grant"
               aria-label="Filter aksi"
             />
-            <div className="grid grid-cols-2 gap-2 sm:flex">
-              <Input
-                className="h-9 sm:w-40"
-                type="date"
-                aria-label="Dari tanggal"
-                value={from}
-                onChange={setDate(setFrom)}
-              />
-              <Input
-                className="h-9 sm:w-40"
-                type="date"
-                aria-label="Sampai tanggal"
-                value={to}
-                onChange={setDate(setTo)}
-              />
-              {filtered ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="col-span-2 h-9"
-                  onClick={() => {
-                    setSearch("");
-                    setFrom("");
-                    setTo("");
-                    setPage(1);
-                  }}
-                >
-                  <X /> Reset
-                </Button>
-              ) : null}
-            </div>
-          </>
+          </FilterToolbar>
         }
         footer={
           total > 0 ? (
@@ -178,6 +218,7 @@ export function AuditLogsPage() {
           ) : null
         }
       >
+        <ActiveFilters filters={filters} />
         <DataTable
           label="Daftar audit log"
           columns={columns}
