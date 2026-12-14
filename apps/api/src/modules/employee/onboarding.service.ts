@@ -42,6 +42,7 @@ import type {
   OnboardingPreview,
   ProcessResult,
 } from "./onboarding.schema.ts";
+import { finalCheckError, saveWithFreshNumber } from "./onboarding-invite-retry.ts";
 
 // D-045 bagian a (docs/features/onboarding/design.md §4–§5): penerimaan calon dari file portal, nomor induk
 // otomatis, antrean undangan bertahap. Calon belum APPROVED disembunyikan dari fitur karyawan lain.
@@ -536,28 +537,17 @@ export async function inviteByEmail(
     );
   }
   const raw = { ...parsed.data, sourceRow: 1, invite: true };
-  // NIP otomatis bisa direbut HR lain di antara usulan & simpan (409) → coba sekali lagi dengan usulan baru.
-  const autoNumber = !raw.employeeNumber;
-  let saved: { employeeId: string; employeeNumber: string } | null = null;
-  for (let attempt = 0; saved === null; attempt++) {
+  // NIP otomatis bisa direbut HR lain di antara usulan, cek ulang (NUMBER_TAKEN) & simpan (409) → coba sekali
+  // lagi dengan usulan baru (onboarding-invite-retry.ts). NIP manual & masalah lain tidak diulang.
+  const saved = await saveWithFreshNumber(!raw.employeeNumber, async () => {
     const employeeNumber = await proposeInvite(ctx, raw);
     const input = onboardingBatchInputSchema.parse({
       name: `Undangan email ${WIB_DATE.format(now)}`,
       candidates: [{ ...raw, employeeNumber }],
     });
-    try {
-      const { employeeIds } = await persistBatch(ctx, input, "invite-email");
-      saved = { employeeId: employeeIds[0] as string, employeeNumber };
-    } catch (error) {
-      if (!(error instanceof ConflictError)) throw error;
-      if (autoNumber && attempt === 0) continue;
-      throw new ConflictError(
-        autoNumber
-          ? "NIP usulan atau email baru saja dipakai data lain. Tekan Undang sekali lagi."
-          : "NIP atau email baru saja dipakai data lain. Periksa lalu tekan Undang lagi.",
-      );
-    }
-  }
+    const { employeeIds } = await persistBatch(ctx, input, "invite-email");
+    return { employeeId: employeeIds[0] as string, employeeNumber };
+  });
   const { employeeId, employeeNumber } = saved;
   // Calon sudah tersimpan: gagal kirim sekarang tidak boleh menjadi error (HR akan mengulang → 409).
   // Undangan tetap di antrean / tercatat gagal dan bisa dikirim ulang dari daftar.
@@ -591,12 +581,7 @@ async function proposeInvite(
   }
   const employeeNumber = row.employeeNumber as string;
   const [final] = await analyze(ctx.actor, [{ ...raw, employeeNumber }], { requireNumber: true });
-  if (final && final.issues.length > 0) {
-    throw new BusinessRuleError(
-      "Data undangan belum valid.",
-      final.issues.map((i) => ({ path: i.field ?? "", code: i.code, message: i.message })),
-    );
-  }
+  if (final && final.issues.length > 0) throw finalCheckError(final.issues, row.suggested);
   return employeeNumber;
 }
 

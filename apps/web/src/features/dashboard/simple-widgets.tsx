@@ -254,10 +254,13 @@ function OverviewStatCard({
         ? "—"
         : `${String(overview.avgTenureYears).replace(".", ",")} thn`
       : fmt.format(overview[metric]);
+  const internship = overview?.internship ?? 0;
   const sub =
     overview && metric === "inactive" && overview.total > 0
       ? `${Math.round((overview.inactive / overview.total) * 100)}% dari total`
-      : meta.hint;
+      : metric === "total" && internship > 0
+        ? `${meta.hint}, termasuk ${fmt.format(internship)} magang`
+        : meta.hint;
 
   return (
     <WidgetShell widget={widget} title={STAT_METRIC_LABELS[widget.metric]} dragHandle={dragHandle}>

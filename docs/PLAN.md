@@ -50,7 +50,7 @@ Membangun HRIS internal untuk **satu grup perusahaan tambang batu bara** (multi-
 - Pencocokan wajah otomatis (face recognition) pada selfie absensi.
 - Approval berjenjang lebih dari satu atasan.
 - Role builder dinamis (role/izin dibuat dari UI). **Ditolak** untuk v1; role dan izin didefinisikan di kode.
-- ~~Penilaian kinerja~~ (lihat butir di bawah), training, integrasi bank, pelaporan pajak otomatis ke DJP.
+- ~~Penilaian kinerja~~, training, integrasi bank, pelaporan pajak otomatis ke DJP. *(Penilaian kinerja ditarik ke Rilis 1: [PK-D1](features/penilaian-kinerja/README.md#keputusan) diratifikasi pengguna 2026-12-10.)*
 - **Pengajuan kasbon/pinjaman** karyawan ([ESS-D7](features/ess/README.md#ess-d7); sekarang hanya cicilan kasbon dari impor Kompensasi yang tampil), formulir 1721-A1, OCR/cek ganda struk reimbursement, batas reimbursement per grade.
 - **Hitung payroll otomatis** (BPJS, PPh 21 TER, D-012) tetap Fase 8, ditunda sadar oleh [PAY-D1](features/payroll/README.md#pay-d1) (slip impor dulu).
 - ~~Rekrutmen~~ → dibuka atas permintaan pengguna 2026-11-24 sebagai modul `recruitment` (Talent Acquisition), dikerjakan setelah Paket 1 EMP-D8 di balik saklar ([REC-D5](features/recruitment/README.md#rec-d5)).
@@ -348,9 +348,9 @@ Kasus khusus:
 
 ### 5.3 Cuti & Izin
 - **Cuti** = cuti tahunan saja. Jenis lain adalah **izin**, yang jenis dan kuotanya diatur SUPER_ADMIN (termasuk apakah wajib lampiran dokumen, mis. surat dokter).
-- Saldo cuti tahunan **di-hold** saat pengajuan dibuat, lalu dikembalikan jika ditolak atau dibatalkan, dan menjadi terpakai jika disetujui. ~~Saldo tidak boleh negatif.~~ **Hutang cuti diperbolehkan** dan dilunasi akhir Januari dari jatah baru (D-072).
-- Jatah diberikan **1 Januari** (karyawan baru: prorata 1 hari per bulan kerja penuh); ~~sisa tahun lalu hangus **31 Maret** (D-072)~~ → mulai saldo 2026 sisa **hangus 31 Desember** tahunnya, cuti lintas tahun memakai saldo tahun mulai ([TM-D9](features/time-management/README.md#keputusan)).
-- Hari cuti dihitung dalam **hari kerja roster** (hari OFF roster, tanggal merah, dan cuti bersama tidak dihitung; cuti bersama yang jatuh pada hari kerja roster dan tidak masuk = 1 hari cuti) (D-072).
+- Saldo cuti tahunan **di-hold** saat pengajuan dibuat, lalu dikembalikan jika ditolak atau dibatalkan, dan menjadi terpakai jika disetujui. ~~Saldo tidak boleh negatif.~~ **Hutang cuti diperbolehkan** dan dilunasi akhir Januari dari jatah baru (D-072). *(Per 2026-12-14: hutang cuti **baru** tidak boleh — cuti tahunan ditolak saat saldo kurang ([TM-D50](features/time-management/README.md#keputusan)); pelunasan hutang lama menunggu saldo tahun baru, import saldo = net hutang ([TM-D105](features/time-management/README.md#tm-d105)).)*
+- Jatah diberikan **1 Januari** (karyawan baru: prorata 1 hari per bulan kerja penuh); ~~sisa tahun lalu hangus **31 Maret** (D-072)~~ → mulai saldo 2026 sisa **hangus 31 Desember** tahunnya, cuti lintas tahun memakai saldo tahun mulai ([TM-D9](features/time-management/README.md#keputusan)). *(Per 2026-12-08, mengganti TM-D9 untuk hangus: sisa tahun lalu dipakai lebih dulu s.d. **31 Maret** ([TM-D104](features/time-management/README.md#tm-d104), satu saklar kode [TM-D108](features/time-management/README.md#tm-d108)); karyawan baru diprorata langsung di tahun masuk ([TM-D103](features/time-management/README.md#tm-d103)); grant otomatis hanya bila env `LEAVE_DAILY_GRANT_ENABLED=true` ([TM-D102](features/time-management/README.md#keputusan)).)*
+- Hari cuti dihitung dalam **hari kerja roster** (hari OFF roster, tanggal merah, dan cuti bersama tidak dihitung; cuti bersama yang jatuh pada hari kerja roster dan tidak masuk = 1 hari cuti) (D-072). *(Per 2026-12-14: cuti bersama diambil lewat pengajuan jenis `CUTI_BERSAMA` ([TM-D93/D94](features/time-management/README.md#keputusan)); hari tanpa pengajuan dipotong cron, tidak pernah dua kali ([TM-D97/D98](features/time-management/README.md#keputusan)).)*
 
 ### 5.4 Absensi
 - Absen lewat **PWA** di HP (route `/absen` di web yang sama, D-067); aplikasi native nanti memakai API yang sama. **Wajib online.** Masuk & pulang sama-sama selfie + GPS.
@@ -570,6 +570,11 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [TM-D17](features/time-management/README.md#keputusan) | Perintah lembur (SPL) Atasan/HR sebelum dijalani; lembur hanya di rentang SPL; hari OFF wajib SPL | [TM](features/time-management/README.md) |
 | [TM-D18](features/time-management/README.md#keputusan) | 45 jam/minggu = patokan jadwal; lembur tetap per hari; selisih PP 35/2021 risiko diterima | [TM](features/time-management/README.md) |
 | [TM-D19](features/time-management/README.md#keputusan) | Perintah lembur susulan: HR PT / SA, periode belum ditutup, bertanda Susulan, usulan lembur dihitung ulang | [TM](features/time-management/README.md) |
+| [TM-D20](features/time-management/README.md#keputusan) | Zona waktu TM satu pengaturan global | [TM](features/time-management/README.md) |
+| [TM-D21](features/time-management/README.md#keputusan) | Batas "hari ini" seluruh logika harian TM & cuti mengikuti zona pengaturan | [TM](features/time-management/README.md) |
+| [TM-D22](features/time-management/README.md#keputusan) | Zona bawaan bila pengaturan kosong tetap `Asia/Makassar` (WITA) | [TM](features/time-management/README.md) |
+| [TM-D23](features/time-management/README.md#keputusan) | Template roster buatan HR PT/SA (pola siklus, crew 1–8, geser antarcrew) + isi roster otomatis dengan pratinjau | [TM](features/time-management/README.md) |
+| [TM-D24](features/time-management/README.md#keputusan) | Perubahan roster karyawan ber-crew wajib disetujui (pengajuan per karyawan, approval) | [TM](features/time-management/README.md) |
 | [TM-D25](features/time-management/README.md#keputusan) | Alasan absen opsional untuk Akurasi GPS rendah & Clock In Lembur hari libur ber-SPL (mengubah TM-D12/D-070); label lain tetap wajib alasan | [TM](features/time-management/README.md) |
 | [TM-D26](features/time-management/README.md#keputusan) | Wajib absen datang & pulang (bawaan menyala): hanya absen datang → Alpha; absen pulang bebas s.d. 24:00, tidak otomatis lembur; jatah pulang di luar kantor per bulan (Mat) |
 | [TM-D27](features/time-management/README.md#keputusan) | Pengajuan lembur oleh karyawan untuk tanggal ber-absen; diputus HR PT (SA bila PT tanpa HR); antrean `overtimeClaims` + ringkasan harian (Mat) |
@@ -584,6 +589,8 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [ONB-D4](features/onboarding/README.md#onb-d4) | Wizard Pribadi + Alamat setara Form ACP: suku & gol. darah wajib, wilayah Kepmendagri (file statis), KK/kota asal/BPJS tidak ditanyakan; syarat setuju = irisan aturan lama & baru |
 | [ONB-D5](features/onboarding/README.md#onb-d5) | Wizard Keluarga + Kontak darurat + Pendidikan setara Form ACP: keluarga bersyarat (ortu wajib, boleh almarhum), KD2 opsional, tahun masuk; syarat kirim lebih ketat, syarat setuju tetap lama |
 | [ONB-D6](features/onboarding/README.md#onb-d6) | Paket UX wizard: gol. darah & bank dari daftar (nilai tersimpan tetap teks/pola lama), langkah dihitung 6 bagian, HP: tombol "n/6 ▾" + lembar daftar langkah pengganti kartu progres, nama wilayah dicocokkan longgar (kandidat tunggal) |
+| [ONB-D7](features/onboarding/README.md#onb-d7) | Wizard W2: isi unggahan diperiksa server (magic-byte), gambar disimpan ulang tanpa EXIF, batas unggah per akun (429); SIM & sertifikasi di langkah Dokumen, buku rekening di Rekening; autosave server + salinan draf terenkripsi di perangkat | [ONB](features/onboarding/README.md) |
+| [ONB-D8](features/onboarding/README.md#onb-d8) | Undang calon lewat email dari Penerimaan (NIP otomatis, dicoba ulang sekali saat bentrok) + calon wajib memeriksa data kerja di Ringkasan wizard sebelum Kirim (422) | [ONB](features/onboarding/README.md) |
 | [ONB-D3](features/onboarding/README.md#onb-d3) | Wizard menyimpan per baris (id), bukan ganti semua; mode lengkapi hanya menambah & mengisi kolom kosong; pelatihan bersertifikat tidak dihapus diam-diam; error per field & draf antar langkah | [ONB](features/onboarding/README.md) |
 | [ONB-D2](features/onboarding/README.md#onb-d2) | Akun Karyawan/Manager wajib tertaut karyawan: undang pilih karyawan (Karyawan = Undang Karyawan Terdaftar), Tautkan ke karyawan + saran email, badge/filter Belum tertaut; login tidak diubah | [ONB](features/onboarding/README.md) |
 | [ONB-D1](features/onboarding/README.md#onb-d1) | Ubah email / batalkan undangan akun belum pernah login: akun dilepas, user Auth buatan undangan di-ban + anonim (bersama tidak disentuh), antrean `EMAIL_MISMATCH` alih-alih SENT palsu | [ONB](features/onboarding/README.md) |
@@ -609,9 +616,12 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [EMP-D4](features/karyawan/README.md#keputusan) | HR ber-grant ubah data pribadi/keluarga/rekening karyawan lain langsung dari detail; data diri sendiri tetap lewat pengajuan; rekening berubah → karyawan diberi tahu | [EMP](features/karyawan/README.md) |
 | [EMP-D5](features/karyawan/README.md#keputusan) | Riwayat perubahan data per field (lama → baru, siapa, kapan, sumber) di semua jalur ubah data, dalam transaksi yang sama; nilai sensitif tampil sesuai grant baca; audit log tetap tanpa nilai | [EMP](features/karyawan/README.md) |
 | [EMP-D6](features/karyawan/README.md#keputusan) | Homebase = Point of Hire: master SA, riwayat berlaku per tanggal + no. SK, data kerja, diubah SA/HR; import, laporan, adapter payroll `getHomebasesOn` | [EMP](features/karyawan/README.md) |
+| [EMP-D7](features/karyawan/README.md#keputusan) | Ekspor massal data karyawan aktif ke Excel (pilih karyawan maks 5.000 + kelompok kolom, cakupan PT) | [EMP](features/karyawan/README.md) |
 | [EMP-D8](features/karyawan/README.md#keputusan) | Siklus hidup rapat: keluar tidak bertanggal masa depan, akun karyawan nonaktif tidak bisa aktif/akses, push device dilepas, langkah atasan PENDING ikut atasan karyawan | [EMP](features/karyawan/README.md) |
+| [EMP-D9](features/karyawan/README.md#keputusan) | Antrean persetujuan bisa habis: absen tanpa label otomatis disetujui; tanpa atasan / atasan tanpa akun aktif = satu langkah HR | [EMP](features/karyawan/README.md) |
 | [EMP-D10](features/karyawan/README.md#keputusan) | Rekrut ulang: satu orang = satu identitas tetap dalam satu domain identitas, boleh banyak periode kerja; opsi B bertahap (B0 pesan 409, B1/B2 backlog) — [desain](features/karyawan/rekrut-ulang-design.md) | [EMP](features/karyawan/README.md) |
 | [EMP-D11](features/karyawan/README.md#keputusan) | Audit PM Paket 3: karyawan existing yang diundang dikunci ke wizard sampai lolos verifikasi NIP/tanggal lahir (maks 5, audit tanpa nilai, HR buka kunci); kartu Data belum lengkap + filter (cakupan PT, tanpa jadwal = NO_ROSTER); 409 karyawan nonaktif PT ini/lain tanpa id/nama | [EMP](features/karyawan/README.md) |
+| [EMP-D12](features/karyawan/README.md#keputusan) | Magang tidak dihitung di Semua Karyawan Aktif, tampil di Data Arsip → Data Magang (mengubah D-038 untuk total aktif) | [EMP](features/karyawan/README.md) |
 | [HRD-D1](features/hardening/README.md#keputusan) | Lupa password akun SUPER_ADMIN/HR_ADMIN/HR_PERSONNEL hanya ke email akun, bukan email pribadi | [HRD](features/hardening/README.md) |
 | [HRD-D2](features/hardening/README.md#keputusan) | Larangan ubah data diri sendiri lewat jalur HR berlaku untuk HR_ADMIN; SUPER_ADMIN dikecualikan | [HRD](features/hardening/README.md) |
 | [HRD-D3](features/hardening/README.md#keputusan) | CSP web mulai Report-Only, enforce setelah dicek di staging | [HRD](features/hardening/README.md) |
@@ -650,6 +660,77 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [TM-D35](features/time-management/README.md#keputusan) | Shift site: 2 Shift 12 jam (07–19, 19–07) & 3 Shift 8 jam (07–15, 15–23, 23–07) per PT | [TM](features/time-management/README.md) |
 | [TM-D36](features/time-management/README.md#keputusan) | Saran pola 2/3 shift per level & lokasi saat menyusun jadwal; menyimpang = peringatan | [TM](features/time-management/README.md) |
 | [TM-D37](features/time-management/README.md#keputusan) | Jam kerja fleksibel HO: Telat/Pulang cepat tidak dihitung; saklar per PT (bawaan menyala) | [TM](features/time-management/README.md) |
+| [TM-D38](features/time-management/README.md#keputusan) | Lapor cepat "Saya tidak masuk" (Paket A) | [TM](features/time-management/README.md) |
+| [TM-D39](features/time-management/README.md#keputusan) | Lapor cepat paling lambat 7 hari setelah hari pertama, maks 7 hari per laporan, selama periode belum ditutup | [TM](features/time-management/README.md) |
+| [TM-D40](features/time-management/README.md#keputusan) | Kuota lapor cepat 2 per bulan, diatur SA | [TM](features/time-management/README.md) |
+| [TM-D41](features/time-management/README.md#keputusan) | Keputusan otomatis hari ke-7 (pengingat hari ke-5); Tutup Periode lebih awal menerapkan hasil yang sama | [TM](features/time-management/README.md) |
+| [TM-D42](features/time-management/README.md#keputusan) | Jenis saat disetujui otomatis = jenis pilihan karyawan; tanpa jenis = cuti tahunan | [TM](features/time-management/README.md) |
+| [TM-D43](features/time-management/README.md#keputusan) | Lapor cepat ditolak: penolak memilih potong cuti tahunan (bawaan) atau tanpa upah, alasan wajib, diaudit | [TM](features/time-management/README.md) |
+| [TM-D44](features/time-management/README.md#keputusan) | Lonceng pengingat ke approver: maks 2/hari per pengajuan, jarak ≥ 1 jam, in-app + FCM | [TM](features/time-management/README.md) |
+| [TM-D45](features/time-management/README.md#keputusan) | Notifikasi lapor cepat ke atasan rantai + HR PT, hanya tanggal (tanpa alasan/dokumen) | [TM](features/time-management/README.md) |
+| [TM-D46](features/time-management/README.md#keputusan) | Approval berjenjang (Paket B) hanya untuk cuti, izin, lapor cepat | [TM](features/time-management/README.md) |
+| [TM-D47](features/time-management/README.md#keputusan) | Tingkat atasan 1–3 per divisi/unit, diatur SA + HR ber-grant `org.structure.manage`; approver dari bagan | [TM](features/time-management/README.md) |
+| [TM-D48](features/time-management/README.md#keputusan) | Tingkat atasan memutus berurutan 1→2→3, HR paralel; tingkat kosong dilewati, tanpa tingkat → HR saja | [TM](features/time-management/README.md) |
+| [TM-D49](features/time-management/README.md#keputusan) | Paket A dan B dikerjakan paralel dengan kepemilikan file terpisah | [TM](features/time-management/README.md) |
+| [TM-D50](features/time-management/README.md#keputusan) | Blokir cuti tahunan saat saldo habis (tanpa hutang baru; mengubah sebagian D-072) | [TM](features/time-management/README.md) |
+| [TM-D51](features/time-management/README.md#keputusan) | Sumber tingkat 2–3 = rantai `managerId` (atasan dari atasan), mengikuti ORG-D9 | [TM](features/time-management/README.md) |
+| [TM-D52](features/time-management/README.md#keputusan) | Jumlah tingkat melekat pada unit pengaju, mewarisi unit induk; bawaan 1 | [TM](features/time-management/README.md) |
+| [TM-D53](features/time-management/README.md#keputusan) | Override SA/HR menutup semua tingkat atasan yang menunggu; alasan wajib, diaudit | [TM](features/time-management/README.md) |
+| [TM-D54](features/time-management/README.md#keputusan) | Atasan berganti saat pengajuan berjenjang menunggu: approver tetap seperti saat dibuat | [TM](features/time-management/README.md) |
+| [TM-D55](features/time-management/README.md#keputusan) | Lapor cepat ditolak bukan Alpha; dicatat cuti "Potong cuti" atau "Tanpa upah" | [TM](features/time-management/README.md) |
+| [TM-D56](features/time-management/README.md#keputusan) | Approval lapor cepat dibuat saat jenis + alasan dilengkapi; hari ke-7 tanpa alasan disetujui otomatis | [TM](features/time-management/README.md) |
+| [TM-D57](features/time-management/README.md#keputusan) | Operasi baru lapor cepat/berjenjang masuk `APP_OPERATION_IDS`; Oatse & tim mobile dikabari | [TM](features/time-management/README.md) |
+| [TM-D58](features/time-management/README.md#keputusan) | Urutan kerja Paket A/B: DB + inti approval dulu, lalu rantai & lapor cepat, lalu web, lalu QA | [TM](features/time-management/README.md) |
+| [TM-D59](features/time-management/README.md#keputusan) | Override HR pada rantai (melengkapi TM-D53) | [TM](features/time-management/README.md) |
+| [TM-D60](features/time-management/README.md#keputusan) | Approver rantai yang akunnya nonaktif setelah pengajuan dibuat | [TM](features/time-management/README.md) |
+| [TM-D61](features/time-management/README.md#keputusan) | Lapor cepat menarik Alpha harian `NO_ATTENDANCE` tanpa punch pada tanggalnya (pengecualian TM-D3) | [TM](features/time-management/README.md) |
+| [TM-D62](features/time-management/README.md#keputusan) | Aturan rinci lapor cepat (kuota termasuk yang batal, batal hanya saat "Menunggu alasan", dll.) | [TM](features/time-management/README.md) |
+| [TM-D63](features/time-management/README.md#keputusan) | Daftar pengajuan "semua" untuk approver rantai: tim + pengajuan yang ia approver rantainya | [TM](features/time-management/README.md) |
+| [TM-D64](features/time-management/README.md#keputusan) | Label "Tanpa upah" untuk kelebihan hari lapor cepat | [TM](features/time-management/README.md) |
+| [TM-D65](features/time-management/README.md#keputusan) | Lampiran wajib untuk semua jenis cuti/izin/sakit | [TM](features/time-management/README.md) |
+| [TM-D66](features/time-management/README.md#keputusan) | Saklar per jenis cuti "Wajib foto lokasi" | [TM](features/time-management/README.md) |
+| [TM-D67](features/time-management/README.md#keputusan) | Jenis baru "Izin keluar kota": tanpa kuota, memotong cuti tahunan, wajib foto lokasi | [TM](features/time-management/README.md) |
+| [TM-D68](features/time-management/README.md#keputusan) | Foto lokasi sekali selama masa cuti, paling lambat hari terakhir; boleh diambil ulang | [TM](features/time-management/README.md) |
+| [TM-D69](features/time-management/README.md#keputusan) | Foto lokasi tidak ada/terlambat = informasi saja (status, pengingat, HR diberi tahu H+1), tanpa dampak upah | [TM](features/time-management/README.md) |
+| [TM-D70](features/time-management/README.md#keputusan) | Foto lokasi dari kamera langsung + GPS + jam server, tanpa galeri; bucket private `leave-location-photos` | [TM](features/time-management/README.md) |
+| [TM-D71](features/time-management/README.md#keputusan) | Akses foto lokasi = lampiran cuti (pemilik, approver rantai, HR PT, SA), setiap buka diaudit | [TM](features/time-management/README.md) |
+| [TM-D72](features/time-management/README.md#keputusan) | Retensi foto lokasi mengikuti retensi selfie absen | [TM](features/time-management/README.md) |
+| [TM-D73](features/time-management/README.md#keputusan) | Peralihan aturan lampiran/foto lokasi: hanya pengajuan baru, saklar server | [TM](features/time-management/README.md) |
+| [TM-D74](features/time-management/README.md#keputusan) | Keputusan otomatis hari ke-7 tanpa lampiran = Cuti tahunan *(diganti TM-D92)* | [TM](features/time-management/README.md) |
+| [TM-D75](features/time-management/README.md#keputusan) | Semua 10 jenis bawaan wajib foto lokasi, termasuk Cuti tahunan | [TM](features/time-management/README.md) |
+| [TM-D76](features/time-management/README.md#keputusan) | Aturan waktu foto lokasi tidak berubah | [TM](features/time-management/README.md) |
+| [TM-D77](features/time-management/README.md#keputusan) | Pemilih jenis cuti dua langkah | [TM](features/time-management/README.md) |
+| [TM-D78](features/time-management/README.md#keputusan) | Uji UI `/absen/cuti` sekali jalan oleh ui-worker, di luar repo | [TM](features/time-management/README.md) |
+| [TM-D79](features/time-management/README.md#keputusan) | Draf pengajuan cuti + "Ajukan mirip ini" | [TM](features/time-management/README.md) |
+| [TM-D80](features/time-management/README.md#keputusan) | Pengajuan hasil keputusan otomatis hari ke-7 tetap tanpa wajib foto lokasi | [TM](features/time-management/README.md) |
+| [TM-D81](features/time-management/README.md#keputusan) | Isi draf di server (jenis, tanggal, alasan, lampiran; tanpa foto lokasi), autosave web | [TM](features/time-management/README.md) |
+| [TM-D82](features/time-management/README.md#keputusan) | Masa berlaku draf = min(30 hari, mulai + 7 hari); kedaluwarsa = 404 | [TM](features/time-management/README.md) |
+| [TM-D83](features/time-management/README.md#keputusan) | Tanpa tabel templat; hanya "Ajukan mirip ini" dari riwayat | [TM](features/time-management/README.md) |
+| [TM-D84](features/time-management/README.md#keputusan) | Akses draf: pemilik + SA (SA tidak boleh mengirim) | [TM](features/time-management/README.md) |
+| [TM-D85](features/time-management/README.md#keputusan) | Lapor cepat bentrok izin hari yang sama dicatat ⚠, tanpa uji ulang | [TM](features/time-management/README.md) |
+| [TM-D86](features/time-management/README.md#keputusan) | Tombol kartu "Pengajuan saya" diperbesar | [TM](features/time-management/README.md) |
+| [TM-D87](features/time-management/README.md#keputusan) | Jatah untuk karyawan yang dibuat setelah grant tahunan *(aturan jatah diganti TM-D103; rilis ditahan sampai saklar TM-D102)* | [TM](features/time-management/README.md) |
+| [TM-D88](features/time-management/README.md#keputusan) | Grant melewati karyawan yang sudah di-import saldonya tahun itu | [TM](features/time-management/README.md) |
+| [TM-D89](features/time-management/README.md#keputusan) | Cron `leave-daily` memanggil grant setiap hari | [TM](features/time-management/README.md) |
+| [TM-D90](features/time-management/README.md#keputusan) | App mobile ditunda; `leaveLocationPhotoRequired` bawaan mati *(staging menyala sejak gel. 52, 2026-12-10)* | [TM](features/time-management/README.md) |
+| [TM-D91](features/time-management/README.md#keputusan) | Risiko GRANT dobel dicatat *(diatasi TM-D100)* | [TM](features/time-management/README.md) |
+| [TM-D92](features/time-management/README.md#keputusan) | Keputusan otomatis hari ke-7 kembali ke TM-D42 (mengganti TM-D74) | [TM](features/time-management/README.md) |
+| [TM-D93](features/time-management/README.md#keputusan) | Hari CUTI BERSAMA bukan libur perusahaan; diambil lewat pengajuan | [TM](features/time-management/README.md) |
+| [TM-D94](features/time-management/README.md#keputusan) | Jenis `CUTI_BERSAMA` "Cuti bersama" | [TM](features/time-management/README.md) |
+| [TM-D95](features/time-management/README.md#keputusan) | Approval Cuti bersama seperti cuti biasa | [TM](features/time-management/README.md) |
+| [TM-D96](features/time-management/README.md#keputusan) | Saldo boleh minus untuk Cuti bersama | [TM](features/time-management/README.md) |
+| [TM-D97](features/time-management/README.md#keputusan) | Cron cuti bersama memotong hari tanpa pengajuan + label "tanpa pengajuan" | [TM](features/time-management/README.md) |
+| [TM-D98](features/time-management/README.md#keputusan) | Cuti bersama tidak dipotong dua kali (cron vs pengajuan, entri pembalik) | [TM](features/time-management/README.md) |
+| [TM-D99](features/time-management/README.md#keputusan) | Import saldo selisih 0 tetap mencatat penanda agar grant melewatinya | [TM](features/time-management/README.md) |
+| [TM-D100](features/time-management/README.md#keputusan) | Grant dikunci per tahun (advisory lock + baca ulang dalam transaksi) | [TM](features/time-management/README.md) |
+| [TM-D101](features/time-management/README.md#keputusan) | Path foto lokasi sekali pakai (dipakai baris lain → 422) | [TM](features/time-management/README.md) |
+| [TM-D102](features/time-management/README.md#keputusan) | Saklar env `LEAVE_DAILY_GRANT_ENABLED` (bawaan mati) untuk grant otomatis | [TM](features/time-management/README.md) |
+| [TM-D103](features/time-management/README.md#tm-d103) | Prorata & waktu pemberian jatah: prorata langsung di tahun masuk | [TM](features/time-management/README.md) |
+| [TM-D104](features/time-management/README.md#tm-d104) | Sisa cuti tahun lalu bisa dipakai s.d. 31 Maret (mengganti hangus 31 Des TM-D9) | [TM](features/time-management/README.md) |
+| [TM-D105](features/time-management/README.md#tm-d105) | Pelunasan hutang menunggu saldo tahun baru; import saldo = net hutang | [TM](features/time-management/README.md) |
+| [TM-D106](features/time-management/README.md#tm-d106) | Cron cuti bersama memakai tanggal liburnya sebagai acuan | [TM](features/time-management/README.md) |
+| [TM-D107](features/time-management/README.md#tm-d107) | Pembatalan potongan cron cuti bersama hanya oleh pengajuan kategori cuti tahunan | [TM](features/time-management/README.md) |
+| [TM-D108](features/time-management/README.md#tm-d108) | TM-D104 = satu saklar kode `LEAVE_CARRY_UNTIL_MARCH` | [TM](features/time-management/README.md) |
 | [ESS-D1](features/ess/README.md#ess-d1) | Satu Portal Karyawan: PWA `/absen` diperluas (Beranda/Absen/Pengajuan/Slip/Profil), isi `/ess` → Profil; app mengikuti; mockup sebelum commit (mengubah TM-D30, saklar `selfService`) | [ESS](features/ess/README.md) |
 | [ESS-D2](features/ess/README.md#ess-d2) | "Pengajuan gaji" = Reimbursement multi-item, bukti wajib per item, total otomatis, tanpa batas nominal | [ESS](features/ess/README.md) |
 | [ESS-D3](features/ess/README.md#ess-d3) | Reimbursement: Atasan → HR_ADMIN PT/SA via mesin approval, lalu tandai Dibayar; tanpa grant baru | [ESS](features/ess/README.md) |
@@ -679,6 +760,13 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [PAY-D24](features/payroll/README.md#pay-d24) | Dua jalur (impor E1 / hitung Fase 8 Mat), satu skema `payroll`; PAY-D13–D20 dicadangkan untuk keputusan Mat | [PAY](features/payroll/README.md) |
 | [PAY-D25](features/payroll/README.md#pay-d25) | PDF slip serah (SA/HR ber-grant) memuat NPWP/rekening utuh; layar admin tetap tersamar tanpa grant baca | [PAY](features/payroll/README.md) |
 | [PAY-D26](features/payroll/README.md#pay-d26) | Batasan E1: PT tabel massal = PT karyawan saat ini (riwayat PT → Backlog) | [PAY](features/payroll/README.md) |
+| [PK-D1](features/penilaian-kinerja/README.md#keputusan) | Penilaian kinerja dibuka sebagai prototipe; **diratifikasi pengguna 2026-12-10**: masuk Rilis 1 cakupan lengkap (rancangan & implementasi lanjutan di branch Mat) | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D2](features/penilaian-kinerja/README.md#keputusan) | Templat penilaian di kode (G12/G3, skala 1–4, tanpa bobot) dengan `templateCode` + `templateRevision` | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D3](features/penilaian-kinerja/README.md#keputusan) | Rumus total, persen (2 desimal), predikat dari total memakai batas formulir | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D4](features/penilaian-kinerja/README.md#keputusan) | Periode = semester + tahun; satu penilaian per karyawan per periode | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D5](features/penilaian-kinerja/README.md#keputusan) | Data karyawan dari HRIS (jabatan, grade, divisi baca-saja); templat dari grade | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D6](features/penilaian-kinerja/README.md#keputusan) | Penilai = atasan langsung, Superior = atasan penilai; bisa diganti | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D7](features/penilaian-kinerja/README.md#keputusan) | Saklar dev-only `FEATURES.appraisalPrototype`; prototipe menyimpan di localStorage, akses SA & HR_ADMIN | [PK](features/penilaian-kinerja/README.md) |
 
 ## 9. Keputusan Terbuka
 

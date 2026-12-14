@@ -574,6 +574,8 @@ export const dashboardSchema = z
       total: z.number().int(),
       active: z.number().int(),
       inactive: z.number().int(),
+      /** EMP-D12: magang aktif (tidak dihitung di `active`); total = active + internship + inactive. */
+      internship: z.number().int(),
       /** Rata-rata masa kerja karyawan aktif (tahun, 1 desimal); null bila belum ada karyawan aktif. */
       avgTenureYears: z.number().nullable(),
     }),

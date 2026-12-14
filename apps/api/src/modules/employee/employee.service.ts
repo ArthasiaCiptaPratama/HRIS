@@ -878,12 +878,16 @@ export async function getDashboard(
       ? Math.round((tenure.reduce((sum, n) => sum + n, 0) / tenure.length) * 10) / 10
       : null;
 
+  // EMP-D12: magang tidak dihitung sebagai "karyawan aktif" (tampil di Data Arsip → Data Magang).
+  const internship = active.filter(
+    (row) => categoryOf(row.employmentStatusId) === "INTERNSHIP",
+  ).length;
   return {
     overview: {
       total: rows.length,
-      // EMP-D12: magang tidak dihitung sebagai "karyawan aktif" (tampil di Data Arsip → Data Magang).
-      active: active.filter((row) => categoryOf(row.employmentStatusId) !== "INTERNSHIP").length,
+      active: active.length - internship,
       inactive: rows.length - active.length,
+      internship,
       avgTenureYears,
     },
     incomplete: Object.fromEntries(incomplete) as EmployeeDashboard["incomplete"],
