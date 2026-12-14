@@ -3,6 +3,21 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### YYYY-MM-DD — <judul singkat> (<PIC>)
+- **Dikerjakan:** … (rujuk item checklist README)
+- **Keputusan:** <PREFIX>-Dn baru / OD terjawab
+- **Verifikasi:** perintah + hasil nyata
+- **Masalah / catatan:** …
+- **Berikutnya:** …
+```
+
+### 2026-12-14 — Audit docs develop: README mobile disamakan dengan staging gel. 54 (Oatse)
+- **Dikerjakan:** serah-terima supervisor 2026-12-08-0910 §LANJUTAN 14 Des (sesi HRIS jadi pemilik tunggal README/log mobile; HRIS-mobile hanya fast-forward). Kepala status diperbarui; §Titik lanjut diganti ringkasan 2026-12-14 (yang lama disimpan di bawahnya); sub-item baru "Catatan perubahan perilaku endpoint gel. 44–54"; catatan jumlah operasi leave; indeks MOB-D23–D31 dari `Arthasia-Mobile/docs/decisions.md`; struktur log ini dirapikan (templat ditutup sebelum entri, sebelumnya entri 2026-10-30 s.d. 2026-11-04 ikut masuk blok kode).
+- **Keputusan:** —
+- **Verifikasi:** commit sumber dicek `git log` (IAM-D4 `6accf40`, TM-D47 `7b3983e`/`774b9ec`/`d11e790`, TM-D50 `e3b258f`, merge cuti `68ef1e1`); dampak app dibandingkan dengan Hasil serah-terima `2026-12-14-0945-supervisor-ke-Arthasia-Mobile-audit-docs.md` (spec staging 417 op vs app 369 op, semuanya aditif).
+- **Masalah / catatan:** dampak tinggi ke app: foto lokasi cuti wajib di staging (422 `LOCATION_PHOTO_REQUIRED`) dan EMP-D11 (403) bila kunci dinyalakan lagi setelah 16 Des. Keduanya belum ditangani di app.
+- **Berikutnya:** sesi HRIS-mobile fast-forward ke develop; app snapshot ulang spec setelah uji HP.
+
 ### 2026-11-04 — Penutup: gel. 20 di staging, Mat dikabari (Oatse)
 - **Dikerjakan:** gel. 20 di staging (rilis `6e43117`, PR #77/#78, Deploy #41789249030 ✔, 53 migrasi, backfill 8 langkah/4 pengajuan → `CANCELLED`); Mat dikabari develop `7ccae28` (14:09 WIB, via supervisor); docs penutup (RELEASE #76, README: temuan `alpha_verified`, tab Alpha app `d5d41d2`, PROGRESS).
 
@@ -45,13 +60,6 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Masalah / catatan:** `bun test` lokal bawaan tetap memakai `hris_mobile` (backlog 2026-10-28); kali ini dijalankan dengan `DATABASE_URL`/`DIRECT_URL` mengarah ke `hris_mobile_test`. Migrasi baru tidak ikut gel. 17, antre gel. 18.
 - **Berikutnya:** app regenerate klien dari spec baru; kabar ke Mat lewat supervisor; langkah 5 (bersihkan baris uji lokal).
 
-### YYYY-MM-DD — <judul singkat> (<PIC>)
-- **Dikerjakan:** … (rujuk item checklist README)
-- **Keputusan:** <PREFIX>-Dn baru / OD terjawab
-- **Verifikasi:** perintah + hasil nyata
-- **Masalah / catatan:** …
-- **Berikutnya:** …
-```
 
 ### 2026-10-29 — Catatan persiapan uji HP M4: unggah lampiran dari API lokal (Oatse)
 - **Dikerjakan:** belum ada kode; hanya penelusuran untuk uji M4 besok. `dev:api` dinyalakan untuk uji Kalender Libur M3 (akun emp, baca saja, FCM kosong), lalu dimatikan.

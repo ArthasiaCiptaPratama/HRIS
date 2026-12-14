@@ -1,7 +1,7 @@
 # Onboarding karyawan baru
 
 > **Kode prefix:** `ONB` · **Fase:** 4 · **PIC:** Oatse · **Branch:** `HRIS/Oatse/Linux-Windows` (develop) · **Saklar `FEATURES`:** `onboarding`
-> **Status:** W1a wizard Pribadi + Alamat setara Form ACP (ONB-D4) ✔ lokal 2026-12-07 (menunggu review) · W0 wizard (ONB-D3) ✔ develop `c52945c` 2026-12-07 (CI ✔) · ✔ aktif di staging (rilis gel. 5, 2026-10-12); QA LEGIT · ubah email & batalkan undangan (ONB-D1) ✔ develop `fdeb71b` 2026-11-16 (CI ✔), belum dirilis · akun wajib tertaut karyawan (ONB-D2) ✔ develop `7396aec` 2026-11-16 (CI ✔)
+> **Status:** (per 2026-12-14) seluruh kode onboarding develop sudah di staging · W3 undang lewat email + calon memeriksa data kerja (ONB-D8) ✔ develop `cd82162` + perbaikan NIP `c088c7f` (CI ✔ #48497773765, #48735598836), ✔ staging gel. 53–54 (2026-12-11) · W2 keamanan unggah, SIM & sertifikasi, autosave (ONB-D7) ✔ develop `fc338ab`/`ce130e0`/`13ab145` · W1a/W1b + paket UX (ONB-D4–D6) ✔ develop `24b712c`/`1733356`/`1c16d62` · W0 (ONB-D3) ✔ develop `c52945c`; W0–W2 ✔ staging gel. 52 (2026-12-10) · ✔ aktif di staging sejak gel. 5 (2026-10-12), QA LEGIT · ONB-D1 `fdeb71b` & ONB-D2 `7396aec` ✔ develop 2026-11-16, ✔ staging paling lambat gel. 52 · sisa: HP fisik belum diuji, #17 (segmented NIP/Tanggal lahir) belum dilaporkan
 
 Impor calon → undangan → wizard isi data & dokumen → review HR (D-047) → disetujui; login dengan NIP (D-048), template email bermerek.
 
@@ -33,13 +33,13 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
   - [x] **Paket UX wizard (audit 2026-12-08, ONB-D6)** (tambahan 2026-12-08: KUTIPAN PENGGUNA 10:3x–11:3x WIB lewat supervisor — audit UX 17 temuan + permintaan tampilan HP) — kolom terkunci mode lengkapi jelas (teks normal di latar abu + ikon gembok + satu catatan per langkah), urutan Keluarga = Form ACP (orang tua → suami/istri → anak → saudara), Ringkasan meringkas kekurangan alamat jadi satu baris per alamat, foto + keterangan sebaris, tahun masuk & lulus sebaris, nama wilayah hasil import dicocokkan tanpa beda spasi/huruf/tanda baca ("Kota Palangka Raya" = "Kota Palangkaraya"), nama bank dari daftar + Lainnya, golongan darah dropdown (A…O−, Belum tahu; tanpa "Lainnya"), radio & tanggal lahir selebar kolom, HP: kartu progres disembunyikan → tombol "n/6 ▾" di kiri footer membuka lembar daftar langkah, penomoran "Langkah n dari 6" (Ringkasan = "Langkah terakhir")
     - [x] /code-review high (7 temuan, diperbaiki)
     - [x] Reviewer independen supervisor (6 butir, diperbaiki) + demo dicoba pengguna → commit develop (#142)
-  - [~] **W2 wizard: keamanan unggah, SIM & sertifikasi, autosave (ONB-D7)** (tambahan 2026-12-08: rencana W2 disetujui supervisor; K1–K3 KUTIPAN PENGGUNA, K4–K7 opsi (a)) — urutan W2a → W2b → W2c, commit per sub-tahap
-    - [~] **W2a keamanan unggah** — isi file diperiksa server (magic-byte), JPG/PNG disimpan ulang tanpa EXIF/GPS di path turunan, WebP foto dibuang chunk EXIF/XMP, PDF cukup magic-byte; berlaku di wizard, foto profil, dokumen HR, pengajuan ESS; batas frekuensi per akun dari audit (429 `RATE_LIMITED`); web mengompres gambar dokumen sebelum unggah
+  - [x] **W2 wizard: keamanan unggah, SIM & sertifikasi, autosave (ONB-D7)** (tambahan 2026-12-08: rencana W2 disetujui supervisor; K1–K3 KUTIPAN PENGGUNA, K4–K7 opsi (a)) — urutan W2a → W2b → W2c, commit per sub-tahap
+    - [x] **W2a keamanan unggah** — isi file diperiksa server (magic-byte), JPG/PNG disimpan ulang tanpa EXIF/GPS di path turunan, WebP foto dibuang chunk EXIF/XMP, PDF cukup magic-byte; berlaku di wizard, foto profil, dokumen HR, pengajuan ESS; batas frekuensi per akun dari audit (429 `RATE_LIMITED`); web mengompres gambar dokumen sebelum unggah
       - [x] E2E desktop + 390 px (Storage staging prefix `dev/` atas KUTIPAN PENGGUNA; objek uji dihapus, list kosong)
       - [x] /code-review high (10 temuan: 8 diperbaiki, 1 tidak berlaku, 2 dicatat)
       - [x] Reviewer independen supervisor (butir 1–6 + 8 diperbaiki, 7 dicatat di ONB-D7)
       - [x] Commit develop (`fc338ab`, CI 48018691812 ✔)
-    - [~] **W2b SIM (tanpa masa berlaku, K1) + sertifikasi opsional untuk semua (K3) + buku rekening di langkah Rekening (peringatan nama pemilik, K6)** — bagian SIM & sertifikasi di langkah Dokumen (tetap 6 langkah; KUTIPAN PENGGUNA 15:4x "(a) Di langkah Dokumen")
+    - [x] **W2b SIM (tanpa masa berlaku, K1) + sertifikasi opsional untuk semua (K3) + buku rekening di langkah Rekening (peringatan nama pemilik, K6)** — bagian SIM & sertifikasi di langkah Dokumen (tetap 6 langkah; KUTIPAN PENGGUNA 15:4x "(a) Di langkah Dokumen")
       - [x] API/shared: bagian simpan `credentials`, berkas SIM/sertifikat ke jenis katalog, mode lengkapi & revisi "Dokumen"
       - [x] Web: bagian SIM & sertifikasi + Lanjut menyimpan dulu; buku rekening & peringatan nama di Rekening; review HR
       - [x] E2E desktop + 390 px (Storage staging prefix `dev/oatse/` atas KUTIPAN PENGGUNA 16:0x; objek uji dihapus, list kosong)
@@ -56,7 +56,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
       - [x] /code-review high: 8 temuan, 8 diperbaiki (tanpa pasang ulang langkah + adopsi id, antrean simpan manual, Kirim ditahan, rebase baseline, draf pulihan memicu jeda 30 dtk, penjaga generasi vault); suite sesudah: shared 572 · web 818 +1 skip; E2E subset ulang (a)–(c) ✔, (d) lewat test web
       - [x] Reviewer independen supervisor (2026-12-10): 7 butir diperbaiki — status kawin dari Kawin ditahan dari autosave, Dokumen tidak tertahan dirty bila isian kembali sama, antrean simpan tanpa simpan paralel, adoptIds semua kolom, tulisan salinan berurutan, batas waktu pemulihan ±3 dtk, hapus salinan saat akun berganti; web 824 +1 skip
       - [x] Commit develop `13ab145` + push, CI ✔ #48467504733
-  - [~] **W3 undang lewat email + calon memeriksa data kerja (ONB-D8)** (tambahan 2026-12-10: rencana disetujui; Q1/Q2/sketsa KUTIPAN PENGGUNA, Q3–Q5 persetujuan supervisor atas nama pengguna opsi (a))
+  - [x] **W3 undang lewat email + calon memeriksa data kerja (ONB-D8)** (tambahan 2026-12-10: rencana disetujui; Q1/Q2/sketsa KUTIPAN PENGGUNA, Q3–Q5 persetujuan supervisor atas nama pengguna opsi (a))
     - [x] Migrasi aditif `employees.onboarding_work_checked_at` + `onboarding_work_note` (500)
     - [x] API `POST /onboarding/invite-email` (satu calon, NIP otomatis bila kosong, batch "Undangan email dd/mm/yyyy", langsung dicoba kirim; kuota habis → tetap di antrean) + `PUT /onboarding/me/work-check` + `MyOnboarding.workCheck`; Kirim ditolak 422 `WORK_CHECK_REQUIRED` bila calon belum memeriksa
     - [x] Web: dialog "Undang lewat email" di Penerimaan (error per field + fokus), kartu "Data kerja (dari HR)" di Ringkasan (Sudah benar / Ada yang perlu dikoreksi + catatan), "Koreksi dari calon" di review HR & dialog keputusan, petunjuk "Undang lewat Penerimaan" di Akun (role Karyawan)
@@ -66,7 +66,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
     - [x] Suite penuh (setelah perbaikan reviewer): shared 577 ✔ · web 940 ✔ (+1 skip) · api 2015/2017 (2 gagal = data cuti lama DB lokal)
     - [x] (tambahan 2026-12-11) Race NIP otomatis: CI #48712640646 gagal `onboarding.test.ts:641` (422 ≠ 201). NIP usulan yang direbut HR lain di antara usulan & cek ulang (`NUMBER_TAKEN`) kini ikut dicoba ulang sekali seperti 409 saat simpan (`onboarding-invite-retry.ts`); NIP manual & 422 lain tidak diulang. Unit test deterministik 11 ✔; file onboarding 30× berulang 0 gagal (sebelum: 1/20)
     - [x] Reviewer independen supervisor G5 (tanpa blocker): status jujur + log bila kirim gagal / SENT gagal ditulis, NIP otomatis dicoba ulang sekali saat bentrok (pesan khusus dialog), jawaban kartu dikosongkan bila HR mengubah tanggal masuk/status/jabatan saat Setujui, assert 422/403, catatan rilis, audit `source: "invite-email"`
-    - [ ] Commit develop + push + CI
+    - [x] Commit develop `cd82162` + push (CI ✔ #48497773765) + perbaikan `c088c7f` (CI ✔ #48735598836); ✔ staging gel. 53 (`cd82162`) dan gel. 54 (`c088c7f`) 2026-12-11
 
 ## Keputusan
 

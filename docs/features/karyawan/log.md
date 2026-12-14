@@ -3,6 +3,13 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-14 — Audit docs develop: status EMP-D11/D12 disamakan dengan staging (Oatse)
+- **Dikerjakan:** kepala status README (EMP-D12 ✔ develop + staging gel. 54; EMP-D11 + saklar ✔ staging gel. 52, saklar `off`); sub-item saklar `ONBOARDING_IDENTITY_LOCK` `[~]`→`[x]`. Indeks PLAN §8 ditambah EMP-D7, EMP-D9, EMP-D12 (sebelumnya tidak terdaftar). Dokumen saja.
+- **Keputusan:** —
+- **Verifikasi:** CI `b9efe7b` #48489838862, `a6f2b36` #48736721817, `019e507` #48737717130 ✔ (`gh run list`); staging dari `HRIS-rilis/docs/RELEASE.md` §4.
+- **Masalah / catatan:** K6 (kunci identitas dinyalakan lagi setelah 16 Des) masih terbuka.
+- **Berikutnya:** —
+
 ### 2026-12-11 — Lanjutan EMP-D12: rincian magang di kartu Total dashboard (Oatse)
 - **Sumber:** review cherry-pick `b691e968` → develop `a6f2b364`; keputusan supervisor atas nama pengguna (opsi a + commit lanjutan).
 - **Dikerjakan:** api `getDashboard` `overview.internship` (aditif: magang aktif, tidak termasuk `active`; total = active + internship + inactive); web `schemas.ts` field opsional, kartu Total keterangan "Aktif + nonaktif, termasuk N magang" (tata letak & "% dari total" kartu Tidak aktif tidak berubah). Docs: nilai salah `excludeInternship` = 400, hash di README, codemap.

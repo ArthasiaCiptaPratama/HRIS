@@ -31,7 +31,7 @@ HRIS/
 │   ├── CODEMAP.md                    [done] Di mana (file ini; detail per modul di codemap/)
 │   ├── RELEASE.md                    [done] Jalur develop/rilis, antrean push/rilis, saklar FEATURES, riwayat rilis, wajib pra-produksi
 │   ├── decisions.md                  [done] Isi lengkap D-001–D-073 & OD-1–OD-15 (dibekukan)
-│   ├── features/<fitur>/             [done] README (status, checklist, keputusan berprefix) · design.md · log.md — 12 fitur
+│   ├── features/<fitur>/             [done] README (status, checklist, keputusan berprefix) · design.md · log.md — 16 fitur (per 2026-12-14)
 │   ├── codemap/<modul>.md            [done] Pohon file api & web + tabel per modul; database.md = skema/migrasi/seed
 │   ├── archive/                      [done] Log sesi lama per bulan + snapshot PROGRESS lama (tidak diubah)
 │   ├── email-templates/                  [done] Template email Supabase Auth bermerek (invite, recovery) — dipasang manual di Dashboard Supabase (2026-10-12)
@@ -171,6 +171,7 @@ apps/web/
 │   ├── components/lazy-select.tsx    [done] D-062: pemilih ringan (Popover, cari, panah) untuk tabel berisi banyak dropdown — daftar pilihan baru dipasang saat dibuka (Radix Select memasang semua item walau tertutup); dipakai pemetaan kolom & status per baris Import
 │   ├── hooks/use-debounced-value.ts  [done]
 │   └── features/
+│       ├── appraisal/                [proto] Penilaian kinerja PK-D1–D7 (prototipe dev, localStorage, tanpa API; saklar `appraisalPrototype` = DEV) → docs/features/penilaian-kinerja
 │       ├── dashboard/                → docs/codemap/employee.md
 │       ├── system/                   [done] Dashboard: SA/HR → `features/dashboard` (D-065; angka sesuai cakupan PT aktor, D-040); MANAGER/EMPLOYEE → sapaan + widget pribadi Time Management (`features/time-management/components/personal-dashboard.tsx`, 2026-10-13). `components/evilcharts/` (vendor rekan tim) tidak dipakai lagi sejak D-065. Maintenance (ilustrasi SVG karakter beranimasi, untuk Arsip & Laporan), 404, error boundary; `useHealth`
 │       ├── time-management/          → docs/codemap/attendance.md
@@ -270,7 +271,7 @@ Request ─▶ core: request-id → logger → auth (verifikasi JWT) → muat ko
 | `report`       | – (tanpa tabel) | ✔ `/reports/{headcount,document-expiry,completeness,warning-letters,tenure,demographics,movements,birthdays,assets,data-changes}` (+ `/export`) | – | asset, discipline, employee, organization | 4 | `[done]` batch 1 2026-10-16 (QA lokal 11/11) · batch 2 2026-10-20 (ARS-D21, QA lokal 12/12) |
 | `approval`     | `approval`     | ✔ `/approvals` (inbox, `/{id}`, `/{id}/decision`, `/decisions` massal)          | employee                | iam, employee, notification          | 5    | `[wip]` 2026-10-13 |
 | `attendance`   | `attendance`   | ✔ `/holidays`, `/time-settings`, `/shifts`, `/roster-patterns`, `/crews`, `/roster`, `/roster-changes`, `/attendance/*` (absen PWA, hari absen, koreksi, absen manual, periode, surat pernyataan) | employee, organization | approval, leave; data karyawan/PT/lokasi sementara lewat adapter baca `directory.ts` (⚠ aturan emas #3, Backlog) | 5 | `[wip]` 2026-10-13 |
-| `leave`        | `leave`        | ✔ `/leave-types`, `/leave-years`, `/leave`, `/leave-requests`, `/leave-balances`, `/leave-jobs` | employee                | approval, attendance                 | 6    | `[wip]` 2026-10-13 |
+| `leave`        | `leave`        | ✔ `/leave-types`, `/leave-years`, `/leave` (termasuk `/leave/location-photo-upload`), `/leave-requests`, `/leave-reports`, `/leave-drafts`, `/leave-balances`, `/leave-exit-settlements`, `/leave-jobs` (per 2026-12-14; foto lokasi `/leave-requests|leave-reports/{id}/location-photo`) | employee                | approval, attendance                 | 6    | `[wip]` 2026-10-13 |
 | `contract`     | `contract`     | `/contract-types`, `/contracts`                                                  | employee                | employee, notification               | 7    | `[planned]` |
 | `payroll`      | `payroll`      | E1 (rencana PAY-D1–D8): `/payslip-periods` (+ `template`, `import/{preview,commit}`, `publish`, `payslips`), `/payslips/{id}` (+ `versions`), `/payslips/me` (+ `{periodId}`, `pdf`); Fase 8: `/payroll/*` | organization, employee | employee, attendance (info pendukung kompensasi), iam (grant), notification, leave, contract | E1 → 8 | `[planned]` rancangan [features/ess/design.md](features/ess/design.md) §4, §7.1, §9 |
 | `request` (usulan nama) | `request` | E2–E3 (rencana ESS-D2–D4): `/reimbursements` (+ `me`, `{id}/{submit,cancel,paid}`, `receipt-upload`), `/reimbursement-categories`, `/admin-requests` (+ `me`, `{id}/{take,done,reject,cancel}`), `/admin-request-types` | organization, employee | employee, approval (subjek `REIMBURSEMENT`), notification | E2–E3 | `[planned]` rancangan [features/ess/design.md](features/ess/design.md) §5–§7.2, §9 |
@@ -354,10 +355,15 @@ Validasi: api di `apps/api/src/env.ts`, web di `apps/web/src/lib/env.ts`. Variab
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | api | SMTP Google Workspace (D-025): `smtp.gmail.com`, port `587`, user = alamat akun pengirim, password = **App Password** (**rahasia**). Kosong di lokal → email aplikasi hanya dicatat ke log |
 | `EMAIL_FROM` | api | Alamat pengirim = akun Workspace pengirim (OD-5), mis. `HRIS Arthasia <hris@<domain-kantor>>`. **Staging (D-032):** `HRIS Arthasia (Staging) <admin.arthasia@gmail.com>`, `SMTP_USER=admin.arthasia@gmail.com`; `SMTP_PASS` diisi di env Vercel (bukan repo). Lokal tetap kosong (email hanya ke log) |
 | `ONBOARDING_INVITES_PER_HOUR` | api | D-045: batas undangan aktivasi per jam seluruh sistem (kosong = 25; di bawah limit email Supabase Auth ± 30/jam) |
+| `LEAVE_DAILY_GRANT_ENABLED` | api | TM-D102: jatah cuti tahunan otomatis di cron `leave-daily` & job SA `grant`. Kosong = **mati** (bawaan); hanya `true` = hidup. Nyalakan setelah saldo awal diimpor. Staging per 2026-12-14: mati (K7: dinyalakan ≤ 31 Des setelah saldo awal HR) |
+| `LOGIN_EMAIL_DOMAIN` | api | D-048: domain alamat login NIK per lingkungan (lokal `dev-<nama>.login.akselerasi.invalid`, staging `stg.login.akselerasi.invalid`). Kosong = login NIK nonaktif. Nilai sama dengan `VITE_LOGIN_EMAIL_DOMAIN` |
+| `FCM_SERVICE_ACCOUNT_JSON` | api | MOB-D6: kunci service account Firebase (JSON satu baris) untuk push app mobile. Kosong = tanpa push (in-app & email tetap). **Rahasia** |
+| `MOBILE_MIN_VERSION`, `MOBILE_APK_URL` | api | MOB-D7: versi minimum app (header `X-App-Version` lebih rendah → 426) + tautan unduh APK (MOB-OD1: Google Drive). Kosong = semua versi diterima |
 | `APP_URL` | api | URL web untuk link di email. Lokal: `http://localhost:5173` |
 | `VITE_API_BASE_URL` | web | mis. `http://localhost:3000/api/v1` |
 | `VITE_SUPABASE_URL` | web | **Wajib.** URL project Supabase. Lokal: project **staging** `https://iwgzuwcxsxnbjibhbqgh.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | web | **Wajib.** Kunci publik Supabase (staging: publishable key `sb_publishable_…`, diambil via MCP) |
+| `VITE_LOGIN_EMAIL_DOMAIN` | web | D-048: sama dengan `LOGIN_EMAIL_DOMAIN` (kosong = kolom login hanya menerima email) |
 | `STORAGE_PATH_PREFIX` | api | Lokal: `dev/<nama-developer>/` (pemilik projek: `dev/oatse/`); staging/produksi: kosong. Format divalidasi `env.ts` (segmen huruf kecil diakhiri `/`); dipakai path foto `${prefix}employees/<id>/…` (2026-09-30) |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | api | D-060: isi file kunci service account Google (JSON satu baris; lokal diapit kutip tunggal di `.env`) untuk lampiran Google Drive di Import (`drive.readonly`). **Rahasia.** Kosong = lampiran tercatat di antrean, proses ditolak 422. Folder unggahan Form dibagikan ke email service account (Viewer) (2026-10-08) |
 | `SEED_EMAIL_BASE` | seed | Email developer untuk plus-addressing `work_email` karyawan dummy (`nama@gmail.com` → `nama+dev-budi-0001@gmail.com`). Kosong → `work_email` kosong |

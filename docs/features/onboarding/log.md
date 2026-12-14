@@ -13,6 +13,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-14 — Audit docs develop: status disamakan dengan staging gel. 52–54 (Oatse)
+- **Dikerjakan:** kepala status README diperbarui (W0–W3 ✔ develop, W0–W2 staging gel. 52, W3 gel. 53–54); checklist W2/W2a/W2b `[~]`→`[x]` (semua sub-item sudah selesai), W3 + "Commit develop" `[x]` (`cd82162` CI #48497773765, `c088c7f` CI #48735598836). Indeks PLAN §8 ditambah ONB-D7/ONB-D8. Dokumen saja (serah-terima supervisor 2026-12-08-0910 §LANJUTAN 14 Des).
+- **Keputusan:** —
+- **Verifikasi:** CI dicek `gh run list` (semua ✔); tanggal staging dari `HRIS-rilis/docs/RELEASE.md` §4.
+- **Masalah / catatan:** belum diverifikasi: `familySaved` di browser, HP fisik.
+- **Berikutnya:** —
+
 ### 2026-12-11 — Perbaikan race NIP otomatis "Undang lewat email" (W3) (Oatse)
 - **Dikerjakan:** item W3 sub-poin "(tambahan 2026-12-11) Race NIP otomatis" (serah-terima supervisor). Penyebab: `proposeInvite` menganalisis dua kali (usulan, lalu cek ulang NIP final) di luar `try`; bila HR lain menyimpan NIP yang sama di antara keduanya, cek ulang melempar 422 `NUMBER_TAKEN` dan retry (hanya untuk 409 dari `persistBatch`) tidak jalan. Helper murni baru `onboarding-invite-retry.ts`: `finalCheckError` (NIP usulan + hanya `NUMBER_TAKEN` → `ConflictError`, selain itu 422 per field) dan `saveWithFreshNumber` (NIP otomatis: 409 pertama diulang sekali; kedua kali / NIP manual → 409 dengan pesan lama); `inviteByEmail` menjalankan usulan → cek ulang → simpan di dalamnya.
 - **Keputusan:** — (perilaku ONB-D8 diperjelas: tabrakan NIP otomatis 409 maupun 422-NIP-terpakai dicoba ulang sekali).
