@@ -7,7 +7,6 @@ import {
   LockOpen,
   Mail,
   MailPlus,
-  MoreHorizontal,
   Pencil,
   RotateCcw,
   SearchX,
@@ -16,12 +15,14 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, useDeferredValue, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { type DataColumn, DataTable, type tableFeaturesNone } from "@/components/data-table";
 import { ListPanel } from "@/components/list-panel";
 import { PageHeader } from "@/components/page-header";
+import { RowActionsMenu } from "@/components/row-actions-menu";
 import { SearchField } from "@/components/search-field";
+import { ActiveFilters, FilterToolbar, useTableFilters } from "@/components/table-filters";
 import { TablePagination } from "@/components/table-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,12 +34,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useMe } from "@/features/auth/api";
@@ -47,7 +42,6 @@ import { EmployeePicker } from "@/features/employee/components/employee-picker";
 import { access } from "@/lib/access";
 import { errorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import {
   useCancelInvitation,
   useChangeInvitationEmail,
@@ -68,8 +62,6 @@ const col = (def: Parameters<typeof column.display>[0]) =>
   column.display(def) as DataColumn<OnboardingCandidateRow>;
 
 /** Tab yang ditampilkan (Disetujui hanya relevan untuk karyawan terdaftar yang diundang). */
-const TABS: (OnboardingStatus | "ALL")[] = ["ALL", ...ONBOARDING_STATUSES];
-
 const STATUS_VARIANT: Record<OnboardingStatus, "muted" | "warning" | "success" | "brand"> = {
   NOT_INVITED: "muted",
   INVITED: "brand",
@@ -92,19 +84,37 @@ const INVITE_ERROR: Record<string, string> = {
 export function OnboardingPage() {
   const me = useMe().data;
   const canReview = me ? access.reviewOnboarding(me) : false;
-  const [tab, setTab] = useState<OnboardingStatus | "ALL">("ALL");
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const q = useDeferredValue(search);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [emailInviteOpen, setEmailInviteOpen] = useState(false);
+  const [searchParams] = useSearchParams();
+  const status = searchParams.get("status") as OnboardingStatus | null;
   const list = useOnboardingCandidates({
-    status: tab === "ALL" ? undefined : tab,
+    status: status || undefined,
     q,
     page,
     pageSize,
   });
+  const counts = list.data?.meta.counts;
+  const filters = useTableFilters(
+    [
+      {
+        key: "status",
+        label: "Status",
+        kind: "select",
+        options: ONBOARDING_STATUSES.map((value) => ({
+          value,
+          label: ONBOARDING_STATUS_LABELS[value],
+          count: counts?.[value] ?? 0,
+        })),
+      },
+    ],
+    { onChange: () => setPage(1) },
+  );
   const process = useProcessInvitations();
   const resend = useResendInvitation();
   const restore = useRestoreOnboarding();
@@ -142,7 +152,6 @@ export function OnboardingPage() {
       toast.error(errorMessage(error));
     }
   };
-  const counts = list.data?.meta.counts;
   const total = list.data?.meta.total ?? 0;
   const queuedOnPage = (list.data?.data ?? []).some((r) => r.invitation?.status === "QUEUED");
 
@@ -175,29 +184,52 @@ export function OnboardingPage() {
     col({
       id: "name",
       header: "Calon",
-      meta: { className: "min-w-[220px]" },
+      meta: { className: "max-w-[230px] md:max-w-none md:min-w-[220px]" },
       cell: ({ row }) => (
-        <div>
-          <p className="font-medium">{row.original.fullName}</p>
+        <div className="min-w-0">
+          <p className="truncate font-medium">{row.original.fullName}</p>
           <p className="text-muted-foreground font-mono text-xs">{row.original.employeeNumber}</p>
+          {/* HP: kolom email/tanggal/status/undangan disembunyikan → status ringkas di sini. */}
+          <p className="text-muted-foreground truncate text-xs md:hidden">
+            {[
+              ONBOARDING_STATUS_LABELS[row.original.onboardingStatus],
+              row.original.identityCheck?.locked ? "Verifikasi terkunci" : null,
+              row.original.cancellation
+                ? daysLeftLabel(row.original.cancellation.restorableUntil)
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         </div>
       ),
     }),
     col({
       id: "email",
       header: "Email",
-      meta: { className: "min-w-[200px] text-muted-foreground" },
+      meta: {
+        className: "hidden md:table-cell min-w-[200px] text-muted-foreground",
+        headerClassName: "hidden md:table-cell",
+      },
       cell: ({ row }) => row.original.email ?? "—",
     }),
     col({
       id: "joinDate",
       header: "Tanggal masuk",
-      meta: { className: "whitespace-nowrap tabular-nums" },
+      meta: {
+        className: "hidden md:table-cell whitespace-nowrap tabular-nums",
+        headerClassName: "hidden md:table-cell",
+      },
       cell: ({ row }) => formatDate(row.original.joinDate),
     }),
     col({
       id: "status",
       header: "Status",
+      meta: {
+        filter: filters.column("status"),
+        className: "hidden md:table-cell",
+        headerClassName: "hidden md:table-cell",
+      },
       cell: ({ row }) => (
         <div className="flex flex-wrap gap-1">
           <Badge variant={STATUS_VARIANT[row.original.onboardingStatus]}>
@@ -220,7 +252,10 @@ export function OnboardingPage() {
     col({
       id: "invitation",
       header: "Undangan",
-      meta: { className: "whitespace-nowrap text-sm" },
+      meta: {
+        className: "hidden md:table-cell whitespace-nowrap text-sm",
+        headerClassName: "hidden md:table-cell",
+      },
       cell: ({ row }) => {
         const inv = row.original.invitation;
         if (row.original.account?.hasLoggedIn) return <span>Sudah login</span>;
@@ -241,26 +276,16 @@ export function OnboardingPage() {
     }),
     col({
       id: "actions",
-      header: () => <span className="sr-only">Aksi</span>,
-      meta: { className: "text-right" },
+      header: "Aksi",
+      meta: { className: "text-right whitespace-nowrap", headerClassName: "text-right" },
       cell: ({ row }) => {
         const r = row.original;
+        // UI Admin 2026-12-14 (kutipan pengguna): satu tombol "Kelola" berisi aksi yang berlaku.
         // D-045 c: review — data yang sudah/pernah diisi (Menunggu review, Perlu revisi, lengkapi data).
         const reviewable =
           canReview &&
           (["FILLING", "SUBMITTED", "REVISION_REQUESTED"].includes(r.onboardingStatus) ||
             (r.onboardingStatus === "APPROVED" && r.completionRequired));
-        const reviewLink = reviewable ? (
-          <Button
-            size="sm"
-            variant={r.onboardingStatus === "SUBMITTED" ? "default" : "outline"}
-            asChild
-          >
-            <Link to={`/penerimaan/${r.id}`}>
-              <ClipboardCheck /> {r.onboardingStatus === "SUBMITTED" ? "Periksa" : "Lihat data"}
-            </Link>
-          </Button>
-        ) : null;
         const canInvite =
           !r.account?.hasLoggedIn &&
           r.invitation?.status !== "QUEUED" &&
@@ -268,62 +293,62 @@ export function OnboardingPage() {
             r.onboardingStatus === "INVITED" ||
             (r.onboardingStatus === "APPROVED" && r.completionRequired));
         // D-045 d: pulihkan penerimaan yang dibatalkan (≤ 30 hari, SA / HR + grant review).
-        if (r.cancellation && canReview && daysLeft(r.cancellation.restorableUntil) > 0) {
-          return (
-            <Button size="sm" variant="outline" onClick={() => setRestoreTarget(r)}>
-              <RotateCcw /> Pulihkan
-            </Button>
-          );
-        }
+        const restorable =
+          Boolean(r.cancellation) &&
+          canReview &&
+          daysLeft(r.cancellation?.restorableUntil ?? "") > 0;
         // ONB-D1: undangan yang sudah dikirim/antre dan akunnya belum pernah login.
         const canManage =
+          !restorable &&
           !r.account?.hasLoggedIn &&
           (r.onboardingStatus === "INVITED" ||
             (r.onboardingStatus === "APPROVED" && r.completionRequired));
-        // EMP-D11: verifikasi identitas terkunci → HR membuka (setelah memastikan email undangan benar).
-        const unlock = r.identityCheck?.locked ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={resetIdentity.isPending}
-            onClick={() => onResetIdentity(r)}
-          >
-            <LockOpen /> Buka kunci verifikasi
-          </Button>
-        ) : null;
-        if (!canInvite && !canManage && !unlock) return reviewLink;
         return (
-          <div className="flex justify-end gap-2">
-            {reviewLink}
-            {unlock}
-            {canInvite ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={resend.isPending}
-                onClick={() => onResend(r)}
-              >
-                <Send /> {r.onboardingStatus === "NOT_INVITED" ? "Undang" : "Kirim ulang"}
-              </Button>
-            ) : null}
-            {canManage ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="icon-sm" variant="ghost" aria-label={`Aksi undangan ${r.fullName}`}>
-                    <MoreHorizontal />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => setEmailTarget(r)}>
-                    <Pencil /> Ubah email undangan
-                  </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onSelect={() => setCancelTarget(r)}>
-                    <Ban /> Batalkan undangan
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-          </div>
+          <RowActionsMenu
+            label={r.fullName}
+            actions={[
+              {
+                label: "Pulihkan",
+                icon: RotateCcw,
+                visible: restorable,
+                onSelect: () => setRestoreTarget(r),
+              },
+              {
+                label: r.onboardingStatus === "SUBMITTED" ? "Periksa data" : "Lihat data",
+                icon: ClipboardCheck,
+                visible: !restorable && reviewable,
+                onSelect: () => navigate(`/penerimaan/${r.id}`),
+              },
+              {
+                // EMP-D11: verifikasi identitas terkunci → HR membuka (setelah memastikan email benar).
+                label: "Buka kunci verifikasi",
+                icon: LockOpen,
+                visible: !restorable && Boolean(r.identityCheck?.locked),
+                disabled: resetIdentity.isPending,
+                onSelect: () => onResetIdentity(r),
+              },
+              {
+                label: r.onboardingStatus === "NOT_INVITED" ? "Undang" : "Kirim ulang undangan",
+                icon: Send,
+                visible: !restorable && canInvite,
+                disabled: resend.isPending,
+                onSelect: () => onResend(r),
+              },
+              {
+                label: "Ubah email undangan",
+                icon: Pencil,
+                visible: canManage,
+                onSelect: () => setEmailTarget(r),
+              },
+              {
+                label: "Batalkan undangan",
+                icon: Ban,
+                destructive: true,
+                visible: canManage,
+                onSelect: () => setCancelTarget(r),
+              },
+            ]}
+          />
         );
       },
     }),
@@ -350,34 +375,6 @@ export function OnboardingPage() {
           </div>
         }
       />
-      <nav aria-label="Status onboarding" className="mb-4 flex flex-wrap gap-2">
-        {TABS.map((key) => {
-          const count =
-            key === "ALL"
-              ? Object.values(counts ?? {}).reduce((sum, n) => sum + n, 0)
-              : (counts?.[key] ?? 0);
-          return (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={tab === key}
-              onClick={() => {
-                setTab(key);
-                setPage(1);
-              }}
-              className={cn(
-                "rounded-full border px-3 py-1 text-sm transition-colors",
-                tab === key
-                  ? "border-foreground bg-foreground text-background"
-                  : "hover:bg-muted text-muted-foreground",
-              )}
-            >
-              {key === "ALL" ? "Semua" : ONBOARDING_STATUS_LABELS[key]}{" "}
-              <span className="tabular-nums opacity-80">{count}</span>
-            </button>
-          );
-        })}
-      </nav>
       {queuedOnPage ? (
         <div className="bg-muted/60 mb-4 flex flex-col gap-2 rounded-lg border p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <span>Ada undangan dalam antrean. Antrean juga dikirim otomatis sekali sehari.</span>
@@ -388,15 +385,17 @@ export function OnboardingPage() {
       ) : null}
       <ListPanel
         toolbar={
-          <SearchField
-            value={search}
-            onChange={(value) => {
-              setSearch(value);
-              setPage(1);
-            }}
-            placeholder="Cari nama, NIP, email…"
-            aria-label="Cari calon"
-          />
+          <FilterToolbar filters={filters}>
+            <SearchField
+              value={search}
+              onChange={(value) => {
+                setSearch(value);
+                setPage(1);
+              }}
+              placeholder="Cari nama, NIP, email…"
+              aria-label="Cari calon"
+            />
+          </FilterToolbar>
         }
         footer={
           total > 0 ? (
@@ -413,6 +412,7 @@ export function OnboardingPage() {
           ) : null
         }
       >
+        <ActiveFilters filters={filters} />
         <DataTable
           label="Daftar calon karyawan"
           columns={columns}

@@ -1,7 +1,7 @@
 # Aplikasi mobile (Flutter)
 
 > **Kode prefix:** `MOB` · **Fase:** – (di luar PLAN §7; backlog "Aplikasi mobile") · **PIC:** Oatse · **Branch BE:** `HRIS/mobile-app` (folder `/mnt/winD/WORK/Magang/HRIS-mobile`, DB `hris_mobile`, MOB-D16; tahap 1 terlanjur di develop) · **Repo app:** `/mnt/winD/WORK/Magang/Arthasia-Mobile` → `ArthasiaCiptaPratama/Arthasia-Mobile` (private, belum dibuat; MOB-D8) · **Saklar `FEATURES`:** –
-> **Status:** Berjalan — sisi BE M4 (Cuti/Koreksi/Pernyataan) & M5 (approval, SPL atasan) ✔ develop `1dd69ed` + staging gel. 19 (2026-11-03); **berikutnya BE M6** (lihat §Titik lanjut) — status app: `Arthasia-Mobile/docs/PROGRESS.md`
+> **Status:** Berjalan — (per 2026-12-14) staging gel. 54 = develop `019e5074`; kontrak OpenAPI staging 417 operasi (aditif dibanding snapshot app 369); app **M6 Rilis v1 berjalan, tertahan sejak 18 Nov** (APK 1.0.0+1 staging dipakai 2 orang; absen nyata 16 Des lewat PWA); dampak gel. 44–54 ke app lihat §Titik lanjut — status app: `Arthasia-Mobile/docs/PROGRESS.md`
 
 Aplikasi Flutter untuk **karyawan** (layanan mandiri: absen, roster, cuti/izin, koreksi, approval atasan, notifikasi, profil & pengajuan data, aset, SP, dokumen) di **repo & folder terpisah**, memakai API HRIS yang sama (`/api/v1`). **Dokumen ini hanya sisi BE** (kesiapan BE, checklist celah BE, status). **Keputusan `MOB-D*`, roadmap app (M0–M6), dan dokumen app ada di repo app** — `Arthasia-Mobile/docs/decisions.md` adalah sumber kebenaran keputusan (MOB-D13); tabel di bawah hanya indeks.
 
@@ -37,7 +37,18 @@ Dokumen fitur ini: **README** (status BE, checklist, indeks keputusan) · [log.m
 
 **Lingkungan build (Windows, dicek 2026-10-21):** Flutter 3.38.9 (scoop, `C:\Users\ASUS\scoop\apps\flutter`) ✔ · Android Studio 2025.3.3 (`D:\Program Files\Android\Android Studio`, JDK `jbr`) ✔ · **Android SDK ✘** (tercatat `C:\Users\ASUS\AppData\Local\Android\Sdk` tetapi folder tidak ada) → pasang lewat SDK Manager (Platform 35/36, Build-Tools, Platform-Tools, Command-line Tools) lalu `flutter doctor --android-licenses`. Linux: tidak ada flutter/adb. C: ter-mount read-only di Linux.
 
-## Titik lanjut (2026-11-03) — baca ini dulu saat disuruh "lanjut"
+## Titik lanjut (2026-12-14) — baca ini dulu saat disuruh "lanjut"
+
+- **Staging:** gel. 54 (2026-12-11) = develop `019e5074` (rinci `HRIS-rilis/docs/RELEASE.md` §4). Spec staging **417 operasi** vs snapshot app **369**: dari 48 operasi yang dipakai app tidak ada yang hilang, semua perubahan aditif, enum Dart punya `$unknown` (belum diuji di HP). App perlu snapshot spec baru → rinci di Hasil serah-terima `.handoff/2026-12-14-0945-supervisor-ke-Arthasia-Mobile-audit-docs.md`.
+- **App:** M6 Rilis v1 berjalan, tertahan sejak 18 Nov (APK 1.0.0+1 flavor staging, 2 pengguna); absen nyata mulai 16 Des lewat PWA `/absen`.
+- **Dampak tinggi ke app (belum ditangani di app):**
+  1. Foto lokasi cuti: setelan TM `leaveLocationPhotoRequired` **menyala di staging** sejak gel. 52 K4 (2026-12-10 14:32, KUTIPAN PENGGUNA "Nyalakan sekarang"; bawaan kode mati, TM-D90). Pengajuan/laporan cuti tanpa foto lokasi dari app → 422 `LOCATION_PHOTO_REQUIRED`.
+  2. EMP-D11 kunci verifikasi identitas: env staging `ONBOARDING_IDENTITY_LOCK=off` sejak gel. 52; bila dinyalakan lagi setelah 16 Des (K6, kata pengguna), karyawan existing yang belum verifikasi kena **403** di semua endpoint termasuk absen app sampai lolos verifikasi di wizard web.
+- **Rincian perubahan perilaku per keputusan:** checklist "Catatan perubahan perilaku endpoint … gel. 44–54" di bawah.
+- **Sisa BE M6:** isi env `MOBILE_MIN_VERSION` + `MOBILE_APK_URL` di staging (tulis env Vercel = kata pengguna); backlog BE lama di bawah tetap.
+
+### Titik lanjut lama (2026-11-03, disimpan untuk riwayat)
+
 
 **Sisi BE M4/M5 selesai** (develop & `HRIS/mobile-app` = `1dd69ed`, CI ✔; detail di checklist & [log](log.md) 2026-11-02–03):
 - `Idempotency-Key` opsional di `POST /leave-requests`, `/attendance/corrections`, `/attendance/statements` (MOB-D22) + migrasi `20261102080000_app_create_idempotency`; lampiran pernyataan ≤ 5 MB.
@@ -79,7 +90,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 - [x] **Tahap 2 — Gabung branch Mat** (`HRIS/Mat/Mac`, 11 commit s.d. `d7a09a0`, dua merge) ke develop (MOB-D10) — urutan migrasi diuji di salinan DB, `directory.ts` lewat interface publik, verifikasi penuh ✔ (2026-10-21)
 - [x] Branch `HRIS/mobile-app` + worktree `HRIS-mobile` + DB `hris_mobile` (MOB-D16): `db:deploy` 39 migrasi, verifikasi penuh ✔ (2026-10-21)
 - [x] **Tahap 3 — BE TM** (di `HRIS/mobile-app`, 2026-10-21; belum digabung ke develop)
-  - [x] OpenAPI TM & Leave bertipe (MOB-D7 #1): **semua 87 operasi** (attendance-day 9, leave 21, roster 22, period 12, overtime/lokasi/notify 10, kalender & approval sudah bertipe). Skema respons di `*.contract.ts` per file rute, dikunci ke tipe service dengan `assertExact` (`core/contract.ts`) → typecheck gagal bila kontrak tertinggal; nullable ke skema bernama lewat `nullableRef` (MOB-D17)
+  - [x] OpenAPI TM & Leave bertipe (MOB-D7 #1): **semua 87 operasi** *(jumlah per 2026-10-21; sejak merge cuti `68ef1e1` 2026-12-10 leave bertambah 10 operasi: `/leave-drafts` ×5 dan foto lokasi ×5)* (attendance-day 9, leave 21, roster 22, period 12, overtime/lokasi/notify 10, kalender & approval sudah bertipe). Skema respons di `*.contract.ts` per file rute, dikunci ke tipe service dengan `assertExact` (`core/contract.ts`) → typecheck gagal bila kontrak tertinggal; nullable ke skema bernama lewat `nullableRef` (MOB-D17)
   - [x] Punch: kanal `APP`/`PWA` (dari header `X-App-Version`), versi app, label `MOCK_LOCATION` dari `isMock` tanpa wajib alasan (MOB-D3) — migrasi `20261021092441_punch_channel_version_idempotency`; web menampilkan kanal/versi di Data Absen Harian (`PunchChannelNote`)
   - [x] Idempotency punch `Idempotency-Key` (MOB-D7 #5): kunci sama → hari yang sudah tercatat (200), kunci milik orang lain 409, format salah 400; balapan dua permintaan ditangani lewat indeks unik
   - [x] Notifikasi TM mengisi target terstruktur (MOB-D6): `TM_NOTIFICATION_TARGETS` di shared (ATTENDANCE_TODAY/DATE/DAY, CORRECTION, LEAVE_REQUEST, OVERTIME, APPROVAL_QUEUE)
@@ -111,7 +122,18 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
     - EMP-D9 (gel. 36): absen tanpa label otomatis disetujui (tidak masuk antrean persetujuan); karyawan tanpa atasan / atasan tanpa akun aktif → satu langkah HR. Inbox persetujuan absen di app jadi lebih sedikit.
     - TM-D29 Absen Mandiri dicabut (gel. 37): fitur ini hanya di web `/absen`, bukan operasi app; tidak berdampak ke app.
     - IAM-D3 (gel. 41): akun HR berpenanda "Tanpa akses karyawan Head Office" tidak melihat karyawan berlokasi HO di daftar karyawan, detail, absensi, cuti, inbox persetujuan, laporan, dan notifikasi (`Actor.hiddenEmployeeIds`). Karyawan & atasan biasa tidak terdampak. Celah terbuka (backlog PROGRESS 2026-11-27): HR dibatasi yang juga atasan langsung karyawan HO tetap menerima notifikasi atasan tapi tidak bisa memutus.
-    - Gel. 43 (sedang dirilis): email notifikasi dikirim di latar; push FCM tetap seperti sebelumnya, respons aksi yang memicu notifikasi lebih cepat.
+    - Gel. 43 (✔ staging 2026-11-30, Deploy #46369982897): email notifikasi dikirim di latar; push FCM tetap seperti sebelumnya, respons aksi yang memicu notifikasi lebih cepat.
+  - [x] Catatan perubahan perilaku endpoint yang dipakai app, staging gel. 44–54 (tambahan 2026-12-14: audit docs develop, permintaan supervisor; kontrak aditif, rinci diff spec di serah-terima Arthasia 2026-12-14-0945 §Hasil)
+    - IAM-D4 (`6accf40`): keluar hanya mencabut sesi di perangkat ini; tidak mengubah kontrak.
+    - TM-D47 approval berjenjang + TM-D38 lapor cepat (`7b3983e`, `774b9ec`, `d11e790`): kontrak aditif (8 `operationId` baru, `Approval.mode`, `steps[].level`, target notifikasi `LEAVE_REPORT`, status "Menunggu alasan"). Lapor cepat belum ada di app.
+    - TM-D50 (`e3b258f`): pengajuan cuti tahunan ditolak 422 bila saldo kurang (tidak ada hutang baru).
+    - TM-D65: lampiran wajib per jenis cuti (Master Cuti).
+    - TM-D66/TM-D75 foto lokasi: operasi baru `/leave/location-photo-upload` + `/leave-requests|leave-reports/{id}/location-photo`, field `locationPhoto` di pengajuan/laporan, `LeaveType.requiresLocationPhoto`; setelan `leaveLocationPhotoRequired` **menyala di staging** sejak 2026-12-10 14:32 → tanpa foto 422 `LOCATION_PHOTO_REQUIRED`; foto yang sama dipakai dua kali ditolak.
+    - TM-D67 Izin keluar kota; TM-D93/D94 Cuti bersama lewat pengajuan (jenis `CUTI_BERSAMA`, 422 `LEAVE_NOT_COLLECTIVE_DAY` di luar tanggal cuti bersama); draf pengajuan `/leave-drafts` ×5.
+    - TM-D103/D104 (merge `68ef1e1`): prorata di tahun masuk, sisa cuti tahun lalu berlaku s.d. 31 Maret; `LeaveMe.carryUntil` kini selalu terisi (tidak lagi nullable).
+    - EMP-D11 (gel. 52): kunci verifikasi identitas → 403 di app bila `ONBOARDING_IDENTITY_LOCK` dinyalakan lagi setelah 16 Des (staging sekarang `off`).
+    - EMP-D12 (gel. 54): query `excludeInternship` opsional (bawaan tidak berubah); magang masih muncul di pemilih karyawan SPL.
+    - ONB-D8 (gel. 53): tidak berdampak (app tidak memanggil `/onboarding/me`).
 - [ ] Penyesuaian induk saat digabung ke develop: D-067, PLAN §1/§10, indeks PLAN §8
 
 ## Keputusan (indeks — isi lengkap di repo app)
@@ -139,4 +161,13 @@ Sumber kebenaran: **`Arthasia-Mobile/docs/decisions.md`** (MOB-D13). Keputusan b
 | MOB-D19 | Tanggal murni pada input di OpenAPI = `string` + pola (tanpa `format: date`) supaya klien Dart mengirim `YYYY-MM-DD`; respons tetap `format: date` | `withInputDates` (`core/openapi.ts`), berlaku otomatis untuk semua rute |
 | MOB-D20–D21 | Keputusan sisi app (lihat repo app) | — |
 | MOB-D22 | `Idempotency-Key` untuk tiga POST pengajuan, perilaku = punch MOB-D7 | ✔ (gel. 18) |
+| MOB-D23 | Akses layar Persetujuan = paritas PWA `tmAccess` (diperbarui MOB-D30) | Tidak ada |
+| MOB-D24 | APK v1 lewat Google Drive, tanpa Play Store (menjawab MOB-OD1) | `MOBILE_APK_URL` (M6) |
+| MOB-D25 | Fokus MVP, testing minimum sejak 2026-11-03 | Tidak ada |
+| MOB-D26 | APK penguji awal (M6) = flavor `staging` (menjawab MOB-OD3) | Staging |
+| MOB-D27 | Penguji awal UAT M6 = Tim HRIS, Mentor, HR, atasan/Direktur (menjawab MOB-OD2) | Akun staging per penguji |
+| MOB-D28 | Tab verifikasi Alpha atasan/HR masuk MVP app | `listAlphaVerifications`/`verifyAlpha` ✔ |
+| MOB-D29 | Refine UI minimal sebelum M6 (presentasi 16 Nov) | Tidak ada |
+| MOB-D30 | Atasan di app = MANAGER atau akun dengan bawahan langsung aktif (`Me.isSupervisor`, ORG-D9) | `Me.isSupervisor` ✔ |
+| MOB-D31 | Proyek iOS di branch `HRIS/Mat/IOS` (meninjau MOB-D2) | Tidak ada |
 | MOB-OD1 | Hosting APK rilis → **Google Drive** (tautan), tanpa Play Store (pengguna 2026-11-03) | `MOBILE_APK_URL` = tautan Drive (M6) |

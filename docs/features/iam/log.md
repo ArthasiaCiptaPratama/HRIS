@@ -11,6 +11,22 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-14 — Tabel Administrasi: filter per kolom, Grant per akun, aksi "Kelola" (Oatse)
+
+- **Permintaan:** pengguna lewat supervisor UI/UX Administrasi (IAM-D5).
+- **API (aditif, tanpa migrasi):** `GET /grants/accounts` (SA; ringkasan grant per akun: email, role, akun aktif, izin aktif, total, berlaku terdekat, status; filter `q`, `permissions`, `status`; paginasi). `GET /accounts` membawa `employeeName` dan `q` mencocokkan email **atau** nama karyawan.
+- **Web:**
+  - Komponen bersama `table-filters.tsx` (`useTableFilters`, `ColumnFilterButton`, `FilterButton`, `ActiveFilters`, `FilterToolbar`; nilai di URL) + `row-actions-menu.tsx` (`RowActionsMenu`).
+  - `DataTable`: `meta.filter` opsional (opt-in; 22 halaman lain tidak berubah).
+  - Grant izin ditulis ulang: satu baris per akun, dialog Kelola (izin dikelompokkan, riwayat, Tambah izin, Cabut terpilih) + dialog konfirmasi cabut beralasan (menggantikan `window.prompt`).
+  - Akun (kolom Nama karyawan paling kiri, "Belum tertaut" teks kecil, Kelola ▾), Audit log (Entitas = pilihan, Aktor, Waktu di popover), Penerimaan (chip status → filter Status dengan jumlah; Kelola ▾), Pengajuan Perubahan Data (Status bawaan Menunggu, Bagian).
+  - HP 390px: kolom sekunder disembunyikan, ringkasan kecil di bawah nama/email; popover Filter bergulir.
+- **Codex** (luna-high, 1 ronde) memigrasi Akun/Audit/Penerimaan/Pengajuan ke pola filter; diff dibaca utuh. Dua perbaikan Claude: memo kolom Pengajuan (isi filter header basi) dan filter Entitas jadi pilihan (API mencocokkan persis).
+- **Data uji lokal:** 4 akun `qa.*@example.test` (HR aktif dengan grant, HR nonaktif, Manager, Karyawan bekas ganti role) — hanya DB lokal.
+- **Verifikasi:** test api `grants-accounts.test.ts` (baru, 3) + `accounts.test.ts` (nama) + iam/contract 159 ✔; web typecheck, `biome ci`, boundaries ✔; test web terkait ✔. Screenshot `QA/2026-12-14-ui-admin/01–14`.
+- **Batasan:** pilihan Aktor di Audit memuat 100 akun pertama.
+- **Berikutnya:** ikut rilis staging berikutnya (setelah freeze 18 Des) bila pengguna memutuskan.
+
 ### 2026-12-01 — Teks Grant izin sesuai PAY-D2 (Oatse)
 - **Dikerjakan:** `grants-page.tsx` + `grant-batch-dialog.tsx`: "Data gaji tidak pernah bisa di-grant" → "Data gaji hanya
   lewat izin Kelola slip gaji (HR Admin, per PT) dan upah harian THL" (temuan T6 audit ESS,
