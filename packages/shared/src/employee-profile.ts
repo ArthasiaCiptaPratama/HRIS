@@ -155,7 +155,8 @@ export type EmployeeProfile = z.output<typeof employeeProfileInputSchema>;
 /**
  * EMP-D4: HR ber-grant mengubah data sensitif karyawan langsung dari detail. Bagian yang dikirim
  * diganti utuh: `personal` (semua kolom pribadi + email pribadi), `family` (daftar lengkap pengganti),
- * `bank` (rekening). Bagian yang tidak dikirim tidak berubah.
+ * `bank` (rekening). Bagian yang tidak dikirim tidak berubah. Di dalam `personal`, kolom yang tidak
+ * dikirim (termasuk `personalEmail` & `birthDate`) juga tidak berubah; "" / null = dikosongkan.
  */
 export const employeeProfileUpdateSchema = z
   .object({

@@ -27,7 +27,9 @@ export const iamKeys = {
 
 function query(params: Record<string, string | number | boolean | undefined>) {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
+  for (const [key, raw] of Object.entries(params)) {
+    // Teks di-trim; kosong/spasi saja tidak dikirim (API menolak q=" " dengan 400).
+    const value = typeof raw === "string" ? raw.trim() : raw;
     if (value !== undefined && value !== "") search.set(key, String(value));
   }
   const s = search.toString();

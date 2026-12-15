@@ -21,6 +21,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
   - [~] Validasi header/CSP aktual di staging: header + CSP Report-Only terpasang ✔ (cek 2026-11-03, gel. 18); evaluasi pelanggaran CSP sebelum enforce belum
   - [-] Ditunda (gelombang E, butuh keputusan terpisah): R3 lokasi istirahat per PT, R4 rate limit per IP/akun, R5 Swagger di balik auth, R7 pin SHA action + `--ignore-scripts`, R8 sisanya, sesi web di localStorage; Q4 grant `employee.personal.write` untuk import email pribadi → Backlog
 - [ ] Uji performa dasar
+  - [x] (tambahan 2026-12-15) **B3** log Postgres staging berisi ±21 rb error `duplicate key` per 7 hari dari notifikasi pengingat absen (cron tiap 5 menit). Insert notifikasi kini `createManyAndReturn({ skipDuplicates: true })` (ON CONFLICT DO NOTHING); duplikat → `skippedDuplicates`, tanpa error di DB. Belum ikut rilis staging (freeze 15–18 Des)
 - [ ] Runbook: deploy, rollback, pemulihan Super Admin Utama
 
 ## Keputusan
