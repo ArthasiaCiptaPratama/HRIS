@@ -4,6 +4,7 @@ import type {
   DailyWageInput,
   EmployeeHomebaseInput,
   EmployeeHomebaseUpdate,
+  EmployeeLocationGroup,
   EmployeePopulation,
   EmployeeProfileInput,
   EmployeeProfileUpdateInput,
@@ -578,7 +579,11 @@ export type EmployeeExportSection =
 export type EmployeeExportBody = (
   | { filter: Omit<EmployeeListParams, "page" | "pageSize"> }
   | { employeeIds: string[] }
-) & { sections: EmployeeExportSection[]; population?: EmployeePopulation };
+) & {
+  sections: EmployeeExportSection[];
+  population?: EmployeePopulation;
+  locationGroups?: EmployeeLocationGroup[];
+};
 
 /** EMP-D7: data sensitif tidak disimpan ke cache TanStack Query. */
 export async function exportEmployees(body: EmployeeExportBody) {

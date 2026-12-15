@@ -155,9 +155,87 @@ describe("Ekspor karyawan (EMP-D7)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
     await waitFor(() =>
       expect(posts).toEqual([
-        { employeeIds: ["e1"], sections: ["identity"], population: "INTERNSHIP" },
+        {
+          employeeIds: ["e1"],
+          sections: ["identity"],
+          population: "INTERNSHIP",
+          locationGroups: ["HEAD_OFFICE", "SITE"],
+        },
       ]),
     );
+  });
+  it("EMP-D14: kelompok lokasi bawaan keduanya; lepas satu mengirim yang lain (mode filter)", async () => {
+    const posts = backend(me("SUPER_ADMIN"));
+    renderAt("/personal/pegawai-aktif/semua");
+    await userEvent.click(await screen.findByRole("button", { name: "Ekspor" }));
+    const dialog = await screen.findByRole("dialog");
+    const ho = within(dialog).getByRole("checkbox", { name: "Head Office" });
+    const site = within(dialog).getByRole("checkbox", { name: "Site" });
+    expect(ho).toBeChecked();
+    expect(site).toBeChecked();
+    expect(
+      within(dialog).getByText("Head Office dan Site diekspor di sheet terpisah dalam satu file."),
+    ).toBeVisible();
+    await userEvent.click(ho);
+    await within(dialog).findByRole("radio", { name: /Sesuai filter halaman ini \(2/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ locationGroups: ["SITE"] });
+  });
+  it("EMP-D14: centang ulang Head Office tetap mengirim urutan tetap [HEAD_OFFICE, SITE]", async () => {
+    const posts = backend(me("SUPER_ADMIN"));
+    renderAt("/personal/pegawai-aktif/semua");
+    await userEvent.click(await screen.findByRole("button", { name: "Ekspor" }));
+    const dialog = await screen.findByRole("dialog");
+    const ho = within(dialog).getByRole("checkbox", { name: "Head Office" });
+    await userEvent.click(ho);
+    await userEvent.click(ho);
+    await within(dialog).findByRole("radio", { name: /Sesuai filter halaman ini \(2/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ locationGroups: ["HEAD_OFFICE", "SITE"] });
+  });
+  it("EMP-D14: lepas Site mengirim HEAD_OFFICE (mode pilih tertentu); pilihan direset saat dibuka ulang", async () => {
+    const posts = backend(me("HR_ADMIN"));
+    renderAt("/personal/pegawai-aktif/semua");
+    await userEvent.click(await screen.findByRole("button", { name: "Ekspor" }));
+    let dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Site" }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Pilih karyawan tertentu" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: /Ani Uji/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ employeeIds: ["e1"], locationGroups: ["HEAD_OFFICE"] });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Ekspor" }));
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("checkbox", { name: "Site" })).toBeChecked();
+  });
+  it("EMP-D14: tanpa kelompok lokasi tombol Unduh nonaktif dan ada petunjuk", async () => {
+    backend(me("SUPER_ADMIN"));
+    renderAt("/personal/pegawai-aktif/semua");
+    await userEvent.click(await screen.findByRole("button", { name: "Ekspor" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("radio", { name: "Sesuai filter halaman ini (2 karyawan)" });
+    const button = within(dialog).getByRole("button", { name: "Unduh Excel" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Head Office" }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Site" }));
+    expect(button).toBeDisabled();
+    expect(within(dialog).getByText("Pilih minimal satu kelompok lokasi.")).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Site" }));
+    expect(button).toBeEnabled();
+  });
+  it("EMP-D14: Data Magang mengirim INTERNSHIP dengan kelompok lokasi terpilih", async () => {
+    const posts = backend(me("HR_ADMIN"));
+    renderAt("/personal/pegawai-aktif/magang");
+    await userEvent.click(await screen.findByRole("button", { name: "Ekspor Data Magang" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("radio", { name: /Sesuai filter halaman ini \(2/ });
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Head Office" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ population: "INTERNSHIP", locationGroups: ["SITE"] });
   });
   it("MANAGER tidak melihat tombol Ekspor", async () => {
     backend(me("MANAGER", false, "m1"));
@@ -194,6 +272,7 @@ describe("Ekspor karyawan (EMP-D7)", () => {
           },
           sections: ["identity", "contact"],
           population: "EMPLOYEE",
+          locationGroups: ["HEAD_OFFICE", "SITE"],
         },
       ]),
     );
@@ -221,7 +300,12 @@ describe("Ekspor karyawan (EMP-D7)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
     await waitFor(() =>
       expect(posts).toEqual([
-        { employeeIds: ["e2"], sections: ["identity"], population: "EMPLOYEE" },
+        {
+          employeeIds: ["e2"],
+          sections: ["identity"],
+          population: "EMPLOYEE",
+          locationGroups: ["HEAD_OFFICE", "SITE"],
+        },
       ]),
     );
   });
@@ -258,6 +342,7 @@ describe("Ekspor karyawan (EMP-D7)", () => {
         filter: { active: true, group: "EXTERNAL", companyId: "co-acp", sort: "fullName:asc" },
         sections: ["identity", "personal", "bank"],
         population: "EMPLOYEE",
+        locationGroups: ["HEAD_OFFICE", "SITE"],
       },
     ]);
     expect(downloadBytes).not.toHaveBeenCalled();

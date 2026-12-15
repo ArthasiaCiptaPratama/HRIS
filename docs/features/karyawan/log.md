@@ -3,6 +3,22 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-15 — EMP-D14: Ekspor karyawan Head Office / Site (web)
+- **Sumber:** permintaan pemilik projek via Mat 2026-12-15
+- **Dikerjakan:** `employee-export-dialog.tsx` — fieldset "Kelompok lokasi" (checkbox Head Office / Site dari `EMPLOYEE_LOCATION_GROUPS` & `EMPLOYEE_LOCATION_GROUP_LABELS`), bawaan keduanya, `locationGroups` dikirim di mode filter & pilih karyawan untuk kedua populasi (juga dialog Ekspor Data Magang); reset saat dialog dibuka; `api.ts` `EmployeeExportBody.locationGroups`
+- **Keputusan:** EMP-D14; minimal satu kelompok → tombol "Unduh Excel" nonaktif + petunjuk "Pilih minimal satu kelompok lokasi."; teks bantu saat dua kelompok "Head Office dan Site diekspor di sheet terpisah dalam satu file."; tanpa hitungan per kelompok (API daftar tidak punya filter HO/Site, tanpa perubahan backend); nama file dari respons
+- **Verifikasi:** web `employee-export.test.tsx` 14 lulus (+4 EMP-D14); typecheck lulus; `bun run test:web` 912 lulus, 1 skip
+- **Masalah / catatan:** belum commit; QA browser belum. Catatan perbaikan backend (review Codex): `rows` di respons & audit = baris yang benar-benar ditulis ke sheet Karyawan (semua kelompok); `locationGroups` di OpenAPI `uniqueItems`; batas 5.000 untuk seluruh ekspor, bukan per kelompok (test 2.500 HO + 2.501 Site → 422); test EMP-D11 skipSelf mencakup kedua kelompok; `export.test.ts` 32/32
+- **Berikutnya:** QA browser, commit & staging via Oatse
+
+### 2026-12-15 — EMP-D14: Ekspor karyawan Head Office / Site (API)
+- **Sumber:** permintaan pemilik projek via Mat 2026-12-15 ("dirombak ulang pola ekspor")
+- **Dikerjakan:** shared `employee.ts` (`EMPLOYEE_LOCATION_GROUPS`, `employeeLocationGroupSchema`, `EmployeeLocationGroup`, `EMPLOYEE_LOCATION_GROUP_LABELS`); api `employee-export.schema.ts` (`locationGroups` di dua cabang body, enum OpenAPI `EmployeeLocationGroup`, min 1, unik, bawaan dua kelompok), `employee-export.repository.ts` (`findExportParts` memilih `workLocation.isHeadOffice`), `employee-export.service.ts` (where kelompok di kueri, baris dikumpulkan per kelompok, set sheet per kelompok dari satu daftar `detailSheets`, judul/nama file berkelompok, keterangan kelompok kosong, audit `locationGroups`)
+- **Keputusan:** EMP-D14; Site = lokasi non-HO atau tanpa lokasi kerja; satu kelompok → nama sheet lama + judul berkelompok; dua kelompok → akhiran "HO"/"Site", HO dulu; kelompok kosong tetap punya set sheet (header saja) + keterangan; bawaan dua kelompok sehingga web lama langsung mendapat workbook terpisah
+- **Verifikasi:** `export.test.ts` blok "EMP-D14" (HO saja, Site saja termasuk tanpa lokasi, dua kelompok urutan sheet & tanpa baris silang, kelompok kosong, populasi INTERNSHIP, audit, 400) — gagal di kode lama, 32/32 lulus di kode baru (DB lokal); test lama memakai `locationGroups: ["SITE"]`
+- **Masalah / catatan:** web belum mengirim `locationGroups` (UI worker menyusul); belum commit
+- **Berikutnya:** pilihan kelompok di dialog Ekspor web, QA browser, commit & staging via Oatse
+
 ### 2026-12-15 — EMP-D13: Ekspor & Import Data Magang di web (Mat)
 - **Sumber:** permintaan pemilik projek via Mat 2026-12-15; lanjutan sisi API EMP-D13
 - **Dikerjakan:** web `employee-export-dialog.tsx` (`population` dari kategori halaman; hitungan "Sesuai filter" memakai `excludeInternship` untuk non-magang; judul/tombol "Ekspor Data Magang"), `employee-picker.tsx` (prop `population`), `api.ts` (`population` di body ekspor; `excludeInternship` tidak dikirim ke ekspor), `import/api.ts` (`population` di `ImportRequest`), `import/import-page.tsx` (`ImportInternsPage`, halaman sama dengan prop populasi: judul "Import Data Magang", catatan status otomatis Magang, status bawaan/per baris disembunyikan, template `Template-import-magang-HRIS.xlsx`), `complete-step.tsx` & `sheet/preview-sheet.tsx` (tanpa status bila opsi kosong), rute `/personal/import-magang` (`router.tsx`, `route-preload.ts`; guard `manageEmployees` sama), item nav Arsip "Import Data Magang" (`manage`), tombol Import di Data Magang → "Import Data Magang"

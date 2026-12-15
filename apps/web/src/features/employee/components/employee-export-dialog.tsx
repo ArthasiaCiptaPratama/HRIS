@@ -1,4 +1,11 @@
-import type { EmployeePopulation, EmploymentCategory, EmploymentCategoryGroup } from "@hris/shared";
+import {
+  EMPLOYEE_LOCATION_GROUP_LABELS,
+  EMPLOYEE_LOCATION_GROUPS,
+  type EmployeeLocationGroup,
+  type EmployeePopulation,
+  type EmploymentCategory,
+  type EmploymentCategoryGroup,
+} from "@hris/shared";
 import { useMutation } from "@tanstack/react-query";
 import { FileDown } from "lucide-react";
 import { useState } from "react";
@@ -43,6 +50,9 @@ export function EmployeeExportDialog({
   const [mode, setMode] = useState("filter");
   const [employeeIds, setEmployeeIds] = useState<string[]>([]);
   const [sections, setSections] = useState<EmployeeExportSection[]>(["identity"]);
+  const [locationGroups, setLocationGroups] = useState<EmployeeLocationGroup[]>([
+    ...EMPLOYEE_LOCATION_GROUPS,
+  ]);
   const list = useListParams({ sort: "fullName:asc" });
   const { selectedId: companyId } = useCompanyScope();
   // EMP-D13: Data Magang = populasi INTERNSHIP; semua tampilan lain = karyawan tanpa magang.
@@ -62,6 +72,7 @@ export function EmployeeExportDialog({
         ...(mode === "filter" ? { filter } : { employeeIds }),
         sections,
         population,
+        locationGroups,
       }),
     onSuccess: ({ rows }) => {
       toast.success(`${rows} ${noun} berhasil diekspor.`);
@@ -78,6 +89,7 @@ export function EmployeeExportDialog({
           setMode("filter");
           setEmployeeIds([]);
           setSections(["identity"]);
+          setLocationGroups([...EMPLOYEE_LOCATION_GROUPS]);
           setOpen(true);
         }}
       >
@@ -143,6 +155,36 @@ export function EmployeeExportDialog({
               </>
             ) : null}
           </fieldset>
+          <fieldset disabled={mutation.isPending} className="space-y-2">
+            <legend className="mb-2 text-sm font-semibold">Kelompok lokasi</legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              {EMPLOYEE_LOCATION_GROUPS.map((value) => (
+                <label key={value} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={locationGroups.includes(value)}
+                    onChange={(event) =>
+                      setLocationGroups((prev) =>
+                        EMPLOYEE_LOCATION_GROUPS.filter((item) =>
+                          item === value ? event.target.checked : prev.includes(item),
+                        ),
+                      )
+                    }
+                  />
+                  {EMPLOYEE_LOCATION_GROUP_LABELS[value]}
+                </label>
+              ))}
+            </div>
+            {locationGroups.length === 0 ? (
+              <p role="alert" className="text-destructive text-xs">
+                Pilih minimal satu kelompok lokasi.
+              </p>
+            ) : locationGroups.length === EMPLOYEE_LOCATION_GROUPS.length ? (
+              <p className="text-muted-foreground text-xs">
+                Head Office dan Site diekspor di sheet terpisah dalam satu file.
+              </p>
+            ) : null}
+          </fieldset>
           <fieldset disabled={mutation.isPending} className="grid gap-3 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-semibold">Kelompok kolom</legend>
             {SECTIONS.map(([section, label]) => {
@@ -193,6 +235,7 @@ export function EmployeeExportDialog({
             <Button
               disabled={
                 mutation.isPending ||
+                locationGroups.length === 0 ||
                 (mode === "ids"
                   ? employeeIds.length === 0
                   : query.isFetching || query.isError || total === undefined || total > 5000)
