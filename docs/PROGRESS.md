@@ -196,6 +196,8 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
 
+- **2026-12-15** — B3: insert notifikasi dengan kunci dedupe yang sudah ada dilewati di DB (`skipDuplicates`), sehingga error `duplicate key` dari cron pengingat absen hilang dari log Postgres. Belum ikut rilis staging (freeze). (Oatse) → [hardening/log](features/hardening/log.md)
+
 - **2026-12-14** — Audit docs develop: PROGRESS/PLAN §8 (ONB-D7/D8, EMP-D7/D9/D12, TM-D20–D24 & D38–D108, PK-D1–D7)/§5.3, D-029 paket Pro + target produksi, CODEMAP env & rute leave, RELEASE §2 dikosongkan ke arsip, README onboarding/karyawan/mobile + baris status TM; dokumen saja. (Oatse) → [mobile/log](features/mobile/log.md)
 - **2026-12-11** — Staging gel. 53–54: ONB-D8 W3 undang lewat email + periksa data kerja, retry NIP otomatis, EMP-D12 Data Magang terpisah + kartu Total (cherry-pick Mat). (Oatse) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-10** — Merge cuti Mat ke develop (`68ef1e1`, TM-D38–D108 + prototipe PK-D1–D7); saklar env `ONBOARDING_IDENTITY_LOCK` (EMP-D11); W2c autosave (ONB-D7); staging gel. 52 (lock `off`, foto lokasi cuti menyala). (Oatse/Mat) → [time-management/log](features/time-management/log.md)

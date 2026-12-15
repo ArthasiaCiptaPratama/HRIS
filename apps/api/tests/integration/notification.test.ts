@@ -11,6 +11,7 @@ import {
   notify,
   retryEmailOutbox,
 } from "../../src/modules/notification/index.ts";
+import { createNotification } from "../../src/modules/notification/notification.repository.ts";
 import { BACKGROUND_LOCK_MS } from "../../src/modules/notification/notification.service.ts";
 import { createAuthFixture, testVerifier } from "../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../helpers/auth-admin.ts";
@@ -116,6 +117,28 @@ describe("notify()", () => {
     expect(await notify(input)).toMatchObject({ created: 0, skippedDuplicates: 1, queued: 0 });
     await settleBackground();
     expect(email.sent).toHaveLength(1);
+  });
+
+  test("B3: insert dedupeKey yang sudah ada dilewati di DB (tanpa P2002/throw), tetap 1 baris", async () => {
+    const row = {
+      recipientAccountId: b.account.id,
+      type: "attendance.reminder_in",
+      title: "Belum Clock In",
+      body: null,
+      link: "/absen",
+      targetType: null,
+      targetId: null,
+      dedupeKey: `tm-remind-in:${RUN}:2026-12-15`,
+    };
+    const first = await createNotification(row);
+    expect(first?.id).toBeString();
+    // Kode lama: `create` → Postgres menolak (duplicate key, tercatat di log) → P2002 dilempar.
+    expect(await createNotification(row)).toBeNull();
+    expect(
+      await prisma.notification.count({
+        where: { recipientAccountId: b.account.id, dedupeKey: row.dedupeKey },
+      }),
+    ).toBe(1);
   });
 
   test("SMTP gagal → notifikasi tetap dibuat, email tetap di outbox dengan backoff (tidak melempar)", async () => {
