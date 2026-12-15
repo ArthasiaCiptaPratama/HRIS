@@ -34,6 +34,11 @@ export const CATEGORIES_BY_GROUP: Record<EmploymentCategoryGroup, readonly Emplo
   EXTERNAL: ["OUTSOURCING", "VENDOR"],
 };
 
+// EMP-D13: populasi ekspor/impor — karyawan aktif (tanpa magang) atau peserta magang saja.
+export const EMPLOYEE_POPULATIONS = ["EMPLOYEE", "INTERNSHIP"] as const;
+export const employeePopulationSchema = z.enum(EMPLOYEE_POPULATIONS);
+export type EmployeePopulation = z.infer<typeof employeePopulationSchema>;
+
 export const EMPLOYMENT_CATEGORY_GROUP_LABELS: Record<EmploymentCategoryGroup, string> = {
   INTERNAL: "Karyawan Internal",
   INTERNSHIP: "Program Magang",

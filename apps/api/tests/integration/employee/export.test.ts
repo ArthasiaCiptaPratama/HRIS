@@ -26,7 +26,10 @@ let companyA = "",
   location = "",
   homebase = "";
 let first = "",
-  second = "";
+  second = "",
+  intern = "",
+  internStatus = "",
+  createdInternStatus = false;
 const call = (headers: Record<string, string>, body: unknown) =>
   app.request("/api/v1/employees/export", {
     method: "POST",
@@ -73,6 +76,19 @@ beforeAll(async () => {
     ).id;
   first = await create("A", companyA, { gender: "MALE" });
   second = await create("B", companyB);
+  // EMP-D13: status kategori Magang unik per kategori → pakai yang ada atau buat (lalu dihapus).
+  const existingIntern = await prisma.employmentStatus.findUnique({
+    where: { category: "INTERNSHIP" },
+  });
+  internStatus =
+    existingIntern?.id ??
+    (
+      await prisma.employmentStatus.create({
+        data: { name: `Magang ${RUN}`, category: "INTERNSHIP" },
+      })
+    ).id;
+  createdInternStatus = !existingIntern;
+  intern = await create("Magang", companyA, { employmentStatusId: internStatus });
   await create("Nonaktif", companyA, { isActive: false });
   await create("Calon", companyA, { onboardingStatus: "FILLING" });
   await prisma.employeePersonal.create({
@@ -138,6 +154,7 @@ afterAll(async () => {
   await prisma.position.delete({ where: { id: position } });
   await prisma.department.delete({ where: { id: department } });
   await prisma.employmentStatus.delete({ where: { id: status } });
+  if (createdInternStatus) await prisma.employmentStatus.delete({ where: { id: internStatus } });
   await prisma.workLocation.delete({ where: { id: location } });
   await prisma.homebase.delete({ where: { id: homebase } });
   await prisma.company.deleteMany({ where: { id: { in: [companyA, companyB] } } });
@@ -340,6 +357,7 @@ describe("POST /employees/export (EMP-D7)", () => {
     { filter: { page: 1 } },
     { filter: {}, sections: ["secret"] },
     { employeeIds: Array.from({ length: 5001 }, () => crypto.randomUUID()) },
+    { filter: {}, population: "MAGANG" },
   ])("body salah → 400 (%j)", async (body) => {
     expect((await call(sa.headers, body)).status).toBe(400);
   });
@@ -358,6 +376,7 @@ describe("POST /employees/export (EMP-D7)", () => {
       });
       expect(audit.entityType).toBe("employee");
       expect(audit.after).toEqual({
+        population: "EMPLOYEE",
         employeeIdsCount: 1,
         sections: ["identity", "personal", "bank"],
         rows: 1,
@@ -388,4 +407,87 @@ describe("POST /employees/export (EMP-D7)", () => {
       });
     }
   }, 30000);
+});
+
+describe("EMP-D13: ekspor karyawan aktif vs ekspor magang", () => {
+  const rowsOf = async (res: Response) => {
+    const file = await exported(res);
+    return { ...file, main: file.xml("xl/worksheets/sheet1.xml") };
+  };
+  test(
+    "EMPLOYEE (bawaan): magang tidak ikut di mode filter maupun employeeIds",
+    async () => {
+      const byFilter = await rowsOf(await call(sa.headers, { filter: { q: `Ekspor ${RUN}` } }));
+      // A & B (+ baris HR sendiri dari test EMP-D11 bila sudah dibuat), tanpa magang.
+      expect(byFilter.main).toContain(`EX-${RUN}-A`);
+      expect(byFilter.main).toContain(`EX-${RUN}-B`);
+      expect(byFilter.main).not.toContain(`EX-${RUN}-Magang`);
+      const explicit = await rowsOf(
+        await call(sa.headers, { population: "EMPLOYEE", employeeIds: [first, intern] }),
+      );
+      expect(explicit.rows).toBe(1);
+      expect(explicit.main).not.toContain(`EX-${RUN}-Magang`);
+      expect(explicit.fileName).toMatch(/^data-karyawan-.*\.xlsx$/);
+      // ID magang dari klien tidak dipercaya: hasil 0 baris, bukan error.
+      expect((await rowsOf(await call(hr.headers, { employeeIds: [intern] }))).rows).toBe(0);
+    },
+    FILE_TIMEOUT,
+  );
+  test(
+    "EMPLOYEE + filter kategori/grup Magang → 0 baris",
+    async () => {
+      for (const filter of [
+        { q: `Ekspor ${RUN}`, category: "INTERNSHIP" },
+        { q: `Ekspor ${RUN}`, group: "INTERNSHIP" },
+        { q: `Ekspor ${RUN}`, excludeInternship: "false" },
+      ]) {
+        const file = await rowsOf(await call(sa.headers, { filter }));
+        expect(file.main).not.toContain(`EX-${RUN}-Magang`);
+        if (filter.category || filter.group) expect(file.rows).toBe(0);
+      }
+    },
+    FILE_TIMEOUT,
+  );
+  test(
+    "INTERNSHIP: hanya magang (filter & employeeIds), nama file data-magang, audit mencatat populasi",
+    async () => {
+      const requestId = crypto.randomUUID();
+      const byFilter = await rowsOf(
+        await call(
+          { ...sa.headers, "X-Request-Id": requestId },
+          { population: "INTERNSHIP", filter: { q: `Ekspor ${RUN}` } },
+        ),
+      );
+      expect(byFilter.rows).toBe(1);
+      expect(byFilter.main).toContain(`EX-${RUN}-Magang`);
+      expect(byFilter.main).not.toContain(`EX-${RUN}-A`);
+      expect(byFilter.fileName).toMatch(/^data-magang-\d{4}-\d{2}-\d{2}\.xlsx$/);
+      expect(byFilter.xml("docProps/core.xml")).toContain("Data Magang");
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { requestId, action: "employee.export" },
+      });
+      expect((audit.after as { population?: string }).population).toBe("INTERNSHIP");
+
+      const byIds = await rowsOf(
+        await call(sa.headers, { population: "INTERNSHIP", employeeIds: [first, second, intern] }),
+      );
+      expect(byIds.rows).toBe(1);
+      expect(byIds.main).toContain(`EX-${RUN}-Magang`);
+      // Cakupan PT tetap: HR PT A melihat magang PT A; grup lain → 0 baris.
+      expect(
+        (await rowsOf(await call(hr.headers, { population: "INTERNSHIP", filter: {} }))).main,
+      ).toContain(`EX-${RUN}-Magang`);
+      expect(
+        (
+          await rowsOf(
+            await call(sa.headers, {
+              population: "INTERNSHIP",
+              filter: { q: `Ekspor ${RUN}`, group: "INTERNAL" },
+            }),
+          )
+        ).rows,
+      ).toBe(0);
+    },
+    FILE_TIMEOUT,
+  );
 });

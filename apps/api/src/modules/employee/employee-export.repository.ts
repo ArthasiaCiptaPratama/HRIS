@@ -23,6 +23,8 @@ export function findExportParts(where: EmployeeWhere, sections: readonly Employe
     orderBy: [{ fullName: "asc" }, { employeeNumber: "asc" }, { id: "asc" }],
     select: {
       ...LIST_SELECT,
+      // EMP-D13: nama & kategori status dibaca dari relasi (konsisten dengan filter populasi).
+      employmentStatus: { select: { name: true, category: true } },
       personalEmail: sections.includes("personal"),
       personal: sections.includes("personal"),
       bankAccount: sections.includes("bank"),

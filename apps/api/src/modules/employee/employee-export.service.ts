@@ -62,9 +62,18 @@ export async function exportEmployees(
     throw new ForbiddenError("Ekspor rekening butuh izin baca rekening.");
   }
   const lookup = await getMasterLookup();
-  const where: EmployeeWhere = filter
+  // EMP-D13: populasi ditegakkan server (filter & employeeIds) lewat relasi status di kueri (bukan
+  // daftar id dari lookup yang dibaca lebih dulu); filter kategori/grup klien di-AND.
+  const population = input.population;
+  const populationWhere: EmployeeWhere =
+    population === "INTERNSHIP"
+      ? { employmentStatus: { category: "INTERNSHIP" } }
+      : // `not` saja membuang kategori NULL (SQL `<>`), jadi NULL diizinkan eksplisit.
+        { employmentStatus: { OR: [{ category: null }, { category: { not: "INTERNSHIP" } }] } };
+  const baseWhere: EmployeeWhere = filter
     ? buildWhere(ctx.actor, { ...filter, active: true, page: 1, pageSize: 100 }, lookup)
     : { AND: [scopeWhere(ctx.actor), { isActive: true, id: { in: employeeIds ?? [] } }] };
+  const where: EmployeeWhere = { AND: [baseWhere, populationWhere] };
   // EMP-D11 (saklar kunci mati): baris milik sendiri dari HR/SA yang belum verifikasi identitas dilewati
   // bila ekspor memuat bagian sensitif (bukan menggagalkan seluruh ekspor).
   const skipSelf =
@@ -190,7 +199,7 @@ export async function exportEmployees(
     const base = byId.get(row.id);
     if (!base) continue;
     const position = lookup.positions.get(row.positionId);
-    const status = lookup.statuses.get(row.employmentStatusId);
+    const status = row.employmentStatus;
     const prefix = [row.employeeNumber, row.fullName];
     const line: XlsxCell[] = [
       ...prefix,
@@ -368,7 +377,12 @@ export async function exportEmployees(
     ],
     employment,
   );
-  const bytes = buildWorkbook(sheets, { title: "Data Karyawan", creator: "HRIS Arthasia" }, now);
+  const intern = population === "INTERNSHIP";
+  const bytes = buildWorkbook(
+    sheets,
+    { title: intern ? "Data Magang" : "Data Karyawan", creator: "HRIS Arthasia" },
+    now,
+  );
   await writeAudit({
     actorAccountId: ctx.actor.accountId,
     requestId: ctx.requestId ?? null,
@@ -377,13 +391,14 @@ export async function exportEmployees(
     entityType: "employee",
     entityId: null,
     after: {
+      population,
       ...(filter ? { filters: filter } : { employeeIdsCount: employeeIds?.length ?? 0 }),
       sections,
       rows: parts.length,
     },
   });
   return {
-    fileName: `data-karyawan-${todayInJakarta(now)}.xlsx`,
+    fileName: `${intern ? "data-magang" : "data-karyawan"}-${todayInJakarta(now)}.xlsx`,
     rows: parts.length,
     contentBase64: Buffer.from(bytes).toString("base64"),
   };
