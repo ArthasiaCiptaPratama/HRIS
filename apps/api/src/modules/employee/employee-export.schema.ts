@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { EMPLOYEE_POPULATIONS } from "@hris/shared";
+import { EMPLOYEE_LOCATION_GROUPS, EMPLOYEE_POPULATIONS } from "@hris/shared";
 import { listEmployeesQuerySchema } from "./employee.schema.ts";
 
 export const employeeExportSectionSchema = z.enum([
@@ -34,6 +34,27 @@ const populationSchema = employeePopulationRefSchema.default("EMPLOYEE").openapi
     "yang bertentangan dengan populasi (mis. category=INTERNSHIP pada EMPLOYEE) menghasilkan 0 baris.",
 });
 
+export const employeeLocationGroupRefSchema = z
+  .enum(EMPLOYEE_LOCATION_GROUPS)
+  .openapi("EmployeeLocationGroup", {
+    description:
+      "HEAD_OFFICE = lokasi kerja saat ini ber-is_head_office; SITE = lokasi lain atau tanpa lokasi kerja (EMP-D14).",
+  });
+const locationGroupsSchema = z
+  .array(employeeLocationGroupRefSchema)
+  .min(1)
+  .max(2)
+  .refine((groups) => new Set(groups).size === groups.length, "Kelompok lokasi tidak boleh ganda.")
+  .default(["HEAD_OFFICE", "SITE"])
+  .openapi({
+    uniqueItems: true,
+    description:
+      "EMP-D14: kelompok lokasi kerja saat ini. Bawaan = kedua kelompok, sehingga klien yang tidak " +
+      'mengirim field ini langsung mendapat workbook terpisah: semua sheet Head Office ("Karyawan HO", ' +
+      '…) lalu sheet Site ("Karyawan Site", …). Satu kelompok → nama sheet lama dengan judul ' +
+      "berkelompok. Site mencakup karyawan tanpa lokasi kerja.",
+  });
+
 // Dua objek strict membuat pilihan eksklusif juga terbaca di kontrak OpenAPI.
 export const employeeExportBodySchema = z
   .union([
@@ -42,6 +63,7 @@ export const employeeExportBodySchema = z
         filter: exportFilterSchema,
         sections: sectionsSchema,
         population: populationSchema,
+        locationGroups: locationGroupsSchema,
       })
       .strict(),
     z
@@ -49,6 +71,7 @@ export const employeeExportBodySchema = z
         employeeIds: z.array(z.uuid()).min(1).max(5000),
         sections: sectionsSchema,
         population: populationSchema,
+        locationGroups: locationGroupsSchema,
       })
       .strict(),
   ])

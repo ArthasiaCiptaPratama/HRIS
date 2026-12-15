@@ -2,8 +2,11 @@ import {
   buildWorkbook,
   DRIVING_LICENSE_LABELS,
   EDUCATION_LEVEL_LABELS,
+  EMPLOYEE_LOCATION_GROUP_LABELS,
+  EMPLOYEE_LOCATION_GROUPS,
   EMPLOYMENT_CATEGORY_LABELS,
   EMPLOYMENT_CHANGE_LABELS,
+  type EmployeeLocationGroup,
   FAMILY_RELATIONSHIP_LABELS,
   GENDER_LABELS,
   IMPORT_FIELDS,
@@ -36,6 +39,21 @@ function labelOf(value: string | null | undefined, labels: Readonly<Record<strin
   if (value === null || value === undefined) return value;
   return Object.hasOwn(labels, value) ? (labels[value] ?? value) : value;
 }
+
+// EMP-D14: akhiran nama sheet bila dua kelompok (maks 31 karakter: "Pengalaman Kerja Site" = 21).
+const GROUP_SHEET_SUFFIX: Record<EmployeeLocationGroup, string> = {
+  HEAD_OFFICE: "HO",
+  SITE: "Site",
+};
+const GROUP_FILE_SLUG: Record<EmployeeLocationGroup, string> = {
+  HEAD_OFFICE: "head-office",
+  SITE: "site",
+};
+// `isHeadOffice: false` saja membuang karyawan tanpa lokasi, jadi NULL diizinkan eksplisit.
+const GROUP_WHERE: Record<EmployeeLocationGroup, EmployeeWhere> = {
+  HEAD_OFFICE: { workLocation: { isHeadOffice: true } },
+  SITE: { OR: [{ workLocationId: null }, { workLocation: { isHeadOffice: false } }] },
+};
 
 const PERSONAL_VALUE_LABELS = new Map<string, Readonly<Record<string, string>>>([
   ["maritalStatus", MARITAL_STATUS_LABELS],
@@ -73,7 +91,12 @@ export async function exportEmployees(
   const baseWhere: EmployeeWhere = filter
     ? buildWhere(ctx.actor, { ...filter, active: true, page: 1, pageSize: 100 }, lookup)
     : { AND: [scopeWhere(ctx.actor), { isActive: true, id: { in: employeeIds ?? [] } }] };
-  const where: EmployeeWhere = { AND: [baseWhere, populationWhere] };
+  // EMP-D14: kelompok HO/Site dari lokasi kerja saat ini, ditegakkan di kueri lewat relasi; urutan
+  // kanonik (HO dulu) apa pun urutan kiriman klien. Dua kelompok = semua baris, tanpa syarat tambahan.
+  const groups = EMPLOYEE_LOCATION_GROUPS.filter((g) => input.locationGroups.includes(g));
+  const groupWhere: EmployeeWhere[] =
+    groups.length === 1 && groups[0] ? [GROUP_WHERE[groups[0]]] : [];
+  const where: EmployeeWhere = { AND: [baseWhere, populationWhere, ...groupWhere] };
   // EMP-D11 (saklar kunci mati): baris milik sendiri dari HR/SA yang belum verifikasi identitas dilewati
   // bila ekspor memuat bagian sensitif (bukan menggagalkan seluruh ekspor).
   const skipSelf =
@@ -103,8 +126,7 @@ export async function exportEmployees(
     sections,
   );
   const byId = new Map(employees.map((e) => [e.id, e]));
-  const sheets: XlsxSheet[] = [];
-  const main: XlsxCell[][] = [
+  const mainHeader: XlsxCell[][] = [
     [
       "NIP",
       "Nama",
@@ -121,7 +143,7 @@ export async function exportEmployees(
     ],
   ];
   if (sections.includes("contact"))
-    main[0]?.push(
+    mainHeader[0]?.push(
       "Email kantor",
       IMPORT_FIELDS.phoneNumber.label,
       "Nama kontak darurat",
@@ -162,42 +184,36 @@ export async function exportEmployees(
     ["emergencyContact2Address", "Alamat kontak darurat 2"],
   ] as const;
   if (sections.includes("personal"))
-    main[0]?.push(
+    mainHeader[0]?.push(
       "Jenis kelamin",
       "Email pribadi",
       ...personalColumns.map(([key, label]) => IMPORT_LABELS.get(key) ?? label),
       "Jenis SIM",
     );
   if (bank)
-    main[0]?.push(
+    mainHeader[0]?.push(
       IMPORT_FIELDS.bankName.label,
       IMPORT_FIELDS.bankAccountNumber.label,
       IMPORT_FIELDS.bankAccountHolder.label,
     );
-  const repeat = (
-    section: EmployeeExportSection,
-    name: string,
-    headers: string[],
-    rows: XlsxCell[][],
-  ) => {
-    if (sections.includes(section))
-      sheets.push({
-        name,
-        title: name,
-        rows: [["NIP", "Nama", ...headers], ...rows],
-        freezeColumns: 2,
-      });
-  };
-  const family: XlsxCell[][] = [],
-    education: XlsxCell[][] = [],
-    training: XlsxCell[][] = [],
-    experience: XlsxCell[][] = [],
-    employment: XlsxCell[][] = [];
+  // EMP-D14: baris dikumpulkan per kelompok; HO & Site tidak pernah berbagi sheet.
+  const newBucket = () => ({
+    main: [] as XlsxCell[][],
+    family: [] as XlsxCell[][],
+    education: [] as XlsxCell[][],
+    training: [] as XlsxCell[][],
+    experience: [] as XlsxCell[][],
+    employment: [] as XlsxCell[][],
+  });
+  const buckets = new Map(groups.map((g) => [g, newBucket()]));
   const ref = (map: Map<string, { name: string }>, id: string | null) =>
     id ? (map.get(id)?.name ?? "") : "";
   for (const row of parts) {
     const base = byId.get(row.id);
-    if (!base) continue;
+    const bucket = buckets.get(row.workLocation?.isHeadOffice ? "HEAD_OFFICE" : "SITE");
+    // Lokasi bisa berubah di antara dua bacaan; baris di luar kelompok pilihan tidak ditulis.
+    if (!base || !bucket) continue;
+    const { main, family, education, training, experience, employment } = bucket;
     const position = lookup.positions.get(row.positionId);
     const status = row.employmentStatus;
     const prefix = [row.employeeNumber, row.fullName];
@@ -308,76 +324,103 @@ export async function exportEmployees(
         r.note,
       ]);
   }
-  sheets.push({ name: "Karyawan", title: "Data Karyawan", rows: main, freezeColumns: 2 });
-  repeat(
-    "family",
-    "Keluarga",
-    [
-      "Nama anggota keluarga",
-      "Hubungan",
-      "Keterangan hubungan",
-      "Jenis kelamin",
-      "Tempat lahir",
-      "Tanggal lahir",
-      "Usia saat didata",
-      "Sudah meninggal",
-      "Pendidikan",
-      "Pekerjaan",
-      "Nomor HP",
-      "Alamat",
-      "Alamat kerja",
-    ],
-    family,
-  );
-  repeat(
-    "education",
-    "Pendidikan",
-    ["Jenjang", "Nama sekolah", "Jurusan", "Tahun masuk", "Tahun lulus"],
-    education,
-  );
-  repeat(
-    "training",
-    "Pelatihan",
-    [
-      "Bidang pelatihan",
-      "Jenis",
-      "Penyelenggara",
-      "Durasi",
-      "Tahun pelatihan",
-      "Tanggal mulai",
-      "Tanggal selesai",
-      "Jam",
-      "Biaya (Rp)",
-      "Nomor sertifikat",
-    ],
-    training,
-  );
-  repeat(
-    "experience",
-    "Pengalaman Kerja",
-    ["Nama perusahaan", "Jabatan", "Tahun mulai", "Tahun selesai", "Keterangan"],
-    experience,
-  );
-  repeat(
-    "employment",
-    "Riwayat Jabatan",
-    [
-      "Tanggal efektif",
-      "Jenis perubahan",
-      "Jabatan asal",
-      "Jabatan tujuan",
-      "Unit tujuan",
-      "Status asal",
-      "Status tujuan",
-      "PT asal",
-      "PT tujuan",
-      "Jenis perpindahan",
-      "Nomor SK",
-      "Catatan",
-    ],
-    employment,
-  );
+  const detailSheets: {
+    section: Exclude<keyof ReturnType<typeof newBucket>, "main">;
+    name: string;
+    headers: string[];
+  }[] = [
+    {
+      section: "family",
+      name: "Keluarga",
+      headers: [
+        "Nama anggota keluarga",
+        "Hubungan",
+        "Keterangan hubungan",
+        "Jenis kelamin",
+        "Tempat lahir",
+        "Tanggal lahir",
+        "Usia saat didata",
+        "Sudah meninggal",
+        "Pendidikan",
+        "Pekerjaan",
+        "Nomor HP",
+        "Alamat",
+        "Alamat kerja",
+      ],
+    },
+    {
+      section: "education",
+      name: "Pendidikan",
+      headers: ["Jenjang", "Nama sekolah", "Jurusan", "Tahun masuk", "Tahun lulus"],
+    },
+    {
+      section: "training",
+      name: "Pelatihan",
+      headers: [
+        "Bidang pelatihan",
+        "Jenis",
+        "Penyelenggara",
+        "Durasi",
+        "Tahun pelatihan",
+        "Tanggal mulai",
+        "Tanggal selesai",
+        "Jam",
+        "Biaya (Rp)",
+        "Nomor sertifikat",
+      ],
+    },
+    {
+      section: "experience",
+      name: "Pengalaman Kerja",
+      headers: ["Nama perusahaan", "Jabatan", "Tahun mulai", "Tahun selesai", "Keterangan"],
+    },
+    {
+      section: "employment",
+      name: "Riwayat Jabatan",
+      headers: [
+        "Tanggal efektif",
+        "Jenis perubahan",
+        "Jabatan asal",
+        "Jabatan tujuan",
+        "Unit tujuan",
+        "Status asal",
+        "Status tujuan",
+        "PT asal",
+        "PT tujuan",
+        "Jenis perpindahan",
+        "Nomor SK",
+        "Catatan",
+      ],
+    },
+  ];
   const intern = population === "INTERNSHIP";
+  // EMP-D14: satu kelompok → nama sheet lama; dua kelompok → semua sheet HO lalu Site (akhiran HO/Site).
+  // Kelompok kosong tetap mendapat set sheet lengkap (header saja) + keterangan di sheet utama.
+  const sheets: XlsxSheet[] = groups.flatMap((group) => {
+    const bucket = buckets.get(group) ?? newBucket();
+    const label = EMPLOYEE_LOCATION_GROUP_LABELS[group];
+    const suffix = groups.length > 1 ? ` ${GROUP_SHEET_SUFFIX[group]}` : "";
+    const empty = `Tidak ada ${intern ? "peserta magang" : "karyawan"} ${label} pada pilihan ini.`;
+    return [
+      {
+        name: `Karyawan${suffix}`,
+        title: `${intern ? "Data Magang" : "Data Karyawan"} — ${label}`,
+        ...(bucket.main.length === 0 ? { info: [empty] } : {}),
+        rows: [...mainHeader, ...bucket.main],
+        freezeColumns: 2,
+      },
+      ...detailSheets
+        .filter((sheet) => sections.includes(sheet.section))
+        .map((sheet) => ({
+          name: `${sheet.name}${suffix}`,
+          title: `${sheet.name} — ${label}`,
+          rows: [["NIP", "Nama", ...sheet.headers], ...bucket[sheet.section]],
+          freezeColumns: 2,
+        })),
+    ];
+  });
+  // Hanya baris yang benar-benar ditulis (lokasi bisa berubah di antara dua bacaan).
+  const rows = [...buckets.values()].reduce((sum, bucket) => sum + bucket.main.length, 0);
   const bytes = buildWorkbook(
     sheets,
     { title: intern ? "Data Magang" : "Data Karyawan", creator: "HRIS Arthasia" },
@@ -392,14 +435,17 @@ export async function exportEmployees(
     entityId: null,
     after: {
       population,
+      locationGroups: groups,
       ...(filter ? { filters: filter } : { employeeIdsCount: employeeIds?.length ?? 0 }),
       sections,
-      rows: parts.length,
+      rows,
     },
   });
   return {
-    fileName: `${intern ? "data-magang" : "data-karyawan"}-${todayInJakarta(now)}.xlsx`,
-    rows: parts.length,
+    fileName: `${intern ? "data-magang" : "data-karyawan"}${
+      groups.length === 1 && groups[0] ? `-${GROUP_FILE_SLUG[groups[0]]}` : ""
+    }-${todayInJakarta(now)}.xlsx`,
+    rows,
     contentBase64: Buffer.from(bytes).toString("base64"),
   };
 }
