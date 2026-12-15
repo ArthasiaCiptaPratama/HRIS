@@ -716,6 +716,47 @@ describe("EMP-D4 PATCH /employees/:id/profile (HR ubah data sensitif langsung)",
     ).toBe(address);
   });
 
+  test("tanpa baris employee_personal: detail tetap memuat email pribadi; simpan tanggal lahir tidak menghapus email & tidak mencatat flag 'belum punya'", async () => {
+    const target = await makeEmployee("NO-PERSONAL");
+    await prisma.employeePersonal.delete({ where: { employeeId: target } });
+    const email = `tanpa-pribadi-${RUN}@example.test`;
+    await prisma.employee.update({ where: { id: target }, data: { personalEmail: email } });
+
+    const detail = (await body(await call("GET", `/employees/${target}`, writer.headers))).data;
+    expect(detail.personal).toMatchObject({ personalEmail: email, ktpNumber: null });
+    expect(detail.personal.drivingLicenseTypes).toEqual([]);
+
+    // Body seperti form Ubah data: bagian pribadi utuh dari detail, hanya tanggal lahir yang diisi.
+    const res = await call("PATCH", `/employees/${target}/profile`, writer.headers, {
+      personal: { personalEmail: detail.personal.personalEmail, birthDate: "1991-03-04" },
+    });
+    expect(res.status).toBe(200);
+    const row = await prisma.employee.findUniqueOrThrow({
+      where: { id: target },
+      include: { personal: true },
+    });
+    expect(row.personalEmail).toBe(email);
+    expect(row.personal?.birthDate?.toISOString().slice(0, 10)).toBe("1991-03-04");
+    const changes = await prisma.employeeFieldChange.findMany({ where: { employeeId: target } });
+    expect(changes.map((c) => c.field)).toEqual(["birthDate"]);
+
+    // Kontrak: personalEmail & birthDate yang tidak dikirim = tidak diubah.
+    expect(
+      (
+        await call("PATCH", `/employees/${target}/profile`, writer.headers, {
+          personal: { birthPlace: "Bandung" },
+        })
+      ).status,
+    ).toBe(200);
+    const after = await prisma.employee.findUniqueOrThrow({
+      where: { id: target },
+      include: { personal: true },
+    });
+    expect(after.personalEmail).toBe(email);
+    expect(after.personal?.birthDate?.toISOString().slice(0, 10)).toBe("1991-03-04");
+    expect(after.personal?.birthPlace).toBe("Bandung");
+  });
+
   test("NIK dipakai karyawan lain → 409; PATCH /employees mengabaikan profile", async () => {
     const used = nik();
     await prisma.employeePersonal.upsert({

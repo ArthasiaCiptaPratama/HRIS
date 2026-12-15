@@ -332,6 +332,17 @@ export async function diffWork(
   ]);
 }
 
+/**
+ * Baris `employee_personal` belum ada = nilai bawaan kolom DB. Flag "belum punya" NOT NULL default false,
+ * jadi baris yang baru dibuat tidak boleh tercatat "— → Tidak" untuk flag yang tidak disentuh pengguna.
+ */
+const PERSONAL_DEFAULTS: Values = {
+  npwpAbsent: false,
+  bpjsEmploymentAbsent: false,
+  bpjsHealthAbsent: false,
+};
+const personalOrDefaults = (row: Values | null | undefined) => row ?? PERSONAL_DEFAULTS;
+
 export async function diffSnapshots(
   tx: EmployeeTx,
   before: Snapshot,
@@ -345,7 +356,12 @@ export async function diffSnapshots(
     changes.push(...diffScalars("EMERGENCY", before, after, EMERGENCY_FIELDS));
   if (sections.includes("PERSONAL"))
     changes.push(
-      ...diffScalars("PERSONAL", before.personal, after.personal, PERSONAL_FIELDS),
+      ...diffScalars(
+        "PERSONAL",
+        personalOrDefaults(before.personal),
+        personalOrDefaults(after.personal),
+        PERSONAL_FIELDS,
+      ),
       ...diffScalars("PERSONAL", before, after, ["personalEmail"]),
     );
   if (sections.includes("BANK"))
