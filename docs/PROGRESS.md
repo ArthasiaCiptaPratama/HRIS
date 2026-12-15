@@ -121,6 +121,7 @@ Ringkasan & status. Pertanyaan lengkap + rekomendasi: [decisions.md](decisions.m
 
 ## Backlog
 
+- **(2026-12-14, IAM-D5)** Filter **Aktor** di Audit log hanya memuat 100 akun pertama (`GET /accounts?pageSize=100`); akun di luar itu tidak bisa dipilih. Perlu pemilih akun dengan pencarian server (mis. `q` email/nama) saat jumlah akun > 100. Juga: tabel lain dengan deretan tombol aksi belum memakai `RowActionsMenu` (tanya pengguna sebelum memigrasi).
 - **(2026-12-07, EMP-D11 T10 — sisa)** Wizard `saveSection` & persetujuan pengajuan ubah data sudah memakai `rethrowUnique` (W1a, ONB-D4). Tersisa batch calon `onboarding.service.ts` (~333–335): banyak baris dalam satu transaksi, nilai yang bentrok tidak diketahui → tetap pesan umum.
 - **(2026-12-07, EMP-D10)** **Rekrut ulang tahap B1/B2**: tabel periode kerja per orang + aktifkan ulang/pindah PT lewat UI (desain [rekrut-ulang-design.md](features/karyawan/rekrut-ulang-design.md), disetujui; dibahas dengan Mat sebelum dikerjakan). Juga: undang karyawan lewat email (opsi a) belum dikode; angka kartu Beranda vs daftar ikut PT bilah atas; toolbar daftar sempit saat filter aktif (~977 px); filter `noRosterToday` memuat semua id cakupan (ganti NOT EXISTS bila skala ribuan); "Tanpa atasan" ikut menghitung pimpinan puncak.
 - **(2026-12-02, PAY-D37)** **Nama tampilan akun** tanpa karyawan tertaut (mis. "Admin Arthasia (Super Admin)") untuk penerbit slip & tempat lain; sekarang hanya label peran + email di tooltip. Perlu kolom nama di `iam.accounts` + migrasi; belum dijadwalkan.
@@ -194,6 +195,10 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 ## Log ringkas
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
+
+- **2026-12-15** — EMP-D4/D-051: Ubah data › Kepegawaian tidak lagi mengosongkan pos jabatan yang tidak cocok dengan jabatan (staging 19/33 karyawan ber-pos); pos yang tidak diubah tidak dikirim, ganti jabatan memberi peringatan. Kandidat gel. 56. (Oatse) → [karyawan/log](features/karyawan/log.md)
+- **2026-12-15** — EMP-D4: Ubah data tidak lagi menghapus email pribadi karyawan tanpa baris `employee_personal` (staging 6/93) dan tidak mencatat flag "belum punya" palsu. PATCH: field yang tidak dikirim = tidak diubah. Kandidat gel. 56. (Oatse) → [karyawan/log](features/karyawan/log.md)
+- **2026-12-15** — B3: insert notifikasi dengan kunci dedupe yang sudah ada dilewati di DB (`skipDuplicates`), sehingga error `duplicate key` dari cron pengingat absen hilang dari log Postgres. Belum ikut rilis staging (freeze). (Oatse) → [hardening/log](features/hardening/log.md)
 
 - **2026-12-14** — Audit docs develop: PROGRESS/PLAN §8 (ONB-D7/D8, EMP-D7/D9/D12, TM-D20–D24 & D38–D108, PK-D1–D7)/§5.3, D-029 paket Pro + target produksi, CODEMAP env & rute leave, RELEASE §2 dikosongkan ke arsip, README onboarding/karyawan/mobile + baris status TM; dokumen saja. (Oatse) → [mobile/log](features/mobile/log.md)
 - **2026-12-11** — Staging gel. 53–54: ONB-D8 W3 undang lewat email + periksa data kerja, retry NIP otomatis, EMP-D12 Data Magang terpisah + kartu Total (cherry-pick Mat). (Oatse) → [karyawan/log](features/karyawan/log.md)

@@ -48,7 +48,7 @@ const counts = {
   CANCELLED: 0,
 };
 
-type Call = { method: string; path: string; body: unknown };
+type Call = { method: string; path: string; search: string; body: unknown };
 
 function mockFetch(role: ReturnType<typeof me>) {
   const calls: Call[] = [];
@@ -58,7 +58,7 @@ function mockFetch(role: ReturnType<typeof me>) {
     const path = url.pathname.replace("/api/v1", "");
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    calls.push({ method, path, body });
+    calls.push({ method, path, search: url.search, body });
     const json = (status: number, payload: unknown) =>
       new Response(JSON.stringify(payload), {
         status,
@@ -161,19 +161,32 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 // D-043 rilis bertahap: suite fitur yang disembunyikan saklar FEATURES dilewati di jalur rilis.
+/** UI Admin 2026-12-14: aksi per baris ada di menu "Kelola" (baris dicari dari teks di dalamnya). */
+async function openRowMenu(user: ReturnType<typeof userEvent.setup>, text: string) {
+  const row = (await screen.findByText(text)).closest("tr") as HTMLElement;
+  await user.click(within(row).getByRole("button", { name: /^Kelola / }));
+}
+
 describe.skipIf(!FEATURES.onboarding)("Penerimaan Karyawan Baru (D-045)", () => {
-  it("daftar: tab status ber-hitungan, status & undangan per calon, Undang memanggil kirim ulang", async () => {
+  it("daftar: filter status, status & undangan per calon, Undang memanggil kirim ulang", async () => {
     const user = userEvent.setup();
     const calls = mockFetch(me("HR_ADMIN"));
     renderAt("/penerimaan");
     expect(
       await screen.findByRole("heading", { level: 1, name: "Penerimaan Karyawan Baru" }),
     ).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /Belum diundang 1/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Filter Status" }));
+    await user.click(await screen.findByRole("button", { name: /Belum diundang/ }));
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.path === "/onboarding" && c.search.includes("status=NOT_INVITED")),
+      ).toBe(true),
+    );
     const table = await screen.findByRole("table", { name: "Daftar calon karyawan" });
     expect(await within(table).findByText("Calon 1")).toBeInTheDocument();
     expect(within(table).getByText(/Terkirim/)).toBeInTheDocument();
-    await user.click(within(table).getByRole("button", { name: /Undang/ }));
+    await openRowMenu(user, "Calon 1");
+    await user.click(await screen.findByRole("menuitem", { name: "Undang" }));
     await waitFor(() =>
       expect(calls.some((c) => c.path === `/onboarding/${ID(6)}/resend-invitation`)).toBe(true),
     );
@@ -184,7 +197,8 @@ describe.skipIf(!FEATURES.onboarding)("Penerimaan Karyawan Baru (D-045)", () => 
     const calls = mockFetch(me("SUPER_ADMIN", true));
     renderAt("/penerimaan");
     expect(await screen.findByText("Dihapus permanen dalam 25 hari")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Pulihkan" }));
+    await openRowMenu(user, "Dihapus permanen dalam 25 hari");
+    await user.click(await screen.findByRole("menuitem", { name: "Pulihkan" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Pulihkan" }));
     await waitFor(() =>
@@ -200,12 +214,15 @@ describe.skipIf(!FEATURES.onboarding)("Penerimaan Karyawan Baru (D-045)", () => 
     renderAt("/penerimaan");
     const table = await screen.findByRole("table", { name: "Daftar calon karyawan" });
     await within(table).findByText("Calon 2");
-    // Sudah pernah login → tidak ada menu aksi undangan.
-    expect(
-      within(table).queryByRole("button", { name: "Aksi undangan Calon 4" }),
-    ).not.toBeInTheDocument();
+    // Sudah pernah login → tidak ada aksi undangan di menunya.
+    const row4 = within(table).getByText("Calon 4").closest("tr") as HTMLElement;
+    if (within(row4).queryByRole("button", { name: /^Kelola / })) {
+      await openRowMenu(user, "Calon 4");
+      expect(screen.queryByRole("menuitem", { name: /Ubah email undangan/ })).toBeNull();
+      await user.keyboard("{Escape}");
+    }
 
-    await user.click(within(table).getByRole("button", { name: "Aksi undangan Calon 2" }));
+    await openRowMenu(user, "Calon 2");
     await user.click(await screen.findByRole("menuitem", { name: /Ubah email undangan/ }));
     const dialog = await screen.findByRole("dialog", { name: "Ubah email undangan" });
     await user.type(within(dialog).getByLabelText("Email baru"), "Benar@Example.test");
@@ -217,7 +234,7 @@ describe.skipIf(!FEATURES.onboarding)("Penerimaan Karyawan Baru (D-045)", () => 
       ).toEqual({ email: "benar@example.test" }),
     );
 
-    await user.click(within(table).getByRole("button", { name: "Aksi undangan Calon 2" }));
+    await openRowMenu(user, "Calon 2");
     await user.click(await screen.findByRole("menuitem", { name: /Batalkan undangan/ }));
     const confirm = await screen.findByRole("dialog", { name: "Batalkan undangan" });
     expect(within(confirm).getByText(/kembali ke status Belum diundang/)).toBeInTheDocument();
@@ -235,7 +252,8 @@ describe.skipIf(!FEATURES.onboarding)("Penerimaan Karyawan Baru (D-045)", () => 
     renderAt("/penerimaan");
     const table = await screen.findByRole("table", { name: "Daftar calon karyawan" });
     expect(await within(table).findByText("Verifikasi terkunci")).toBeInTheDocument();
-    await user.click(within(table).getByRole("button", { name: "Buka kunci verifikasi" }));
+    await openRowMenu(user, "Verifikasi terkunci");
+    await user.click(await screen.findByRole("menuitem", { name: "Buka kunci verifikasi" }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/identity-reset"))).toBe(
         true,

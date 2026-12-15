@@ -76,13 +76,34 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Administrasi", () => {
+  it("cari berisi spasi saja tidak mengirim q; teks di-trim (bug 400 q=' ')", async () => {
+    const fetch = setup({ "/accounts": [200, { data: [account], meta: meta(1) }] });
+    renderAt("/akun");
+    const box = await screen
+      .findByRole("searchbox", { name: "Cari email atau nama" })
+      .catch(() => screen.getByRole("textbox", { name: "Cari email atau nama" }));
+    await userEvent.type(box, " ");
+    await new Promise((r) => setTimeout(r, 400));
+    const urls = () =>
+      fetch.mock.calls.map(([url]) => String(url)).filter((u) => u.includes("/accounts"));
+    expect(urls().some((u) => /[?&]q=/.test(u))).toBe(false);
+    await userEvent.type(box, "hr ");
+    await waitFor(() =>
+      expect(urls().some((u) => u.includes("q=hr&") || u.endsWith("q=hr"))).toBe(true),
+    );
+    expect(
+      urls().some((u) => /q=(%20|\+)/.test(u) || u.includes("q=hr+") || u.includes("q=hr%20")),
+    ).toBe(false);
+  });
+
   it("Akun: header, tabel berisi akun, paginasi dengan pilihan baris; ganti baris → pageSize", async () => {
     const fetch = setup({ "/accounts": [200, { data: [account], meta: meta(1) }] });
     renderAt("/akun");
     await expectHeader("Akun", "Administrasi");
     const table = await screen.findByRole("table", { name: "Daftar akun" });
     expect(await within(table).findByText("hr.uji@example.test")).toBeInTheDocument();
-    expect(within(table).getByText("HR Admin")).toBeInTheDocument();
+    // Badge role (desktop) + ringkasan HP di bawah email sama-sama berisi "HR Admin".
+    expect(within(table).getAllByText("HR Admin").length).toBeGreaterThan(0);
     expect(screen.getByText("1–1 dari 1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undang akun" })).toBeInTheDocument();
 
@@ -103,17 +124,44 @@ describe("Administrasi", () => {
     expect(await screen.findByText("Belum ada akun")).toBeInTheDocument();
   });
 
+  it("Akun: filter Role dari header dikirim ke API dan URL", async () => {
+    const fetch = setup({ "/accounts": [200, { data: [account], meta: meta(1) }] });
+    renderAt("/akun");
+    await userEvent.click(await screen.findByRole("button", { name: "Filter Role" }));
+    await userEvent.click(await screen.findByRole("button", { name: "HR Admin" }));
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([url]) => String(url).includes("role=HR_ADMIN"))).toBe(true),
+    );
+  });
+
   it("Grant izin: header, tabel berisi izin & email penerima", async () => {
     setup({
-      "/grants": [200, { data: [grant], meta: meta(1) }],
+      "/grants/accounts": [
+        200,
+        {
+          data: [
+            {
+              accountId: grant.accountId,
+              email: account.email,
+              role: "HR_ADMIN",
+              accountActive: true,
+              activePermissions: [grant.permission],
+              totalGrants: 1,
+              nearestExpiry: null,
+              status: "ACTIVE",
+            },
+          ],
+          meta: meta(1),
+        },
+      ],
       "/accounts": [200, { data: [account], meta: meta(1) }],
     });
     renderAt("/grant");
     await expectHeader("Grant izin", "Administrasi");
-    const table = await screen.findByRole("table", { name: "Daftar grant" });
+    const table = await screen.findByRole("table", { name: "Grant per akun" });
     expect(await within(table).findByText("hr.uji@example.test")).toBeInTheDocument();
-    expect(within(table).getByRole("button", { name: "Cabut" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Filter status grant" })).toBeInTheDocument();
+    expect(within(table).getByRole("button", { name: "Kelola" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Semua filter/ })).toBeInTheDocument();
     // PAY-D2: data gaji bisa di-grant lewat "Kelola slip gaji" — teks lama "tidak pernah bisa" tidak boleh kembali.
     expect(screen.getByText(/Data gaji hanya lewat izin Kelola slip gaji/)).toBeInTheDocument();
     expect(screen.queryByText(/tidak pernah bisa di-grant/)).not.toBeInTheDocument();
@@ -135,6 +183,18 @@ describe("Administrasi", () => {
     setup({ "/audit-logs": [200, { data: [], meta: meta(0) }] });
     renderAt("/audit");
     expect(await screen.findByText("Belum ada entri audit")).toBeInTheDocument();
+  });
+
+  it("Audit log: filter Entitas dikirim ke API dan URL", async () => {
+    const fetch = setup({ "/audit-logs": [200, { data: [auditLog], meta: meta(1) }] });
+    renderAt("/audit");
+    await userEvent.click(await screen.findByRole("button", { name: "Filter Entitas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Grant izin" }));
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(([url]) => String(url).includes("entityType=iam.permission_grant")),
+      ).toBe(true),
+    );
   });
 });
 

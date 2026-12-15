@@ -5,6 +5,7 @@ import {
   isPermissionGrantableTo,
   orderBySection,
   PERMISSION_LABELS,
+  PERMISSIONS,
   type Permission,
   ROLE,
   ROLE_LABELS,
@@ -33,11 +34,13 @@ import type {
   CreateGrantBatchInput,
   CreateGrantInput,
   DashboardLayoutState,
+  GrantAccountDto,
   GrantBatchResult,
   GrantDto,
   InviteAccountInput,
   ListAccountsQuery,
   ListAuditLogsQuery,
+  ListGrantAccountsQuery,
   ListGrantsQuery,
   MeResponse,
   RevokeGrantBatchInput,
@@ -150,7 +153,10 @@ async function scopedTarget(a: AccountRow): Promise<policy.AccountTarget> {
 }
 
 /** DTO akun + penugasan PT (satu query untuk banyak akun). */
-async function accountDtos(rows: AccountRow[], tx?: repository.IamTx): Promise<AccountDto[]> {
+async function accountDtos(
+  rows: (AccountRow & { employee?: { fullName: string } | null })[],
+  tx?: repository.IamTx,
+): Promise<AccountDto[]> {
   const assignments = await repository.findCompanyAssignments(
     rows.map((row) => row.id),
     tx,
@@ -159,7 +165,10 @@ async function accountDtos(rows: AccountRow[], tx?: repository.IamTx): Promise<A
   for (const { accountId, companyId } of assignments) {
     byAccount.set(accountId, [...(byAccount.get(accountId) ?? []), companyId]);
   }
-  return rows.map((row) => toAccountDto(row, byAccount.get(row.id) ?? []));
+  return rows.map((row) => ({
+    ...toAccountDto(row, byAccount.get(row.id) ?? []),
+    ...(row.employee === undefined ? {} : { employeeName: row.employee?.fullName ?? null }),
+  }));
 }
 
 export function toAccountDto(a: AccountRow, companyIds: string[] = []): AccountDto {
@@ -907,6 +916,59 @@ export async function listGrants(ctx: RequestContext, query: ListGrantsQuery, no
   return {
     data: rows.map((g) => toGrantDto(g, now)),
     meta: { page: query.page, pageSize: query.pageSize, total },
+  };
+}
+
+/**
+ * UI Admin 2026-12-14: ringkasan grant per akun (Akun · izin aktif · kedaluwarsa terdekat · status).
+ * Dikelompokkan di memori: jumlah grant kecil (penerima hanya HR_ADMIN/MANAGER), paginasi per akun.
+ */
+export async function listGrantAccounts(
+  ctx: RequestContext,
+  query: ListGrantAccountsQuery,
+  now = new Date(),
+) {
+  if (!policy.canManageGrants(ctx.actor)) throw new ForbiddenError();
+  const rows = await repository.listGrantsWithAccount(
+    { permissions: query.permissions?.map((p) => DB_PERMISSION[p]) },
+    now,
+  );
+  const needle = query.q?.toLowerCase();
+  const order = new Map(PERMISSIONS.map((p, i) => [p, i]));
+  const byAccount = new Map<string, typeof rows>();
+  for (const g of rows) {
+    if (needle && !g.account.email.toLowerCase().includes(needle)) continue;
+    byAccount.set(g.accountId, [...(byAccount.get(g.accountId) ?? []), g]);
+  }
+  const items: GrantAccountDto[] = [...byAccount.values()].map((grants) => {
+    const account = (grants[0] as (typeof rows)[number]).account;
+    const active = grants.filter((g) => isGrantActive(g, now));
+    const expiries = active.flatMap((g) => (g.expiresAt ? [g.expiresAt.getTime()] : []));
+    const status = active.length
+      ? "ACTIVE"
+      : grants.some((g) => !g.revokedAt)
+        ? "EXPIRED"
+        : "REVOKED";
+    return {
+      accountId: account.id,
+      email: account.email,
+      role: account.role,
+      accountActive: account.isActive,
+      activePermissions: [...new Set(active.map((g) => PERMISSION_CODE[g.permission]))].sort(
+        (a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0),
+      ),
+      totalGrants: grants.length,
+      nearestExpiry: expiries.length ? new Date(Math.min(...expiries)).toISOString() : null,
+      status,
+    };
+  });
+  const filtered = items
+    .filter((i) => !query.status || i.status === query.status)
+    .sort((a, b) => a.email.localeCompare(b.email));
+  const { skip, take } = skipTake(query);
+  return {
+    data: filtered.slice(skip, skip + take),
+    meta: { page: query.page, pageSize: query.pageSize, total: filtered.length },
   };
 }
 

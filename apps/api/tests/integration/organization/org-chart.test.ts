@@ -287,6 +287,26 @@ describe("penempatan karyawan & atasan otomatis (D-053)", () => {
     expect(await managerOf(s1)).toBe(boss);
   });
 
+  test("pos tidak konsisten (milik jabatan lain): PATCH tanpa orgPostId tidak melepasnya; ganti jabatan melepasnya", async () => {
+    // Temuan staging 2026-12-15: form Ubah data mengosongkan pos seperti ini walau hanya tgl masuk diubah.
+    const odd = await post({ positionId: ids.posMgr, code: `oc-${RUN}-odd` });
+    const x = await employee("ODD1", ids.posStaff);
+    await prisma.employee.update({ where: { id: x }, data: { orgPostId: odd } });
+    const postOf = async () =>
+      (await prisma.employee.findUniqueOrThrow({ where: { id: x } })).orgPostId;
+    const res = await call("PATCH", `/employees/${x}`, sa.headers, {
+      joinDate: "2024-02-03",
+      positionId: ids.posStaff,
+      managerOverride: false,
+    });
+    expect(res.status).toBe(200);
+    expect(await postOf()).toBe(odd);
+    expect(
+      (await call("PATCH", `/employees/${x}`, sa.headers, { positionId: ids.posDir })).status,
+    ).toBe(200);
+    expect(await postOf()).toBeNull();
+  });
+
   test("pos berisi pemegang tidak bisa diarsipkan / diganti jabatannya; slot tidak bisa < pemegang", async () => {
     const [, , , staffPost] = ids.posts as [string, string, string, string];
     expect(await code(await call("POST", `/org-posts/${staffPost}/archive`, sa.headers))).toBe(

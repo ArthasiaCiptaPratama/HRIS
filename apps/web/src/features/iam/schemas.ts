@@ -14,6 +14,8 @@ export const accountSchema = z.object({
   isActive: z.boolean(),
   isPrimarySuperAdmin: z.boolean(),
   employeeId: z.string().nullable(),
+  /** UI Admin 2026-12-14: nama karyawan tertaut (daftar akun). */
+  employeeName: z.string().nullable().optional(),
   /** D-040: perusahaan yang ditugaskan (HR_ADMIN). */
   companyIds: z.array(z.string()),
   /** IAM-D3: "Tanpa akses karyawan Head Office" (HR_ADMIN/HR_PERSONNEL). */
@@ -52,6 +54,21 @@ export const grantSchema = z.object({
   createdAt: z.string(),
 });
 export type Grant = z.infer<typeof grantSchema>;
+
+/** UI Admin 2026-12-14: ringkasan grant per akun (`GET /grants/accounts`). */
+export const GRANT_ACCOUNT_STATUSES = ["ACTIVE", "EXPIRED", "REVOKED"] as const;
+export type GrantAccountStatus = (typeof GRANT_ACCOUNT_STATUSES)[number];
+export const grantAccountSchema = z.object({
+  accountId: z.string(),
+  email: z.string(),
+  role: roleSchema,
+  accountActive: z.boolean(),
+  activePermissions: z.array(permissionSchema),
+  totalGrants: z.number(),
+  nearestExpiry: z.string().nullable(),
+  status: z.enum(GRANT_ACCOUNT_STATUSES),
+});
+export type GrantAccount = z.infer<typeof grantAccountSchema>;
 
 // IAM-D2: hasil grant/cabut banyak sekaligus (per kombinasi akun × izin).
 export const grantBatchResultSchema = z.object({

@@ -101,10 +101,23 @@ function accountWhere(filter: AccountFilter): Prisma.AccountWhereInput {
   return {
     ...(filter.role ? { role: filter.role } : {}),
     ...(filter.isActive === undefined ? {} : { isActive: filter.isActive }),
-    ...(filter.q ? { email: { contains: filter.q, mode: "insensitive" } } : {}),
-    ...(filter.unlinked === true
-      ? { employeeId: null, AND: [{ role: { in: ["EMPLOYEE" as const, "MANAGER" as const] } }] }
-      : {}),
+    ...(filter.unlinked === true ? { employeeId: null } : {}),
+    AND: [
+      ...(filter.unlinked === true
+        ? [{ role: { in: ["EMPLOYEE" as const, "MANAGER" as const] } }]
+        : []),
+      // UI Admin 2026-12-14: cari email ATAU nama karyawan tertaut.
+      ...(filter.q
+        ? [
+            {
+              OR: [
+                { email: { contains: filter.q, mode: "insensitive" as const } },
+                { employee: { fullName: { contains: filter.q, mode: "insensitive" as const } } },
+              ],
+            },
+          ]
+        : []),
+    ],
     ...(filter.employeeScope
       ? {
           OR: [{ employeeId: null }, { employeeId: { in: filter.employeeScope.employeeIds } }],
@@ -116,7 +129,13 @@ function accountWhere(filter: AccountFilter): Prisma.AccountWhereInput {
 export async function listAccounts(filter: AccountFilter, skip: number, take: number) {
   const where = accountWhere(filter);
   const [rows, total] = await getPrisma().$transaction([
-    getPrisma().account.findMany({ where, orderBy: { createdAt: "desc" }, skip, take }),
+    getPrisma().account.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip,
+      take,
+      include: { employee: { select: { fullName: true } } },
+    }),
     getPrisma().account.count({ where }),
   ]);
   return { rows, total };
@@ -228,6 +247,14 @@ export async function listGrants(filter: GrantFilter, now: Date, skip: number, t
     getPrisma().permissionGrant.count({ where }),
   ]);
   return { rows, total };
+}
+
+/** Semua grant yang cocok filter + akun pemiliknya (ringkasan per akun; data grant kecil). */
+export async function listGrantsWithAccount(filter: GrantFilter, now: Date) {
+  return getPrisma().permissionGrant.findMany({
+    where: grantWhere(filter, now),
+    include: { account: { select: { id: true, email: true, role: true, isActive: true } } },
+  });
 }
 
 export async function findGrantById(id: string, tx: IamTx = getPrisma()) {

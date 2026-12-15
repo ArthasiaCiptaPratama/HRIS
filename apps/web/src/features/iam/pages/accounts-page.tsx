@@ -7,16 +7,17 @@ import {
   usesAssignedCompanies,
 } from "@hris/shared";
 import { createColumnHelper } from "@tanstack/react-table";
-import { Link2, SearchX, UserPlus, Users } from "lucide-react";
+import { Building2, Crown, Link2, Power, SearchX, Shield, UserPlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { type DataColumn, DataTable, type tableFeaturesNone } from "@/components/data-table";
-import { FormSelect } from "@/components/form-select";
 import { ListPanel } from "@/components/list-panel";
 import { PageHeader } from "@/components/page-header";
+import { RowActionsMenu } from "@/components/row-actions-menu";
 import { SearchField } from "@/components/search-field";
+import { ActiveFilters, FilterToolbar, useTableFilters } from "@/components/table-filters";
 import { TablePagination } from "@/components/table-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,8 +65,29 @@ export function AccountsPage() {
   const me = useMe().data as Me;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [role, setRole] = useState("");
-  const [status, setStatus] = useState("");
+  const filters = useTableFilters(
+    [
+      {
+        key: "role",
+        label: "Role",
+        kind: "select",
+        options: ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] })),
+      },
+      {
+        key: "status",
+        label: "Status",
+        kind: "select",
+        options: [
+          { value: "active", label: "Aktif" },
+          { value: "inactive", label: "Nonaktif" },
+          { value: "unlinked", label: "Belum tertaut karyawan" },
+        ],
+      },
+    ],
+    { onChange: () => setPage(1) },
+  );
+  const role = filters.values.role;
+  const status = filters.values.status;
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search, 300);
   const accounts = useAccounts({
@@ -117,22 +139,83 @@ export function AccountsPage() {
   };
 
   const columns: DataColumn<Account>[] = [
+    // UI Admin 2026-12-14 (kutipan pengguna): nama karyawan tertaut agar akun mudah dikenali; paling kiri.
+    accountColumnHelper.display({
+      id: "employeeName",
+      header: "Nama karyawan",
+      meta: {
+        className: "hidden md:table-cell min-w-[160px]",
+        headerClassName: "hidden md:table-cell",
+      },
+      cell: ({ row }) =>
+        row.original.employeeName ? (
+          <span className="font-medium">{row.original.employeeName}</span>
+        ) : row.original.needsEmployeeLink ? (
+          <span className="flex flex-col">
+            <span className="text-muted-foreground">—</span>
+            <span
+              className="text-warning-soft-foreground text-xs"
+              title="Akun belum terhubung ke data karyawan"
+            >
+              Belum tertaut
+            </span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+    }) as DataColumn<Account>,
     accountColumnHelper.display({
       id: "email",
       header: "Akun",
-      meta: { className: "min-w-[220px]" },
+      meta: { className: "max-w-[230px] md:max-w-none md:min-w-[220px]" },
       cell: ({ row }) => (
-        <p className="truncate font-medium">
-          {row.original.email}
-          {row.original.id === me.id ? (
-            <span className="text-muted-foreground font-normal"> (Anda)</span>
+        <div className="min-w-0">
+          {/* HP: Nama karyawan ditonjolkan (baris 1), email + role + status kecil di baris 2.
+              Kolom nama/role/status disembunyikan di HP. */}
+          {row.original.employeeName ? (
+            <p className="truncate font-medium md:hidden">{row.original.employeeName}</p>
           ) : null}
-        </p>
+          <p
+            className={
+              row.original.employeeName
+                ? "text-muted-foreground md:text-foreground truncate text-xs md:text-sm"
+                : "truncate font-medium md:font-normal"
+            }
+          >
+            <span>{row.original.email}</span>
+            {row.original.id === me.id ? (
+              <span className="text-muted-foreground font-normal"> (Anda)</span>
+            ) : null}
+            {row.original.employeeName ? (
+              <span className="md:hidden">
+                {` · ${[ROLE_LABELS[row.original.role], row.original.isActive ? null : "Nonaktif"]
+                  .filter(Boolean)
+                  .join(" · ")}`}
+              </span>
+            ) : null}
+          </p>
+          {row.original.employeeName ? null : (
+            <p className="text-muted-foreground truncate text-xs md:hidden">
+              {[
+                row.original.needsEmployeeLink ? "Belum tertaut" : null,
+                ROLE_LABELS[row.original.role],
+                row.original.isActive ? null : "Nonaktif",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
+        </div>
       ),
     }) as DataColumn<Account>,
     accountColumnHelper.display({
       id: "role",
       header: "Role",
+      meta: {
+        filter: filters.column("role"),
+        className: "hidden md:table-cell",
+        headerClassName: "hidden md:table-cell",
+      },
       cell: ({ row }) => (
         <div className="flex gap-1">
           <Badge variant="secondary">{ROLE_LABELS[row.original.role]}</Badge>
@@ -159,6 +242,11 @@ export function AccountsPage() {
     accountColumnHelper.display({
       id: "status",
       header: "Status",
+      meta: {
+        filter: filters.column("status"),
+        className: "hidden md:table-cell",
+        headerClassName: "hidden md:table-cell",
+      },
       cell: ({ row }) => (
         <div className="flex flex-wrap gap-1">
           {row.original.isActive ? (
@@ -166,12 +254,6 @@ export function AccountsPage() {
           ) : (
             <Badge variant="destructive">Nonaktif</Badge>
           )}
-          {/* ONB-D2: akun Karyawan/Manager tanpa data karyawan → absen & Layanan Mandiri tidak jalan. */}
-          {row.original.needsEmployeeLink ? (
-            <Badge variant="warning" title="Akun belum terhubung ke data karyawan">
-              Belum tertaut
-            </Badge>
-          ) : null}
         </div>
       ),
     }) as DataColumn<Account>,
@@ -186,50 +268,54 @@ export function AccountsPage() {
     }) as DataColumn<Account>,
     accountColumnHelper.display({
       id: "action",
-      header: () => <span className="sr-only">Aksi</span>,
-      meta: { className: "text-right whitespace-nowrap" },
+      header: "Aksi",
+      meta: { className: "text-right whitespace-nowrap", headerClassName: "text-right" },
       cell: ({ row }) => {
         const account = row.original;
+        // UI Admin 2026-12-14 (kutipan pengguna): satu tombol "Kelola" berisi aksi yang berlaku.
         return (
-          <div className="flex justify-end gap-1">
-            {access.linkEmployee(me, account) ? (
-              <Button
-                size="sm"
-                variant={account.needsEmployeeLink ? "default" : "outline"}
-                onClick={() => setLinkTarget(account)}
-              >
-                <Link2 /> Tautkan
-              </Button>
-            ) : null}
-            {access.assignCompanies(me) && usesAssignedCompanies(account.role) ? (
-              <Button size="sm" variant="outline" onClick={() => setCompanyTarget(account)}>
-                Atur PT
-              </Button>
-            ) : null}
-            {access.changeRole(me) && account.id !== me.id && !account.isPrimarySuperAdmin ? (
-              <Button size="sm" variant="outline" onClick={() => setRoleTarget(account)}>
-                Ubah role
-              </Button>
-            ) : null}
-            {access.setActive(me, account) ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => toggleActive(account)}
-                disabled={setActive.isPending}
-              >
-                {account.isActive ? "Nonaktifkan" : "Aktifkan"}
-              </Button>
-            ) : null}
-            {access.transferPrimary(me) &&
-            account.role === "SUPER_ADMIN" &&
-            account.isActive &&
-            account.id !== me.id ? (
-              <Button size="sm" variant="outline" onClick={() => setTransferTarget(account)}>
-                Jadikan Utama
-              </Button>
-            ) : null}
-          </div>
+          <RowActionsMenu
+            label={account.email}
+            actions={[
+              {
+                label: "Tautkan ke karyawan",
+                icon: Link2,
+                visible: access.linkEmployee(me, account),
+                onSelect: () => setLinkTarget(account),
+              },
+              {
+                label: "Atur PT",
+                icon: Building2,
+                visible: access.assignCompanies(me) && usesAssignedCompanies(account.role),
+                onSelect: () => setCompanyTarget(account),
+              },
+              {
+                label: "Ubah role",
+                icon: Shield,
+                visible:
+                  access.changeRole(me) && account.id !== me.id && !account.isPrimarySuperAdmin,
+                onSelect: () => setRoleTarget(account),
+              },
+              {
+                label: "Jadikan Utama",
+                icon: Crown,
+                visible:
+                  access.transferPrimary(me) &&
+                  account.role === "SUPER_ADMIN" &&
+                  account.isActive &&
+                  account.id !== me.id,
+                onSelect: () => setTransferTarget(account),
+              },
+              {
+                label: account.isActive ? "Nonaktifkan" : "Aktifkan kembali",
+                icon: Power,
+                destructive: account.isActive,
+                visible: access.setActive(me, account),
+                disabled: setActive.isPending,
+                onSelect: () => toggleActive(account),
+              },
+            ]}
+          />
         );
       },
     }) as DataColumn<Account>,
@@ -250,47 +336,17 @@ export function AccountsPage() {
       />
       <ListPanel
         toolbar={
-          <>
+          <FilterToolbar filters={filters}>
             <SearchField
               value={search}
               onChange={(value) => {
                 setSearch(value);
                 setPage(1);
               }}
-              placeholder="Cari email…"
-              aria-label="Cari email"
+              placeholder="Cari email atau nama…"
+              aria-label="Cari email atau nama"
             />
-            <div className="grid grid-cols-1 gap-2 sm:flex">
-              <FormSelect
-                aria-label="Filter role"
-                className="h-9 sm:w-44"
-                value={role}
-                onChange={(value) => {
-                  setRole(value);
-                  setPage(1);
-                }}
-                placeholder="Semua role"
-                noneLabel="Semua role"
-                options={ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
-              />
-              <FormSelect
-                aria-label="Filter status"
-                className="h-9 sm:w-40"
-                value={status}
-                onChange={(value) => {
-                  setStatus(value);
-                  setPage(1);
-                }}
-                placeholder="Semua status"
-                noneLabel="Semua status"
-                options={[
-                  { value: "active", label: "Aktif" },
-                  { value: "inactive", label: "Nonaktif" },
-                  { value: "unlinked", label: "Belum tertaut karyawan" },
-                ]}
-              />
-            </div>
-          </>
+          </FilterToolbar>
         }
         footer={
           total > 0 ? (
@@ -307,6 +363,7 @@ export function AccountsPage() {
           ) : null
         }
       >
+        <ActiveFilters filters={filters} />
         <DataTable
           label="Daftar akun"
           columns={columns}

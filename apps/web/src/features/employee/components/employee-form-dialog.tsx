@@ -194,7 +194,10 @@ export function EmployeeFormDialog({
   const onSubmit = handleSubmit(
     async (values) => {
       setProblem(null);
-      const body = toEmployeeWriteBody(values, { create: !employee });
+      const body = toEmployeeWriteBody(
+        values,
+        employee ? { initialOrgPostId: employee.orgPostId ?? "" } : { create: true },
+      );
       try {
         if (employee) {
           const profileBody = toProfileUpdate(profile, initialProfile, can);

@@ -43,13 +43,16 @@ const orNull = (value: string) => (value.trim() === "" ? null : value.trim());
 /**
  * Nilai form → body API (POST/PATCH /employees). EMP-D6: `homebaseId` hanya dikirim saat tambah
  * (`create`); PATCH tidak menerimanya — homebase baru dari Ubah data dikirim ke riwayat homebase
- * (`homebaseChangeFromForm`).
+ * (`homebaseChangeFromForm`). Ubah data (`initialOrgPostId`): pos yang tidak diganti tidak dikirim, jadi
+ * PATCH tidak mengubahnya (server tetap melepas pos bila jabatan/PT diganti, D-052).
  */
 export function toEmployeeWriteBody(
   values: EmployeeForm,
-  options: { create?: boolean } = {},
+  options: { create?: boolean; initialOrgPostId?: string } = {},
 ): EmployeeWriteBody {
   const placed = values.orgPostId !== "";
+  const postUnchanged =
+    options.initialOrgPostId !== undefined && values.orgPostId === options.initialOrgPostId;
   return {
     ...(options.create && values.homebaseId ? { homebaseId: values.homebaseId } : {}),
     employeeNumber: orNull(values.employeeNumber),
@@ -64,7 +67,7 @@ export function toEmployeeWriteBody(
     companyId: values.companyId,
     positionId: values.positionId,
     workLocationId: orNull(values.workLocationId),
-    orgPostId: orNull(values.orgPostId),
+    ...(postUnchanged ? {} : { orgPostId: orNull(values.orgPostId) }),
     // D-053: dengan pos & mode otomatis, atasan dihitung server dari pos.
     ...(placed && !values.managerManual
       ? { managerOverride: false }
@@ -122,14 +125,29 @@ export function EmployeeWorkFields({
       ),
     [posts.data, positionId, companyId],
   );
-  // Ganti jabatan/PT → pos lama tidak lagi cocok.
+  // Ubah data: pos karyawan sekarang bisa tidak cocok dengan jabatannya (data lama/tidak konsisten, pos
+  // diarsipkan). Selama jabatan & PT tidak diganti, pos itu dipertahankan dan tetap jadi pilihan — tidak
+  // dikosongkan diam-diam (temuan staging 2026-12-15).
+  const initialPostId = employee?.orgPostId ?? "";
+  const placementChanged =
+    editing &&
+    (positionId !== (employee?.position.id ?? "") || companyId !== (employee?.company.id ?? ""));
+  const keepInitialPost =
+    initialPostId !== "" && !placementChanged && !postOptions.some((p) => p.id === initialPostId);
+  const initialPost = (posts.data ?? []).find((p) => p.id === initialPostId);
+  // Ganti jabatan/PT (atau tambah) → pos yang tidak cocok dilepas, dengan peringatan di bawah.
   useEffect(() => {
     const current = form.getValues("orgPostId");
-    if (current && posts.data && !postOptions.some((p) => p.id === current)) {
-      setValue("orgPostId", "");
-    }
-  }, [postOptions, posts.data, form, setValue]);
+    if (!current || !posts.data || postOptions.some((p) => p.id === current)) return;
+    if (current === initialPostId && keepInitialPost) return;
+    setValue("orgPostId", "");
+  }, [postOptions, posts.data, form, setValue, initialPostId, keepInitialPost]);
+  const keptPostSelected = keepInitialPost && orgPostId === initialPostId;
+  const releasedPost = editing && initialPostId !== "" && placementChanged && orgPostId === "";
   const selectedPost = postOptions.find((p) => p.id === orgPostId);
+  const postSelected = Boolean(selectedPost) || keptPostSelected;
+  const postLabel = (p: { positionName: string; departmentName: string } | undefined) =>
+    p ? `${p.positionName} · ${p.departmentName}` : "pos saat ini";
   const homebaseId = watch("homebaseId");
   const homebaseChanged = Boolean(employee) && homebaseChangeFromForm(employee, homebaseId);
 
@@ -324,19 +342,43 @@ export function EmployeeWorkFields({
                 onChange={field.onChange}
                 placeholder="Pilih pos"
                 noneLabel="Belum ditempatkan"
-                disabled={!positionId || postOptions.length === 0}
-                options={postOptions.map((p) => {
-                  const isCurrent = p.id === employee?.orgPostId;
-                  const free = p.headcount - p.holderCount + (isCurrent ? 1 : 0);
-                  return {
-                    value: p.id,
-                    label: `${p.positionName}${p.reportsToLabel ? ` → ${p.reportsToLabel.split(" · ")[0]}` : ""}`,
-                    hint: free > 0 ? `${free} slot kosong` : "penuh",
-                  };
-                })}
+                disabled={!positionId || (postOptions.length === 0 && !keepInitialPost)}
+                options={[
+                  ...(keepInitialPost
+                    ? [
+                        {
+                          value: initialPostId,
+                          label: `${postLabel(initialPost)} (pos saat ini)`,
+                          hint: "tidak cocok dengan jabatan",
+                        },
+                      ]
+                    : []),
+                  ...postOptions.map((p) => {
+                    const isCurrent = p.id === employee?.orgPostId;
+                    const free = p.headcount - p.holderCount + (isCurrent ? 1 : 0);
+                    return {
+                      value: p.id,
+                      label: `${p.positionName}${p.reportsToLabel ? ` → ${p.reportsToLabel.split(" · ")[0]}` : ""}`,
+                      hint: free > 0 ? `${free} slot kosong` : "penuh",
+                    };
+                  }),
+                ]}
               />
             )}
           />
+          {keptPostSelected ? (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+              Pos saat ini ({postLabel(initialPost)}) bukan milik jabatan karyawan. Pos tetap
+              tersimpan seperti sekarang; pilih pos yang cocok atau "Belum ditempatkan" untuk
+              melepasnya.
+            </p>
+          ) : null}
+          {releasedPost ? (
+            <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">
+              Jabatan/perusahaan diganti: pos lama ({postLabel(initialPost)}) tidak cocok lagi dan
+              akan dilepas saat disimpan. Pilih pos baru bila ada.
+            </p>
+          ) : null}
         </FormField>
         <FormField label="Lokasi kerja" htmlFor="f-location" optional>
           <Controller
@@ -428,7 +470,7 @@ export function EmployeeWorkFields({
             </FormField>
           </>
         ) : null}
-        {selectedPost ? (
+        {postSelected ? (
           <div className="sm:col-span-2">
             <label className="flex items-start gap-2 text-sm">
               <input
@@ -452,7 +494,7 @@ export function EmployeeWorkFields({
           htmlFor="f-manager"
           optional
           hint={
-            selectedPost && !managerManual
+            postSelected && !managerManual
               ? "Otomatis dari pos jabatan."
               : "Karyawan aktif mana pun."
           }
@@ -467,14 +509,14 @@ export function EmployeeWorkFields({
                 onChange={field.onChange}
                 placeholder={managers.isPending ? "Memuat…" : "Pilih atasan"}
                 noneLabel="Tanpa atasan"
-                disabled={Boolean(selectedPost) && !managerManual}
+                disabled={postSelected && !managerManual}
                 options={(managers.data ?? [])
                   .filter((m) => m.id !== employee?.id)
                   .map((m) => ({ value: m.id, label: m.fullName, hint: m.position }))}
               />
             )}
           />
-          {selectedManager?.hasActiveAccount === false && (!selectedPost || managerManual) ? (
+          {selectedManager?.hasActiveAccount === false && (!postSelected || managerManual) ? (
             <p
               role="alert"
               className="rounded-md bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300"

@@ -62,13 +62,21 @@ export function GrantBatchDialog({
   onOpenChange,
   recipients,
   companies,
+  initialAccountIds,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   recipients: GrantRecipient[];
   companies: { id: string; code: string }[];
+  /** Akun yang langsung terpilih saat dialog dibuka (mis. "Tambah izin" dari dialog Kelola). */
+  initialAccountIds?: string[] | undefined;
 }) {
   const [accountIds, setAccountIds] = useState<string[]>([]);
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open && initialAccountIds?.length) setAccountIds(initialAccountIds);
+  }
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [search, setSearch] = useState("");
   const [companyId, setCompanyId] = useState("");

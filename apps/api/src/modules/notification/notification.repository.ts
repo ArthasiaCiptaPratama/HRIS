@@ -13,7 +13,15 @@ export async function createNotification(data: {
   targetId: string | null;
   dedupeKey: string | null;
 }) {
-  return getPrisma().notification.create({ data });
+  // B3: kunci dedupe yang sudah ada dilewati di database (ON CONFLICT DO NOTHING), bukan ditangkap
+  // sebagai P2002 — supaya cron pengingat tidak menulis error "duplicate key" ke log Postgres.
+  // `null` = notifikasi sudah ada (duplikat).
+  const [row] = await getPrisma().notification.createManyAndReturn({
+    data: [data],
+    skipDuplicates: true,
+    select: { id: true },
+  });
+  return row ?? null;
 }
 
 export async function listForRecipient(
