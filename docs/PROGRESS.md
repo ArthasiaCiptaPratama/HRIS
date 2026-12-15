@@ -196,6 +196,7 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
 
+- **2026-12-15** — EMP-D4/D-051: Ubah data › Kepegawaian tidak lagi mengosongkan pos jabatan yang tidak cocok dengan jabatan (staging 19/33 karyawan ber-pos); pos yang tidak diubah tidak dikirim, ganti jabatan memberi peringatan. Kandidat gel. 56. (Oatse) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-15** — EMP-D4: Ubah data tidak lagi menghapus email pribadi karyawan tanpa baris `employee_personal` (staging 6/93) dan tidak mencatat flag "belum punya" palsu. PATCH: field yang tidak dikirim = tidak diubah. Kandidat gel. 56. (Oatse) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-15** — B3: insert notifikasi dengan kunci dedupe yang sudah ada dilewati di DB (`skipDuplicates`), sehingga error `duplicate key` dari cron pengingat absen hilang dari log Postgres. Belum ikut rilis staging (freeze). (Oatse) → [hardening/log](features/hardening/log.md)
 
