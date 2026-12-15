@@ -34,6 +34,7 @@ const person = (id: string, fullName: string) => ({
   manager: null,
   photoUrl: null,
 });
+const listQueries: URLSearchParams[] = [];
 function backend(role: Me, options: { fail?: boolean; total?: number } = {}) {
   const posts: unknown[] = [];
   vi.stubGlobal(
@@ -78,11 +79,13 @@ function backend(role: Me, options: { fail?: boolean; total?: number } = {}) {
             )
           : json({ data: { fileName: "karyawan.xlsx", rows: 2, contentBase64: "UEs=" } });
       }
-      if (path === "/employees")
+      if (path === "/employees") {
+        listQueries.push(new URL(String(input)).searchParams);
         return json({
           data: [person("e1", "Ani Uji"), person("e2", "Budi Uji")],
           meta: { page: 1, pageSize: 20, total: options.total ?? 2 },
         });
+      }
       return json({ data: [] });
     }),
   );
@@ -91,6 +94,7 @@ function backend(role: Me, options: { fail?: boolean; total?: number } = {}) {
 beforeEach(() => {
   authState.session = { access_token: "token", user: { id: "u" } };
   setSelectedCompany("co-acp");
+  listQueries.length = 0;
   vi.mocked(downloadBytes).mockClear();
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
@@ -111,6 +115,50 @@ describe("Ekspor karyawan (EMP-D7)", () => {
       expect(screen.getByRole("link", { name: "Import" }).nextElementSibling).toBe(button);
     },
   );
+  it("EMP-D13: Semua Karyawan Aktif mengirim EMPLOYEE; hitungan & pemilih tanpa magang", async () => {
+    const posts = backend(me("SUPER_ADMIN"));
+    renderAt("/personal/pegawai-aktif/semua");
+    await userEvent.click(await screen.findByRole("button", { name: "Ekspor" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Ekspor data karyawan" })).toBeVisible();
+    await within(dialog).findByRole("radio", { name: "Sesuai filter halaman ini (2 karyawan)" });
+    // Daftar halaman & hitungan dialog sama-sama memakai excludeInternship.
+    expect(listQueries.length).toBeGreaterThan(0);
+    expect(listQueries.every((q) => q.get("excludeInternship") === "true")).toBe(true);
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Pilih karyawan tertentu" }));
+    await within(dialog).findByRole("button", { name: /Ani Uji/ });
+    expect(listQueries.at(-1)?.get("excludeInternship")).toBe("true");
+    await userEvent.click(within(dialog).getByRole("radio", { name: /Sesuai filter/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ population: "EMPLOYEE" });
+  });
+  it("EMP-D13: Data Magang → Ekspor Data Magang mengirim INTERNSHIP; pemilih hanya magang", async () => {
+    const posts = backend(me("HR_ADMIN"));
+    renderAt("/personal/pegawai-aktif/magang");
+    const importLinks = await screen.findAllByRole("link", { name: "Import Data Magang" });
+    expect(importLinks.map((a) => a.getAttribute("href"))).toContain(
+      "/personal/import-magang?dari=magang",
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Ekspor Data Magang" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Ekspor Data Magang" })).toBeVisible();
+    await within(dialog).findByRole("radio", {
+      name: "Sesuai filter halaman ini (2 peserta magang)",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("radio", { name: "Pilih peserta magang tertentu" }),
+    );
+    await within(dialog).findByRole("button", { name: /Ani Uji/ });
+    expect(listQueries.at(-1)?.get("category")).toBe("INTERNSHIP");
+    await userEvent.click(within(dialog).getByRole("button", { name: /Ani Uji/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
+    await waitFor(() =>
+      expect(posts).toEqual([
+        { employeeIds: ["e1"], sections: ["identity"], population: "INTERNSHIP" },
+      ]),
+    );
+  });
   it("MANAGER tidak melihat tombol Ekspor", async () => {
     backend(me("MANAGER", false, "m1"));
     renderAt("/personal/pegawai-aktif/semua");
@@ -145,6 +193,7 @@ describe("Ekspor karyawan (EMP-D7)", () => {
             sort: "fullName:asc",
           },
           sections: ["identity", "contact"],
+          population: "EMPLOYEE",
         },
       ]),
     );
@@ -170,7 +219,11 @@ describe("Ekspor karyawan (EMP-D7)", () => {
     await userEvent.click(budi);
     await userEvent.click(ani);
     await userEvent.click(within(dialog).getByRole("button", { name: "Unduh Excel" }));
-    await waitFor(() => expect(posts).toEqual([{ employeeIds: ["e2"], sections: ["identity"] }]));
+    await waitFor(() =>
+      expect(posts).toEqual([
+        { employeeIds: ["e2"], sections: ["identity"], population: "EMPLOYEE" },
+      ]),
+    );
   });
   it("HR tanpa grant tidak bisa memilih data pribadi, rekening, keluarga", async () => {
     backend(me("HR_ADMIN"));
@@ -204,6 +257,7 @@ describe("Ekspor karyawan (EMP-D7)", () => {
       {
         filter: { active: true, group: "EXTERNAL", companyId: "co-acp", sort: "fullName:asc" },
         sections: ["identity", "personal", "bank"],
+        population: "EMPLOYEE",
       },
     ]);
     expect(downloadBytes).not.toHaveBeenCalled();

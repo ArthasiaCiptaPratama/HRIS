@@ -1,4 +1,4 @@
-import type { EmploymentCategory, EmploymentCategoryGroup } from "@hris/shared";
+import type { EmployeePopulation, EmploymentCategory, EmploymentCategoryGroup } from "@hris/shared";
 import { useMutation } from "@tanstack/react-query";
 import { FileDown } from "lucide-react";
 import { useState } from "react";
@@ -45,16 +45,29 @@ export function EmployeeExportDialog({
   const [sections, setSections] = useState<EmployeeExportSection[]>(["identity"]);
   const list = useListParams({ sort: "fullName:asc" });
   const { selectedId: companyId } = useCompanyScope();
-  const filter = employeeListFilter(list, { active: true, category, group, companyId });
+  // EMP-D13: Data Magang = populasi INTERNSHIP; semua tampilan lain = karyawan tanpa magang.
+  const population: EmployeePopulation = category === "INTERNSHIP" ? "INTERNSHIP" : "EMPLOYEE";
+  const noun = population === "INTERNSHIP" ? "peserta magang" : "karyawan";
+  const filter = employeeListFilter(list, {
+    active: true,
+    category,
+    group,
+    companyId,
+    ...(population === "EMPLOYEE" ? { excludeInternship: true } : {}),
+  });
   const query = useEmployees({ ...filter, page: list.page, pageSize: list.pageSize }, open);
   const mutation = useMutation({
     mutationFn: () =>
-      exportEmployees({ ...(mode === "filter" ? { filter } : { employeeIds }), sections }),
+      exportEmployees({
+        ...(mode === "filter" ? { filter } : { employeeIds }),
+        sections,
+        population,
+      }),
     onSuccess: ({ rows }) => {
-      toast.success(`${rows} karyawan berhasil diekspor.`);
+      toast.success(`${rows} ${noun} berhasil diekspor.`);
       setOpen(false);
     },
-    onError: (error) => toast.error(error.message || "Ekspor karyawan gagal."),
+    onError: (error) => toast.error(error.message || `Ekspor ${noun} gagal.`),
   });
   const total = query.data?.meta.total;
   return (
@@ -68,7 +81,7 @@ export function EmployeeExportDialog({
           setOpen(true);
         }}
       >
-        <FileDown /> Ekspor
+        <FileDown /> {population === "INTERNSHIP" ? "Ekspor Data Magang" : "Ekspor"}
       </Button>
       <Dialog
         open={open}
@@ -78,10 +91,10 @@ export function EmployeeExportDialog({
       >
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>Ekspor data karyawan</DialogTitle>
-            <DialogDescription>
-              Pilih karyawan dan kelompok kolom untuk file Excel.
-            </DialogDescription>
+            <DialogTitle>
+              {population === "INTERNSHIP" ? "Ekspor Data Magang" : "Ekspor data karyawan"}
+            </DialogTitle>
+            <DialogDescription>Pilih {noun} dan kelompok kolom untuk file Excel.</DialogDescription>
           </DialogHeader>
           <fieldset disabled={mutation.isPending} className="space-y-3">
             <legend className="mb-2 text-sm font-semibold">Karyawan</legend>
@@ -93,7 +106,7 @@ export function EmployeeExportDialog({
                 onChange={() => setMode("filter")}
               />
               Sesuai filter halaman ini ({query.isFetching || total === undefined ? "…" : total}{" "}
-              karyawan)
+              {noun})
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -102,7 +115,7 @@ export function EmployeeExportDialog({
                 checked={mode === "ids"}
                 onChange={() => setMode("ids")}
               />
-              Pilih karyawan tertentu
+              Pilih {noun} tertentu
             </label>
             {mode === "ids" ? (
               <>
@@ -111,7 +124,8 @@ export function EmployeeExportDialog({
                   selectedId={null}
                   selectedIds={employeeIds}
                   multiple
-                  title="Pilih karyawan"
+                  population={population}
+                  title={`Pilih ${noun}`}
                   className="min-h-0 max-h-64"
                   onSelect={(id) =>
                     setEmployeeIds((prev) =>
@@ -124,7 +138,7 @@ export function EmployeeExportDialog({
                   }
                 />
                 <p className="text-muted-foreground text-xs">
-                  {employeeIds.length} karyawan dipilih (maksimal 5.000).
+                  {employeeIds.length} {noun} dipilih (maksimal 5.000).
                 </p>
               </>
             ) : null}

@@ -375,6 +375,56 @@ describe("Import Data Karyawan", () => {
     );
   });
 
+  it("EMP-D13: Import Data Magang mengirim population INTERNSHIP di pratinjau & simpan; tanpa pilihan status", async () => {
+    const requests = mockBackend();
+    const user = userEvent.setup();
+    renderAt("/personal/import-magang?dari=magang");
+    expect(await screen.findByRole("heading", { name: "Import Data Magang" })).toBeInTheDocument();
+    expect(screen.getByTestId("intern-import-note")).toHaveTextContent(/otomatis Magang/);
+    expect(
+      screen.getAllByRole("link", { name: "Data Magang" }).map((a) => a.getAttribute("href")),
+    ).toContain("/personal/pegawai-aktif/magang");
+    await user.upload(await screen.findByLabelText("Pilih file import"), csvFile());
+    expect(await screen.findByText(/siap disimpan/)).toBeInTheDocument();
+    expect(screen.getByText(/status: Magang/)).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Status/ })).not.toBeInTheDocument();
+    const previewReq = requests.find((r) => r.path === "/employee-imports/preview");
+    expect(previewReq?.body).toMatchObject({ population: "INTERNSHIP" });
+    expect(previewReq?.body).not.toHaveProperty("defaultEmploymentStatusId");
+    await user.click(screen.getByRole("button", { name: "Simpan 1 karyawan" }));
+    await user.click(await screen.findByRole("button", { name: "Ya, simpan 1" }));
+    expect(await screen.findByText("Import selesai")).toBeInTheDocument();
+    const commitReq = requests.find((r) => r.path === "/employee-imports" && r.method === "POST");
+    expect(commitReq?.body).toMatchObject({ population: "INTERNSHIP", previewHash: "hash-1" });
+  });
+
+  it("EMP-D13: import biasa tidak mengirim population & menampilkan label USE_INTERN_IMPORT", async () => {
+    const withIntern = {
+      ...preview,
+      rows: preview.rows.map((r, i) =>
+        i === 1
+          ? {
+              ...r,
+              issues: [
+                { field: "employmentStatusText", code: "USE_INTERN_IMPORT", severity: "ERROR" },
+              ],
+            }
+          : r,
+      ),
+    };
+    const requests = mockBackend({ previewData: withIntern as unknown as typeof preview });
+    const user = userEvent.setup();
+    renderAt("/personal/import");
+    expect(
+      await screen.findByRole("heading", { name: "Import Data Karyawan" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("intern-import-note")).not.toBeInTheDocument();
+    await user.upload(await screen.findByLabelText("Pilih file import"), csvFile());
+    expect((await screen.findAllByText(/Gunakan Import Data Magang/)).length).toBeGreaterThan(0);
+    const previewReq = requests.find((r) => r.path === "/employee-imports/preview");
+    expect(previewReq?.body).not.toHaveProperty("population");
+  });
+
   it("lampiran masih diproses: status jujur, Import file lain minta konfirmasi lalu kembali ke Unggah", async () => {
     mockBackend({
       previewData: { ...preview, counts: { ...preview.counts, attachments: 1 } },

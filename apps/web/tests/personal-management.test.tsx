@@ -82,6 +82,7 @@ describe("navigation.ts (satu sumber menu per role)", () => {
         "Semua Karyawan Aktif",
         "Ubah Status Karyawan",
         "Import Data Karyawan",
+        "Import Data Magang",
         "Pengaktifan Karyawan",
         "Kontrak Akan Habis",
         "Data Karyawan Tidak Aktif",
@@ -108,6 +109,7 @@ describe("navigation.ts (satu sumber menu per role)", () => {
     for (const label of [
       "Ubah Status Karyawan",
       "Import Data Karyawan",
+      "Import Data Magang",
       "Pengaktifan Karyawan",
       "Kontrak Akan Habis",
       "Data Keluarga",

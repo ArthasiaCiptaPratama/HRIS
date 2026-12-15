@@ -48,6 +48,30 @@ describe("navigasi: Master Cuti", () => {
   });
 });
 
+// EMP-D13: Import Data Magang — visibilitas sama dengan Import Data Karyawan (hanya `manage`).
+describe("navigasi: Import Data Magang", () => {
+  const all = flatten(NAV_GROUPS.flatMap((g) => g.sections.flatMap((s) => s.items)));
+  const intern = all.find((i) => i.to === "/personal/import-magang") as NavItem;
+  const normal = all.find((i) => i.to === "/personal/import") as NavItem;
+  const me = (role: string) => ({
+    id: "a",
+    email: "x@example.test",
+    role,
+    isPrimarySuperAdmin: false,
+    employeeId: "e1",
+    lastLoginAt: null,
+    grants: [],
+  });
+  it("tampil untuk SA & HR, tersembunyi untuk MANAGER/EMPLOYEE (sama dengan import biasa)", () => {
+    expect(intern.label).toBe("Import Data Magang");
+    for (const role of ["SUPER_ADMIN", "HR_ADMIN", "MANAGER", "EMPLOYEE", "HR_PERSONNEL"]) {
+      expect(intern.visible?.(me(role) as never)).toBe(normal.visible?.(me(role) as never));
+    }
+    expect(intern.visible?.(me("HR_ADMIN") as never)).toBe(true);
+    expect(intern.visible?.(me("MANAGER") as never)).toBe(false);
+  });
+});
+
 // IAM-D1: HR Kepegawaian — Personal Management (lihat data kerja) saja; modul lain & Arsip tersembunyi.
 describe("navigasi: HR Kepegawaian", () => {
   const me = {
