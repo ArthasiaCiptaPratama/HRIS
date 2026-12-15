@@ -17,6 +17,7 @@
 ## Tabel & rincian
 
 ### `notification`
+**2026-12-15 — B3:** `createNotification` = `createManyAndReturn` + `skipDuplicates` (ON CONFLICT DO NOTHING) → `{ id } | null`; `notify()` menghitung `null` sebagai `skippedDuplicates` (tanpa tangkap P2002, tanpa error `duplicate key` di log Postgres).
 **2026-11-23 — EMP-D8 (audit PM T8):** `forgetPushDevices(accountId, tx?)` (service, diekspor) → repository `deletePushDevicesOfAccount` — dipanggil iam saat akun dinonaktifkan.
 
 | Tabel | Isi penting |

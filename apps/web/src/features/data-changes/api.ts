@@ -151,7 +151,9 @@ export interface QueueParams {
 
 export function useDataChangeQueue(params: QueueParams) {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
+  for (const [key, raw] of Object.entries(params)) {
+    // Teks di-trim; kosong/spasi saja tidak dikirim (API menolak q=" " dengan 400).
+    const value = typeof raw === "string" ? raw.trim() : raw;
     if (value !== undefined && value !== "") search.set(key, String(value));
   }
   return useQuery({
