@@ -115,12 +115,6 @@ async function deliverQueued(
   }
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" && error !== null && (error as { code?: string }).code === "P2002"
-  );
-}
-
 function safeError(error: unknown): string {
   // Pesan transport SMTP tidak memuat password; tetap dipotong supaya muat kolom & log.
   return (error instanceof Error ? error.message : String(error)).slice(0, 480);
@@ -161,13 +155,13 @@ export async function notify(input: NotifyInput, now: Date = new Date()): Promis
         targetId: input.target?.id ?? null,
         dedupeKey: input.dedupeKey ?? null,
       });
-      notificationId = row.id;
-      result.created += 1;
-    } catch (error) {
-      if (isUniqueViolation(error)) {
+      if (!row) {
         result.skippedDuplicates += 1;
         continue;
       }
+      notificationId = row.id;
+      result.created += 1;
+    } catch (error) {
       result.failed += 1;
       logger.error("notification create failed", {
         type: input.type,
@@ -289,7 +283,9 @@ export async function retryEmailOutbox(now: Date = new Date(), batchSize = 50) {
 // ---------------------------------------------------------------------------
 // Notifikasi milik sendiri (PLAN §4.3 "sendiri"): akun hanya melihat/menandai notifikasinya.
 
-function toDto(row: Awaited<ReturnType<typeof repository.createNotification>>): NotificationDto {
+type NotificationRow = Awaited<ReturnType<typeof repository.listForRecipient>>["rows"][number];
+
+function toDto(row: NotificationRow): NotificationDto {
   return {
     id: row.id,
     type: row.type,

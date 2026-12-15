@@ -1110,45 +1110,49 @@ export async function getEmployee(
   if (include.personal) {
     const p = parts.personal;
     // D-059: email pribadi (kolom `employees`, bukan daftar) hanya dibaca bersama bagian data pribadi.
+    // Ada email tapi baris `employee_personal` belum ada → tetap dikirim (kolom lain null), supaya form
+    // Ubah data tidak membaca email kosong lalu menghapusnya saat simpan.
     const personalEmail = await repository.findPersonalEmail(id);
-    detail.personal = p
-      ? {
-          ktpNumber: p.ktpNumber,
-          npwpNumber: p.npwpNumber,
-          kkNumber: p.kkNumber,
-          birthPlace: p.birthPlace,
-          birthDate: p.birthDate ? toIso(p.birthDate) : null,
-          ktpAddress: p.ktpAddress,
-          domicileAddress: p.domicileAddress,
-          maritalStatus: p.maritalStatus,
-          religion: p.religion,
-          bpjsEmploymentNumber: p.bpjsEmploymentNumber,
-          bpjsHealthNumber: p.bpjsHealthNumber,
-          ptkpStatus: p.ptkpStatus,
-          originCity: p.originCity,
-          personalEmail,
-          nickname: p.nickname,
-          nationality: p.nationality,
-          ethnicity: p.ethnicity,
-          bloodType: p.bloodType,
-          drivingLicenseTypes: p.drivingLicenseTypes,
-          drivingLicenseNumber: p.drivingLicenseNumber,
-          drivingLicenseNumbers: (p.drivingLicenseNumbers as Record<string, string> | null) ?? null,
-          emergencyContactAddress: p.emergencyContactAddress,
-          domicileVillage: p.domicileVillage,
-          domicileDistrict: p.domicileDistrict,
-          domicileCity: p.domicileCity,
-          domicileProvince: p.domicileProvince,
-          ktpVillage: p.ktpVillage,
-          ktpDistrict: p.ktpDistrict,
-          ktpCity: p.ktpCity,
-          ktpProvince: p.ktpProvince,
-          emergencyContact2Name: p.emergencyContact2Name,
-          emergencyContact2Relationship: p.emergencyContact2Relationship,
-          emergencyContact2Phone: p.emergencyContact2Phone,
-          emergencyContact2Address: p.emergencyContact2Address,
-        }
-      : null;
+    detail.personal =
+      p || personalEmail
+        ? {
+            ktpNumber: p?.ktpNumber ?? null,
+            npwpNumber: p?.npwpNumber ?? null,
+            kkNumber: p?.kkNumber ?? null,
+            birthPlace: p?.birthPlace ?? null,
+            birthDate: p?.birthDate ? toIso(p.birthDate) : null,
+            ktpAddress: p?.ktpAddress ?? null,
+            domicileAddress: p?.domicileAddress ?? null,
+            maritalStatus: p?.maritalStatus ?? null,
+            religion: p?.religion ?? null,
+            bpjsEmploymentNumber: p?.bpjsEmploymentNumber ?? null,
+            bpjsHealthNumber: p?.bpjsHealthNumber ?? null,
+            ptkpStatus: p?.ptkpStatus ?? null,
+            originCity: p?.originCity ?? null,
+            personalEmail,
+            nickname: p?.nickname ?? null,
+            nationality: p?.nationality ?? null,
+            ethnicity: p?.ethnicity ?? null,
+            bloodType: p?.bloodType ?? null,
+            drivingLicenseTypes: p?.drivingLicenseTypes ?? [],
+            drivingLicenseNumber: p?.drivingLicenseNumber ?? null,
+            drivingLicenseNumbers:
+              (p?.drivingLicenseNumbers as Record<string, string> | null) ?? null,
+            emergencyContactAddress: p?.emergencyContactAddress ?? null,
+            domicileVillage: p?.domicileVillage ?? null,
+            domicileDistrict: p?.domicileDistrict ?? null,
+            domicileCity: p?.domicileCity ?? null,
+            domicileProvince: p?.domicileProvince ?? null,
+            ktpVillage: p?.ktpVillage ?? null,
+            ktpDistrict: p?.ktpDistrict ?? null,
+            ktpCity: p?.ktpCity ?? null,
+            ktpProvince: p?.ktpProvince ?? null,
+            emergencyContact2Name: p?.emergencyContact2Name ?? null,
+            emergencyContact2Relationship: p?.emergencyContact2Relationship ?? null,
+            emergencyContact2Phone: p?.emergencyContact2Phone ?? null,
+            emergencyContact2Address: p?.emergencyContact2Address ?? null,
+          }
+        : null;
     detail.familyMembers = (parts.familyMembers ?? []).map((f) => ({
       ...f,
       birthDate: f.birthDate ? toIso(f.birthDate) : null,
@@ -1309,7 +1313,9 @@ function personalRow(p: PersonalProfile, clearEmptyLicenses: boolean) {
   );
   return {
     ...rest,
-    birthDate: rest.birthDate ? toDate(rest.birthDate) : null,
+    // Tidak dikirim (undefined) = tidak diubah; "" / null = dikosongkan.
+    birthDate:
+      rest.birthDate === undefined ? undefined : rest.birthDate ? toDate(rest.birthDate) : null,
     drivingLicenseTypes: licenses.map((l) => l.type),
     drivingLicenseNumbers: Object.keys(numbers).length
       ? numbers
@@ -1480,9 +1486,11 @@ export async function updateEmployeeProfile(ctx: RequestContext, id: string, raw
   if (input.bank && !policy.canWriteSensitive(ctx.actor, target, "bank")) {
     throw new ForbiddenError("Ubah rekening butuh izin employee.bank.write.");
   }
+  // `personalEmail` tidak dikirim = tidak diubah; "" / null = dikosongkan.
+  const emailSent = input.personal !== undefined && input.personal.personalEmail !== undefined;
   if (
-    input.personal &&
-    (input.personal.personalEmail ?? null) !== (await repository.findPersonalEmail(id))
+    emailSent &&
+    (input.personal?.personalEmail ?? null) !== (await repository.findPersonalEmail(id))
   ) {
     const links = await getAccountLinksForEmployees([id]);
     if (!policy.canChangeLoginContact(ctx.actor, links.get(id)?.role ?? null)) {
@@ -1495,7 +1503,8 @@ export async function updateEmployeeProfile(ctx: RequestContext, id: string, raw
       const beforeProfile = await fieldSnapshot(tx, id, sections);
       if (input.personal) {
         await importRepo.upsertPersonal(tx, id, personalRow(input.personal, true));
-        await repository.setPersonalEmail(tx, id, input.personal.personalEmail ?? null);
+        if (emailSent)
+          await repository.setPersonalEmail(tx, id, input.personal.personalEmail ?? null);
       }
       if (input.family) await repository.replaceFamilyMembers(tx, id, input.family.map(familyRow));
       let changed = false;

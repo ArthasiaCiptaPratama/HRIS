@@ -15,7 +15,10 @@ Setiap langkah ditanya dulu ke pemilik projek. Perbarui kolom Status setiap lang
 
 | # | Commit (lokal) | Isi | Migrasi / data staging | Status |
 |---|---|---|---|---|
-| — | **Kosong per 2026-12-14 (setelah gel. 55)** — develop `6a94e95e` = isi kode rilis | — | — | #152 EMP-D11 dan #153 IAM-D5 live di gel. 55 (§4). Baris lama: [archive/release-antrean-2026-11.md](archive/release-antrean-2026-11.md) (jalur rilis) dan [archive/release-antrean-develop-2026-12.md](archive/release-antrean-develop-2026-12.md) (jalur develop) |
+| — | develop `0930eb76` → rilis gel. 56 (15 Des). Baris lama: [archive/release-antrean-2026-11.md](archive/release-antrean-2026-11.md) (jalur rilis) dan [archive/release-antrean-develop-2026-12.md](archive/release-antrean-develop-2026-12.md) (jalur develop) | — | — | — |
+| 154 | `fix: kotak cari berisi spasi saja tidak lagi memicu 400 di tabel administrasi` (`295f534f`) · `fix: notifikasi dengan kunci dedupe yang sudah ada dilewati tanpa error duplicate key (b3)` (`3233121a`) (**gel. 56**) | Cari spasi tidak 400 di Akun; `createNotification` ON CONFLICT DO NOTHING (cron pengingat absen tidak lagi memicu error `duplicate key` di log Postgres) | Tanpa migrasi/env/kontrak | merge rilis 15 Des; menunggu PR/deploy |
+| 155 | `fix: ubah data karyawan tanpa baris pribadi tidak menghapus email pribadi (emp-d4)` (`9f22bc40`) (**gel. 56**) | Simpan "Pribadi & alamat" tanpa baris `employee_personal` tidak lagi menghapus email pribadi/flag palsu (temuan staging 15 Des, Oatse) | Tanpa migrasi/env; kontrak PATCH aditif | merge rilis 15 Des; menunggu PR/deploy |
+| 156 | `fix: ubah data karyawan tidak mengosongkan pos jabatan yang tidak diubah (emp-d4)` (`0930eb76`) (**gel. 56**) | Tab Kepegawaian tidak lagi mengosongkan pos yang bukan milik jabatan karyawan (temuan staging 15 Des: 5 pos terhapus saat pelengkapan data) | Web + test API; tanpa migrasi/env/kontrak | merge rilis 15 Des; menunggu PR/deploy |
 
 Cara: (a) `git push origin HRIS/Oatse/Linux-Windows` (cadangan + CI, tidak men-deploy); (b) di folder `HRIS-rilis`: `git merge <commit>` sampai nomor yang mau ditunjukkan → atur `FEATURES` → verifikasi → PR ke `HRIS/debug/database` → PR ke `HRIS/debug/fe-be` → `Deploy staging` → uji staging (PROMPT §8 "Develop & rilis"). Perbarui kolom Status di tabel ini setiap langkah.
 
@@ -25,7 +28,7 @@ Ringkasan pekerjaan yang masih berjalan di jalur rilis/staging. Detail: `.handof
 
 | Hal | Status | Butuh |
 |---|---|---|
-| **Freeze deploy staging** Sel 15 Des 12:00 → Jum 18 Des | aktif mulai 15 Des 12:00 | perbaikan darurat saja, kata pengguna |
+| ~~**Freeze deploy staging** Sel 15 Des 12:00 → Jum 18 Des~~ | **dicabut sementara** (kata pengguna Sel 15 Des ±10:50: "hapus dulu saja aturan freeze deploy untuk sementara") | deploy staging kembali seperti biasa: rencana + izin per aksi; berlaku lagi bila pengguna memintanya |
 | **Uji asap** Sel 15 Des 16:00 (absen PWA dalam/luar geofence → approval → pulang; Data Absen Harian) | belum. Tanpa akun uji: Andi/Rizky/Siti + `ASLI-ACP-DUMP1-1` dibiarkan nonaktif sesuai keputusan pengguna 14 Des (§4 "Data staging 2026-12-11"; akun uji hanya untuk lokal). Uji asap = cek baca saja: health api, web, punch nyata karyawan (SELECT) | — |
 | Absensi nyata 16 Des di **staging** (62 → kini 61 karyawan asli, PWA) | absen berjalan; 11–14 Des: 59 punch, 43 PENDING (`NO_ROSTER` 42, `OTHER_LOCATION` ±35) | data HR (baris di bawah) |
 | **K6** kunci verifikasi identitas EMP-D11 | env staging api `ONBOARDING_IDENTITY_LOCK=off` (sejak 10 Des 14:20) | setelah 16 Des: hapus env / `on` + deploy ulang + pengumuman HR — kata pengguna |

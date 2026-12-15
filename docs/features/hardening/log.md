@@ -13,6 +13,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-15 — B3: notifikasi duplikat tanpa error di log DB (Oatse)
+- **Dikerjakan:** serah-terima supervisor `.handoff/2026-12-15-0905-supervisor-ke-HRIS-dedupe-notifikasi.md`. `notification.repository.ts` `createNotification` memakai `createManyAndReturn({ data: [data], skipDuplicates: true, select: { id } })` dan mengembalikan `null` untuk duplikat. `notify()` menghitung `null` sebagai `skippedDuplicates`, sehingga tangkapan P2002 (`isUniqueViolation`) dihapus. `toDto` kini bertipe baris `listForRecipient`. Regresi: `tests/integration/notification.test.ts` "B3" (insert dua kali → tidak melempar, kedua `null`, 1 baris), merah di kode lama (P2002) dan hijau di kode baru. Dikerjakan langsung (±20 baris), tidak lewat Codex.
+- **Keputusan:** —
+- **Verifikasi:** `bun run typecheck` ✔ · `bunx biome ci .` ✔ · `bun run check:boundaries` ✔ · `bun run test`: shared 577 ✔, api 2042/2044 ⚠ (2 gagal: `quick-report.test.ts` "hari ke-7…" dan `leave.test.ts` "jenis bawaan membawa keterangan…"; keduanya gagal sama di kode asli lewat `git stash`, dan CI `49250804883` di `295f534f` hijau → kemungkinan karena state DB lokal), web 944 ✔ (1 skip).
+- **Masalah / catatan:** perilaku `notify()` tidak berubah (duplikat tetap dilewati, tidak di-push/email ulang); yang berubah hanya error di log Postgres. Tidak ada migrasi.
+- **Berikutnya:** ikut rilis staging setelah freeze (kandidat gel. 56); cek ulang log Supabase sesudah rilis.
+
 ### 2026-11-03 — Perbaikan audit keamanan A–D (Oatse + Codex)
 - **Dikerjakan:** checklist "Review keamanan" A–D (4 branch fitur dari develop `014d8a0`, satu commit per temuan). Implementasi oleh worker Codex (A sol-high, B sol-medium, C sol-high, D sol-medium), review diff penuh + verifikasi ulang oleh sesi HRIS. Koreksi review: C mempertahankan `BusinessRuleError` + pesan lama untuk path tidak valid (kontrak app mobile); D `escapeCsvCell` tidak mengubah angka negatif. Upgrade zod/nodemailer dikerjakan sendiri.
 - **Keputusan:** HRD-D1 (Q2), HRD-D2 (Q1), HRD-D3 (Q3). Q4 ke Backlog.
