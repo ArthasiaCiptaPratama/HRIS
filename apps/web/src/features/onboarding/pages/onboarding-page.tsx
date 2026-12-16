@@ -6,6 +6,7 @@ import {
   FileUp,
   LockOpen,
   Mail,
+  MailCheck,
   MailPlus,
   Pencil,
   RotateCcw,
@@ -17,11 +18,17 @@ import {
 import { type FormEvent, useDeferredValue, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { type DataColumn, DataTable, type tableFeaturesNone } from "@/components/data-table";
+import {
+  type DataColumn,
+  DataTable,
+  parseSort,
+  type tableFeaturesNone,
+} from "@/components/data-table";
 import { ListPanel } from "@/components/list-panel";
 import { PageHeader } from "@/components/page-header";
 import { RowActionsMenu } from "@/components/row-actions-menu";
 import { SearchField } from "@/components/search-field";
+import { SelectCheckbox } from "@/components/select-checkbox";
 import { ActiveFilters, FilterToolbar, useTableFilters } from "@/components/table-filters";
 import { TablePagination } from "@/components/table-pagination";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +50,7 @@ import { access } from "@/lib/access";
 import { errorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import {
+  CANDIDATE_SORTS,
   useCancelInvitation,
   useChangeInvitationEmail,
   useInviteExisting,
@@ -52,6 +60,7 @@ import {
   useResetIdentityCheck,
   useRestoreOnboarding,
 } from "../api";
+import { BulkResendBar, BulkResendDialog, useRecipientSelection } from "../bulk-resend";
 import { InviteEmailDialog } from "../invite-email-dialog";
 import type { OnboardingCandidateRow } from "../schemas";
 
@@ -91,9 +100,35 @@ export function OnboardingPage() {
   const [pageSize, setPageSize] = useState(20);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [emailInviteOpen, setEmailInviteOpen] = useState(false);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const status = searchParams.get("status") as OnboardingStatus | null;
+  const sort = CANDIDATE_SORTS.find((s) => s === searchParams.get("sort"));
+  const selection = useRecipientSelection();
+  const [bulkOpen, setBulkOpen] = useState(false);
+  // ONB-D9: mode pilih (`?pilih=1`) = entri riwayat sendiri, jadi Back keluar dari mode. Pencarian &
+  // halaman (bukan bagian URL) disimpan saat masuk dan dikembalikan saat keluar, lewat jalur mana pun.
+  const selecting = searchParams.get("pilih") === "1";
+  const [wasSelecting, setWasSelecting] = useState(selecting);
+  const [before, setBefore] = useState<{ search: string; page: number } | null>(null);
+  if (selecting !== wasSelecting) {
+    setWasSelecting(selecting);
+    setBefore(selecting ? { search, page } : null);
+    setSearch(selecting ? "" : (before?.search ?? ""));
+    setPage(selecting ? 1 : (before?.page ?? 1));
+    if (!selecting) {
+      selection.clear();
+      setBulkOpen(false);
+    }
+  }
+  const startSelecting = () => setSearchParams({ pilih: "1", sort: "invitation:asc" });
+  const leaveSelecting = () => {
+    // `before` kosong = halaman dimuat langsung dalam mode pilih: tidak ada entri asal untuk dituju.
+    if (before) navigate(-1);
+    else setSearchParams({}, { replace: true });
+  };
   const list = useOnboardingCandidates({
+    sort,
+    resendable: selecting,
     status: status || undefined,
     q,
     page,
@@ -153,7 +188,14 @@ export function OnboardingPage() {
     }
   };
   const total = list.data?.meta.total ?? 0;
-  const queuedOnPage = (list.data?.data ?? []).some((r) => r.invitation?.status === "QUEUED");
+  // Baris habis di halaman terakhir (mis. semuanya baru masuk antrean) → mundur ke halaman yang ada.
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  if (list.data && !list.isPlaceholderData && page > lastPage) setPage(lastPage);
+  const rows = list.data?.data ?? [];
+  const selectedHere = rows.filter((r) => selection.selected.has(r.id)).length;
+  const allSelected = rows.length > 0 && selectedHere === rows.length;
+  const outsideCount = selection.selected.size - selectedHere;
+  const queuedOnPage = rows.some((r) => r.invitation?.status === "QUEUED");
 
   const onProcess = async () => {
     try {
@@ -180,10 +222,31 @@ export function OnboardingPage() {
     }
   };
 
+  const selectColumn = col({
+    id: "select",
+    header: () =>
+      rows.length === 0 ? null : (
+        <SelectCheckbox
+          label="Pilih semua di halaman ini"
+          checked={allSelected}
+          indeterminate={selectedHere > 0 && !allSelected}
+          onChange={() => selection.set(rows, !allSelected)}
+        />
+      ),
+    // Header: bungkus `flex` supaya centang sejajar teks header, bukan menggantung di garis dasarnya.
+    meta: { className: "w-10 pr-0", headerClassName: "w-10 pr-0 [&>span]:flex" },
+    cell: ({ row }) => (
+      <SelectCheckbox
+        label={`Pilih ${row.original.fullName}`}
+        checked={selection.selected.has(row.original.id)}
+        onChange={(next) => selection.set([row.original], next)}
+      />
+    ),
+  });
   const columns: DataColumn<OnboardingCandidateRow>[] = [
     col({
       id: "name",
-      header: "Calon",
+      header: "Nama",
       meta: { className: "max-w-[230px] md:max-w-none md:min-w-[220px]" },
       cell: ({ row }) => (
         <div className="min-w-0">
@@ -217,6 +280,7 @@ export function OnboardingPage() {
       id: "joinDate",
       header: "Tanggal masuk",
       meta: {
+        sortKey: "joinDate",
         className: "hidden md:table-cell whitespace-nowrap tabular-nums",
         headerClassName: "hidden md:table-cell",
       },
@@ -253,6 +317,7 @@ export function OnboardingPage() {
       id: "invitation",
       header: "Undangan",
       meta: {
+        sortKey: "invitation",
         className: "hidden md:table-cell whitespace-nowrap text-sm",
         headerClassName: "hidden md:table-cell",
       },
@@ -285,12 +350,6 @@ export function OnboardingPage() {
         const reviewable =
           canReview &&
           (["FILLING", "SUBMITTED", "REVISION_REQUESTED"].includes(r.onboardingStatus) ||
-            (r.onboardingStatus === "APPROVED" && r.completionRequired));
-        const canInvite =
-          !r.account?.hasLoggedIn &&
-          r.invitation?.status !== "QUEUED" &&
-          (r.onboardingStatus === "NOT_INVITED" ||
-            r.onboardingStatus === "INVITED" ||
             (r.onboardingStatus === "APPROVED" && r.completionRequired));
         // D-045 d: pulihkan penerimaan yang dibatalkan (≤ 30 hari, SA / HR + grant review).
         const restorable =
@@ -330,8 +389,8 @@ export function OnboardingPage() {
               {
                 label: r.onboardingStatus === "NOT_INVITED" ? "Undang" : "Kirim ulang undangan",
                 icon: Send,
-                visible: !restorable && canInvite,
                 disabled: resend.isPending,
+                disabledReason: r.resendBlocked?.message,
                 onSelect: () => onResend(r),
               },
               {
@@ -384,8 +443,22 @@ export function OnboardingPage() {
         </div>
       ) : null}
       <ListPanel
+        stickyFooter={selecting && selection.selected.size > 0}
         toolbar={
-          <FilterToolbar filters={filters}>
+          <FilterToolbar
+            filters={filters}
+            actions={
+              selecting ? (
+                <Button variant="outline" className="h-9" onClick={leaveSelecting}>
+                  <X aria-hidden /> Selesai memilih
+                </Button>
+              ) : (
+                <Button variant="outline" className="h-9" onClick={startSelecting}>
+                  <Send aria-hidden /> Kirim ulang undangan
+                </Button>
+              )
+            }
+          >
             <SearchField
               value={search}
               onChange={(value) => {
@@ -398,7 +471,7 @@ export function OnboardingPage() {
           </FilterToolbar>
         }
         footer={
-          total > 0 ? (
+          total > 0 || selection.selected.size > 0 ? (
             <TablePagination
               page={page}
               pageSize={pageSize}
@@ -408,29 +481,78 @@ export function OnboardingPage() {
                 setPageSize(size);
                 setPage(1);
               }}
+              actionBar={
+                selecting && selection.selected.size > 0 ? (
+                  <BulkResendBar
+                    count={selection.selected.size}
+                    onOpen={() => setBulkOpen(true)}
+                    onClear={selection.clear}
+                  />
+                ) : null
+              }
             />
           ) : null
         }
       >
         <ActiveFilters filters={filters} />
+        {selecting && !list.isError ? (
+          <p
+            role="status"
+            className="bg-brand-soft text-brand-soft-foreground border-b px-4 py-2.5 text-sm"
+          >
+            {list.data ? (
+              <>
+                Menampilkan <span className="font-medium tabular-nums">{total} orang</span> yang
+                bisa dikirim ulang.{total > 0 ? " Centang satu atau lebih." : null}
+              </>
+            ) : (
+              "Memuat yang bisa dikirim ulang…"
+            )}
+          </p>
+        ) : null}
         <DataTable
           label="Daftar calon karyawan"
-          columns={columns}
-          data={list.data?.data ?? []}
+          columns={selecting ? [selectColumn, ...columns] : columns}
+          data={rows}
+          sort={sort ? parseSort(sort) : undefined}
+          onSortChange={({ field, direction }) => {
+            setSearchParams(
+              (prev) => {
+                const next = new URLSearchParams(prev);
+                next.set("sort", `${field}:${direction}`);
+                return next;
+              },
+              { replace: true },
+            );
+            setPage(1);
+          }}
           loading={list.isPending}
           fetching={list.isFetching}
           skeletonAvatar={false}
           empty={
             list.isError
               ? { icon: SearchX, title: "Gagal memuat data", description: errorMessage(list.error) }
-              : {
-                  icon: UserPlus,
-                  title: q ? "Tidak ada yang cocok" : "Belum ada calon",
-                  description: "Mulai dengan Impor calon dari file portal (CSV/Excel).",
-                }
+              : selecting && !q && !status
+                ? { icon: MailCheck, title: "Tidak ada yang perlu dikirim ulang" }
+                : {
+                    icon: UserPlus,
+                    title: q || selecting ? "Tidak ada yang cocok" : "Belum ada calon",
+                    ...(selecting
+                      ? {}
+                      : { description: "Mulai dengan Impor calon dari file portal (CSV/Excel)." }),
+                  }
           }
         />
       </ListPanel>
+      <BulkResendDialog
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        recipients={[...selection.selected.values()]}
+        outsideCount={outsideCount}
+        onRemove={selection.removeIds}
+        onProcess={onProcess}
+        processing={process.isPending}
+      />
       <InviteExistingDialog open={inviteOpen} onOpenChange={setInviteOpen} />
       <InviteEmailDialog open={emailInviteOpen} onOpenChange={setEmailInviteOpen} />
       <ChangeInvitationEmailDialog target={emailTarget} onClose={() => setEmailTarget(null)} />

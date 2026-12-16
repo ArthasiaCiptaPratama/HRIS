@@ -3,6 +3,7 @@ import {
   documentTypeSchema,
   drivingLicenseTypeSchema,
   identityCheckStateSchema,
+  ONBOARDING_BULK_RESEND_MAX,
   ONBOARDING_MAX_ROWS,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
@@ -70,6 +71,45 @@ export const processResultSchema = z
   .openapi("OnboardingInvitationProcess");
 export type ProcessResult = z.infer<typeof processResultSchema>;
 
+export const RESEND_BLOCK_CODES = [
+  "CANCELLED",
+  "ACTIVATED",
+  "LOGGED_IN",
+  "QUEUED",
+  "NO_EMAIL",
+  "EMAIL_MISMATCH",
+] as const;
+
+export const bulkResendBodySchema = z
+  .object({
+    employeeIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(ONBOARDING_BULK_RESEND_MAX, `Maksimal ${ONBOARDING_BULK_RESEND_MAX} orang per kirim.`)
+      .refine((ids) => new Set(ids).size === ids.length, "Ada karyawan yang dipilih dua kali."),
+  })
+  .strict()
+  .openapi("OnboardingBulkResend");
+export const bulkResendResultSchema = z
+  .object({
+    queued: z.array(z.uuid()),
+    /** Sudah punya undangan dalam antrean: tidak dibuat dobel, bukan kegagalan. */
+    alreadyQueued: z.array(z.uuid()),
+    /** `retryable` = gangguan sesaat; selain itu orangnya tidak (lagi) bisa dikirimi undangan. */
+    failed: z.array(
+      z.object({
+        employeeId: z.uuid(),
+        code: z.string(),
+        message: z.string(),
+        retryable: z.boolean(),
+      }),
+    ),
+    /** Batas pengiriman antrean: per klik "Kirim antrean sekarang" dan per jam. */
+    sendLimits: z.object({ perRun: z.number().int(), perHour: z.number().int() }),
+  })
+  .openapi("OnboardingBulkResendResult");
+export type BulkResendResult = z.infer<typeof bulkResendResultSchema>;
+
 export const candidateSchema = z
   .object({
     id: z.uuid(),
@@ -99,6 +139,8 @@ export const candidateSchema = z
     identityCheck: z
       .object({ verified: z.boolean(), locked: z.boolean(), failures: z.number().int() })
       .nullable(),
+    /** Alasan undangan tidak bisa dikirim ulang (null = bisa); aturan yang sama dipakai saat mengirim. */
+    resendBlocked: z.object({ code: z.enum(RESEND_BLOCK_CODES), message: z.string() }).nullable(),
   })
   .openapi("OnboardingCandidate");
 export type OnboardingCandidateDto = z.infer<typeof candidateSchema>;
@@ -110,6 +152,16 @@ export const candidateListQuerySchema = z.object({
   q: z.string().trim().min(1).max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  /** Kosong = terbaru dibuat. `invitation` = tanggal kirim yang tampil; tanpa tanggal selalu di akhir. */
+  sort: z
+    .enum(["joinDate:asc", "joinDate:desc", "invitation:asc", "invitation:desc"])
+    .openapi("OnboardingSort")
+    .optional(),
+  /** true = hanya yang bisa dikirimi ulang undangan (`resendBlocked` null). */
+  resendable: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
 });
 export type CandidateListQuery = z.infer<typeof candidateListQuerySchema>;
 

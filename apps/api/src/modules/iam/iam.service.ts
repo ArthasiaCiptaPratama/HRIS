@@ -1738,8 +1738,10 @@ export async function listDisciplineWriters(
 
 export async function getEmployeeAccountStates(
   employeeIds: string[],
+  /** Isi bila dipanggil di dalam transaksi (tidak meminta koneksi kedua dari pool). */
+  tx?: repository.IamTx,
 ): Promise<EmployeeAccountState[]> {
-  const rows = await repository.findAccountsForEmployees(employeeIds);
+  const rows = await repository.findAccountsForEmployees(employeeIds, tx);
   return rows.map((row) => ({
     employeeId: row.employeeId as string,
     accountId: row.id,
