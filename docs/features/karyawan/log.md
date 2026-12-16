@@ -9,7 +9,8 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Keputusan:** bawaan ekspor dua kelompok dipertahankan (tidak ada pemakai yang membaca nama sheet); status tanpa kategori tetap di ekspor karyawan; tanpa `FOR UPDATE` diterima dengan backlog S1.
 - **Verifikasi:** setelah merge: typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2229/2231 ⚠ (2 gagal lama karena data jenis cuti di DB lokal: `quick-report` hari ke-7 & `leave` jenis bawaan; gagal sama persis di `bc06842d` sebelum merge) · web 913 ✔ (1 skip) · migrasi `pk_appraisals` di DB lokal ✔, `db:check` ✔.
 - **Masalah / catatan:** S1, S2, M1–M4 → backlog README (pemilik Mat). TM-D46 gagal di DB lokal Mat karena libur 25 Des (`today + 10`), bukan regresi.
-- **Berikutnya:** QA browser lokal (a)–(e); rilis staging menunggu kata pengguna.
+- **QA browser lokal (Playwright, SA, develop `0a780d1d`, CI 49703924361 ✔):** ekspor HO+Site / HO saja / Site saja ✔ (9 + 191 baris, tanpa magang), ekspor Data Magang ✔, import magang dari kolom template sampai simpan ✔ (status otomatis Magang), magang ditolak di Import Data Karyawan ✔, tanpa error JS. **Belum:** akun HR tanpa akses Head Office (IAM-D3) lewat browser, karena password akun uji HR/manajer/karyawan ditolak Supabase staging; aturannya lulus di test integrasi `head-office-restriction.test.ts`. Bukti: `QA/2026-12-16-emp-d13-d14/`.
+- **Berikutnya:** QA browser akun HR tanpa akses HO setelah ada login HR yang berlaku; rilis staging menunggu kata pengguna.
 
 ### 2026-12-15 — EMP-D14: Ekspor karyawan Head Office / Site (web)
 - **Sumber:** permintaan pemilik projek via Mat 2026-12-15
