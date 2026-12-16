@@ -89,6 +89,14 @@
 
 ---
 
+## Pembukaan cakupan dari backlog PLAN §1.3
+
+Hanya penanda ratifikasi; isi keputusan tetap di README fitur.
+
+- <a id="pk-d8"></a>**2026-12-10 — Penilaian kinerja masuk cakupan** dengan alur lengkap: draf HR → Penilai mengisi & mengajukan → Superior menyetujui/menolak, hasil final ke karyawan, buka ulang oleh HR/SA dengan alasan; Rilis 1 web/PWA saja. Ratifikasi pemilik projek lewat Oatse, 2026-12-10. Keputusan rinci: [PK-D8–PK-D12](features/penilaian-kinerja/README.md#keputusan).
+
+---
+
 ## Keputusan terbuka OD-1–OD-15
 
 | ID   | Pertanyaan | Rekomendasi | Harus terjawab sebelum |

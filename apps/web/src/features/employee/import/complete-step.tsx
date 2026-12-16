@@ -156,7 +156,9 @@ export function CompleteStep({
     "PT Anda";
   const unitState: TaskState =
     preview.units.length === 0 ? "skip" : state.pendingUnits > 0 ? "todo" : "done";
-  const statusState: TaskState = newRows === 0 ? "skip" : state.needStatus > 0 ? "todo" : "done";
+  // EMP-D13: statusOptions kosong (import magang) → status dipaksa Magang, tanpa pilihan.
+  const statusState: TaskState =
+    newRows === 0 || statusOptions.length === 0 ? "skip" : state.needStatus > 0 ? "todo" : "done";
   const todo = [ptState, unitState, statusState].filter((t) => t === "todo").length;
   const createdUnits = preview.units.filter((u) => u.create).length;
 

@@ -160,6 +160,8 @@ export const routes: RouteObject[] = [
                   },
                   // D-042: import data karyawan dari .xlsx/.csv (dibuka dari Data Karyawan Aktif).
                   { path: "import", lazy: pages.importEmployees },
+                  // EMP-D13: Import Data Magang (halaman yang sama, populasi magang).
+                  { path: "import-magang", lazy: pages.importInterns },
                   // EMP-D2: tambah karyawan bertahap (urutan Google Form).
                   { path: "tambah-karyawan", lazy: pages.createEmployee },
                   {

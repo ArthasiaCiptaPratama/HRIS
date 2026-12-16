@@ -687,6 +687,9 @@ export const IMPORT_ISSUE_MESSAGES: Record<string, string> = {
   KTP_TAKEN: "No. KTP ini sudah dipakai karyawan lain",
   EMAIL_TAKEN: "Email ini sudah dipakai karyawan lain",
   EXISTING_OUT_OF_SCOPE: "Karyawan ini terdaftar di PT yang bukan Anda kelola",
+  // EMP-D13: magang dipisah dari import karyawan aktif (dua arah).
+  USE_INTERN_IMPORT: "Gunakan Import Data Magang",
+  NOT_INTERN: "Karyawan ini bukan peserta magang; gunakan Import Data Karyawan",
   ONBOARDING_IN_PROGRESS:
     "NIP ini milik calon yang sedang onboarding (dikelola di menu Penerimaan Karyawan Baru)",
   SENSITIVE_OWN_ROW: "Data sensitif milik akun Anda sendiri tidak diubah lewat import",

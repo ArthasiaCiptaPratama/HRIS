@@ -17,7 +17,7 @@ import {
   type ImportRowIssue as SharedImportRowIssue,
   unitKey,
 } from "@hris/shared";
-import { isHiddenEmployee } from "../../core/access/index.ts";
+import { isHeadOfficeRestricted, isHiddenEmployee } from "../../core/access/index.ts";
 import { writeAudit } from "../../core/audit.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "../../core/errors.ts";
 import { releasePendingManagerSteps } from "../approval/index.ts";
@@ -59,6 +59,7 @@ import {
   planImportDailyWages,
   writeImportDailyWage,
 } from "./employee-import-daily-wage.ts";
+import { importTargetsStale, targetStatusesStale } from "./employee-import-population.ts";
 import { newUnitSpecs, resolveUnits } from "./employee-import-units.ts";
 import {
   diffSnapshots,
@@ -329,10 +330,13 @@ export async function analyze(
 
   // 1) Buang kolom sensitif yang aktor tak berhak tulis (D-042 poin 5) — dicatat sebagai dilewati.
   const skipped = new Set<ImportFieldKey>();
+  // EMP-D13: import magang mengabaikan kolom status (tidak dinormalisasi → tidak ada error status).
+  const ignoreStatusColumn = body.population === "INTERNSHIP";
   const rows = body.rows.map(({ sourceRow, raw }) => {
     const kept: Partial<Record<ImportFieldKey, unknown>> = {};
     for (const key of IMPORT_FIELD_KEYS) {
       if (raw[key] === undefined || raw[key] === null || raw[key] === "") continue;
+      if (ignoreStatusColumn && key === "employmentStatusText") continue;
       const permission = fieldPermission(key);
       const allowed =
         permission === null ||
@@ -427,6 +431,12 @@ export async function analyze(
     ).map((e) => [e.id, e]),
   );
   const chartHolderTaken = new Set<string>();
+
+  // EMP-D13: populasi import (karyawan aktif vs magang).
+  const internMode = body.population === "INTERNSHIP";
+  const isIntern = (statusId: string | undefined) =>
+    statusId !== undefined && lookup.statuses.get(statusId)?.category === "INTERNSHIP";
+  const internStatusId = internMode ? statusIdFor(lookup, "INTERNSHIP") : undefined;
 
   const seenNumber = new Set<string>();
   const seenKtp = new Set<string>();
@@ -529,7 +539,16 @@ export async function analyze(
     // D-062: baris yang belum ada di sistem — status pilihan per baris > kolom status file > status
     // bawaan. Karyawan yang sudah ada hanya berubah status lewat kolom file (tidak lewat bawaan/per baris).
     const override = existing ? undefined : body.employmentStatusOverrides?.[String(sourceRow)];
-    if (override) {
+    if (internMode) {
+      // EMP-D13: import magang — baris baru selalu berstatus Magang (kolom status, status bawaan &
+      // per baris diabaikan; kategori unik → satu status Magang); magang lama tidak diubah statusnya.
+      // Karyawan biasa tidak bisa diubah jadi magang lewat import (Ubah Status di detail); isu
+      // `NOT_INTERN` ditambahkan setelah cek akses (di bawah) agar kategori karyawan PT lain tidak bocor.
+      if (!existing) {
+        if (internStatusId) plan.statusId = internStatusId;
+        else plan.issues.push(issue("employmentStatusText", "STATUS_NOT_CONFIGURED"));
+      }
+    } else if (override) {
       if (activeStatus(lookup, override)) plan.statusId = override;
       else plan.issues.push(issue("employmentStatusText", "STATUS_INVALID"));
     } else if (row.category) {
@@ -541,6 +560,11 @@ export async function analyze(
         plan.statusId = body.defaultEmploymentStatusId;
       else plan.issues.push(issue("employmentStatusText", "STATUS_INVALID"));
     }
+    // EMP-D13: import karyawan aktif tidak menerima magang (baris baru/ubah status ke Magang, atau
+    // pembaruan karyawan yang kini magang) → pakai Import Data Magang.
+    // Kategori karyawan lama hanya dinilai setelah cek akses (lihat blok `existing` di bawah).
+    if (!internMode && isIntern(plan.statusId))
+      plan.issues.push(issue("employmentStatusText", "USE_INTERN_IMPORT"));
     if (ktp && ktpOwners.has(ktp) && ktpOwners.get(ktp) !== existing?.id)
       plan.issues.push(issue("ktpNumber", "KTP_TAKEN"));
     if (
@@ -574,6 +598,9 @@ export async function analyze(
             ? { message: "Karyawan tidak ditemukan." }
             : {}),
         });
+      } else if (internMode !== isIntern(existing.employmentStatusId)) {
+        // EMP-D13: hanya untuk karyawan yang boleh dilihat (IAM-D3 tersembunyi = di luar cakupan).
+        plan.issues.push(issue("employeeNumber", internMode ? "NOT_INTERN" : "USE_INTERN_IMPORT"));
       } else if (existing.onboardingStatus !== "APPROVED") {
         // D-045: data calon diisi sendiri lewat onboarding; import tidak boleh menimpanya.
         plan.issues.push(issue("employeeNumber", "ONBOARDING_IN_PROGRESS"));
@@ -853,6 +880,7 @@ export async function analyze(
   const previewHash = createHash("sha256")
     .update(
       JSON.stringify({
+        population: body.population,
         rows: previewRows,
         missing,
         skippedFields,
@@ -1080,6 +1108,43 @@ export async function commit(
     const pendingChanges: { employeeId: string; changes: FieldChange[] }[] = [];
     // Nama master untuk riwayat EMP-D5 dibaca sekali (termasuk master baru dari import ini).
     const changeLookup = await getMasterLookup(tx);
+    // EMP-D13: satu baca ulang (tanpa kunci) tepat sebelum menulis — target yang akan ditulis (ubah
+    // data / antre lampiran) & status tujuan baris. Kategori Magang/bukan, cakupan PT, atau Head
+    // Office (IAM-D3) berubah sejak analisis → pratinjau basi. Sisa jendela balapan milidetik diterima.
+    const internMode = body.population === "INTERNSHIP";
+    const writing = plans.filter(
+      (p) => p.action !== "ERROR" && !p.issues.some((i) => i.code === "EXISTS_SKIPPED"),
+    );
+    const targetIds = [...new Set(writing.flatMap((p) => (p.existing ? [p.existing.id] : [])))];
+    const statusIds = [
+      ...new Set(
+        writing.flatMap((p) =>
+          (p.action === "CREATE" || p.action === "UPDATE") && p.statusId ? [p.statusId] : [],
+        ),
+      ),
+    ];
+    const freshTargets = await importRepo.readImportTargets(tx, targetIds);
+    const freshStatuses = await importRepo.readStatusCategories(tx, statusIds);
+    const restricted = isHeadOfficeRestricted(ctx.actor);
+    if (
+      importTargetsStale(targetIds, freshTargets, internMode, (t) =>
+        policy.canViewEmployee(
+          // IAM-D3 dari lokasi kerja terkini (bukan daftar tersembunyi saat aktor dimuat).
+          restricted
+            ? {
+                ...ctx.actor,
+                hiddenEmployeeIds: new Set(
+                  t.headOffice && t.id !== ctx.actor.employeeId ? [t.id] : [],
+                ),
+              }
+            : ctx.actor,
+          { employeeId: t.id, managerId: t.managerId, companyId: t.companyId },
+        ),
+      ) ||
+      targetStatusesStale(statusIds, freshStatuses, internMode)
+    ) {
+      throw new ConflictError("Data berubah sejak pratinjau. Ulangi pratinjau sebelum menyimpan.");
+    }
     const fieldSections = [
       "WORK",
       "EMERGENCY",
@@ -1528,6 +1593,7 @@ export async function commit(
         entityId: id,
         after: {
           mode: body.mode,
+          population: body.population,
           fileSha256: body.fileSha256,
           counts: result.counts,
           newMasterData: {

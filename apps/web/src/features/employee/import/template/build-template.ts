@@ -1,11 +1,15 @@
 import { buildWorkbook, IMPORT_FIELDS, type ImportFieldKey, type XlsxSheet } from "@hris/shared";
 
 export const IMPORT_TEMPLATE_FILE_NAME = "Template-import-karyawan-HRIS.xlsx";
+/** EMP-D13 (OD-3): kolom sama, status otomatis Magang. */
+export const IMPORT_INTERN_TEMPLATE_FILE_NAME = "Template-import-magang-HRIS.xlsx";
 
 interface ImportTemplateInput {
   companies: { code: string; name: string }[];
   statuses: string[];
   canWriteSensitive: boolean;
+  /** EMP-D13: INTERNSHIP = template Import Data Magang (status otomatis Magang, tidak wajib). */
+  population?: "EMPLOYEE" | "INTERNSHIP";
 }
 
 const COLUMNS: readonly [ImportFieldKey, string][] = [
@@ -74,9 +78,12 @@ export const FIXED_CHOICES: Partial<Record<ImportFieldKey, string[]>> = {
 
 /** Dibangun sepenuhnya dari data pemanggil; tidak mengambil data atau mengunduh berkas. */
 export function buildImportTemplate(input: ImportTemplateInput): Uint8Array {
+  const intern = input.population === "INTERNSHIP";
+  const required = new Set(REQUIRED);
+  if (intern) required.delete("employmentStatusText");
   const choices: Partial<Record<ImportFieldKey, string[]>> = {
     companyCode: input.companies.map((company) => company.code),
-    employmentStatusText: input.statuses,
+    ...(intern ? {} : { employmentStatusText: input.statuses }),
     ...FIXED_CHOICES,
   };
   const examples = [1, 2].map((number) => [
@@ -87,7 +94,7 @@ export function buildImportTemplate(input: ImportTemplateInput): Uint8Array {
     "Staf Administrasi",
     "Administrasi",
     "",
-    number === 2 ? "Harian Lepas (THL)" : (input.statuses[0] ?? ""),
+    intern ? "" : number === 2 ? "Harian Lepas (THL)" : (input.statuses[0] ?? ""),
     "",
     `08123456789${number}`,
     `contoh${number}@example.com`,
@@ -106,13 +113,13 @@ export function buildImportTemplate(input: ImportTemplateInput): Uint8Array {
     "Jalan Contoh No. 2",
     "",
     ...Array.from({ length: 7 }, () => ""),
-    number === 2 ? "150000" : "",
+    !intern && number === 2 ? "150000" : "",
   ]);
   const data: XlsxSheet = {
     name: "Data karyawan",
     rows: [COLUMNS.map(([key, label]) => `${label}${sensitive(key) ? " 🔒" : ""}`), ...examples],
     headerFills: COLUMNS.map(([key]) =>
-      REQUIRED.has(key) ? "required" : sensitive(key) ? "sensitive" : undefined,
+      required.has(key) ? "required" : sensitive(key) ? "sensitive" : undefined,
     ),
     columnChoices: COLUMNS.map(([key]) => choices[key]),
     formats: COLUMNS.map(([key]) => (DATE_COLUMNS.has(key) ? "date" : "text")),
@@ -124,13 +131,24 @@ export function buildImportTemplate(input: ImportTemplateInput): Uint8Array {
     "2. Kolom kuning wajib diisi.",
     "3. Pilih dari panah ▾ bila ada.",
     "4. Hapus 2 baris contoh sebelum mengunggah.",
-    "5. Simpan lalu unggah di menu Import Data Karyawan.",
+    intern
+      ? "5. Simpan lalu unggah di menu Import Data Magang."
+      : "5. Simpan lalu unggah di menu Import Data Karyawan.",
+    ...(intern
+      ? [
+          "Semua baris disimpan sebagai peserta magang: status otomatis Magang. Kolom Status karyawan tidak wajib dan diabaikan.",
+        ]
+      : []),
     "Kuning: wajib diisi. Abu-abu dan tanda 🔒: data pribadi. Kolom polos: boleh dikosongkan.",
     "Contoh No. HP: 0812 3456 7890. Biarkan angka 0 di depan tetap ada.",
     "Contoh tanggal: 31/01/2025. NPWP: 15/16 angka. No. KTP: 16 angka.",
-    "Kontrak PKWT: isi Tahap PKWT (1, 2, atau 3), Mulai kontrak, dan Akhir kontrak atau Durasi kontrak (bulan). PKWT 2/3 tanpa riwayat: isi juga Mulai PKWT 1.",
-    "Harian Lepas (THL): isi Upah harian, contoh 150000. Berlaku sejak tanggal masuk; memerlukan izin biaya tenaga kerja.",
-    "Karyawan Percobaan: isi Mulai percobaan dan Akhir percobaan (maksimal 3 bulan).",
+    ...(intern
+      ? []
+      : [
+          "Kontrak PKWT: isi Tahap PKWT (1, 2, atau 3), Mulai kontrak, dan Akhir kontrak atau Durasi kontrak (bulan). PKWT 2/3 tanpa riwayat: isi juga Mulai PKWT 1.",
+          "Harian Lepas (THL): isi Upah harian, contoh 150000. Berlaku sejak tanggal masuk; memerlukan izin biaya tenaga kerja.",
+          "Karyawan Percobaan: isi Mulai percobaan dan Akhir percobaan (maksimal 3 bulan).",
+        ]),
     ...(input.canWriteSensitive
       ? []
       : [
@@ -139,11 +157,15 @@ export function buildImportTemplate(input: ImportTemplateInput): Uint8Array {
     "PT yang tersedia (kode — nama):",
     ...input.companies.map((company) => `${company.code} — ${company.name}`),
     ...(input.companies.length ? [] : ["Belum ada PT. Lengkapi PT sebelum mengunggah."]),
-    "Status karyawan yang tersedia:",
-    ...input.statuses,
-    ...(input.statuses.length
+    ...(intern
       ? []
-      : ["Belum ada status karyawan. Lengkapi status sebelum mengunggah."]),
+      : [
+          "Status karyawan yang tersedia:",
+          ...input.statuses,
+          ...(input.statuses.length
+            ? []
+            : ["Belum ada status karyawan. Lengkapi status sebelum mengunggah."]),
+        ]),
   ];
   return buildWorkbook(
     [data, { name: "Petunjuk", rows: instructions.map((line) => [line]) }],

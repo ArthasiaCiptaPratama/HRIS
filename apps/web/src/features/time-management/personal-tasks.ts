@@ -2,7 +2,7 @@ import type { Me } from "@/features/auth/schemas";
 import { tmAccess } from "./access";
 import { useAttendanceDays, useMyHistory, useRosterChanges, useTimezone, useToday } from "./api";
 import { addDays, hhmm, timeIn, todayIn, workDateLabel } from "./components/display";
-import { useLeaveRequests, useMyLeave } from "./leave-api";
+import { useLeaveRequests } from "./leave-api";
 import { useCorrections, useMyStatements } from "./period-api";
 
 // Daftar "Perlu tindakan" karyawan/atasan — satu sumber untuk dashboard pribadi (web) dan beranda
@@ -52,7 +52,6 @@ export function usePersonalTasks(
 
   const todayQ = useToday(hasEmployee);
   const history = useMyHistory(monthStart, today, hasEmployee);
-  const leave = useMyLeave(hasEmployee);
   const statements = useMyStatements(hasEmployee);
   const myChanges = useRosterChanges("mine", hasEmployee);
   const dayInbox = useAttendanceDays(
@@ -159,17 +158,6 @@ export function usePersonalTasks(
     if (n > 0) {
       tasks.push({ id: label, tone: "info", title: `${n} ${label}`, to, cta: "Periksa" });
     }
-  }
-  const balance = leave.data?.balances.find((b) => b.year === leave.data?.year);
-  if (balance && balance.balance < 0) {
-    tasks.push({
-      id: "debt",
-      tone: "info",
-      title: `Saldo cuti minus ${Math.abs(balance.balance)} hari`,
-      detail: "Hutang cuti dilunasi dari jatah tahun berikutnya.",
-      to: links.leave,
-      cta: "Lihat",
-    });
   }
   const loading =
     (hasEmployee && (todayQ.isPending || history.isPending || statements.isPending)) ||

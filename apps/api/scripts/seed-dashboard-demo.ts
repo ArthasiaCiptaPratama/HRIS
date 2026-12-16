@@ -313,6 +313,16 @@ async function main() {
     const ids = old.map((e) => e.id);
     await prisma.education.deleteMany({ where: { employeeId: { in: ids } } });
     await prisma.employeePersonal.deleteMany({ where: { employeeId: { in: ids } } });
+    // PK-T2 (1): FK RESTRICT appraisal → karyawan; skor & riwayat ikut cascade.
+    await prisma.appraisal.deleteMany({
+      where: {
+        OR: [
+          { employeeId: { in: ids } },
+          { appraiserId: { in: ids } },
+          { superiorId: { in: ids } },
+        ],
+      },
+    });
     await prisma.employee.deleteMany({ where: { id: { in: ids } } });
     out(`• ${old.length} karyawan demo lama dihapus`);
   }

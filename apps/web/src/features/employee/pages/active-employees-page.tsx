@@ -65,8 +65,10 @@ export function ActiveEmployeesPage() {
           canManage ? (
             <>
               <Button variant="outline" asChild>
-                <Link to={`/personal/import?dari=${view.slug}`}>
-                  <FileUp /> Import
+                <Link
+                  to={`${category === "INTERNSHIP" ? "/personal/import-magang" : "/personal/import"}?dari=${view.slug}`}
+                >
+                  <FileUp /> {category === "INTERNSHIP" ? "Import Data Magang" : "Import"}
                 </Link>
               </Button>
               <EmployeeExportDialog key={view.slug} me={me} category={category} group={group} />

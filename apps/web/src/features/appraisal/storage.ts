@@ -1,5 +1,5 @@
+import { TEMPLATE_CODES } from "@hris/shared";
 import { z } from "zod";
-import { TEMPLATE_CODES } from "./templates";
 
 // Prototipe (PK-D1): data hanya di localStorage peramban, bukan database. Kunci diberi versi;
 // isi divalidasi saat dibaca supaya data rusak tidak membuat halaman error.

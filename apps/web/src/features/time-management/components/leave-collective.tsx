@@ -192,7 +192,7 @@ export function CollectiveDialog({
           </div>
         )}
         <Alert>
-          <AlertDescription>Memotong saldo cuti tahunan, boleh sampai minus.</AlertDescription>
+          <AlertDescription>Memotong saldo cuti tahunan.</AlertDescription>
         </Alert>
         {!type ? (
           <p className="text-destructive text-sm">Jenis Cuti bersama belum tersedia</p>

@@ -216,7 +216,8 @@ export function PreviewSheet({
             options: () => companyOptions.map((c) => ({ ...c, value: c.label })),
           },
     );
-    if (hasNewRows)
+    // EMP-D13: tanpa pilihan status (import magang) → kolom status disembunyikan.
+    if (hasNewRows && statusOptions.length > 0)
       out.push({
         key: "status",
         label: "Status",
