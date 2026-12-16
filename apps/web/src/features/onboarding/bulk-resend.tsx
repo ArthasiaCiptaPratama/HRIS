@@ -1,7 +1,7 @@
+import { ONBOARDING_BULK_RESEND_MAX } from "@hris/shared";
 import { MailPlus, Send, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ReasonTooltip } from "@/components/reason-tooltip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,10 +17,7 @@ import { cn } from "@/lib/utils";
 import { useResendInvitations } from "./api";
 import type { OnboardingCandidateRow } from "./schemas";
 
-// ONB-D9: centang baris + kirim ulang undangan massal (masuk antrean, hasil per orang).
-
-/** Sama dengan batas server (BULK_RESEND_MAX). */
-const MAX = 100;
+// ONB-D9: mode pilih di tabel Penerimaan + kirim ulang undangan massal (masuk antrean, hasil per orang).
 
 export interface Recipient {
   id: string;
@@ -38,22 +35,29 @@ export function useRecipientSelection() {
     lastCompany.current = companyId;
     setSelected(new Map());
   }, [companyId]);
-  const set = (rows: Pick<OnboardingCandidateRow, keyof Recipient>[], checked: boolean) =>
-    setSelected((prev) => {
-      const next = new Map(prev);
-      for (const { id, fullName, email } of rows) {
-        if (checked) next.set(id, { id, fullName, email });
-        else next.delete(id);
-      }
-      return next;
-    });
+  /** Menambah sampai batas per kirim; selebihnya diberi tahu, bukan dipilih diam-diam. */
+  const set = (rows: Pick<OnboardingCandidateRow, keyof Recipient>[], checked: boolean) => {
+    const next = new Map(selected);
+    let skipped = 0;
+    for (const { id, fullName, email } of rows) {
+      if (!checked) next.delete(id);
+      else if (next.has(id) || next.size < ONBOARDING_BULK_RESEND_MAX)
+        next.set(id, { id, fullName, email });
+      else skipped += 1;
+    }
+    setSelected(next);
+    if (skipped)
+      toast.info(`Maksimal ${ONBOARDING_BULK_RESEND_MAX} orang per kirim.`, {
+        description: `${skipped} orang belum terpilih. Kirim yang ini dulu, lalu pilih sisanya.`,
+      });
+  };
   const removeIds = (ids: string[]) =>
     setSelected((prev) => new Map([...prev].filter(([id]) => !ids.includes(id))));
   return { selected, set, removeIds, clear: () => setSelected(new Map()) };
 }
 
-/** Aksi di toolbar tabel, di samping Filter: selalu terlihat, nonaktif sebelum ada pilihan. */
-export function BulkResendActions({
+/** Bar aksi untuk baris tercentang, di footer tabel. */
+export function BulkResendBar({
   count,
   onOpen,
   onClear,
@@ -62,47 +66,42 @@ export function BulkResendActions({
   onOpen: () => void;
   onClear: () => void;
 }) {
-  const reason =
-    count === 0
-      ? "Centang karyawan dulu"
-      : count > MAX
-        ? `Maksimal ${MAX} orang per kirim. Kurangi pilihan dulu.`
-        : null;
+  const button =
+    "text-background hover:bg-background/15 hover:text-background dark:hover:bg-background/15 h-8 px-2.5";
   return (
-    <>
-      {count > 0 ? (
-        <Button
-          variant="ghost"
-          className="h-9 px-2.5 sm:px-3"
-          aria-label="Hapus pilihan"
-          onClick={onClear}
-        >
-          {/* HP: ikon saja supaya toolbar tetap satu baris dan tabel tidak bergeser. */}
-          <X aria-hidden /> <span className="hidden sm:inline">Hapus pilihan</span>
-        </Button>
-      ) : null}
-      <ReasonTooltip reason={reason}>
-        <Button
-          variant="outline"
-          className="h-9 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          aria-disabled={reason ? true : undefined}
-          aria-label={
-            count > 0 ? `Kirim ulang undangan (${count} dipilih)` : "Kirim ulang undangan"
-          }
-          onClick={reason ? undefined : onOpen}
-        >
-          <Send aria-hidden />
-          <span>
-            Kirim ulang<span className="hidden sm:inline"> undangan</span>
-          </span>
-          {count > 0 ? (
-            <span className="bg-foreground text-background ml-0.5 rounded-full px-1.5 text-xs tabular-nums">
-              {count}
-            </span>
-          ) : null}
-        </Button>
-      </ReasonTooltip>
-    </>
+    <section
+      aria-label="Aksi untuk yang dipilih"
+      className="bg-foreground text-background animate-in fade-in-0 slide-in-from-bottom-1 flex w-full items-center gap-1 rounded-lg py-1 pr-1 pl-3 text-sm shadow-md duration-150 motion-reduce:animate-none sm:w-auto"
+    >
+      <p aria-live="polite" className="mr-auto whitespace-nowrap tabular-nums sm:mr-2">
+        {count} <span className="max-sm:sr-only">orang </span>dipilih
+      </p>
+      <span aria-hidden className="bg-background/25 hidden h-4 w-px sm:block" />
+      <Button
+        variant="ghost"
+        size="sm"
+        className={button}
+        aria-label="Hapus pilihan"
+        onClick={onClear}
+      >
+        <X aria-hidden />
+        <span>
+          Hapus<span className="max-sm:hidden"> pilihan</span>
+        </span>
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className={button}
+        aria-label="Kirim ulang undangan"
+        onClick={onOpen}
+      >
+        <Send aria-hidden />
+        <span>
+          Kirim ulang<span className="max-sm:hidden"> undangan</span>
+        </span>
+      </Button>
+    </section>
   );
 }
 

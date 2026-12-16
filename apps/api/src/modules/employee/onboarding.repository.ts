@@ -226,9 +226,28 @@ export async function setPersonalEmail(tx: EmployeeTx, id: string, personalEmail
 
 export type CandidateWhere = Prisma.EmployeeWhereInput;
 
-/** Semua baris tersaring (id + nama) untuk urutan yang dihitung di service. */
-export async function listCandidateNames(where: CandidateWhere) {
-  return getPrisma().employee.findMany({ where, select: { id: true, fullName: true } });
+/** Semua baris tersaring, kolom seperlunya untuk urutan & kelayakan yang dihitung di service. */
+export async function listCandidateKeys(where: CandidateWhere) {
+  return getPrisma().employee.findMany({
+    where,
+    select: {
+      id: true,
+      fullName: true,
+      personalEmail: true,
+      workEmail: true,
+      onboardingStatus: true,
+      completionRequired: true,
+    },
+  });
+}
+
+/** Karyawan yang undangannya masih dalam antrean. */
+export async function employeesWithOpenInvitation(employeeIds: string[]): Promise<Set<string>> {
+  const rows = await getPrisma().onboardingInvitation.findMany({
+    where: { employeeId: { in: employeeIds }, status: "QUEUED" },
+    select: { employeeId: true },
+  });
+  return new Set(rows.map((r) => r.employeeId));
 }
 
 export async function listCandidates(

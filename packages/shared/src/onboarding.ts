@@ -33,6 +33,9 @@ export type OnboardingInvitationStatus = z.infer<typeof onboardingInvitationStat
 /** Batas baris per penerimaan (design §4.1). */
 export const ONBOARDING_MAX_ROWS = 500;
 
+/** ONB-D9: batas orang per kirim ulang undangan massal. */
+export const ONBOARDING_BULK_RESEND_MAX = 100;
+
 // ── EMP-D11 (audit PM T7): verifikasi identitas karyawan existing yang diundang ───────────────────
 
 /** Gagal sebanyak ini → verifikasi terkunci sampai HR membukanya. */

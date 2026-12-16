@@ -13,6 +13,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-16 — Kirim ulang massal memakai mode pilih (ONB-D9) (Oatse)
+- **Dikerjakan:** kolom centang hanya muncul dalam mode pilih (`?pilih=1`) yang disaring server (`?resendable=true`); bar aksi di footer tabel; tooltip alasan di centang dihapus (menutupi baris lain). Kelayakan diperiksa setelah baris karyawan dikunci, termasuk batalkan/ubah email undangan; status akun dibaca lewat koneksi transaksi yang sama.
+- **Keputusan:** ONB-D9 butir 2, 4, 5 diperbarui (usul pengguna lewat supervisor).
+- **Verifikasi:** lihat §Hasil serah-terima 2026-12-16-1135; screenshot `QA/2026-12-16-tabel-penerimaan/`.
+- **Masalah / catatan:** —
+- **Berikutnya:** push develop menunggu kata pengguna.
+
 ### 2026-12-16 — Tabel Penerimaan: sort, kolom Nama, kirim ulang massal (ONB-D9) (Oatse)
 - **Dikerjakan:** sort Tanggal masuk & Undangan di server + URL; judul kolom "Calon" → "Nama"; kolom centang, tombol "Kirim ulang undangan" di toolbar, dialog konfirmasi & hasil per orang; aturan kirim ulang disatukan di server.
 - **Keputusan:** ONB-D9.

@@ -721,7 +721,7 @@ async function queueResend(
     ) {
       throw new NotFoundError("Calon tidak ditemukan.");
     }
-    const [account] = await getEmployeeAccountStates([employeeId]);
+    const [account] = await getEmployeeAccountStates([employeeId], tx);
     const queued = await repo.hasOpenInvitation(employeeId, tx);
     const blocked = resendBlock(candidate, account, queued);
     if (blocked) return blocked;
@@ -1001,7 +1001,7 @@ async function listByInvitation(
   skip: number,
   take: number,
 ) {
-  const all = await repo.listCandidateNames(where);
+  const all = await repo.listCandidateKeys(where);
   const ids = all.map((r) => r.id);
   const [invitations, accounts] = await Promise.all([
     repo.latestInvitations(ids),
@@ -1037,13 +1037,27 @@ async function listByInvitation(
   return { rows, total: all.length };
 }
 
+/** Id semua baris yang lolos `resendBlock` (mode pilih kirim ulang undangan). */
+async function resendableIds(where: repo.CandidateWhere): Promise<string[]> {
+  const rows = await repo.listCandidateKeys(where);
+  const ids = rows.map((r) => r.id);
+  const [queued, accounts] = await Promise.all([
+    repo.employeesWithOpenInvitation(ids),
+    getEmployeeAccountStates(ids),
+  ]);
+  const accountOf = new Map(accounts.map((a) => [a.employeeId, a]));
+  return rows
+    .filter((r) => !resendBlock(r, accountOf.get(r.id), queued.has(r.id)))
+    .map((r) => r.id);
+}
+
 export async function listCandidates(ctx: OnboardingContext, query: CandidateListQuery) {
   assertCanRun(ctx.actor);
   const scope = companyScope(ctx.actor);
   if (query.companyId && scope !== null && !scope.includes(query.companyId)) {
     return { rows: [] as OnboardingCandidateDto[], total: 0, counts: emptyCounts() };
   }
-  const base: repo.CandidateWhere = {
+  const scoped: repo.CandidateWhere = {
     ...hiddenFilter(ctx.actor, "id"),
     // Calon (belum APPROVED) + karyawan existing yang diundang melengkapi data (D-045 poin 9).
     OR: [{ onboardingStatus: { not: "APPROVED" } }, { completionRequired: true }],
@@ -1064,6 +1078,10 @@ export async function listCandidates(ctx: OnboardingContext, query: CandidateLis
         }
       : {}),
   };
+  // Disaring sebelum hitungan & paginasi, jadi total dan angka filter status ikut benar.
+  const base: repo.CandidateWhere = query.resendable
+    ? { id: { in: await resendableIds(scoped) } }
+    : scoped;
   const where: repo.CandidateWhere = query.status
     ? { AND: [base, { onboardingStatus: query.status }] }
     : base;

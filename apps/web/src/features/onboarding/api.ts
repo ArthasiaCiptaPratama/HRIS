@@ -51,6 +51,8 @@ export type CandidateSort = (typeof CANDIDATE_SORTS)[number];
 
 export interface CandidateListParams {
   sort?: CandidateSort | undefined;
+  /** Hanya yang bisa dikirimi ulang undangan (mode pilih). */
+  resendable?: boolean | undefined;
   status?: OnboardingStatus | undefined;
   batchId?: string | undefined;
   q?: string | undefined;
@@ -65,12 +67,18 @@ export function useOnboardingCandidates(params: CandidateListParams) {
   });
   if (params.status) search.set("status", params.status);
   if (params.sort) search.set("sort", params.sort);
+  if (params.resendable) search.set("resendable", "true");
   if (params.batchId) search.set("batchId", params.batchId);
   if (params.q?.trim()) search.set("q", params.q.trim());
   return useQuery({
     queryKey: onboardingKeys.list({ ...params }),
     queryFn: ({ signal }) => api(`/onboarding?${search}`, { schema: candidatePageSchema, signal }),
-    placeholderData: (previous) => previous,
+    // Masuk/keluar mode pilih: jangan menahan baris mode sebelumnya (bisa memuat yang tidak layak).
+    placeholderData: (previous, query) =>
+      Boolean((query?.queryKey[2] as CandidateListParams | undefined)?.resendable) ===
+      Boolean(params.resendable)
+        ? previous
+        : undefined,
   });
 }
 

@@ -3,6 +3,7 @@ import {
   documentTypeSchema,
   drivingLicenseTypeSchema,
   identityCheckStateSchema,
+  ONBOARDING_BULK_RESEND_MAX,
   ONBOARDING_MAX_ROWS,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
@@ -79,13 +80,12 @@ export const RESEND_BLOCK_CODES = [
   "EMAIL_MISMATCH",
 ] as const;
 
-export const BULK_RESEND_MAX = 100;
 export const bulkResendBodySchema = z
   .object({
     employeeIds: z
       .array(z.uuid())
       .min(1)
-      .max(BULK_RESEND_MAX, `Maksimal ${BULK_RESEND_MAX} orang per kirim.`)
+      .max(ONBOARDING_BULK_RESEND_MAX, `Maksimal ${ONBOARDING_BULK_RESEND_MAX} orang per kirim.`)
       .refine((ids) => new Set(ids).size === ids.length, "Ada karyawan yang dipilih dua kali."),
   })
   .strict()
@@ -156,6 +156,11 @@ export const candidateListQuerySchema = z.object({
   sort: z
     .enum(["joinDate:asc", "joinDate:desc", "invitation:asc", "invitation:desc"])
     .openapi("OnboardingSort")
+    .optional(),
+  /** true = hanya yang bisa dikirimi ulang undangan (`resendBlocked` null). */
+  resendable: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
     .optional(),
 });
 export type CandidateListQuery = z.infer<typeof candidateListQuerySchema>;

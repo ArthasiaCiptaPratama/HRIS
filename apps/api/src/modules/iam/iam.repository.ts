@@ -407,9 +407,9 @@ export async function createEmployeeAccount(
   });
 }
 
-export async function findAccountsForEmployees(employeeIds: string[]) {
+export async function findAccountsForEmployees(employeeIds: string[], tx: IamTx = getPrisma()) {
   if (employeeIds.length === 0) return [];
-  return getPrisma().account.findMany({
+  return tx.account.findMany({
     where: { employeeId: { in: employeeIds } },
     select: {
       id: true,

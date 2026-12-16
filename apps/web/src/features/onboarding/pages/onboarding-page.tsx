@@ -6,6 +6,7 @@ import {
   FileUp,
   LockOpen,
   Mail,
+  MailCheck,
   MailPlus,
   Pencil,
   RotateCcw,
@@ -59,7 +60,7 @@ import {
   useResetIdentityCheck,
   useRestoreOnboarding,
 } from "../api";
-import { BulkResendActions, BulkResendDialog, useRecipientSelection } from "../bulk-resend";
+import { BulkResendBar, BulkResendDialog, useRecipientSelection } from "../bulk-resend";
 import { InviteEmailDialog } from "../invite-email-dialog";
 import type { OnboardingCandidateRow } from "../schemas";
 
@@ -104,8 +105,30 @@ export function OnboardingPage() {
   const sort = CANDIDATE_SORTS.find((s) => s === searchParams.get("sort"));
   const selection = useRecipientSelection();
   const [bulkOpen, setBulkOpen] = useState(false);
+  // ONB-D9: mode pilih (`?pilih=1`) = entri riwayat sendiri, jadi Back keluar dari mode. Pencarian &
+  // halaman (bukan bagian URL) disimpan saat masuk dan dikembalikan saat keluar, lewat jalur mana pun.
+  const selecting = searchParams.get("pilih") === "1";
+  const [wasSelecting, setWasSelecting] = useState(selecting);
+  const [before, setBefore] = useState<{ search: string; page: number } | null>(null);
+  if (selecting !== wasSelecting) {
+    setWasSelecting(selecting);
+    setBefore(selecting ? { search, page } : null);
+    setSearch(selecting ? "" : (before?.search ?? ""));
+    setPage(selecting ? 1 : (before?.page ?? 1));
+    if (!selecting) {
+      selection.clear();
+      setBulkOpen(false);
+    }
+  }
+  const startSelecting = () => setSearchParams({ pilih: "1", sort: "invitation:asc" });
+  const leaveSelecting = () => {
+    // `before` kosong = halaman dimuat langsung dalam mode pilih: tidak ada entri asal untuk dituju.
+    if (before) navigate(-1);
+    else setSearchParams({}, { replace: true });
+  };
   const list = useOnboardingCandidates({
     sort,
+    resendable: selecting,
     status: status || undefined,
     q,
     page,
@@ -165,12 +188,13 @@ export function OnboardingPage() {
     }
   };
   const total = list.data?.meta.total ?? 0;
+  // Baris habis di halaman terakhir (mis. semuanya baru masuk antrean) → mundur ke halaman yang ada.
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  if (list.data && !list.isPlaceholderData && page > lastPage) setPage(lastPage);
   const rows = list.data?.data ?? [];
-  const selectable = rows.filter((r) => !r.resendBlocked);
-  const selectedHere = selectable.filter((r) => selection.selected.has(r.id)).length;
-  const allSelected = selectable.length > 0 && selectedHere === selectable.length;
-  const outsideCount =
-    selection.selected.size - rows.filter((r) => selection.selected.has(r.id)).length;
+  const selectedHere = rows.filter((r) => selection.selected.has(r.id)).length;
+  const allSelected = rows.length > 0 && selectedHere === rows.length;
+  const outsideCount = selection.selected.size - selectedHere;
   const queuedOnPage = rows.some((r) => r.invitation?.status === "QUEUED");
 
   const onProcess = async () => {
@@ -198,38 +222,28 @@ export function OnboardingPage() {
     }
   };
 
-  const columns: DataColumn<OnboardingCandidateRow>[] = [
-    col({
-      id: "select",
-      header: () => (
+  const selectColumn = col({
+    id: "select",
+    header: () =>
+      rows.length === 0 ? null : (
         <SelectCheckbox
           label="Pilih semua di halaman ini"
           checked={allSelected}
           indeterminate={selectedHere > 0 && !allSelected}
-          blockedReason={
-            rows.length > 0 && selectable.length === 0
-              ? "Tidak ada yang bisa dikirim ulang di halaman ini"
-              : null
-          }
-          onChange={() => selection.set(selectable, !allSelected)}
+          onChange={() => selection.set(rows, !allSelected)}
         />
       ),
-      // Header: bungkus `flex` supaya centang sejajar teks header, bukan menggantung di garis dasarnya.
-      meta: { className: "w-10 pr-0", headerClassName: "w-10 pr-0 [&>span]:flex" },
-      cell: ({ row }) => {
-        const r = row.original;
-        const checked = selection.selected.has(r.id);
-        return (
-          <SelectCheckbox
-            label={`Pilih ${r.fullName}`}
-            checked={checked}
-            // Dicentang lalu jadi tidak layak (mis. diantrekan orang lain) → tetap bisa dilepas.
-            blockedReason={checked ? null : r.resendBlocked?.message}
-            onChange={(next) => selection.set([r], next)}
-          />
-        );
-      },
-    }),
+    // Header: bungkus `flex` supaya centang sejajar teks header, bukan menggantung di garis dasarnya.
+    meta: { className: "w-10 pr-0", headerClassName: "w-10 pr-0 [&>span]:flex" },
+    cell: ({ row }) => (
+      <SelectCheckbox
+        label={`Pilih ${row.original.fullName}`}
+        checked={selection.selected.has(row.original.id)}
+        onChange={(next) => selection.set([row.original], next)}
+      />
+    ),
+  });
+  const columns: DataColumn<OnboardingCandidateRow>[] = [
     col({
       id: "name",
       header: "Nama",
@@ -429,15 +443,20 @@ export function OnboardingPage() {
         </div>
       ) : null}
       <ListPanel
+        stickyFooter={selecting && selection.selected.size > 0}
         toolbar={
           <FilterToolbar
             filters={filters}
             actions={
-              <BulkResendActions
-                count={selection.selected.size}
-                onOpen={() => setBulkOpen(true)}
-                onClear={selection.clear}
-              />
+              selecting ? (
+                <Button variant="outline" className="h-9" onClick={leaveSelecting}>
+                  <X aria-hidden /> Selesai memilih
+                </Button>
+              ) : (
+                <Button variant="outline" className="h-9" onClick={startSelecting}>
+                  <Send aria-hidden /> Kirim ulang undangan
+                </Button>
+              )
             }
           >
             <SearchField
@@ -452,7 +471,7 @@ export function OnboardingPage() {
           </FilterToolbar>
         }
         footer={
-          total > 0 ? (
+          total > 0 || selection.selected.size > 0 ? (
             <TablePagination
               page={page}
               pageSize={pageSize}
@@ -462,14 +481,38 @@ export function OnboardingPage() {
                 setPageSize(size);
                 setPage(1);
               }}
+              actionBar={
+                selecting && selection.selected.size > 0 ? (
+                  <BulkResendBar
+                    count={selection.selected.size}
+                    onOpen={() => setBulkOpen(true)}
+                    onClear={selection.clear}
+                  />
+                ) : null
+              }
             />
           ) : null
         }
       >
         <ActiveFilters filters={filters} />
+        {selecting && !list.isError ? (
+          <p
+            role="status"
+            className="bg-brand-soft text-brand-soft-foreground border-b px-4 py-2.5 text-sm"
+          >
+            {list.data ? (
+              <>
+                Menampilkan <span className="font-medium tabular-nums">{total} orang</span> yang
+                bisa dikirim ulang.{total > 0 ? " Centang satu atau lebih." : null}
+              </>
+            ) : (
+              "Memuat yang bisa dikirim ulang…"
+            )}
+          </p>
+        ) : null}
         <DataTable
           label="Daftar calon karyawan"
-          columns={columns}
+          columns={selecting ? [selectColumn, ...columns] : columns}
           data={rows}
           sort={sort ? parseSort(sort) : undefined}
           onSortChange={({ field, direction }) => {
@@ -489,11 +532,15 @@ export function OnboardingPage() {
           empty={
             list.isError
               ? { icon: SearchX, title: "Gagal memuat data", description: errorMessage(list.error) }
-              : {
-                  icon: UserPlus,
-                  title: q ? "Tidak ada yang cocok" : "Belum ada calon",
-                  description: "Mulai dengan Impor calon dari file portal (CSV/Excel).",
-                }
+              : selecting && !q && !status
+                ? { icon: MailCheck, title: "Tidak ada yang perlu dikirim ulang" }
+                : {
+                    icon: UserPlus,
+                    title: q || selecting ? "Tidak ada yang cocok" : "Belum ada calon",
+                    ...(selecting
+                      ? {}
+                      : { description: "Mulai dengan Impor calon dari file portal (CSV/Excel)." }),
+                  }
           }
         />
       </ListPanel>

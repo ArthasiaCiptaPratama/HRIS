@@ -184,6 +184,25 @@ describe("urutan daftar", () => {
   });
 });
 
+describe("mode pilih: hanya yang bisa dikirimi ulang", () => {
+  test("disaring di server: total, angka status, urutan, dan paginasi ikut benar", async () => {
+    const eligible = ["C", "A", "B", "D", "Gagal", "Baru"];
+    const body = await list("resendable=true&sort=invitation:asc");
+    expect(keys(body)).toEqual(eligible);
+    expect(body.meta.total).toBe(6);
+    expect(body.meta.counts).toMatchObject({ INVITED: 5, NOT_INVITED: 1, FILLING: 0 });
+    expect(body.data.every((r: { resendBlocked: unknown }) => r.resendBlocked === null)).toBe(true);
+    const pages = await Promise.all(
+      [1, 2].map((page) => list(`resendable=true&sort=invitation:asc&pageSize=4&page=${page}`)),
+    );
+    expect(pages.flatMap(keys)).toEqual(eligible);
+    expect(keys(await list("resendable=true&status=NOT_INVITED"))).toEqual(["Baru"]);
+    expect(keys(await list("resendable=true&sort=joinDate:desc"))[0]).toBe("D");
+    expect(keys(await list("resendable=true&q=Antre"))).toEqual([]);
+    expect((await list("resendable=false")).meta.total).toBe(8);
+  });
+});
+
 describe("kirim ulang massal", () => {
   test("akses: MANAGER 403, tanpa token 401; kosong, dobel, > 100 → 400", async () => {
     expect((await bulk(mgr.headers, [id("A")])).status).toBe(403);
