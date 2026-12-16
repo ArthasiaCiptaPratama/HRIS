@@ -5,6 +5,7 @@ import {
   type ColumnSuggestion,
   type DetectedSheet,
   detectSheet,
+  type EmployeePopulation,
   editedCellList,
   headerSignatureSource,
   IMPORT_ISSUE_MESSAGES,
@@ -62,7 +63,11 @@ import { OpenAttachments } from "./open-attachments";
 import { type ParsedWorkbook, parseImportFile, serializeCell, signatureOf } from "./parse-file";
 import { type MasterMap, PreviewStep } from "./preview-step";
 import { displayRaw } from "./sheet/preview-sheet";
-import { buildImportTemplate, IMPORT_TEMPLATE_FILE_NAME } from "./template/build-template";
+import {
+  buildImportTemplate,
+  IMPORT_INTERN_TEMPLATE_FILE_NAME,
+  IMPORT_TEMPLATE_FILE_NAME,
+} from "./template/build-template";
 import { suggestedChoices } from "./unit-matching";
 
 // D-042: halaman import karyawan (Unggah → Pemetaan → Lengkapi data → Pratinjau → Selesai). File
@@ -153,8 +158,18 @@ function Stepper({
 }
 
 export function ImportEmployeesPage() {
+  return <ImportPage population="EMPLOYEE" />;
+}
+
+/** EMP-D13: Import Data Magang — halaman sama, populasi INTERNSHIP (status dipaksa Magang). */
+export function ImportInternsPage() {
+  return <ImportPage population="INTERNSHIP" />;
+}
+
+function ImportPage({ population }: { population: EmployeePopulation }) {
+  const intern = population === "INTERNSHIP";
   const [params] = useSearchParams();
-  const back = params.get("dari") ?? "semua";
+  const back = params.get("dari") ?? (intern ? "magang" : "semua");
   const me = useMe().data as Me | undefined;
   const scope = useCompanyScope();
   const master = useMasterData();
@@ -337,8 +352,11 @@ export function ImportEmployeesPage() {
   }
 
   const statusOptions = useMemo(
-    () => (master.data?.employmentStatuses ?? []).map((s) => ({ value: s.id, label: s.name })),
-    [master.data?.employmentStatuses],
+    () =>
+      intern
+        ? []
+        : (master.data?.employmentStatuses ?? []).map((s) => ({ value: s.id, label: s.name })),
+    [intern, master.data?.employmentStatuses],
   );
   const choices: Choices = {
     masterMap,
@@ -394,6 +412,7 @@ export function ImportEmployeesPage() {
       fileName: workbook.fileName,
       fileSha256: workbook.sha256,
       mode,
+      ...(intern ? { population } : {}),
       ...(companyFor(c.companyId) ? { companyId: companyFor(c.companyId) } : {}),
       ...(Object.keys(c.companyOverrides).length > 0
         ? { companyOverrides: c.companyOverrides }
@@ -487,7 +506,7 @@ export function ImportEmployeesPage() {
       p.units.length > 0
         ? `${p.units.length} nilai unit${created > 0 ? ` (${created} unit baru)` : ""}`
         : "tanpa kolom unit",
-      status ? `status baru: ${status}` : "status dari kolom file",
+      intern ? "status: Magang" : status ? `status baru: ${status}` : "status dari kolom file",
     ];
   }
 
@@ -539,12 +558,15 @@ export function ImportEmployeesPage() {
   function downloadTemplate() {
     const bytes = buildImportTemplate({
       companies: scope.companies.map((c) => ({ code: c.code, name: c.name })),
-      statuses: (master.data?.employmentStatuses ?? []).map((s) => s.name),
+      statuses: (master.data?.employmentStatuses ?? [])
+        .filter((s) => !intern || s.category === "INTERNSHIP")
+        .map((s) => s.name),
       canWriteSensitive: canWritePersonal && canWriteBank,
+      population,
     });
     downloadBytes(
       bytes,
-      IMPORT_TEMPLATE_FILE_NAME,
+      intern ? IMPORT_INTERN_TEMPLATE_FILE_NAME : IMPORT_TEMPLATE_FILE_NAME,
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
   }
@@ -659,19 +681,29 @@ export function ImportEmployeesPage() {
   return (
     <>
       <PageHeader
-        title="Import Data Karyawan"
-        description="Unggah file Excel karyawan, periksa, lalu simpan."
+        title={intern ? "Import Data Magang" : "Import Data Karyawan"}
+        description={
+          intern
+            ? "Unggah file Excel peserta magang, periksa, lalu simpan."
+            : "Unggah file Excel karyawan, periksa, lalu simpan."
+        }
         actions={
           <div className="flex gap-2">
             <ImportGuide current={step} />
             <Button variant="outline" asChild>
               <Link to={`/personal/pegawai-aktif/${back}`}>
-                <Users /> Data Karyawan Aktif
+                <Users /> {intern ? "Data Magang" : "Data Karyawan Aktif"}
               </Link>
             </Button>
           </div>
         }
       />
+      {intern ? (
+        <p className="text-muted-foreground mb-4 text-sm" data-testid="intern-import-note">
+          Semua baris disimpan sebagai peserta magang; status kepegawaian otomatis Magang dan tidak
+          perlu dipilih. Untuk karyawan selain magang, gunakan Import Data Karyawan.
+        </p>
+      ) : null}
       <Stepper current={step} processing={attachmentsBusy} skipMapping={!mappingShown} />
       {mappingSkipped && (step === "complete" || step === "preview") ? (
         <p className="text-muted-foreground -mt-3 mb-4 text-sm">
@@ -958,7 +990,7 @@ export function ImportEmployeesPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
               <Button variant="brand" asChild>
                 <Link to={`/personal/pegawai-aktif/${back}`}>
-                  <Users /> Lihat Data Karyawan Aktif
+                  <Users /> {intern ? "Lihat Data Magang" : "Lihat Data Karyawan Aktif"}
                 </Link>
               </Button>
               <p className="text-muted-foreground flex flex-wrap items-center gap-x-1 text-sm">

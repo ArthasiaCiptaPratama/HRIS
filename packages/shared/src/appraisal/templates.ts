@@ -5,8 +5,18 @@ export const TEMPLATE_REVISION = "RDA-FRM-HMC-06 Rev 00";
 export const SCORE_VALUES = [1, 2, 3, 4] as const;
 export const MAX_SCORE = 4;
 
-export type TemplateCode = "G12" | "G3";
-export type Predikat = "Poor" | "Average" | "Good" | "Excellent";
+export const TEMPLATE_CODES = ["G12", "G3"] as const;
+export type TemplateCode = (typeof TEMPLATE_CODES)[number];
+
+export const APPRAISAL_RATINGS = ["POOR", "AVERAGE", "GOOD", "EXCELLENT"] as const;
+export type AppraisalRating = (typeof APPRAISAL_RATINGS)[number];
+export const APPRAISAL_RATING_LABELS: Record<AppraisalRating, string> = {
+  POOR: "Poor",
+  AVERAGE: "Average",
+  GOOD: "Good",
+  EXCELLENT: "Excellent",
+};
+
 type Descriptors = readonly [string, string, string, string];
 
 export interface Criterion {
@@ -17,7 +27,7 @@ export interface Criterion {
 }
 
 export interface Band {
-  label: Predikat;
+  rating: AppraisalRating;
   min: number;
   max: number;
 }
@@ -181,10 +191,10 @@ export const TEMPLATES: Record<TemplateCode, AppraisalTemplate> = {
     label: "Grade 1&2",
     criteria: [...COMMON, K3L, FIVE_R],
     bands: [
-      { label: "Poor", min: 11, max: 20 },
-      { label: "Average", min: 21, max: 29 },
-      { label: "Good", min: 30, max: 37 },
-      { label: "Excellent", min: 38, max: 44 },
+      { rating: "POOR", min: 11, max: 20 },
+      { rating: "AVERAGE", min: 21, max: 29 },
+      { rating: "GOOD", min: 30, max: 37 },
+      { rating: "EXCELLENT", min: 38, max: 44 },
     ],
   },
   G3: {
@@ -192,12 +202,10 @@ export const TEMPLATES: Record<TemplateCode, AppraisalTemplate> = {
     label: "Grade 3",
     criteria: [...COMMON, PRIORITY_SCALE, LEADERSHIP, K3L, FIVE_R],
     bands: [
-      { label: "Poor", min: 13, max: 24 },
-      { label: "Average", min: 25, max: 35 },
-      { label: "Good", min: 36, max: 44 },
-      { label: "Excellent", min: 45, max: 52 },
+      { rating: "POOR", min: 13, max: 24 },
+      { rating: "AVERAGE", min: 25, max: 35 },
+      { rating: "GOOD", min: 36, max: 44 },
+      { rating: "EXCELLENT", min: 45, max: 52 },
     ],
   },
 };
-
-export const TEMPLATE_CODES = Object.keys(TEMPLATES) as TemplateCode[];

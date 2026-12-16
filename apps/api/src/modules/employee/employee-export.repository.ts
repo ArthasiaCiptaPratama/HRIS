@@ -23,6 +23,10 @@ export function findExportParts(where: EmployeeWhere, sections: readonly Employe
     orderBy: [{ fullName: "asc" }, { employeeNumber: "asc" }, { id: "asc" }],
     select: {
       ...LIST_SELECT,
+      // EMP-D13: nama & kategori status dibaca dari relasi (konsisten dengan filter populasi).
+      employmentStatus: { select: { name: true, category: true } },
+      // EMP-D14: kelompok HO/Site dibaca dari relasi lokasi saat ini (sama dengan filter di kueri).
+      workLocation: { select: { isHeadOffice: true } },
       personalEmail: sections.includes("personal"),
       personal: sections.includes("personal"),
       bankAccount: sections.includes("bank"),

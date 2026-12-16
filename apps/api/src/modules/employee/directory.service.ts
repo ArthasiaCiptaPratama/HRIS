@@ -32,6 +32,11 @@ export async function getEmployeeBriefs(ids: string[]): Promise<Map<string, Empl
   );
 }
 
+/** PK-T2 (1): id yang masih calon onboarding, untuk menolak calon dengan 422 alih-alih 404. */
+export async function getCandidateEmployeeIds(ids: string[]): Promise<Set<string>> {
+  return new Set(await repository.findCandidateIds([...new Set(ids)]));
+}
+
 /**
  * Karyawan resmi dalam cakupan: `companyIds` null = semua PT; `managerId` = bawahan langsung (D-009);
  * `employeeNumbers` = cocok persis nomor induk (import).

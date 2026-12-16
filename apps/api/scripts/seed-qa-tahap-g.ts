@@ -360,6 +360,16 @@ async function clearActivity(employeeIds: string[], accountIds: string[]) {
   await prisma.attendanceDay.deleteMany({ where: { employeeId: { in: employeeIds } } }); // punches cascade
   await prisma.rosterDay.deleteMany({ where: { employeeId: { in: employeeIds } } });
   await prisma.dashboardLayout.deleteMany({ where: { accountId: { in: accountIds } } });
+  // PK-T2 (1): FK RESTRICT appraisal → karyawan; skor & riwayat ikut cascade.
+  await prisma.appraisal.deleteMany({
+    where: {
+      OR: [
+        { employeeId: { in: employeeIds } },
+        { appraiserId: { in: employeeIds } },
+        { superiorId: { in: employeeIds } },
+      ],
+    },
+  });
 }
 
 async function resetAll() {

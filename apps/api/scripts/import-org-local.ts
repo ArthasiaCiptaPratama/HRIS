@@ -107,6 +107,16 @@ await prisma.$transaction(
           where: { managerId: { in: ids } },
           data: { managerId: null },
         });
+        // PK-T2 (1): FK RESTRICT appraisal → karyawan; skor & riwayat ikut cascade.
+        await tx.appraisal.deleteMany({
+          where: {
+            OR: [
+              { employeeId: { in: ids } },
+              { appraiserId: { in: ids } },
+              { superiorId: { in: ids } },
+            ],
+          },
+        });
         await tx.employee.deleteMany({ where: { id: { in: ids } } });
         removedDummies += ids.length;
       }
