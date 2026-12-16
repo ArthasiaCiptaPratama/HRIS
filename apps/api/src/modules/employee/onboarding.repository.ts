@@ -182,9 +182,9 @@ export async function claimInvitation(id: string, attempts: number) {
   return count === 1;
 }
 
-export async function hasOpenInvitation(employeeId: string) {
+export async function hasOpenInvitation(employeeId: string, tx?: EmployeeTx) {
   return (
-    (await getPrisma().onboardingInvitation.count({
+    (await (tx ?? getPrisma()).onboardingInvitation.count({
       where: { employeeId, status: "QUEUED" },
     })) > 0
   );
@@ -226,12 +226,26 @@ export async function setPersonalEmail(tx: EmployeeTx, id: string, personalEmail
 
 export type CandidateWhere = Prisma.EmployeeWhereInput;
 
-export async function listCandidates(where: CandidateWhere, skip: number, take: number) {
+/** Semua baris tersaring (id + nama) untuk urutan yang dihitung di service. */
+export async function listCandidateNames(where: CandidateWhere) {
+  return getPrisma().employee.findMany({ where, select: { id: true, fullName: true } });
+}
+
+export async function listCandidates(
+  where: CandidateWhere,
+  skip: number,
+  take: number,
+  joinDate?: "asc" | "desc",
+) {
   const prisma = getPrisma();
   const [rows, total] = await prisma.$transaction([
     prisma.employee.findMany({
       where,
-      orderBy: [{ createdAt: "desc" }, { fullName: "asc" }],
+      orderBy: [
+        joinDate ? { joinDate } : { createdAt: "desc" as const },
+        { fullName: "asc" },
+        { id: "asc" },
+      ],
       skip,
       take,
       select: {

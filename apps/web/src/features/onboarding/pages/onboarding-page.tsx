@@ -17,11 +17,17 @@ import {
 import { type FormEvent, useDeferredValue, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { type DataColumn, DataTable, type tableFeaturesNone } from "@/components/data-table";
+import {
+  type DataColumn,
+  DataTable,
+  parseSort,
+  type tableFeaturesNone,
+} from "@/components/data-table";
 import { ListPanel } from "@/components/list-panel";
 import { PageHeader } from "@/components/page-header";
 import { RowActionsMenu } from "@/components/row-actions-menu";
 import { SearchField } from "@/components/search-field";
+import { SelectCheckbox } from "@/components/select-checkbox";
 import { ActiveFilters, FilterToolbar, useTableFilters } from "@/components/table-filters";
 import { TablePagination } from "@/components/table-pagination";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +49,7 @@ import { access } from "@/lib/access";
 import { errorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import {
+  CANDIDATE_SORTS,
   useCancelInvitation,
   useChangeInvitationEmail,
   useInviteExisting,
@@ -52,6 +59,7 @@ import {
   useResetIdentityCheck,
   useRestoreOnboarding,
 } from "../api";
+import { BulkResendActions, BulkResendDialog, useRecipientSelection } from "../bulk-resend";
 import { InviteEmailDialog } from "../invite-email-dialog";
 import type { OnboardingCandidateRow } from "../schemas";
 
@@ -91,9 +99,13 @@ export function OnboardingPage() {
   const [pageSize, setPageSize] = useState(20);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [emailInviteOpen, setEmailInviteOpen] = useState(false);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const status = searchParams.get("status") as OnboardingStatus | null;
+  const sort = CANDIDATE_SORTS.find((s) => s === searchParams.get("sort"));
+  const selection = useRecipientSelection();
+  const [bulkOpen, setBulkOpen] = useState(false);
   const list = useOnboardingCandidates({
+    sort,
     status: status || undefined,
     q,
     page,
@@ -153,7 +165,13 @@ export function OnboardingPage() {
     }
   };
   const total = list.data?.meta.total ?? 0;
-  const queuedOnPage = (list.data?.data ?? []).some((r) => r.invitation?.status === "QUEUED");
+  const rows = list.data?.data ?? [];
+  const selectable = rows.filter((r) => !r.resendBlocked);
+  const selectedHere = selectable.filter((r) => selection.selected.has(r.id)).length;
+  const allSelected = selectable.length > 0 && selectedHere === selectable.length;
+  const outsideCount =
+    selection.selected.size - rows.filter((r) => selection.selected.has(r.id)).length;
+  const queuedOnPage = rows.some((r) => r.invitation?.status === "QUEUED");
 
   const onProcess = async () => {
     try {
@@ -182,8 +200,39 @@ export function OnboardingPage() {
 
   const columns: DataColumn<OnboardingCandidateRow>[] = [
     col({
+      id: "select",
+      header: () => (
+        <SelectCheckbox
+          label="Pilih semua di halaman ini"
+          checked={allSelected}
+          indeterminate={selectedHere > 0 && !allSelected}
+          blockedReason={
+            rows.length > 0 && selectable.length === 0
+              ? "Tidak ada yang bisa dikirim ulang di halaman ini"
+              : null
+          }
+          onChange={() => selection.set(selectable, !allSelected)}
+        />
+      ),
+      // Header: bungkus `flex` supaya centang sejajar teks header, bukan menggantung di garis dasarnya.
+      meta: { className: "w-10 pr-0", headerClassName: "w-10 pr-0 [&>span]:flex" },
+      cell: ({ row }) => {
+        const r = row.original;
+        const checked = selection.selected.has(r.id);
+        return (
+          <SelectCheckbox
+            label={`Pilih ${r.fullName}`}
+            checked={checked}
+            // Dicentang lalu jadi tidak layak (mis. diantrekan orang lain) → tetap bisa dilepas.
+            blockedReason={checked ? null : r.resendBlocked?.message}
+            onChange={(next) => selection.set([r], next)}
+          />
+        );
+      },
+    }),
+    col({
       id: "name",
-      header: "Calon",
+      header: "Nama",
       meta: { className: "max-w-[230px] md:max-w-none md:min-w-[220px]" },
       cell: ({ row }) => (
         <div className="min-w-0">
@@ -217,6 +266,7 @@ export function OnboardingPage() {
       id: "joinDate",
       header: "Tanggal masuk",
       meta: {
+        sortKey: "joinDate",
         className: "hidden md:table-cell whitespace-nowrap tabular-nums",
         headerClassName: "hidden md:table-cell",
       },
@@ -253,6 +303,7 @@ export function OnboardingPage() {
       id: "invitation",
       header: "Undangan",
       meta: {
+        sortKey: "invitation",
         className: "hidden md:table-cell whitespace-nowrap text-sm",
         headerClassName: "hidden md:table-cell",
       },
@@ -285,12 +336,6 @@ export function OnboardingPage() {
         const reviewable =
           canReview &&
           (["FILLING", "SUBMITTED", "REVISION_REQUESTED"].includes(r.onboardingStatus) ||
-            (r.onboardingStatus === "APPROVED" && r.completionRequired));
-        const canInvite =
-          !r.account?.hasLoggedIn &&
-          r.invitation?.status !== "QUEUED" &&
-          (r.onboardingStatus === "NOT_INVITED" ||
-            r.onboardingStatus === "INVITED" ||
             (r.onboardingStatus === "APPROVED" && r.completionRequired));
         // D-045 d: pulihkan penerimaan yang dibatalkan (≤ 30 hari, SA / HR + grant review).
         const restorable =
@@ -330,8 +375,8 @@ export function OnboardingPage() {
               {
                 label: r.onboardingStatus === "NOT_INVITED" ? "Undang" : "Kirim ulang undangan",
                 icon: Send,
-                visible: !restorable && canInvite,
                 disabled: resend.isPending,
+                disabledReason: r.resendBlocked?.message,
                 onSelect: () => onResend(r),
               },
               {
@@ -385,7 +430,16 @@ export function OnboardingPage() {
       ) : null}
       <ListPanel
         toolbar={
-          <FilterToolbar filters={filters}>
+          <FilterToolbar
+            filters={filters}
+            actions={
+              <BulkResendActions
+                count={selection.selected.size}
+                onOpen={() => setBulkOpen(true)}
+                onClear={selection.clear}
+              />
+            }
+          >
             <SearchField
               value={search}
               onChange={(value) => {
@@ -416,7 +470,19 @@ export function OnboardingPage() {
         <DataTable
           label="Daftar calon karyawan"
           columns={columns}
-          data={list.data?.data ?? []}
+          data={rows}
+          sort={sort ? parseSort(sort) : undefined}
+          onSortChange={({ field, direction }) => {
+            setSearchParams(
+              (prev) => {
+                const next = new URLSearchParams(prev);
+                next.set("sort", `${field}:${direction}`);
+                return next;
+              },
+              { replace: true },
+            );
+            setPage(1);
+          }}
           loading={list.isPending}
           fetching={list.isFetching}
           skeletonAvatar={false}
@@ -431,6 +497,15 @@ export function OnboardingPage() {
           }
         />
       </ListPanel>
+      <BulkResendDialog
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        recipients={[...selection.selected.values()]}
+        outsideCount={outsideCount}
+        onRemove={selection.removeIds}
+        onProcess={onProcess}
+        processing={process.isPending}
+      />
       <InviteExistingDialog open={inviteOpen} onOpenChange={setInviteOpen} />
       <InviteEmailDialog open={emailInviteOpen} onOpenChange={setEmailInviteOpen} />
       <ChangeInvitationEmailDialog target={emailTarget} onClose={() => setEmailTarget(null)} />

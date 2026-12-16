@@ -19,6 +19,7 @@ import { prepareDocumentFile } from "@/lib/image";
 import { supabase } from "@/lib/supabase";
 import {
   batchSchema,
+  bulkResendResultSchema,
   candidatePageSchema,
   documentUploadUrlSchema,
   emailInviteResultSchema,
@@ -40,7 +41,16 @@ export const onboardingKeys = {
   review: (employeeId: string) => ["onboarding", "review", employeeId] as const,
 };
 
+export const CANDIDATE_SORTS = [
+  "joinDate:asc",
+  "joinDate:desc",
+  "invitation:asc",
+  "invitation:desc",
+] as const;
+export type CandidateSort = (typeof CANDIDATE_SORTS)[number];
+
 export interface CandidateListParams {
+  sort?: CandidateSort | undefined;
   status?: OnboardingStatus | undefined;
   batchId?: string | undefined;
   q?: string | undefined;
@@ -54,6 +64,7 @@ export function useOnboardingCandidates(params: CandidateListParams) {
     pageSize: String(params.pageSize),
   });
   if (params.status) search.set("status", params.status);
+  if (params.sort) search.set("sort", params.sort);
   if (params.batchId) search.set("batchId", params.batchId);
   if (params.q?.trim()) search.set("q", params.q.trim());
   return useQuery({
@@ -122,6 +133,19 @@ export function useResendInvitation() {
         method: "POST",
         schema: one(z.object({ employeeId: z.string(), queued: z.boolean() })),
       }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useResendInvitations() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (employeeIds: string[]) =>
+      api("/onboarding/resend-invitations", {
+        method: "POST",
+        body: { employeeIds },
+        schema: one(bulkResendResultSchema),
+      }).then((r) => r.data),
     onSuccess: invalidate,
   });
 }

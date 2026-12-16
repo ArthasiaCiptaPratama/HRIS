@@ -48,6 +48,9 @@ const counts = {
   CANCELLED: 0,
 };
 
+// Jawaban kirim ulang massal; diganti per test.
+let bulkResult: (ids: string[]) => Record<string, unknown> = (ids) => ({ queued: ids });
+
 type Call = { method: string; path: string; search: string; body: unknown };
 
 function mockFetch(role: ReturnType<typeof me>) {
@@ -81,8 +84,10 @@ function mockFetch(role: ReturnType<typeof me>) {
             invitation: { status: "SENT", sentAt: "2026-10-02T03:00:00.000Z", errorCode: null },
             account: { hasLoggedIn: true },
             identityCheck: { verified: false, locked: true, failures: 5 },
+            resendBlocked: { code: "LOGGED_IN", message: "Akun sudah pernah login." },
           }),
           candidateRow(3, "CANCELLED", {
+            resendBlocked: { code: "CANCELLED", message: "Penerimaan ini dibatalkan." },
             account: { hasLoggedIn: true },
             cancellation: {
               cancelledAt: new Date(Date.now() - 5 * 86_400_000).toISOString(),
@@ -92,6 +97,17 @@ function mockFetch(role: ReturnType<typeof me>) {
         ],
         meta: { page: 1, pageSize: 20, total: 3, counts },
       });
+    if (path === "/onboarding/resend-invitations") {
+      return json(200, {
+        data: {
+          queued: [],
+          alreadyQueued: [],
+          failed: [],
+          sendLimits: { perRun: 10, perHour: 25 },
+          ...bulkResult(body.employeeIds as string[]),
+        },
+      });
+    }
     if (path === "/onboarding-batches/preview")
       return json(200, {
         data: {
@@ -190,6 +206,133 @@ describe.skipIf(!FEATURES.onboarding)("Penerimaan Karyawan Baru (D-045)", () => 
     await waitFor(() =>
       expect(calls.some((c) => c.path === `/onboarding/${ID(6)}/resend-invitation`)).toBe(true),
     );
+  });
+
+  it("ONB-D9: sort Tanggal masuk & Undangan lewat server, tersimpan di URL", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(me("HR_ADMIN"));
+    renderAt("/penerimaan?sort=joinDate:desc");
+    const table = await screen.findByRole("table", { name: "Daftar calon karyawan" });
+    await within(table).findByText("Calon 1");
+    expect(within(table).getByRole("columnheader", { name: "Nama" })).toBeInTheDocument();
+    const header = (name: string) => within(table).getByRole("columnheader", { name });
+    expect(header("Tanggal masuk")).toHaveAttribute("aria-sort", "descending");
+    const sorts = () =>
+      calls.filter((c) => c.path === "/onboarding").map((c) => new URLSearchParams(c.search));
+    expect(sorts().at(-1)?.get("sort")).toBe("joinDate:desc");
+    await user.click(within(table).getByRole("button", { name: "Undangan" }));
+    await waitFor(() => expect(sorts().at(-1)?.get("sort")).toBe("invitation:asc"));
+    expect(header("Undangan")).toHaveAttribute("aria-sort", "ascending");
+    expect(header("Tanggal masuk")).not.toHaveAttribute("aria-sort");
+  });
+
+  it("ONB-D9: centang, pilih semua/sebagian, alasan baris yang tidak bisa dipilih", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(me("HR_ADMIN"));
+    renderAt("/penerimaan");
+    await screen.findByText("Calon 1");
+    const send = () => screen.getByRole("button", { name: /^Kirim ulang undangan/ });
+    const all = () => screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" });
+    expect(send()).toHaveAttribute("aria-disabled", "true");
+    await user.click(send());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Centang karyawan dulu");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    const blocked = screen.getByRole("checkbox", { name: /^Pilih Calon 4 .*pernah login/ });
+    await user.click(blocked);
+    expect(blocked).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Hapus pilihan" })).toBeNull();
+
+    await user.click(screen.getByRole("checkbox", { name: "Pilih Calon 1" }));
+    expect(all()).toBePartiallyChecked();
+    expect(send()).toHaveTextContent("1");
+    await user.click(all());
+    expect(all()).toBeChecked();
+    expect(send()).toHaveTextContent("2");
+    await user.click(screen.getByRole("button", { name: "Hapus pilihan" }));
+    expect(all()).not.toBeChecked();
+    expect(send()).toHaveAttribute("aria-disabled", "true");
+    expect(calls.some((c) => c.path === "/onboarding/resend-invitations")).toBe(false);
+
+    // Kelola memakai alasan yang sama dan tidak menyembunyikan aksinya.
+    await openRowMenu(user, "Calon 4");
+    const item = await screen.findByRole("menuitem", { name: /Kirim ulang undangan/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent("Akun sudah pernah login.");
+  });
+
+  it("ONB-D9: konfirmasi berisi penerima, klik ganda satu permintaan, yang gagal tetap terpilih", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(me("HR_ADMIN"));
+    bulkResult = ([first, second]) => ({
+      queued: [first],
+      failed: [
+        {
+          employeeId: second,
+          code: "INTERNAL_ERROR",
+          message: "Terjadi kesalahan. Coba lagi.",
+          retryable: true,
+        },
+      ],
+    });
+    renderAt("/penerimaan");
+    await screen.findByText("Calon 1");
+    await user.click(screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" }));
+    await user.click(screen.getByRole("button", { name: /^Kirim ulang undangan/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Kirim ulang undangan" });
+    const list = within(dialog).getByRole("list", { name: "Penerima" });
+    expect(within(list).getByText("calon1@example.test")).toBeInTheDocument();
+    expect(within(list).getByText("calon2@example.test")).toBeInTheDocument();
+    const submit = within(dialog).getByRole("button", { name: "Masukkan 2 ke antrean" });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    const result = await screen.findByRole("dialog", { name: "Hasil kirim ulang undangan" });
+    expect(within(result).getByText(/1 undangan masuk antrean, 1 gagal/)).toBeInTheDocument();
+    const failed = within(result).getByRole("region", { name: "Gagal, masih terpilih" });
+    expect(within(failed).getByText("Terjadi kesalahan. Coba lagi.")).toBeInTheDocument();
+    expect(within(result).queryByText(/per jam/)).toBeNull();
+    const posts = calls.filter((c) => c.path === "/onboarding/resend-invitations");
+    expect(posts.map((c) => c.body)).toEqual([{ employeeIds: [ID(6), ID(7)] }]);
+    expect(calls.some((c) => c.path === "/onboarding-invitations/process")).toBe(false);
+    await user.click(within(result).getAllByRole("button", { name: "Tutup" })[0] as HTMLElement);
+    expect(screen.getByRole("checkbox", { name: "Pilih Calon 1" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Pilih Calon 2" })).toBeChecked();
+  });
+
+  it("ONB-D9: sudah dalam antrean = netral, tidak layak = dengan alasan; keduanya dilepas", async () => {
+    const user = userEvent.setup();
+    mockFetch(me("HR_ADMIN"));
+    bulkResult = ([first, second]) => ({
+      alreadyQueued: [first],
+      failed: [
+        { employeeId: second, code: "LOGGED_IN", message: "Akun sudah login.", retryable: false },
+      ],
+    });
+    renderAt("/penerimaan");
+    await screen.findByText("Calon 1");
+    await user.click(screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" }));
+    await user.click(screen.getByRole("button", { name: /^Kirim ulang undangan/ }));
+    await user.click(await screen.findByRole("button", { name: "Masukkan 2 ke antrean" }));
+    const result = await screen.findByRole("dialog", { name: "Hasil kirim ulang undangan" });
+    const region = (name: string) => within(result).getByRole("region", { name });
+    expect(within(region("Sudah dalam antrean")).getByText("Calon 1")).toBeInTheDocument();
+    const ineligible = region("Tidak bisa dikirimi undangan");
+    expect(within(ineligible).getByText("Akun sudah login.")).toBeInTheDocument();
+    expect(within(result).queryByRole("region", { name: "Gagal, masih terpilih" })).toBeNull();
+    await user.click(within(result).getAllByRole("button", { name: "Tutup" })[0] as HTMLElement);
+    expect(screen.queryByRole("button", { name: "Hapus pilihan" })).toBeNull();
+  });
+
+  it("ONB-D9: batas antrean dari server disebut bila yang masuk melebihi satu klik", async () => {
+    const user = userEvent.setup();
+    mockFetch(me("HR_ADMIN"));
+    bulkResult = (ids) => ({ queued: ids, sendLimits: { perRun: 1, perHour: 7 } });
+    renderAt("/penerimaan");
+    await screen.findByText("Calon 1");
+    await user.click(screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" }));
+    await user.click(screen.getByRole("button", { name: /^Kirim ulang undangan/ }));
+    await user.click(await screen.findByRole("button", { name: "Masukkan 2 ke antrean" }));
+    expect(await screen.findByText(/Maksimal 1 email per klik dan 7 per jam/)).toBeInTheDocument();
   });
 
   it("D-045 d: calon batal menampilkan sisa hari & bisa dipulihkan (dengan konfirmasi)", async () => {

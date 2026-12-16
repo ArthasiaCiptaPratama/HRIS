@@ -13,6 +13,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-16 — Tabel Penerimaan: sort, kolom Nama, kirim ulang massal (ONB-D9) (Oatse)
+- **Dikerjakan:** sort Tanggal masuk & Undangan di server + URL; judul kolom "Calon" → "Nama"; kolom centang, tombol "Kirim ulang undangan" di toolbar, dialog konfirmasi & hasil per orang; aturan kirim ulang disatukan di server.
+- **Keputusan:** ONB-D9.
+- **Verifikasi:** test baru `onboarding-bulk-resend.test.ts` (sort null/seri/lintas halaman, akses, PT, gagal sebagian, antre ganda serentak) + 5 test web; hasil lengkap di file serah-terima 2026-12-16-1135. QA browser lokal 12/12: urutan terhadap API lokal asli, tampilan memakai data contoh yang dijawab di browser (bukan DB). Bukti: `QA/2026-12-16-tabel-penerimaan/`.
+- **Masalah / catatan:** kata "calon" masih ada di: deskripsi halaman, tombol "Impor calon", label "Cari calon"/"Daftar calon karyawan", teks kosong "Belum ada calon", dialog Batalkan undangan, pesan API "Calon tidak ditemukan." (sengaja tidak diubah). Sort tidak tersedia di HP karena kolomnya disembunyikan.
+- **Berikutnya:** pengguna melihat screenshot → push develop; rilis staging menunggu kata pengguna.
+
 ### 2026-12-14 — Audit docs develop: status disamakan dengan staging gel. 52–54 (Oatse)
 - **Dikerjakan:** kepala status README diperbarui (W0–W3 ✔ develop, W0–W2 staging gel. 52, W3 gel. 53–54); checklist W2/W2a/W2b `[~]`→`[x]` (semua sub-item sudah selesai), W3 + "Commit develop" `[x]` (`cd82162` CI #48497773765, `c088c7f` CI #48735598836). Indeks PLAN §8 ditambah ONB-D7/ONB-D8. Dokumen saja (serah-terima supervisor 2026-12-08-0910 §LANJUTAN 14 Des).
 - **Keputusan:** —
