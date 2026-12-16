@@ -4,6 +4,8 @@ import type {
   DailyWageInput,
   EmployeeHomebaseInput,
   EmployeeHomebaseUpdate,
+  EmployeeLocationGroup,
+  EmployeePopulation,
   EmployeeProfileInput,
   EmployeeProfileUpdateInput,
   EmploymentCategory,
@@ -577,7 +579,11 @@ export type EmployeeExportSection =
 export type EmployeeExportBody = (
   | { filter: Omit<EmployeeListParams, "page" | "pageSize"> }
   | { employeeIds: string[] }
-) & { sections: EmployeeExportSection[] };
+) & {
+  sections: EmployeeExportSection[];
+  population?: EmployeePopulation;
+  locationGroups?: EmployeeLocationGroup[];
+};
 
 /** EMP-D7: data sensitif tidak disimpan ke cache TanStack Query. */
 export async function exportEmployees(body: EmployeeExportBody) {
@@ -587,6 +593,8 @@ export async function exportEmployees(body: EmployeeExportBody) {
           ...body,
           filter: {
             ...body.filter,
+            // EMP-D13: pemisahan magang ditentukan `population` di server, bukan filter ini.
+            excludeInternship: undefined,
             active: true,
             missingNumber:
               body.filter.missingNumber === undefined

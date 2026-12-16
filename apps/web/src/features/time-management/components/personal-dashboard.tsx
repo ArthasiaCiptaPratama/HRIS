@@ -261,12 +261,7 @@ export function PersonalDashboard({ me }: { me: Me }) {
             <p className="text-muted-foreground text-sm">Belum ada saldo.</p>
           ) : (
             <div className="space-y-2">
-              <p
-                className={cn(
-                  "text-3xl font-semibold tabular-nums",
-                  balance.balance < 0 && "text-destructive",
-                )}
-              >
+              <p className="text-3xl font-semibold tabular-nums">
                 {balance.balance}
                 <span className="text-muted-foreground ml-1 text-sm font-normal">
                   hari ({leave.data?.year})

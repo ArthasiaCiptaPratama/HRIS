@@ -34,6 +34,10 @@ export const pages = {
     import("@/features/employee/import/import-page").then((m) => ({
       Component: m.ImportEmployeesPage,
     })),
+  importInterns: () =>
+    import("@/features/employee/import/import-page").then((m) => ({
+      Component: m.ImportInternsPage,
+    })),
   activation: () =>
     import("@/features/employee/pages/activation-page").then((m) => ({
       Component: m.ActivationPage,
@@ -235,6 +239,7 @@ const PRELOAD: [prefix: string, load: () => Promise<unknown>][] = [
   ["/payroll/slip", FEATURES.payslip ? pages.payslipPeriods : pages.maintenance],
   ["/personal/pegawai-aktif", pages.activeEmployees],
   ["/personal/ubah-status", FEATURES.changeStatus ? pages.changeStatus : pages.maintenance],
+  ["/personal/import-magang", pages.importInterns],
   ["/personal/import", pages.importEmployees],
   ["/personal/tambah-karyawan", pages.createEmployee],
   ["/personal/pengaktifan", FEATURES.activation ? pages.activation : pages.maintenance],

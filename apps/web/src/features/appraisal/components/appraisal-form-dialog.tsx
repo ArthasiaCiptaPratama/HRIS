@@ -1,3 +1,19 @@
+import {
+  type AppraisalSemester,
+  computeResult,
+  currentPeriod,
+  findDuplicate,
+  missingCriteria,
+  type Period,
+  periodLabel,
+  SCORE_VALUES,
+  SEMESTER_LABELS,
+  TEMPLATE_CODES,
+  TEMPLATE_REVISION,
+  TEMPLATES,
+  type TemplateCode,
+  templateFromGrade,
+} from "@hris/shared";
 import { Loader2, UserRoundSearch } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { FormSelect } from "@/components/form-select";
@@ -15,25 +31,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useEmployee } from "@/features/employee/api";
 import type { PickerEmployee } from "@/features/employee/components/employee-picker";
-import {
-  computeResult,
-  currentPeriod,
-  findDuplicate,
-  missingCriteria,
-  type Period,
-  periodLabel,
-  SEMESTER_LABELS,
-  type Semester,
-  templateFromGrade,
-} from "../scoring";
 import type { Appraisal, Person } from "../storage";
-import {
-  SCORE_VALUES,
-  TEMPLATE_CODES,
-  TEMPLATE_REVISION,
-  TEMPLATES,
-  type TemplateCode,
-} from "../templates";
 import { PersonPickerDialog } from "./person-picker-dialog";
 import { ResultPanel } from "./result-panel";
 
@@ -43,7 +41,7 @@ import { ResultPanel } from "./result-panel";
 type Employee = Appraisal["employee"] & { id: string };
 type PickTarget = "employee" | "appraiser" | "superior" | null;
 
-const SEMESTER_OPTIONS = (Object.keys(SEMESTER_LABELS) as Semester[]).map((value) => ({
+const SEMESTER_OPTIONS = (Object.keys(SEMESTER_LABELS) as AppraisalSemester[]).map((value) => ({
   value,
   label: SEMESTER_LABELS[value],
 }));
@@ -306,7 +304,9 @@ export function AppraisalFormDialog({
                   <FormSelect
                     id="pk-semester"
                     value={period.semester}
-                    onChange={(value) => setPeriod({ ...period, semester: value as Semester })}
+                    onChange={(value) =>
+                      setPeriod({ ...period, semester: value as AppraisalSemester })
+                    }
                     options={SEMESTER_OPTIONS}
                     placeholder="Pilih semester"
                   />

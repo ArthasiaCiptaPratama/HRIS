@@ -1,4 +1,11 @@
-import type { EmploymentCategory, EmploymentCategoryGroup } from "@hris/shared";
+import {
+  EMPLOYEE_LOCATION_GROUP_LABELS,
+  EMPLOYEE_LOCATION_GROUPS,
+  type EmployeeLocationGroup,
+  type EmployeePopulation,
+  type EmploymentCategory,
+  type EmploymentCategoryGroup,
+} from "@hris/shared";
 import { useMutation } from "@tanstack/react-query";
 import { FileDown } from "lucide-react";
 import { useState } from "react";
@@ -43,18 +50,35 @@ export function EmployeeExportDialog({
   const [mode, setMode] = useState("filter");
   const [employeeIds, setEmployeeIds] = useState<string[]>([]);
   const [sections, setSections] = useState<EmployeeExportSection[]>(["identity"]);
+  const [locationGroups, setLocationGroups] = useState<EmployeeLocationGroup[]>([
+    ...EMPLOYEE_LOCATION_GROUPS,
+  ]);
   const list = useListParams({ sort: "fullName:asc" });
   const { selectedId: companyId } = useCompanyScope();
-  const filter = employeeListFilter(list, { active: true, category, group, companyId });
+  // EMP-D13: Data Magang = populasi INTERNSHIP; semua tampilan lain = karyawan tanpa magang.
+  const population: EmployeePopulation = category === "INTERNSHIP" ? "INTERNSHIP" : "EMPLOYEE";
+  const noun = population === "INTERNSHIP" ? "peserta magang" : "karyawan";
+  const filter = employeeListFilter(list, {
+    active: true,
+    category,
+    group,
+    companyId,
+    ...(population === "EMPLOYEE" ? { excludeInternship: true } : {}),
+  });
   const query = useEmployees({ ...filter, page: list.page, pageSize: list.pageSize }, open);
   const mutation = useMutation({
     mutationFn: () =>
-      exportEmployees({ ...(mode === "filter" ? { filter } : { employeeIds }), sections }),
+      exportEmployees({
+        ...(mode === "filter" ? { filter } : { employeeIds }),
+        sections,
+        population,
+        locationGroups,
+      }),
     onSuccess: ({ rows }) => {
-      toast.success(`${rows} karyawan berhasil diekspor.`);
+      toast.success(`${rows} ${noun} berhasil diekspor.`);
       setOpen(false);
     },
-    onError: (error) => toast.error(error.message || "Ekspor karyawan gagal."),
+    onError: (error) => toast.error(error.message || `Ekspor ${noun} gagal.`),
   });
   const total = query.data?.meta.total;
   return (
@@ -65,10 +89,11 @@ export function EmployeeExportDialog({
           setMode("filter");
           setEmployeeIds([]);
           setSections(["identity"]);
+          setLocationGroups([...EMPLOYEE_LOCATION_GROUPS]);
           setOpen(true);
         }}
       >
-        <FileDown /> Ekspor
+        <FileDown /> {population === "INTERNSHIP" ? "Ekspor Data Magang" : "Ekspor"}
       </Button>
       <Dialog
         open={open}
@@ -78,10 +103,10 @@ export function EmployeeExportDialog({
       >
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>Ekspor data karyawan</DialogTitle>
-            <DialogDescription>
-              Pilih karyawan dan kelompok kolom untuk file Excel.
-            </DialogDescription>
+            <DialogTitle>
+              {population === "INTERNSHIP" ? "Ekspor Data Magang" : "Ekspor data karyawan"}
+            </DialogTitle>
+            <DialogDescription>Pilih {noun} dan kelompok kolom untuk file Excel.</DialogDescription>
           </DialogHeader>
           <fieldset disabled={mutation.isPending} className="space-y-3">
             <legend className="mb-2 text-sm font-semibold">Karyawan</legend>
@@ -93,7 +118,7 @@ export function EmployeeExportDialog({
                 onChange={() => setMode("filter")}
               />
               Sesuai filter halaman ini ({query.isFetching || total === undefined ? "…" : total}{" "}
-              karyawan)
+              {noun})
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -102,7 +127,7 @@ export function EmployeeExportDialog({
                 checked={mode === "ids"}
                 onChange={() => setMode("ids")}
               />
-              Pilih karyawan tertentu
+              Pilih {noun} tertentu
             </label>
             {mode === "ids" ? (
               <>
@@ -111,7 +136,8 @@ export function EmployeeExportDialog({
                   selectedId={null}
                   selectedIds={employeeIds}
                   multiple
-                  title="Pilih karyawan"
+                  population={population}
+                  title={`Pilih ${noun}`}
                   className="min-h-0 max-h-64"
                   onSelect={(id) =>
                     setEmployeeIds((prev) =>
@@ -124,9 +150,39 @@ export function EmployeeExportDialog({
                   }
                 />
                 <p className="text-muted-foreground text-xs">
-                  {employeeIds.length} karyawan dipilih (maksimal 5.000).
+                  {employeeIds.length} {noun} dipilih (maksimal 5.000).
                 </p>
               </>
+            ) : null}
+          </fieldset>
+          <fieldset disabled={mutation.isPending} className="space-y-2">
+            <legend className="mb-2 text-sm font-semibold">Kelompok lokasi</legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              {EMPLOYEE_LOCATION_GROUPS.map((value) => (
+                <label key={value} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={locationGroups.includes(value)}
+                    onChange={(event) =>
+                      setLocationGroups((prev) =>
+                        EMPLOYEE_LOCATION_GROUPS.filter((item) =>
+                          item === value ? event.target.checked : prev.includes(item),
+                        ),
+                      )
+                    }
+                  />
+                  {EMPLOYEE_LOCATION_GROUP_LABELS[value]}
+                </label>
+              ))}
+            </div>
+            {locationGroups.length === 0 ? (
+              <p role="alert" className="text-destructive text-xs">
+                Pilih minimal satu kelompok lokasi.
+              </p>
+            ) : locationGroups.length === EMPLOYEE_LOCATION_GROUPS.length ? (
+              <p className="text-muted-foreground text-xs">
+                Head Office dan Site diekspor di sheet terpisah dalam satu file.
+              </p>
             ) : null}
           </fieldset>
           <fieldset disabled={mutation.isPending} className="grid gap-3 sm:grid-cols-2">
@@ -179,6 +235,7 @@ export function EmployeeExportDialog({
             <Button
               disabled={
                 mutation.isPending ||
+                locationGroups.length === 0 ||
                 (mode === "ids"
                   ? employeeIds.length === 0
                   : query.isFetching || query.isError || total === undefined || total > 5000)

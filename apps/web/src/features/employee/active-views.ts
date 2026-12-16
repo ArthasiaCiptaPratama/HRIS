@@ -91,7 +91,7 @@ export function categoryView(category: EmploymentCategory): ActiveView {
 export interface ActiveGroupView {
   group: EmploymentCategoryGroup;
   label: string;
-  /** Kategori dalam grup, lalu tampilan gabungan grup (bila ada). */
+  /** Tampilan gabungan grup (bila ada) di paling atas, lalu kategori dalam grup. */
   views: ActiveView[];
   /** Tujuan saat grup dibuka dari breadcrumb / sidebar ciut. */
   to: string;
@@ -101,13 +101,13 @@ export const ACTIVE_GROUPS: ActiveGroupView[] = EMPLOYMENT_CATEGORY_GROUPS.map((
   const views = CATEGORIES_BY_GROUP[group].map(categoryView);
   const slug = GROUP_SLUGS[group];
   const all = GROUP_ALL[group];
-  if (slug && all) views.push({ slug, ...all, filter: { group } });
-  const last = views[views.length - 1] as ActiveView;
+  if (slug && all) views.unshift({ slug, ...all, filter: { group } });
+  const first = views[0] as ActiveView;
   return {
     group,
     label: EMPLOYMENT_CATEGORY_GROUP_LABELS[group],
     views,
-    to: `${ACTIVE_BASE}/${last.slug}`,
+    to: `${ACTIVE_BASE}/${first.slug}`,
   };
 });
 
@@ -136,8 +136,8 @@ export function siblingViews(view: ActiveView): ActiveView[] {
   return [
     ALL_ACTIVE_VIEW,
     ...SIDEBAR_ACTIVE_GROUPS.map((g) => {
-      const last = g.views[g.views.length - 1] as ActiveView;
-      return { ...last, label: g.label };
+      const first = g.views[0] as ActiveView;
+      return { ...first, label: g.label };
     }),
   ];
 }

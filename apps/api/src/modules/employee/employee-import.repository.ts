@@ -288,3 +288,37 @@ export async function findTrainingByField(employeeId: string, trainingField: str
     select: { id: true },
   });
 }
+
+/**
+ * EMP-D13: baca ulang (tanpa kunci) karyawan target import di dalam transaksi simpan — kategori status
+ * TERKINI lewat relasi, PT/atasan untuk cakupan, dan penanda Head Office lokasi kerja (IAM-D3).
+ */
+export async function readImportTargets(tx: EmployeeTx, ids: string[]) {
+  if (ids.length === 0) return [];
+  const rows = await tx.employee.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      companyId: true,
+      managerId: true,
+      employmentStatus: { select: { category: true } },
+      workLocation: { select: { isHeadOffice: true } },
+    },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    companyId: r.companyId,
+    managerId: r.managerId,
+    category: r.employmentStatus.category,
+    headOffice: r.workLocation?.isHeadOffice ?? false,
+  }));
+}
+
+/** EMP-D13: kategori terkini status tujuan baris import (satu kueri batch, di transaksi simpan). */
+export async function readStatusCategories(tx: EmployeeTx, ids: string[]) {
+  if (ids.length === 0) return [];
+  return tx.employmentStatus.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, category: true },
+  });
+}

@@ -1,3 +1,7 @@
+export * from "./appraisal/schemas.ts";
+export * from "./appraisal/scoring.ts";
+export * from "./appraisal/status.ts";
+export * from "./appraisal/templates.ts";
 export * from "./archive.ts";
 export * from "./asset.ts";
 export * from "./attendance-export.ts";

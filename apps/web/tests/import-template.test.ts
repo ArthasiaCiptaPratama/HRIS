@@ -66,6 +66,26 @@ const xmlOf = (bytes: Uint8Array) => {
 };
 
 describe("template import HRIS", () => {
+  it("EMP-D13: template magang mengarah ke Import Data Magang, status tidak wajib & tanpa contoh THL", async () => {
+    const files = unzipSync(buildImportTemplate({ ...input, population: "INTERNSHIP" }));
+    const text = Object.values(files)
+      .map((f) => strFromU8(f))
+      .join("\n");
+    expect(text).toContain("menu Import Data Magang");
+    expect(text).toContain("status otomatis Magang");
+    expect(text).not.toContain("menu Import Data Karyawan");
+    expect(text).not.toContain("Harian Lepas (THL)");
+    expect(text).not.toContain("Status karyawan yang tersedia");
+    // Header status tidak memakai isian "wajib" (kuning) pada versi magang, tetap pada versi karyawan.
+    const normal = strFromU8(
+      unzipSync(buildImportTemplate(input))["xl/worksheets/sheet1.xml"] as Uint8Array,
+    );
+    const internSheet = strFromU8(files["xl/worksheets/sheet1.xml"] as Uint8Array);
+    const styleOf = (xml: string, ref: string) =>
+      xml.match(new RegExp(`<c r="${ref}1"[^>]*s="(\\d+)"`))?.[1];
+    expect(styleOf(normal, "H")).not.toBe(styleOf(normal, "I")); // status wajib ≠ kolom polos
+    expect(styleOf(internSheet, "H")).toBe(styleOf(internSheet, "I")); // magang: status polos
+  });
   it("template publik memformat kolom dan contoh rekening sebagai Teks", async () => {
     const bytes = readFileSync(
       path.join(process.cwd(), "public/template/Template-import-karyawan.xlsx"),

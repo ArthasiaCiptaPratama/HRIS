@@ -156,6 +156,9 @@ const ALLOWED = new Set<string>([
   "POST /api/v1/notifications/read-all",
   "GET /api/v1/self/assets",
   "GET /api/v1/self/warning-letters",
+  // PK-OD19 a: tanpa hak HR (scope=hr 403, detail 404); daftar milik sendiri & antrean kosong bila tidak tertaut
+  "GET /api/v1/appraisals",
+  "GET /api/v1/appraisals/my-tasks",
   // Referensi/pengaturan yang dibaca semua akun (nama & konfigurasi, tanpa data karyawan)
   "GET /api/v1/master-data",
   "GET /api/v1/document-types",
@@ -164,6 +167,7 @@ const ALLOWED = new Set<string>([
   "GET /api/v1/time-settings",
   "GET /api/v1/holidays/official-years",
   "GET /api/v1/leave-types",
+  "GET /api/v1/appraisal-templates",
 ]);
 // Kotak masuk keputusan: role ini bukan pemutus → wajib kosong.
 const EMPTY_INBOXES = [

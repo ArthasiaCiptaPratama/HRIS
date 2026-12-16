@@ -6,6 +6,7 @@ import {
   type ImportFieldKey,
   orgUnitTypeSchema,
 } from "@hris/shared";
+import { employeePopulationRefSchema } from "./employee-export.schema.ts";
 
 // D-042: kontrak API import karyawan. Browser mengirim baris yang SUDAH dipetakan (field → nilai sel
 // mentah); server menormalisasi & memvalidasi ulang semuanya (tidak percaya browser).
@@ -42,6 +43,15 @@ export const importBodySchema = z
     fileName: z.string().trim().min(1).max(255),
     fileSha256: z.string().regex(/^[a-f0-9]{64}$/, "SHA-256 heksadesimal"),
     mode: z.enum(["CREATE_ONLY", "UPSERT", "FILL_EMPTY"]),
+    /**
+     * EMP-D13: EMPLOYEE (bawaan) menolak baris magang & pembaruan magang lama (USE_INTERN_IMPORT);
+     * INTERNSHIP memaksa status Magang untuk baris baru dan menolak NIP karyawan biasa (NOT_INTERN).
+     */
+    population: employeePopulationRefSchema.default("EMPLOYEE").openapi({
+      description:
+        "EMP-D13: EMPLOYEE (bawaan) = import karyawan aktif tanpa magang; INTERNSHIP = import data magang " +
+        "(status Magang dipaksa, kolom status file diabaikan).",
+    }),
     /** PT bawaan untuk baris tanpa kolom perusahaan (D-040). */
     companyId: z.uuid().optional(),
     /** D-062: status kepegawaian bawaan untuk baris yang belum ada di sistem dan tanpa kolom status. */

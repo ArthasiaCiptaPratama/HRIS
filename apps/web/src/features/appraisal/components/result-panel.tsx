@@ -1,17 +1,21 @@
+import {
+  APPRAISAL_RATING_LABELS,
+  type AppraisalRating,
+  formatPercent,
+  type Result,
+} from "@hris/shared";
 import { Badge } from "@/components/ui/badge";
-import { formatPercent, type Result } from "../scoring";
-import type { Predikat } from "../templates";
 
-const TONE: Record<Predikat, "destructive" | "warning" | "brand" | "success"> = {
-  Poor: "destructive",
-  Average: "warning",
-  Good: "brand",
-  Excellent: "success",
+const TONE: Record<AppraisalRating, "destructive" | "warning" | "brand" | "success"> = {
+  POOR: "destructive",
+  AVERAGE: "warning",
+  GOOD: "brand",
+  EXCELLENT: "success",
 };
 
-export function PredikatBadge({ value }: { value: Predikat | null }) {
+export function PredikatBadge({ value }: { value: AppraisalRating | null }) {
   if (!value) return <span className="text-muted-foreground">-</span>;
-  return <Badge variant={TONE[value]}>{value}</Badge>;
+  return <Badge variant={TONE[value]}>{APPRAISAL_RATING_LABELS[value]}</Badge>;
 }
 
 // Hasil dihitung langsung di layar (PK-D4): total, persen, predikat (predikat hanya bila lengkap).
@@ -34,7 +38,7 @@ export function ResultPanel({ result, missing }: { result: Result; missing: numb
         <div>
           <dt className="text-muted-foreground text-xs">Predikat</dt>
           <dd className="text-lg font-semibold" data-testid="result-predikat">
-            <PredikatBadge value={result.predikat} />
+            <PredikatBadge value={result.rating} />
           </dd>
         </div>
       </dl>
