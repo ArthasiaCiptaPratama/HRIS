@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import { FormSelect } from "@/components/form-select";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 const PAGE_SIZES = [10, 20, 50, 100];
 
@@ -25,6 +27,7 @@ export function TablePagination({
   onPageChange,
   onPageSizeChange,
   sizes = PAGE_SIZES,
+  actionBar,
 }: {
   page: number;
   pageSize: number;
@@ -33,13 +36,20 @@ export function TablePagination({
   onPageSizeChange?: (size: number) => void;
   /** Pilihan baris per halaman (bawaan 10/20/50/100). */
   sizes?: number[];
+  /** Aksi baris tercentang: di tengah baris ini bila muat, selain itu di baris sendiri di atasnya. */
+  actionBar?: ReactNode;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
 
-  return (
-    <div className="text-muted-foreground flex flex-col gap-3 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+  const footer = (
+    <div
+      className={cn(
+        "text-muted-foreground flex flex-col gap-3 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between",
+        actionBar && "sm:flex-wrap @min-[62rem]:flex-nowrap",
+      )}
+    >
       <div className="flex items-center gap-3">
         <span className="tabular-nums">
           {from}–{to} dari {total}
@@ -58,6 +68,11 @@ export function TablePagination({
           </div>
         ) : null}
       </div>
+      {actionBar ? (
+        <div className="order-first flex w-full justify-center @min-[62rem]:order-none @min-[62rem]:w-auto">
+          {actionBar}
+        </div>
+      ) : null}
       <nav aria-label="Paginasi" className="flex items-center gap-1">
         <Button
           variant="ghost"
@@ -99,4 +114,6 @@ export function TablePagination({
       </nav>
     </div>
   );
+  // Muat/tidaknya bar ditentukan lebar kartu (sidebar bisa diciutkan), bukan lebar layar.
+  return actionBar ? <div className="@container">{footer}</div> : footer;
 }
