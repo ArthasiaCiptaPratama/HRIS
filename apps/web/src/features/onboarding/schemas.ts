@@ -75,8 +75,24 @@ export const candidateSchema = z.object({
     .object({ verified: z.boolean(), locked: z.boolean(), failures: z.number() })
     .nullable()
     .default(null),
+  // ONB-D9: alasan undangan tidak bisa dikirim ulang (null = bisa). Aturannya hanya di server.
+  resendBlocked: z.object({ code: z.string(), message: z.string() }).nullable().default(null),
 });
 export type OnboardingCandidateRow = z.infer<typeof candidateSchema>;
+
+export const bulkResendResultSchema = z.object({
+  queued: z.array(z.string()),
+  alreadyQueued: z.array(z.string()),
+  failed: z.array(
+    z.object({
+      employeeId: z.string(),
+      code: z.string(),
+      message: z.string(),
+      retryable: z.boolean(),
+    }),
+  ),
+  sendLimits: z.object({ perRun: z.number(), perHour: z.number() }),
+});
 
 export const candidatePageSchema = z.object({
   data: z.array(candidateSchema),

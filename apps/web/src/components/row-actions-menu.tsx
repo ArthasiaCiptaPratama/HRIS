@@ -19,6 +19,8 @@ export interface RowAction {
   /** Aksi merusak → di bagian bawah, merah. */
   destructive?: boolean;
   disabled?: boolean;
+  /** Alasan aksi tidak bisa dipakai → nonaktif dengan alasan di bawah labelnya. */
+  disabledReason?: string | null | undefined;
   /** false = tidak ditampilkan (aksi yang tidak berlaku untuk baris ini). */
   visible?: boolean;
 }
@@ -39,11 +41,18 @@ export function RowActionsMenu({
     <DropdownMenuItem
       key={a.label}
       variant={a.destructive ? "destructive" : "default"}
-      disabled={a.disabled}
+      disabled={a.disabled || Boolean(a.disabledReason)}
       onSelect={a.onSelect}
     >
       {a.icon ? <a.icon aria-hidden /> : null}
-      {a.label}
+      {a.disabledReason ? (
+        <span className="max-w-56">
+          {a.label}
+          <span className="block text-xs">{a.disabledReason}</span>
+        </span>
+      ) : (
+        a.label
+      )}
     </DropdownMenuItem>
   );
   return (
