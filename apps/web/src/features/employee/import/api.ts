@@ -1,4 +1,9 @@
-import { IMPORT_FIELD_KEYS, type ImportFieldKey, ORG_UNIT_TYPES } from "@hris/shared";
+import {
+  type EmployeePopulation,
+  IMPORT_FIELD_KEYS,
+  type ImportFieldKey,
+  ORG_UNIT_TYPES,
+} from "@hris/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { api } from "@/lib/api";
@@ -159,6 +164,8 @@ export interface ImportRequest {
   fileName: string;
   fileSha256: string;
   mode: ImportMode;
+  /** EMP-D13: INTERNSHIP = Import Data Magang (status dipaksa Magang); bawaan EMPLOYEE. */
+  population?: EmployeePopulation | undefined;
   companyId?: string | undefined;
   /** D-062: status bawaan & status per baris (nomor baris → id) untuk baris yang belum ada di sistem. */
   defaultEmploymentStatusId?: string | undefined;

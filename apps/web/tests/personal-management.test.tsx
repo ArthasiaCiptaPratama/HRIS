@@ -82,6 +82,7 @@ describe("navigation.ts (satu sumber menu per role)", () => {
         "Semua Karyawan Aktif",
         "Ubah Status Karyawan",
         "Import Data Karyawan",
+        "Import Data Magang",
         "Pengaktifan Karyawan",
         "Kontrak Akan Habis",
         "Data Karyawan Tidak Aktif",
@@ -108,6 +109,7 @@ describe("navigation.ts (satu sumber menu per role)", () => {
     for (const label of [
       "Ubah Status Karyawan",
       "Import Data Karyawan",
+      "Import Data Magang",
       "Pengaktifan Karyawan",
       "Kontrak Akan Habis",
       "Data Keluarga",
@@ -135,14 +137,14 @@ describe("navigation.ts (satu sumber menu per role)", () => {
       [
         "Karyawan Internal",
         [
+          "Semua Karyawan Internal",
           "Karyawan Tetap",
           "Karyawan Percobaan",
           "PKWT",
           "Harian Lepas (THL)",
-          "Semua Karyawan Internal",
         ],
       ],
-      ["Tenaga Kerja Eksternal", ["Outsourcing", "Vendor", "Semua Tenaga Kerja Eksternal"]],
+      ["Tenaga Kerja Eksternal", ["Semua Tenaga Kerja Eksternal", "Outsourcing", "Vendor"]],
     ]);
     expect(personal?.sections[1]?.items.map((i) => i.label)).toEqual([
       "Ubah Status Karyawan",
@@ -225,11 +227,11 @@ describe("halaman Personal Management", () => {
         .getAllByRole("link")
         .map((a) => a.textContent),
     ).toEqual([
+      "Semua Karyawan Internal4",
       "Karyawan Tetap1",
       "Karyawan Percobaan1",
       "PKWT2",
       "Harian Lepas (THL)0",
-      "Semua Karyawan Internal4",
     ]);
   });
 

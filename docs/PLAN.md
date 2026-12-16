@@ -54,6 +54,7 @@ Membangun HRIS internal untuk **satu grup perusahaan tambang batu bara** (multi-
 - **Pengajuan kasbon/pinjaman** karyawan ([ESS-D7](features/ess/README.md#ess-d7); sekarang hanya cicilan kasbon dari impor Kompensasi yang tampil), formulir 1721-A1, OCR/cek ganda struk reimbursement, batas reimbursement per grade.
 - **Hitung payroll otomatis** (BPJS, PPh 21 TER, D-012) tetap Fase 8, ditunda sadar oleh [PAY-D1](features/payroll/README.md#pay-d1) (slip impor dulu).
 - ~~Rekrutmen~~ → dibuka atas permintaan pengguna 2026-11-24 sebagai modul `recruitment` (Talent Acquisition), dikerjakan setelah Paket 1 EMP-D8 di balik saklar ([REC-D5](features/recruitment/README.md#rec-d5)).
+- ~~Penilaian kinerja~~ → dibuka dengan alur lengkap (draf HR → Penilai → Superior, hasil ke karyawan; Rilis 1 web/PWA saja), ratifikasi pemilik projek lewat Oatse, 2026-12-10 ([PK-D8](features/penilaian-kinerja/README.md#pk-d8)).
 
 ---
 
@@ -621,6 +622,8 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [EMP-D10](features/karyawan/README.md#keputusan) | Rekrut ulang: satu orang = satu identitas tetap dalam satu domain identitas, boleh banyak periode kerja; opsi B bertahap (B0 pesan 409, B1/B2 backlog) — [desain](features/karyawan/rekrut-ulang-design.md) | [EMP](features/karyawan/README.md) |
 | [EMP-D11](features/karyawan/README.md#keputusan) | Audit PM Paket 3: karyawan existing yang diundang dikunci ke wizard sampai lolos verifikasi NIP/tanggal lahir (maks 5, audit tanpa nilai, HR buka kunci); kartu Data belum lengkap + filter (cakupan PT, tanpa jadwal = NO_ROSTER); 409 karyawan nonaktif PT ini/lain tanpa id/nama | [EMP](features/karyawan/README.md) |
 | [EMP-D12](features/karyawan/README.md#keputusan) | Magang tidak dihitung di Semua Karyawan Aktif, tampil di Data Arsip → Data Magang (mengubah D-038 untuk total aktif) | [EMP](features/karyawan/README.md) |
+| [EMP-D13](features/karyawan/README.md#keputusan) | Magang dipisah penuh dari ekspor & impor karyawan aktif (`population`, Import/Ekspor Data Magang); mengganti catatan ekspor EMP-D12 | [EMP](features/karyawan/README.md) |
+| [EMP-D14](features/karyawan/README.md#keputusan) | Ekspor karyawan dikelompokkan Head Office / Site (`locationGroups`, bawaan dua sheet terpisah) | [EMP](features/karyawan/README.md) |
 | [HRD-D1](features/hardening/README.md#keputusan) | Lupa password akun SUPER_ADMIN/HR_ADMIN/HR_PERSONNEL hanya ke email akun, bukan email pribadi | [HRD](features/hardening/README.md) |
 | [HRD-D2](features/hardening/README.md#keputusan) | Larangan ubah data diri sendiri lewat jalur HR berlaku untuk HR_ADMIN; SUPER_ADMIN dikecualikan | [HRD](features/hardening/README.md) |
 | [HRD-D3](features/hardening/README.md#keputusan) | CSP web mulai Report-Only, enforce setelah dicek di staging | [HRD](features/hardening/README.md) |
@@ -730,6 +733,7 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [TM-D106](features/time-management/README.md#tm-d106) | Cron cuti bersama memakai tanggal liburnya sebagai acuan | [TM](features/time-management/README.md) |
 | [TM-D107](features/time-management/README.md#tm-d107) | Pembatalan potongan cron cuti bersama hanya oleh pengajuan kategori cuti tahunan | [TM](features/time-management/README.md) |
 | [TM-D108](features/time-management/README.md#tm-d108) | TM-D104 = satu saklar kode `LEAVE_CARRY_UNTIL_MARCH` | [TM](features/time-management/README.md) |
+| [TM-D109](features/time-management/README.md#tm-d109) | Tanpa pemberitahuan saldo cuti minus di tampilan karyawan (web); aturan saldo tidak berubah | [TM](features/time-management/README.md) |
 | [ESS-D1](features/ess/README.md#ess-d1) | Satu Portal Karyawan: PWA `/absen` diperluas (Beranda/Absen/Pengajuan/Slip/Profil), isi `/ess` → Profil; app mengikuti; mockup sebelum commit (mengubah TM-D30, saklar `selfService`) | [ESS](features/ess/README.md) |
 | [ESS-D2](features/ess/README.md#ess-d2) | "Pengajuan gaji" = Reimbursement multi-item, bukti wajib per item, total otomatis, tanpa batas nominal | [ESS](features/ess/README.md) |
 | [ESS-D3](features/ess/README.md#ess-d3) | Reimbursement: Atasan → HR_ADMIN PT/SA via mesin approval, lalu tandai Dibayar; tanpa grant baru | [ESS](features/ess/README.md) |
@@ -766,6 +770,14 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [PK-D5](features/penilaian-kinerja/README.md#keputusan) | Data karyawan dari HRIS (jabatan, grade, divisi baca-saja); templat dari grade | [PK](features/penilaian-kinerja/README.md) |
 | [PK-D6](features/penilaian-kinerja/README.md#keputusan) | Penilai = atasan langsung, Superior = atasan penilai; bisa diganti | [PK](features/penilaian-kinerja/README.md) |
 | [PK-D7](features/penilaian-kinerja/README.md#keputusan) | Saklar dev-only `FEATURES.appraisalPrototype`; prototipe menyimpan di localStorage, akses SA & HR_ADMIN | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D8](features/penilaian-kinerja/README.md#pk-d8) | Ratifikasi cakupan: penilaian kinerja jadi fitur sungguhan dengan alur lengkap (mengganti PK-D1, PK-D7) | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D9](features/penilaian-kinerja/README.md#pk-d9) | Alur: HR membuat draf → Penilai mengisi & mengajukan → Superior menyetujui/menolak | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D10](features/penilaian-kinerja/README.md#pk-d10) | Karyawan melihat hasil final lengkap setelah disetujui Superior, tanpa tanda terima | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D11](features/penilaian-kinerja/README.md#pk-d11) | Terkunci setelah disetujui; HR/SA buka ulang dengan alasan wajib, revisi +1 | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D12](features/penilaian-kinerja/README.md#pk-d12) | Rilis 1 web/PWA saja; saklar `FEATURES.appraisal`, rilis `false` | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D13](features/penilaian-kinerja/README.md#pk-d13) | Tolak wajib catatan (API 400 + CHECK) | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D14](features/penilaian-kinerja/README.md#pk-d14) | Notifikasi PK tanpa push | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D15](features/penilaian-kinerja/README.md#pk-d15) | Selama dibuka ulang karyawan tidak melihat hasil | [PK](features/penilaian-kinerja/README.md) |
 
 ## 9. Keputusan Terbuka
 

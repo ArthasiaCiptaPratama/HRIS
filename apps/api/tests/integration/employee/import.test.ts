@@ -40,6 +40,8 @@ const ids = {
   position: "",
   permanent: "",
   pkwt: "",
+  intern: "",
+  internEmp: "",
   createdStatuses: [] as string[],
   existing: "",
   otherEmp: "",
@@ -52,7 +54,7 @@ const DEPT = `Dept Imp ${RUN}`;
 const POS = `Jab Imp ${RUN}`;
 const SHA = "a".repeat(64);
 
-async function categoryStatus(category: "PERMANENT" | "PKWT") {
+async function categoryStatus(category: "PERMANENT" | "PKWT" | "INTERNSHIP") {
   const existing = await prisma.employmentStatus.findUnique({ where: { category } });
   if (existing) return existing.id;
   const created = await prisma.employmentStatus.create({
@@ -91,6 +93,7 @@ beforeAll(async () => {
   ).id;
   ids.permanent = await categoryStatus("PERMANENT");
   ids.pkwt = await categoryStatus("PKWT");
+  ids.intern = await categoryStatus("INTERNSHIP");
   ids.existing = (
     await prisma.employee.create({
       data: {
@@ -112,6 +115,18 @@ beforeAll(async () => {
         fullName: `Impor ${RUN} PT Lain`,
         joinDate: new Date("2024-01-02T00:00:00.000Z"),
         employmentStatusId: ids.pkwt,
+        positionId: ids.position,
+      },
+    })
+  ).id;
+  ids.internEmp = (
+    await prisma.employee.create({
+      data: {
+        companyId: ids.acp,
+        employeeNumber: NUM("MI1"),
+        fullName: `Impor ${RUN} Magang Lama`,
+        joinDate: new Date("2024-01-02T00:00:00.000Z"),
+        employmentStatusId: ids.intern,
         positionId: ids.position,
       },
     })
@@ -1845,5 +1860,186 @@ describe("ORG-D8 kode level HR di import", () => {
     });
     expect(audit.after).toMatchObject({ level: "L3", source: "import_hr_level_code" });
     await prisma.auditLog.deleteMany({ where: { entityId: empty } });
+  });
+});
+
+describe("EMP-D13 import karyawan vs import magang", () => {
+  const preview = async (payload: unknown) =>
+    data(await call("POST", "/employee-imports/preview", sa.headers, payload));
+  const byRow = (p: { rows: { sourceRow: number }[] }) =>
+    // biome-ignore lint/suspicious/noExplicitAny: bentuk baris pratinjau diperiksa per test
+    Object.fromEntries(p.rows.map((r) => [r.sourceRow, r])) as Record<number, any>;
+  const codes = (r: { issues: { code: string }[] }) => r.issues.map((i) => i.code);
+
+  test("EMPLOYEE (bawaan): baris berstatus magang & pembaruan magang lama → USE_INTERN_IMPORT; baris lain tetap", async () => {
+    const p = byRow(
+      await preview(
+        body(
+          [
+            row(6, baseRow("MG1", { employmentStatusText: "Magang" })),
+            row(7, baseRow("MG2", { employmentStatusText: null })),
+            row(8, baseRow("MG3", { employmentStatusText: null })),
+            row(9, { employeeNumber: NUM("MI1"), phoneNumber: "081277771234" }),
+            row(10, baseRow("MG4")),
+          ],
+          {
+            defaultEmploymentStatusId: ids.intern,
+            employmentStatusOverrides: { "8": ids.pkwt },
+          },
+        ),
+      ),
+    );
+    for (const n of [6, 7, 9]) {
+      expect(codes(p[n])).toContain("USE_INTERN_IMPORT");
+      expect(p[n].action).toBe("ERROR");
+    }
+    expect(p[8]).toMatchObject({ action: "CREATE", employmentStatusId: ids.pkwt });
+    expect(p[10]).toMatchObject({ action: "CREATE", employmentStatusId: ids.pkwt });
+    // Eksplisit population EMPLOYEE = perilaku bawaan.
+    const explicit = byRow(
+      await preview(
+        body([row(6, baseRow("MG5", { employmentStatusText: "PKL" }))], {
+          population: "EMPLOYEE",
+        }),
+      ),
+    );
+    expect(codes(explicit[6])).toContain("USE_INTERN_IMPORT");
+  });
+
+  test("INTERNSHIP: status dipaksa Magang, magang lama diperbarui, NIP karyawan biasa → NOT_INTERN", async () => {
+    const payload = body(
+      [
+        row(6, baseRow("MG6")), // kolom status file "PKWT I" diabaikan
+        row(10, baseRow("MG9", { employmentStatusText: "Pelajar" })), // tak dikenal → tetap diabaikan
+        row(7, baseRow("MG7", { employmentStatusText: null })),
+        row(8, { employeeNumber: NUM("MI1"), phoneNumber: "081277775678" }),
+        row(9, { employeeNumber: NUM("E1"), phoneNumber: "081277779999" }),
+      ],
+      { population: "INTERNSHIP", employmentStatusOverrides: { "7": ids.pkwt } },
+    );
+    const raw = await preview(payload);
+    const p = byRow(raw);
+    expect(p[6]).toMatchObject({ action: "CREATE", employmentStatusId: ids.intern });
+    expect(p[7]).toMatchObject({ action: "CREATE", employmentStatusId: ids.intern });
+    expect(p[10]).toMatchObject({ action: "CREATE", employmentStatusId: ids.intern });
+    expect(codes(p[10])).not.toContain("UNKNOWN_EMPLOYMENT_STATUS");
+    expect(p[8].action).toBe("UPDATE");
+    expect(codes(p[8])).not.toContain("NOT_INTERN");
+    expect(codes(p[9])).toContain("NOT_INTERN");
+    expect(p[9].action).toBe("ERROR");
+
+    const requestId = crypto.randomUUID();
+    const res = await call(
+      "POST",
+      "/employee-imports",
+      { ...sa.headers, "X-Request-Id": requestId },
+      { ...payload, previewHash: raw.previewHash },
+    );
+    expect(res.status).toBe(201);
+    const created = await prisma.employee.findMany({
+      where: { employeeNumber: { in: [NUM("MG6"), NUM("MG7"), NUM("MG9")] } },
+      select: { employmentStatusId: true },
+    });
+    expect(created.map((e) => e.employmentStatusId)).toEqual([ids.intern, ids.intern, ids.intern]);
+    const regular = await prisma.employee.findUniqueOrThrow({
+      where: { id: ids.existing },
+      select: { employmentStatusId: true, phoneNumber: true },
+    });
+    expect(regular.employmentStatusId).toBe(ids.pkwt);
+    expect(regular.phoneNumber).not.toBe("081277779999");
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { requestId, action: "employee.import.completed" },
+    });
+    expect((audit.after as { population?: string }).population).toBe("INTERNSHIP");
+  });
+
+  test("lintas PT: hanya EXISTING_OUT_OF_SCOPE (kategori karyawan PT lain tidak bocor); hash terikat populasi", async () => {
+    const otherIntern = await prisma.employee.create({
+      data: {
+        companyId: ids.other,
+        employeeNumber: NUM("MI2"),
+        fullName: `Impor ${RUN} Magang PT Lain`,
+        joinDate: new Date("2024-01-02T00:00:00.000Z"),
+        employmentStatusId: ids.intern,
+        positionId: ids.position,
+      },
+    });
+    const payload = (population: string) =>
+      body(
+        [
+          row(6, { employeeNumber: NUM("O1"), phoneNumber: "081277770001" }), // PT lain, bukan magang
+          row(7, { employeeNumber: NUM("MI2"), phoneNumber: "081277770002" }), // PT lain, magang
+        ],
+        { population },
+      );
+    const pv = async (population: string) =>
+      data(await call("POST", "/employee-imports/preview", hr.headers, payload(population)));
+    const asEmployee = await pv("EMPLOYEE");
+    const asIntern = await pv("INTERNSHIP");
+    for (const p of [asEmployee, asIntern])
+      for (const r of p.rows) expect(codes(r)).toEqual(["EXISTING_OUT_OF_SCOPE"]);
+    // Pratinjau identik di kedua mode → hanya populasi yang membedakan hash.
+    expect(asIntern.rows).toEqual(asEmployee.rows);
+    expect(asIntern.previewHash).not.toBe(asEmployee.previewHash);
+    expect(
+      await code(
+        await call("POST", "/employee-imports", hr.headers, {
+          ...payload("EMPLOYEE"),
+          previewHash: asIntern.previewHash,
+        }),
+      ),
+    ).toBe("CONFLICT");
+    const same = await call("POST", "/employee-imports", hr.headers, {
+      ...payload("INTERNSHIP"),
+      previewHash: asIntern.previewHash,
+    });
+    expect(same.status).toBe(201);
+    expect(
+      (await prisma.employee.findUniqueOrThrow({ where: { id: otherIntern.id } })).phoneNumber,
+    ).toBeNull();
+  });
+
+  test("ubah status ke Magang di antara pratinjau & simpan → 409, data tidak ditulis", async () => {
+    const target = await prisma.employee.create({
+      data: {
+        companyId: ids.acp,
+        employeeNumber: NUM("MP1"),
+        fullName: `Impor ${RUN} Pindah Magang`,
+        joinDate: new Date("2024-01-02T00:00:00.000Z"),
+        employmentStatusId: ids.pkwt,
+        positionId: ids.position,
+      },
+    });
+    const payload = body([row(6, { employeeNumber: NUM("MP1"), phoneNumber: "081277770003" })]);
+    const p = await preview(payload);
+    expect(p.rows[0].action).toBe("UPDATE");
+    await prisma.employee.update({
+      where: { id: target.id },
+      data: { employmentStatusId: ids.intern },
+    });
+    expect(
+      await code(
+        await call("POST", "/employee-imports", sa.headers, {
+          ...payload,
+          previewHash: p.previewHash,
+        }),
+      ),
+    ).toBe("CONFLICT");
+    expect(
+      (await prisma.employee.findUniqueOrThrow({ where: { id: target.id } })).phoneNumber,
+    ).toBeNull();
+  });
+
+  test("population tidak dikenal → 400", async () => {
+    expect(
+      await code(
+        await call(
+          "POST",
+          "/employee-imports/preview",
+          sa.headers,
+          body([row(6, baseRow("MG8"))], { population: "MAGANG" }),
+        ),
+      ),
+    ).toBe("VALIDATION_ERROR");
   });
 });

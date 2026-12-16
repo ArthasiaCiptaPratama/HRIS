@@ -9,6 +9,7 @@ export {
   type EmployeeBrief,
   type ExitedEmployeeBrief,
   findPayslipCandidates,
+  getCandidateEmployeeIds,
   getEmployeeBriefs,
   getEmployeeDocumentRef,
   getEmployeeExitStatuses,

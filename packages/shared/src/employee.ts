@@ -34,6 +34,21 @@ export const CATEGORIES_BY_GROUP: Record<EmploymentCategoryGroup, readonly Emplo
   EXTERNAL: ["OUTSOURCING", "VENDOR"],
 };
 
+// EMP-D13: populasi ekspor/impor — karyawan aktif (tanpa magang) atau peserta magang saja.
+export const EMPLOYEE_POPULATIONS = ["EMPLOYEE", "INTERNSHIP"] as const;
+export const employeePopulationSchema = z.enum(EMPLOYEE_POPULATIONS);
+export type EmployeePopulation = z.infer<typeof employeePopulationSchema>;
+
+// EMP-D14: kelompok lokasi ekspor dari lokasi kerja saat ini — Head Office (`is_head_office`) atau
+// Site (lokasi non-HO **atau** tanpa lokasi kerja). Urutan di sini = urutan sheet di workbook.
+export const EMPLOYEE_LOCATION_GROUPS = ["HEAD_OFFICE", "SITE"] as const;
+export const employeeLocationGroupSchema = z.enum(EMPLOYEE_LOCATION_GROUPS);
+export type EmployeeLocationGroup = z.infer<typeof employeeLocationGroupSchema>;
+export const EMPLOYEE_LOCATION_GROUP_LABELS: Record<EmployeeLocationGroup, string> = {
+  HEAD_OFFICE: "Head Office",
+  SITE: "Site",
+};
+
 export const EMPLOYMENT_CATEGORY_GROUP_LABELS: Record<EmploymentCategoryGroup, string> = {
   INTERNAL: "Karyawan Internal",
   INTERNSHIP: "Program Magang",

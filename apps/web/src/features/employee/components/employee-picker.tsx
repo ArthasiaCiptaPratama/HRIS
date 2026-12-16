@@ -1,3 +1,4 @@
+import type { EmployeePopulation } from "@hris/shared";
 import { Check, Search, SearchX } from "lucide-react";
 import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
@@ -21,6 +22,7 @@ export function EmployeePicker({
   onSelect,
   title,
   className,
+  population,
 }: {
   active: boolean;
   selectedId: string | null;
@@ -31,6 +33,8 @@ export function EmployeePicker({
   title: string;
   /** Mis. tinggi lebih pendek saat dipakai di dalam dialog. */
   className?: string;
+  /** EMP-D13: INTERNSHIP = hanya peserta magang; EMPLOYEE = tanpa magang; kosong = semua. */
+  population?: EmployeePopulation;
 }) {
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search.trim(), 250);
@@ -40,6 +44,8 @@ export function EmployeePicker({
     pageSize: 50,
     active,
     companyId,
+    ...(population === "INTERNSHIP" ? { category: "INTERNSHIP" as const } : {}),
+    ...(population === "EMPLOYEE" ? { excludeInternship: true } : {}),
     q: q || undefined,
     sort: "fullName:asc",
   });
