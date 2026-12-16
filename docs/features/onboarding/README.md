@@ -1,7 +1,7 @@
 # Onboarding karyawan baru
 
 > **Kode prefix:** `ONB` · **Fase:** 4 · **PIC:** Oatse · **Branch:** `HRIS/Oatse/Linux-Windows` (develop) · **Saklar `FEATURES`:** `onboarding`
-> **Status:** (per 2026-12-14) seluruh kode onboarding develop sudah di staging · W3 undang lewat email + calon memeriksa data kerja (ONB-D8) ✔ develop `cd82162` + perbaikan NIP `c088c7f` (CI ✔ #48497773765, #48735598836), ✔ staging gel. 53–54 (2026-12-11) · W2 keamanan unggah, SIM & sertifikasi, autosave (ONB-D7) ✔ develop `fc338ab`/`ce130e0`/`13ab145` · W1a/W1b + paket UX (ONB-D4–D6) ✔ develop `24b712c`/`1733356`/`1c16d62` · W0 (ONB-D3) ✔ develop `c52945c`; W0–W2 ✔ staging gel. 52 (2026-12-10) · ✔ aktif di staging sejak gel. 5 (2026-10-12), QA LEGIT · ONB-D1 `fdeb71b` & ONB-D2 `7396aec` ✔ develop 2026-11-16, ✔ staging paling lambat gel. 52 · sisa: HP fisik belum diuji, #17 (segmented NIP/Tanggal lahir) belum dilaporkan
+> **Status:** (per 2026-12-16) tabel Penerimaan: sort + kirim ulang undangan massal lewat mode pilih (ONB-D9) ✔ develop `73be6d77`, ✔ staging gel. 58 · (per 2026-12-14) seluruh kode onboarding develop sudah di staging · W3 undang lewat email + calon memeriksa data kerja (ONB-D8) ✔ develop `cd82162` + perbaikan NIP `c088c7f` (CI ✔ #48497773765, #48735598836), ✔ staging gel. 53–54 (2026-12-11) · W2 keamanan unggah, SIM & sertifikasi, autosave (ONB-D7) ✔ develop `fc338ab`/`ce130e0`/`13ab145` · W1a/W1b + paket UX (ONB-D4–D6) ✔ develop `24b712c`/`1733356`/`1c16d62` · W0 (ONB-D3) ✔ develop `c52945c`; W0–W2 ✔ staging gel. 52 (2026-12-10) · ✔ aktif di staging sejak gel. 5 (2026-10-12), QA LEGIT · ONB-D1 `fdeb71b` & ONB-D2 `7396aec` ✔ develop 2026-11-16, ✔ staging paling lambat gel. 52 · sisa: HP fisik belum diuji, #17 (segmented NIP/Tanggal lahir) belum dilaporkan
 
 Impor calon → undangan → wizard isi data & dokumen → review HR (D-047) → disetujui; login dengan NIP (D-048), template email bermerek.
 
@@ -67,7 +67,7 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
     - [x] (tambahan 2026-12-11) Race NIP otomatis: CI #48712640646 gagal `onboarding.test.ts:641` (422 ≠ 201). NIP usulan yang direbut HR lain di antara usulan & cek ulang (`NUMBER_TAKEN`) kini ikut dicoba ulang sekali seperti 409 saat simpan (`onboarding-invite-retry.ts`); NIP manual & 422 lain tidak diulang. Unit test deterministik 11 ✔; file onboarding 30× berulang 0 gagal (sebelum: 1/20)
     - [x] Reviewer independen supervisor G5 (tanpa blocker): status jujur + log bila kirim gagal / SENT gagal ditulis, NIP otomatis dicoba ulang sekali saat bentrok (pesan khusus dialog), jawaban kartu dikosongkan bila HR mengubah tanggal masuk/status/jabatan saat Setujui, assert 422/403, catatan rilis, audit `source: "invite-email"`
     - [x] Commit develop `cd82162` + push (CI ✔ #48497773765) + perbaikan `c088c7f` (CI ✔ #48735598836); ✔ staging gel. 53 (`cd82162`) dan gel. 54 (`c088c7f`) 2026-12-11
-  - [~] **Tabel Penerimaan: sort, kolom Nama, mode pilih + kirim ulang massal (ONB-D9)** (tambahan 2026-12-16: permintaan pengguna lewat supervisor; rencana disetujui supervisor atas nama pengguna) — kode + test ✔ lokal; push develop menunggu pengguna melihat screenshot
+  - [x] **Tabel Penerimaan: sort, kolom Nama, mode pilih + kirim ulang massal (ONB-D9)** (tambahan 2026-12-16: permintaan pengguna lewat supervisor; rencana disetujui supervisor atas nama pengguna) — ✔ develop `73be6d77` (CI 49756895588), ✔ staging gel. 58 2026-12-16 (Deploy 49760035757); kirim massal sungguhan di staging belum diuji
 
 ## Keputusan
 
