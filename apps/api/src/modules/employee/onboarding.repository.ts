@@ -281,8 +281,8 @@ export async function countCandidatesByStatus(where: CandidateWhere) {
   });
 }
 
-export async function findCandidate(id: string) {
-  return getPrisma().employee.findUnique({
+export async function findCandidate(id: string, tx?: EmployeeTx) {
+  return (tx ?? getPrisma()).employee.findUnique({
     where: { id },
     select: {
       id: true,

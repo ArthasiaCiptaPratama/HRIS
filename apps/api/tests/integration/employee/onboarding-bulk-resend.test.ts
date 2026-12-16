@@ -260,6 +260,35 @@ describe("kirim ulang massal", () => {
     expect(fake.passwordSetup).toEqual([]);
   });
 
+  test("dibatalkan / ganti email tepat saat kirim ulang: memakai data terbaru, bukan yang lama", async () => {
+    await person("Balap", { joinDate: "2026-04-04" });
+    await person("Surel", { joinDate: "2026-04-05" });
+    let pending: Promise<Response> | undefined;
+    await prisma.$transaction(async (tx) => {
+      await tx.employee.update({
+        where: { id: id("Balap") },
+        data: { onboardingStatus: "CANCELLED" },
+      });
+      await tx.employee.update({
+        where: { id: id("Surel") },
+        data: { personalEmail: email("surel-baru") },
+      });
+      // Permintaan mulai sebelum perubahan di atas tersimpan, lalu menunggu kunci baris.
+      pending = Promise.resolve(bulk(hr.headers, [id("Balap"), id("Surel")]));
+      await Bun.sleep(400);
+    });
+    const { data } = (await ((await pending) as Response).json()) as {
+      data: { queued: string[]; failed: { code: string }[] };
+    };
+    expect(data.failed.map((f) => f.code)).toEqual(["CANCELLED"]);
+    expect(await openCount("Balap")).toBe(0);
+    expect(data.queued).toEqual([id("Surel")]);
+    const invitation = await prisma.onboardingInvitation.findFirstOrThrow({
+      where: { employeeId: id("Surel") },
+    });
+    expect(invitation.email).toBe(email("surel-baru"));
+  });
+
   test("panggilan ganda: berurutan maupun serentak tidak membuat undangan dobel", async () => {
     const again = await bulk(hr.headers, [id("A")]);
     const { data } = (await again.json()) as {

@@ -710,22 +710,22 @@ async function queueResend(
   employeeId: string,
 ): Promise<ResendBlock | null> {
   assertCanRun(ctx.actor);
-  const candidate = await repo.findCandidate(employeeId);
-  if (
-    !candidate ||
-    isHiddenEmployee(ctx.actor, employeeId) ||
-    !policy.canOnboardInCompany(ctx.actor, candidate.companyId)
-  ) {
-    throw new NotFoundError("Calon tidak ditemukan.");
-  }
-  const [account] = await getEmployeeAccountStates([employeeId]);
-  const blocked = resendBlock(candidate, account, await repo.hasOpenInvitation(employeeId));
-  if (blocked) return blocked;
-  const email = (candidate.personalEmail ?? candidate.workEmail) as string;
   return employeeRepo.withTransaction(async (tx) => {
-    // Dua permintaan serentak: yang kedua menunggu kunci, lalu melihat antrean milik yang pertama.
+    // Kunci dulu, baru baca: pembatalan, ganti email, atau kirim ulang lain yang serentak sudah terlihat.
     await employeeRepo.lockEmployee(tx, employeeId);
-    if (await repo.hasOpenInvitation(employeeId, tx)) return RESEND_BLOCKS.QUEUED;
+    const candidate = await repo.findCandidate(employeeId, tx);
+    if (
+      !candidate ||
+      isHiddenEmployee(ctx.actor, employeeId) ||
+      !policy.canOnboardInCompany(ctx.actor, candidate.companyId)
+    ) {
+      throw new NotFoundError("Calon tidak ditemukan.");
+    }
+    const [account] = await getEmployeeAccountStates([employeeId]);
+    const queued = await repo.hasOpenInvitation(employeeId, tx);
+    const blocked = resendBlock(candidate, account, queued);
+    if (blocked) return blocked;
+    const email = (candidate.personalEmail ?? candidate.workEmail) as string;
     await repo.queueInvitation(tx, { employeeId, email, queuedBy: ctx.actor.accountId });
     if (candidate.onboardingStatus === "NOT_INVITED") {
       await repo.setStatus(tx, employeeId, "INVITED");
@@ -798,6 +798,8 @@ export async function cancelInvitation(
     throw new BusinessRuleError("Tidak ada undangan untuk dibatalkan.");
   }
   const retired = await employeeRepo.withTransaction(async (tx) => {
+    // Antre serentak dengan kirim ulang (queueResend).
+    await employeeRepo.lockEmployee(tx, employeeId);
     const released = await retireUnusedEmployeeAccount(employeeId, deps, tx);
     const closed = await repo.closeOpenInvitations(tx, employeeId, "CANCELLED");
     if (candidate.onboardingStatus === "INVITED") {
@@ -854,6 +856,8 @@ export async function changeInvitationEmail(
   const syncPersonal = personal === null || personal === current;
   try {
     const retired = await employeeRepo.withTransaction(async (tx) => {
+      // Antre serentak dengan kirim ulang (queueResend).
+      await employeeRepo.lockEmployee(tx, employeeId);
       const released = await retireUnusedEmployeeAccount(employeeId, deps, tx);
       await repo.closeOpenInvitations(tx, employeeId, "EMAIL_CHANGED");
       if (syncPersonal && personal !== email) {
