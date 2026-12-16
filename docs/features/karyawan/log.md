@@ -3,6 +3,14 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-16 — Review & merge EMP-D13/D14 (branch Mat) ke develop (Oatse)
+- **Sumber:** handoff supervisor 2026-12-16 09:03; merge + push develop: KUTIPAN PENGGUNA ±09:4x WIB "Boleh merge dan kirim" lewat supervisor.
+- **Dikerjakan:** review `24629ee1`, `d99c75d8`, `f86b2956`, `a90b6354` (0 berat, 2 sedang, 5 minor) lalu merge `df0ec5d5` tanpa konflik. Ikut masuk: penilaian kinerja PK T1/T2a dan TM-D109. Catatan "belum commit" di README dirapikan (M5).
+- **Keputusan:** bawaan ekspor dua kelompok dipertahankan (tidak ada pemakai yang membaca nama sheet); status tanpa kategori tetap di ekspor karyawan; tanpa `FOR UPDATE` diterima dengan backlog S1.
+- **Verifikasi:** setelah merge: typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2229/2231 ⚠ (2 gagal lama karena data jenis cuti di DB lokal: `quick-report` hari ke-7 & `leave` jenis bawaan; gagal sama persis di `bc06842d` sebelum merge) · web 913 ✔ (1 skip) · migrasi `pk_appraisals` di DB lokal ✔, `db:check` ✔.
+- **Masalah / catatan:** S1, S2, M1–M4 → backlog README (pemilik Mat). TM-D46 gagal di DB lokal Mat karena libur 25 Des (`today + 10`), bukan regresi.
+- **Berikutnya:** QA browser lokal (a)–(e); rilis staging menunggu kata pengguna.
+
 ### 2026-12-15 — EMP-D14: Ekspor karyawan Head Office / Site (web)
 - **Sumber:** permintaan pemilik projek via Mat 2026-12-15
 - **Dikerjakan:** `employee-export-dialog.tsx` — fieldset "Kelompok lokasi" (checkbox Head Office / Site dari `EMPLOYEE_LOCATION_GROUPS` & `EMPLOYEE_LOCATION_GROUP_LABELS`), bawaan keduanya, `locationGroups` dikirim di mode filter & pilih karyawan untuk kedua populasi (juga dialog Ekspor Data Magang); reset saat dialog dibuka; `api.ts` `EmployeeExportBody.locationGroups`
