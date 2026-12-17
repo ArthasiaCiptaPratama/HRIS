@@ -2,8 +2,9 @@
 // modul native): Jimp (JPEG/PNG/BMP/GIF/TIFF; orientasi EXIF diterapkan) & pdf-lib. Foto profil = JPEG
 // sisi terpanjang 1024 px; gambar dokumen besar dikecilkan; beberapa gambar satu dokumen → satu PDF.
 // HEIC/WebP tidak bisa dibaca → dilewati dengan alasan (unggah manual).
-import { Jimp } from "jimp";
+// Gambar diolah di worker (`core/image-runner.ts`, EMP-D15) supaya request lain tidak tertahan.
 import { PDFDocument } from "pdf-lib";
+import { runImageJob } from "../../core/image-runner.ts";
 
 export type UploadMime = "application/pdf" | "image/jpeg" | "image/png";
 export type PreparedFile = { bytes: Uint8Array; contentType: UploadMime } | { skip: string };
@@ -39,11 +40,12 @@ const UNREADABLE_IMAGE = "format gambar tidak didukung (mis. HEIC/WebP) — ungg
 const MB = 1024 * 1024;
 
 async function toJpeg(bytes: Uint8Array, maxSide: number, quality: number) {
-  const image = await Jimp.read(Buffer.from(bytes));
-  if (image.width > maxSide || image.height > maxSide) {
-    image.scaleToFit({ w: maxSide, h: maxSide });
-  }
-  return new Uint8Array(await image.getBuffer("image/jpeg", { quality }));
+  const result = await runImageJob(
+    { bytes, maxSide, maxBytes: null, qualities: [quality] },
+    "batch",
+  );
+  if (result.status === "ok") return result.bytes;
+  throw new Error(result.status === "unreadable" ? result.message : result.status);
 }
 
 export async function preparePhoto(bytes: Uint8Array, maxBytes: number): Promise<PreparedFile> {

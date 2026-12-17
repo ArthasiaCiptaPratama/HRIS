@@ -6,8 +6,8 @@
 // - WebP (foto profil) tidak bisa didekode Jimp → struktur RIFF diperiksa dan chunk EXIF/XMP dibuang;
 // - PDF cukup magic-byte (K5).
 import { createHash } from "node:crypto";
-import { Jimp } from "jimp";
 import { BusinessRuleError, ConflictError } from "../../core/errors.ts";
+import { runImageJob } from "../../core/image-runner.ts";
 import type { StorageAdmin } from "../../core/storage.ts";
 import { findDocumentByStoragePath } from "./document.repository.ts";
 import { sniffMime } from "./import-attachment-files.ts";
@@ -104,25 +104,17 @@ async function reencode(
   if (!size || size.width <= 0 || size.height <= 0 || size.width * size.height > rules.maxPixels) {
     return null;
   }
-  let image: Awaited<ReturnType<typeof Jimp.read>>;
-  try {
-    image = await Jimp.read(Buffer.from(bytes));
-  } catch {
-    return null;
-  }
-  if (image.width > rules.maxSide || image.height > rules.maxSide) {
-    image.scaleToFit({ w: rules.maxSide, h: rules.maxSide });
-  }
-  if (mime === "image/png" && !rules.forceJpeg) {
-    const png = new Uint8Array(await image.getBuffer("image/png"));
-    if (png.byteLength <= rules.maxBytes) return { bytes: png, contentType: "image/png" };
-    // PNG hasil encode ulang bisa lebih besar dari aslinya → JPEG (format yang juga diizinkan).
-  }
-  for (const quality of [88, 75, 60]) {
-    const jpeg = new Uint8Array(await image.getBuffer("image/jpeg", { quality }));
-    if (jpeg.byteLength <= rules.maxBytes) return { bytes: jpeg, contentType: "image/jpeg" };
-  }
-  return null;
+  const result = await runImageJob(
+    {
+      bytes,
+      maxSide: rules.maxSide,
+      maxBytes: rules.maxBytes,
+      preferPng: mime === "image/png" && !rules.forceJpeg,
+      qualities: [88, 75, 60],
+    },
+    "interactive",
+  );
+  return result.status === "ok" ? result : null;
 }
 
 /** Chunk WebP yang dipertahankan (gambar, alfa, animasi, profil warna); selebihnya dibuang. */
@@ -260,7 +252,7 @@ const DOCUMENT_MAX_SIDE = 3000;
 export function documentUploadRules(
   allowed: readonly string[],
   maxBytes: number,
-  invalid = "Dokumen harus PDF, JPG, atau PNG maksimal 5 MB.",
+  invalid = `Dokumen harus PDF, JPG, atau PNG maksimal ${maxBytes / (1024 * 1024)} MB.`,
 ): UploadRules {
   return {
     allowed,

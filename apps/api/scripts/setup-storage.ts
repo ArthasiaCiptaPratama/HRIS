@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   createSupabaseStorage,
   EMPLOYEE_DOCUMENT_BUCKET,
-  EMPLOYEE_DOCUMENT_MAX_BYTES,
+  EMPLOYEE_DOCUMENT_BUCKET_MAX_BYTES,
   EMPLOYEE_DOCUMENT_MIME_TYPES,
   EMPLOYEE_PHOTO_BUCKET,
   EMPLOYEE_PHOTO_MAX_BYTES,
@@ -29,10 +29,10 @@ const buckets = [
     fileSizeLimit: EMPLOYEE_PHOTO_MAX_BYTES,
     allowedMimeTypes: EMPLOYEE_PHOTO_MIME_TYPES,
   },
-  // D-045 b: dokumen onboarding (PDF/JPG/PNG, maks 5 MB).
+  // D-045 b: dokumen onboarding (PDF/JPG/PNG; KTP maks 7 MB, jenis lain 5 MB ditolak API).
   {
     id: EMPLOYEE_DOCUMENT_BUCKET,
-    fileSizeLimit: EMPLOYEE_DOCUMENT_MAX_BYTES,
+    fileSizeLimit: EMPLOYEE_DOCUMENT_BUCKET_MAX_BYTES,
     allowedMimeTypes: EMPLOYEE_DOCUMENT_MIME_TYPES,
   },
 ];

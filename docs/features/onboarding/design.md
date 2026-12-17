@@ -101,7 +101,7 @@ Transisi yang sah: `NOT_INVITED → INVITED → FILLING → SUBMITTED → (REVIS
 | `work_experiences` | employee | riwayat kerja (opsional di form): `company_name`, `position`, `start_year`, `end_year?`, `description?` (menu Arsip "Riwayat Kerja" memakai tabel ini) |
 | ~~`iam.accounts.login_identifier`~~ `iam.accounts.login_email` | iam | *(diganti 2026-10-02, rencana c2 disetujui)* email login Supabase saat ini bila berbeda dari `email` (alamat turunan NIK, unik, nullable); null = login email. `email` tetap alamat kontak akun (D-048) |
 
-**Storage:** bucket private baru `employee-documents` (maks 5 MB, `application/pdf`, `image/jpeg`, `image/png`), path `<STORAGE_PATH_PREFIX>employees/<employee_id>/documents/<uuid>.<ext>`, dibuat lewat `bun run storage:setup` (pola D-037: signed upload URL → konfirmasi API → path disimpan; baca via signed URL 10 menit).
+**Storage:** bucket private baru `employee-documents` (maks 7 MB sejak EMP-D16: KTP 7 MB, jenis lain 5 MB ditegakkan API, `application/pdf`, `image/jpeg`, `image/png`), path `<STORAGE_PATH_PREFIX>employees/<employee_id>/documents/<uuid>.<ext>`, dibuat lewat `bun run storage:setup` (pola D-037: signed upload URL → konfirmasi API → path disimpan; baca via signed URL 10 menit).
 
 **Draf:** isian wizard disimpan langsung ke tabel resmi (`employee_personal`, `employee_bank_accounts`, `family_members`, `educations`, `trainings`, `work_experiences`, `employee_documents`) selama status `FILLING`/`REVISION_REQUESTED` — aman karena calon tidak tampil di mana pun sampai `APPROVED`, dan hanya pemilik + reviewer yang boleh membaca.
 

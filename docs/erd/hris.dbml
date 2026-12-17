@@ -441,7 +441,7 @@ Table employee.document_types {
   multiple boolean [not null, default: false]
   employee_can_upload boolean [not null, default: false]
   sensitive boolean [not null, default: false, note: 'butuh grant employee.documents.read']
-  max_size_mb int [not null, default: 5, note: '1–5 (CHECK)']
+  max_size_mb int [not null, default: 5, note: '1–7 (CHECK); selain KTP maks 5 oleh aplikasi (EMP-D16)']
   allowed_mime_types "text[]"
   legacy_type varchar [unique, note: 'padanan enum lama wizard onboarding']
   sort_order int [not null, default: 0]

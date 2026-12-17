@@ -10,6 +10,7 @@ import { derivedPath } from "../../../src/modules/employee/upload-sanitize.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
+import { crashNextImage } from "../../helpers/image-worker.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // D-055 (Arsip gelombang 1b): jenis dokumen (SA), dokumen berversi & bermasa berlaku, tautan baca,
@@ -177,21 +178,23 @@ afterAll(async () => {
   await disconnectPrisma();
 });
 
+const docTypeInput = {
+  code: `qa_${RUN}_lic`,
+  name: `Lisensi QA ${RUN}`,
+  category: "COMPETENCY",
+  hasExpiry: true,
+  defaultValidityMonths: 24,
+  reminderDays: [14, 90],
+  requiredScope: "NONE",
+  multiple: false,
+  employeeCanUpload: false,
+  sensitive: false,
+  maxSizeMb: 2,
+  allowedMimeTypes: ["application/pdf"],
+};
+
 describe("jenis dokumen (master data SA)", () => {
-  const input = {
-    code: `qa_${RUN}_lic`,
-    name: `Lisensi QA ${RUN}`,
-    category: "COMPETENCY",
-    hasExpiry: true,
-    defaultValidityMonths: 24,
-    reminderDays: [14, 90],
-    requiredScope: "NONE",
-    multiple: false,
-    employeeCanUpload: false,
-    sensitive: false,
-    maxSizeMb: 2,
-    allowedMimeTypes: ["application/pdf"],
-  };
+  const input = docTypeInput;
 
   test("katalog awal tersedia untuk semua akun; tulis hanya SA; kode unik; arsip/pulihkan/hapus", async () => {
     const list = (await body(await call("GET", "/document-types", emp.headers))).data as {
@@ -461,5 +464,51 @@ describe("keamanan unggah dokumen HR (ONB-D7)", () => {
     expect(stored.includes("Exif")).toBe(false);
     expect(stored.includes("GPS-HR-X")).toBe(false);
     expect(fake.has(BUCKET, good)).toBe(false);
+  });
+
+  test("EMP-D15: gambar membuat worker crash → 422, file mentah dihapus, tanpa baris; unggahan berikutnya masuk", async () => {
+    const target = ids.team;
+    const upload = async () => {
+      const res = await call("POST", `/employees/${target}/documents/upload-url`, sa.headers, {
+        documentTypeId: types.ktp,
+        contentType: "image/jpeg",
+      });
+      const path = ((await body(res)).data as { path: string }).path;
+      fake.putObject(BUCKET, path, { size: 1024, contentType: "image/jpeg" });
+      return path;
+    };
+    const save = (path: string) =>
+      call("POST", `/employees/${target}/documents`, sa.headers, {
+        documentTypeId: types.ktp,
+        path,
+      });
+    const rows = () => prisma.employeeDocument.count({ where: { employeeId: target } });
+    const before = await rows();
+
+    const bad = await upload();
+    crashNextImage();
+    expect((await save(bad)).status).toBe(422);
+    expect(fake.has(BUCKET, bad)).toBe(false);
+    expect(fake.has(BUCKET, derivedPath(bad, "image/jpeg"))).toBe(false);
+    expect(await rows()).toBe(before);
+
+    expect((await save(await upload())).status).toBe(201);
+    expect(await rows()).toBe(before + 1);
+  });
+});
+
+describe("batas ukuran per jenis", () => {
+  test("EMP-D16: KTP tepat 7 MB masuk, lebih 1 byte ditolak; jenis lain lebih dari 5 MB ditolak", async () => {
+    const MB = 1024 * 1024;
+    const pdf = (size: number) => ({ size, contentType: "application/pdf" });
+    expect((await upload(sa, ids.team, types.ktp, {}, pdf(7 * MB))).status).toBe(201);
+    const over = await upload(sa, ids.team, types.ktp, {}, pdf(7 * MB + 1));
+    expect(over.status).toBe(422);
+    expect(((await over.json()) as ErrorBody).error.message).toContain("maksimal 7 MB");
+    expect((await upload(sa, ids.team, types.cert, {}, pdf(5 * MB))).status).toBe(201);
+    expect((await upload(sa, ids.team, types.cert, {}, pdf(5 * MB + 1))).status).toBe(422);
+    // SA tidak bisa menaikkan jenis lain di atas 5 MB.
+    const sixMb = { ...docTypeInput, maxSizeMb: 6 };
+    expect((await call("POST", "/document-types", sa.headers, sixMb)).status).toBe(400);
   });
 });

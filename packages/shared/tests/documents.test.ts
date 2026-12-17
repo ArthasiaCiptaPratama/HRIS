@@ -58,8 +58,14 @@ describe("documentTypeInputSchema", () => {
     ).toEqual([]);
   });
 
-  test("ukuran 1–5 MB, minimal satu format file", () => {
-    expect(documentTypeInputSchema.safeParse({ ...baseType, maxSizeMb: 6 }).success).toBe(false);
+  test("ukuran 1–5 MB, KTP 1–7 MB (EMP-D16); minimal satu format file", () => {
+    const issue = (code: string, maxSizeMb: number) =>
+      documentTypeInputSchema.safeParse({ ...baseType, code, maxSizeMb }).error?.issues[0]?.message;
+    expect(issue("SIMPER", 5)).toBeUndefined();
+    expect(issue("SIMPER", 6)).toBe("Ukuran 1–5 MB.");
+    expect(issue("SIMPER", 0)).toBe("Ukuran 1–5 MB.");
+    expect(issue("ktp", 7)).toBeUndefined();
+    expect(issue("KTP", 8)).toBe("Ukuran 1–7 MB.");
     expect(documentTypeInputSchema.safeParse({ ...baseType, allowedMimeTypes: [] }).success).toBe(
       false,
     );

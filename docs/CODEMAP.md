@@ -92,6 +92,8 @@ apps/api/
 │   │   ├── push.ts                   [done] MOB-D6: `PushSender` + `createFcmSender` (FCM HTTP v1, env `FCM_SERVICE_ACCOUNT_JSON`) + `UNCONFIGURED_PUSH`; test tidak pernah mengirim push sungguhan
 │   │   ├── email.ts                  [done] `EmailSender`: `createSmtpSender` (nodemailer, 587 STARTTLS/465 TLS) & `createLogSender` (lokal, hanya penerima+subjek, D-025)
 │   │   ├── logger.ts                 [done] Log JSON satu baris ke stdout, `redact()` field sensitif (jaring pengaman), `requestLogger()` (tanpa query string)
+│   │   ├── image-ops.ts              [done] EMP-D15: `processImage(job)` — satu-satunya pemakai Jimp (dekode → kecilkan → encode ulang); dipakai worker & jalur cadangan
+│   │   ├── image-runner.ts           [done] EMP-D15: `runImageJob(job, prioritas)` — satu worker dipakai ulang, satu gambar per waktu, batas waktu, cadangan di thread utama bila gagal dimuat, crash/macet → gambar ditolak; entrypoint worker `src/image-worker.ts` (build → `dist/image-worker.js`)
 │   │   ├── audit.ts                  [done] `writeAudit(entry, client?)`: bisa ikut transaksi; before/after diredaksi (jaring pengaman); `listAuditLogs(filter)`
 │   │   ├── brand-logo.ts             [done] Logo Arthasia PNG base64 (sama dengan email) untuk kop PDF server: BAST aset & surat peringatan (dipindah dari `asset/bast-logo.ts`, 2026-10-15)
 │   │   ├── dev.ts                    [done] Route DB dev dan middleware `/api/v1/dev/*`: development + peer socket loopback Bun wajib; header proxy tidak dipercaya, metadata kosong → 403. Melindungi juga route akun uji yang didaftarkan sesudahnya
