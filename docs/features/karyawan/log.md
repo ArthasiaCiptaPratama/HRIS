@@ -3,6 +3,27 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-17 — EMP-D16: batas unggah KTP 5 → 7 MB (Oatse)
+- **Sumber:** handoff supervisor 2026-12-17 10:34 (KUTIPAN PENGGUNA 10:34 WIB, lihat EMP-D16); lingkup: persetujuan supervisor atas nama pengguna.
+- **Dikerjakan:** shared `documentMaxSizeMb` + `KTP_MAX_SIZE_MB`; API `EMPLOYEE_DOCUMENT_BUCKET_MAX_BYTES`, batas per jenis di wizard, pesan galat mengikuti batasnya; web wizard (cek sebelum unggah + teks langkah Dokumen); migrasi `20261217034500_emp_d16_ktp_max_size_7mb` (CHECK 1–7, KTP = 7 bila masih 5) di DB lokal.
+- **Keputusan:** EMP-D16.
+- **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2258/2260 ⚠ (2 gagal lama yang sama, data jenis cuti DB lokal) · web 923 ✔ (1 skip) · `db:check` ✔. Test batas: KTP tepat 7 MB masuk, +1 byte ditolak (wizard, dokumen HR, pengajuan, impor); KK/sertifikat +1 byte di atas 5 MB ditolak; sertifikat yang mengaku KTP ditolak. Unggah lewat browser ke bucket sungguhan belum diuji.
+- **Kontrak:** bentuk OpenAPI tidak berubah (`maxBytes`/`maxSizeMb` tetap angka).
+- **Berikutnya:** rilis staging (butuh kata pengguna) dengan urutan di RELEASE #160.
+
+### 2026-12-17 — EMP-D15: 500 daftar karyawan saat lampiran impor diproses + uji ekspor staging (Oatse)
+- **Sumber:** handoff supervisor 2026-12-17 09:18; KUTIPAN PENGGUNA 09:18 WIB "7. Boleh cek dan perbaiki jika ada masalah."; rencana: persetujuan supervisor atas nama pengguna.
+- **Akar masalah:** sesudah impor, halaman memanggil `POST /employee-imports/{id}/attachments/process`; Jimp (JS murni) mengolah gambar di thread API dan memblokir event loop beberapa detik. Request lain tertahan dan transaksi baca `loadMasterData` melewati batas Prisma (mulai 2 dtk, selesai 5 dtk) → 500.
+- **Bukti:** log Vercel — 16 Des `process` 16:05:45,8–58,0 menaungi `GET /employees` 500 (16:05:51,1–56,9, "5143 ms passed"); 15 Des `process` 10:31:53–10:32:07 menaungi `GET /employees/{id}` 500 (10:32:01,7, "Unable to start a transaction in the given time"). Log Postgres 16 Des 15:30–16:30 tanpa pesan lock/timeout. Reproduksi lokal: foto 24 MP memblokir 2,8 dtk dan memunculkan galat 15 Des persis.
+- **Batas bukti:** bahwa kedua request berada di instance Vercel yang sama disimpulkan dari pola waktu (ID instance tidak dilihat); varian 16 Des (transaksi terbuka > 5 dtk) belum direproduksi lokal.
+- **Dikerjakan:** `core/image-ops.ts`, `core/image-runner.ts`, `image-worker.ts` (entrypoint build kedua di `package.json`, `vercel.json`, `Dockerfile`); `import-attachment-files.ts` (prioritas `batch`) dan `upload-sanitize.ts` (`interactive`) memakai `runImageJob`.
+- **Keputusan:** EMP-D15.
+- **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2250/2252 ⚠ (2 gagal lama karena data jenis cuti di DB lokal: `quick-report` hari ke-7 & `leave` jenis bawaan; gagal sama di kode tanpa perubahan ini) · web 920 ✔ (1 skip). Test "event loop" gagal sebelum modul disambungkan ke worker, lulus sesudahnya.
+- **Lanjutan (`bf0cf173`):** tinjauan keamanan otomatis: gambar yang membuat worker crash/macet diolah ulang di thread utama dan bisa memblokir API. Opsi A (persetujuan supervisor atas nama pengguna): gambar ditolak, cadangan hanya untuk gagal dimuat. Test baru di runner, unggah dokumen (422, file mentah terhapus, tanpa baris), dan lampiran impor (`FAILED` → coba ulang masuk) gagal di kode lama, lulus sesudahnya; `terminate()` terbukti menghentikan worker yang macet di Bun 1.3.14 & 1.4.2. api 2252/2254 (2 gagal lama yang sama). CI `409ad544` #49961462329 ✔.
+- **Bukti build tanpa deploy:** Bun 1.3.14 (versi `bunVersion: "1.x"` di Vercel; lokal/CI 1.4.2) lulus 10 test runner; bundel di 1.3.14 + foto 24 MP: 8 baca master data ≤ 59 ms dengan worker, 3 gagal bila berkas worker dihapus (jalur cadangan = perilaku lama, hasil gambar sama); `vercel build` lokal (CLI 61) menaruh `dist/image-worker.js` di dalam fungsi. Dokumen Vercel tidak menyebut Worker secara tegas; dokumen Bun menandai Worker eksperimental.
+- **Uji staging (baca saja):** ekspor karyawan 65 = 5 HO + 60 Site = layar = DB; magang 8 = 8; khusus Head Office 5 = 5; NIP ganda 0 (khusus Site tidak diunduh terpisah). `/appraisals`: belum ada halaman web di staging, API tanpa login 401; respons dengan login belum diuji.
+- **Berikutnya:** rilis staging (butuh kata pengguna), lalu impor berlampiran berikutnya dicek: tanpa 500 dan tanpa log `image worker unavailable`.
+
 ### 2026-12-16 — Review & merge EMP-D13/D14 (branch Mat) ke develop (Oatse)
 - **Sumber:** handoff supervisor 2026-12-16 09:03; merge + push develop: KUTIPAN PENGGUNA ±09:4x WIB "Boleh merge dan kirim" lewat supervisor.
 - **Dikerjakan:** review `24629ee1`, `d99c75d8`, `f86b2956`, `a90b6354` (0 berat, 2 sedang, 5 minor) lalu merge `df0ec5d5` tanpa konflik. Ikut masuk: penilaian kinerja PK T1/T2a dan TM-D109. Catatan "belum commit" di README dirapikan (M5).

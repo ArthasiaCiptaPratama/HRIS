@@ -17,8 +17,9 @@ Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09
 - **Dikerjakan:** kolom centang hanya muncul dalam mode pilih (`?pilih=1`) yang disaring server (`?resendable=true`); bar aksi di footer tabel; tooltip alasan di centang dihapus (menutupi baris lain). Kelayakan diperiksa setelah baris karyawan dikunci, termasuk batalkan/ubah email undangan; status akun dibaca lewat koneksi transaksi yang sama.
 - **Keputusan:** ONB-D9 butir 2, 4, 5 diperbarui (usul pengguna lewat supervisor).
 - **Verifikasi:** lihat §Hasil serah-terima 2026-12-16-1135; screenshot `QA/2026-12-16-tabel-penerimaan/`.
-- **Masalah / catatan:** —
-- **Berikutnya:** push develop menunggu kata pengguna.
+- **Rilis:** push develop `73be6d77` (CI 49756895588 ✔, api 2242 lulus / 0 gagal). Staging gel. 58 live 16:07:47 WIB: merge rilis `11d2df8f`, PR #153 `231aff89`, PR #154 `7ba448ef`, Deploy staging 49760035757 ✔, RELEASE.md rilis `2b369857`.
+- **Masalah / catatan:** kirim massal sungguhan di staging belum diuji. Dua test cuti (`quick-report.test.ts`, `leave.test.ts`) gagal di DB lokal tetapi lulus di CI (DB kosong); sebabnya belum ditelusuri.
+- **Berikutnya:** uji kirim massal di staging bila pengguna meminta.
 
 ### 2026-12-16 — Tabel Penerimaan: sort, kolom Nama, kirim ulang massal (ONB-D9) (Oatse)
 - **Dikerjakan:** sort Tanggal masuk & Undangan di server + URL; judul kolom "Calon" → "Nama"; kolom centang, tombol "Kirim ulang undangan" di toolbar, dialog konfirmasi & hasil per orang; aturan kirim ulang disatukan di server.

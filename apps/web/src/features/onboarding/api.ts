@@ -1,7 +1,7 @@
 import {
-  DOCUMENT_MAX_BYTES,
   DOCUMENT_MIME_TYPES,
   type DocumentType,
+  documentMaxSizeMb,
   type IdentityCheckInput,
   type OnboardingBatchInput,
   type OnboardingCandidateInput,
@@ -363,8 +363,9 @@ export function useUploadDocument() {
           error instanceof Error ? error.message : "Gambar tidak dapat dibaca.",
         );
       });
-      if (file.size > DOCUMENT_MAX_BYTES) {
-        throw new DocumentUploadError("Ukuran maksimal 5 MB.");
+      const maxSizeMb = documentMaxSizeMb(licenseType || trainingId ? "OTHER" : type);
+      if (file.size > maxSizeMb * 1024 * 1024) {
+        throw new DocumentUploadError(`Ukuran maksimal ${maxSizeMb} MB.`);
       }
       const { data: upload } = await api("/onboarding/me/documents/upload-url", {
         method: "POST",
