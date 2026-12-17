@@ -36,13 +36,13 @@ export function tabAccountEmail(): string | null {
   }
 }
 
-/** Daftar akun uji aktif dari API dev (kosong bila tidak tersedia / bukan lokal). */
-export async function fetchTestAccounts(): Promise<TestAccount[]> {
+/** Daftar akun uji aktif dari API dev; null = daftar tidak bisa dibaca (API mati / menolak). */
+export async function fetchTestAccounts(): Promise<TestAccount[] | null> {
   try {
     const res = await fetch(`${env.VITE_API_BASE_URL}/dev/test-accounts`);
-    return res.ok ? ((await res.json()).data as TestAccount[]) : [];
+    return res.ok ? ((await res.json()).data as TestAccount[]) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 

@@ -15,15 +15,19 @@ import {
 
 export const HC_DEV_URL_DEFAULT = "http://localhost:5180";
 
+/** VITE_HC_DEV_URL bila alamat http(s) yang valid; kosong/salah isi (mis. tanpa `http://`) → bawaan. */
+function hcDevBase(): string {
+  const value = (import.meta.env.VITE_HC_DEV_URL as string | undefined)?.trim() ?? "";
+  return /^https?:\/\//i.test(value) && URL.canParse(value) ? value : HC_DEV_URL_DEFAULT;
+}
+
 /**
  * URL HC Service lokal; `?devAs=` hanya bila tab ini memakai akun uji. Email lain (mis. sesi login biasa
  * yang tersisa di kunci tab) tidak pernah dikirim.
  */
 export function hcDevUrl(rawEmail: string | null): string {
   const email = parseDevAs(rawEmail);
-  const base =
-    (import.meta.env.VITE_HC_DEV_URL as string | undefined)?.trim() || HC_DEV_URL_DEFAULT;
-  const url = new URL("/", base);
+  const url = new URL("/", hcDevBase());
   if (email) url.searchParams.set("devAs", email);
   return url.toString();
 }
@@ -76,6 +80,15 @@ export function DevAsPrompt({ local }: { local: boolean }) {
     let alive = true;
     void fetchTestAccounts().then((accounts) => {
       if (!alive) return;
+      if (!accounts) {
+        clearPendingDevAs();
+        setState({
+          kind: "blocked",
+          message:
+            "Daftar akun uji tidak bisa dibaca. Pastikan API lokal berjalan, lalu coba lagi.",
+        });
+        return;
+      }
       const account = accounts.find((a) => a.email.toLowerCase() === email);
       if (account) {
         setState({ kind: "confirm", account });

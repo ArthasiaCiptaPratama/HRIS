@@ -198,6 +198,7 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
 
+- **2026-12-17** — Merge Mat `8a4f9f98` ke develop: pindah app HRIS ⇄ HC (dev-only) + 3 perbaikan review (route dev menolak tunnel). Alur lintas app belum diuji. (Oatse/Mat) → [fondasi/log](features/fondasi/log.md)
 - **2026-12-17** — Batas unggah KTP naik 5 → 7 MB, jenis lain tetap 5 MB (EMP-D16) ✔ develop `1070b314`, ✔ staging gel. 59; unggah KTP 5–7 MB dan tolak KK > 5 MB lewat browser belum diuji. (Oatse) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-17** — 500 daftar karyawan di staging (15 & 16 Des): olah gambar lampiran impor memblokir API → dipindah ke worker (EMP-D15) ✔ develop `bf0cf173`, ✔ staging gel. 59; impor berlampiran sungguhan (worker di Vercel) belum dibuktikan; ekspor staging dicek benar. (Oatse) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-16** — Tabel Penerimaan: sort, kolom Nama, kirim ulang undangan massal lewat mode pilih (ONB-D9) ✔ develop `73be6d77`, ✔ staging gel. 58; kirim massal sungguhan di staging belum diuji. (Oatse) → [onboarding/log](features/onboarding/log.md)

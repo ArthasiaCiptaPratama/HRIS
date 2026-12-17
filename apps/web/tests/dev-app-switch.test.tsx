@@ -68,6 +68,14 @@ describe("Buka HC", () => {
     expect(hcDevUrl(null)).toBe("http://127.0.0.1:6000/");
   });
 
+  it.each(["localhost:5180", "http://", "bukan url", "javascript:alert(1)", " "])(
+    "VITE_HC_DEV_URL salah isi (%s) → bawaan, tombol tidak error",
+    (value) => {
+      vi.stubEnv("VITE_HC_DEV_URL", value);
+      expect(hcDevUrl(null)).toBe(`${HC_DEV_URL_DEFAULT}/`);
+    },
+  );
+
   it("tab akun uji → tab baru noopener dengan devAs", async () => {
     tabAs("manager.lokal@arthasia.test");
     const open = vi.spyOn(window, "open").mockReturnValue(null);
@@ -192,6 +200,18 @@ describe("konfirmasi devAs", () => {
     expect(await screen.findByText(/hanya untuk DB & Auth lokal/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Masuk" })).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["API mati", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["API menolak", () => Promise.resolve(new Response(null, { status: 403 }))],
+  ])('%s → pesan daftar tidak bisa dibaca, bukan "bukan akun uji"', async (_name, reply) => {
+    vi.stubGlobal("fetch", vi.fn(reply));
+    sessionStorage.setItem(PENDING_DEV_AS_KEY, "hr.lokal@arthasia.test");
+    render(<DevAsPrompt local />);
+    expect(await screen.findByText(/Daftar akun uji tidak bisa dibaca/)).toBeInTheDocument();
+    expect(screen.queryByText(/bukan akun uji aktif/)).toBeNull();
+    expect(sessionStorage.getItem(PENDING_DEV_AS_KEY)).toBeNull();
   });
 
   it("bukan akun uji aktif → ditolak", async () => {

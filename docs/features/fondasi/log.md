@@ -13,6 +13,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-17 — Merge pindah app HRIS ⇄ HC (Mat `8a4f9f98`) + 3 perbaikan review (Oatse)
+- **Sumber:** KUTIPAN PENGGUNA 15:52 WIB: "1 aja. Untuk HC jangan sentuh sebelum saya minta" (1 = gabungkan commit Mat ke develop + perbaiki 3 catatan ringan) via supervisor.
+- **Dikerjakan:** merge tanpa konflik; perbaikan (a)–(c) di item README "Perbaikan review": `core/dev.ts` `isDirectLocal`, `dev-account-switcher.tsx` `fetchTestAccounts` (null = tidak bisa dibaca), `dev-app-switch.tsx` `hcDevBase`, `.env.example`.
+- **Keputusan:** tidak ada keputusan baru (dev tooling).
+- **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2259/2261 ⚠ (2 gagal lama, data jenis cuti DB lokal) · web 947 ✔ (1 skip). Server dev sungguhan: permintaan seperti browser 200, lewat header tunnel/Host luar 403 (termasuk `POST /dev/db`), endpoint biasa tidak terdampak.
+- **Masalah / catatan:** alur lintas app dengan HC belum diuji (repo HC tidak boleh disentuh). HC yang memanggil endpoint dev dari prosesnya tetap jalan selama tidak meneruskan header penerus.
+
 ### 2026-12-17 — DEV-only: pindah app lokal HRIS ⇄ HC Service (Mat/Claude)
 - **Dikerjakan:** item README "DEV-only: pindah app lokal HRIS ⇄ HC Service": tombol Buka HC di panel DB dev, penerima `?devAs=` (tangkap dini di `lib/supabase.ts` → `lib/dev-as.ts`, konfirmasi, sesi akun uji per tab), `fullName` opsional di `GET /dev/test-accounts` (repository `listActiveAccountsByEmailSuffix` + `listTestAccounts`), `startTestSession`/`fetchTestAccounts` diekstrak dari `dev-account-switcher.tsx`.
 - **Keputusan:** tidak ada keputusan baru (dev tooling); tanpa skema/migrasi, tanpa CORS baru, `supabase/config.toml` tetap.

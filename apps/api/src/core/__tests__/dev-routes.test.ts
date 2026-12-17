@@ -50,6 +50,39 @@ describe("dev routes", () => {
       await server.stop(true);
     }
   });
+  test("lewat tunnel/proxy (peer loopback, asal luar) ditolak; Host lokal tanpa header penerus diterima", async () => {
+    const app = setup();
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    const status = async (headers: Record<string, string>) =>
+      (await fetch(`http://127.0.0.1:${server.port}/api/v1/dev/probe`, { headers })).status;
+    try {
+      const throughProxy: Record<string, string>[] = [
+        { "X-Forwarded-For": "203.0.113.9" },
+        { "X-Forwarded-Host": "abc.ngrok.app" },
+        { "X-Forwarded-Proto": "https" },
+        { Forwarded: "for=203.0.113.9" },
+        { "CF-Connecting-IP": "203.0.113.9" },
+        { "X-Real-IP": "203.0.113.9" },
+        { Via: "1.1 proxy" },
+        { Host: "abc.trycloudflare.com" },
+        { Host: "localhost.evil.com" },
+      ];
+      for (const headers of throughProxy) {
+        expect([headers, await status(headers)]).toEqual([headers, 403]);
+      }
+      // Browser dari web lokal (Vite memanggil API langsung, tanpa proxy) & proses lokal lain.
+      const direct: Record<string, string>[] = [
+        { Host: "localhost:3000", Origin: "http://localhost:5173" },
+        { Host: "127.0.0.1:3000" },
+        { Host: "[::1]:3000" },
+      ];
+      for (const headers of direct) {
+        expect([headers, await status(headers)]).toEqual([headers, 200]);
+      }
+    } finally {
+      await server.stop(true);
+    }
+  });
   test("production/test menonaktifkan route dev walau peer loopback", async () => {
     for (const mode of ["production", "test"] as const) {
       for (const method of ["GET", "POST"]) {
