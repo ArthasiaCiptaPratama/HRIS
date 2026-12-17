@@ -143,7 +143,7 @@ const STEPS: { key: StepKey; label: string; description: string }[] = [
     key: "documents",
     label: "Dokumen",
     description:
-      "SIM & sertifikasi (bila ada), lalu salinan dokumen yang jelas terbaca. PDF, JPG, atau PNG, maksimal 5 MB.",
+      "SIM & sertifikasi (bila ada), lalu salinan dokumen yang jelas terbaca. PDF, JPG, atau PNG, maksimal 5 MB (KTP 7 MB).",
   },
   {
     key: "summary",

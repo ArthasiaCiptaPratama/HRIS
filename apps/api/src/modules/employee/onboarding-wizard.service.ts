@@ -6,6 +6,7 @@ import {
   type DocumentType,
   DRIVING_LICENSE_TYPES,
   type DrivingLicenseType,
+  documentMaxSizeMb,
   drivingLicenseDocumentNote,
   emergencySectionSchema,
   familySectionSchema,
@@ -35,7 +36,6 @@ import {
 import {
   assertOwnedPath,
   EMPLOYEE_DOCUMENT_BUCKET,
-  EMPLOYEE_DOCUMENT_MAX_BYTES,
   EMPLOYEE_DOCUMENT_MIME_TYPES,
   EMPLOYEE_PHOTO_BUCKET,
   type StorageAdmin,
@@ -95,10 +95,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const UPLOADS_PER_HOUR = 30;
 const SAVE_PER_HOUR = 240;
 const UPLOAD_URL_ACTION = "employee.onboarding.upload_url";
-const DOCUMENT_UPLOAD_RULES = documentUploadRules(
-  EMPLOYEE_DOCUMENT_MIME_TYPES,
-  EMPLOYEE_DOCUMENT_MAX_BYTES,
-);
+const documentMaxBytes = (type: DocumentType) => documentMaxSizeMb(type) * 1024 * 1024;
 const EXTENSION: Record<(typeof EMPLOYEE_DOCUMENT_MIME_TYPES)[number], string> = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
@@ -1275,7 +1272,7 @@ export async function createDocumentUploadUrl(
     path,
     token: upload.token,
     signedUrl: upload.signedUrl,
-    maxBytes: EMPLOYEE_DOCUMENT_MAX_BYTES,
+    maxBytes: documentMaxBytes(input.type),
   };
 }
 
@@ -1349,7 +1346,8 @@ export async function confirmDocument(
     storage,
     EMPLOYEE_DOCUMENT_BUCKET,
     input.path,
-    DOCUMENT_UPLOAD_RULES,
+    // Jenis hasil pemetaan, bukan `input.type`: berkas SIM/sertifikat tidak bisa memakai batas KTP.
+    documentUploadRules(EMPLOYEE_DOCUMENT_MIME_TYPES, documentMaxBytes(target.type)),
     () => discardDocumentUpload(storage, input.path),
   );
   const discard = async () => {
