@@ -198,6 +198,7 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
 
+- **2026-12-17** — Batas unggah KTP naik 5 → 7 MB, jenis lain tetap 5 MB (EMP-D16) di develop, belum staging. (Oatse) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-17** — 500 daftar karyawan di staging (15 & 16 Des): olah gambar lampiran impor memblokir API → dipindah ke worker (EMP-D15) di develop, belum staging; ekspor staging dicek benar. (Oatse) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-16** — Tabel Penerimaan: sort, kolom Nama, kirim ulang undangan massal lewat mode pilih (ONB-D9) ✔ develop `73be6d77`, ✔ staging gel. 58; kirim massal sungguhan di staging belum diuji. (Oatse) → [onboarding/log](features/onboarding/log.md)
 - **2026-12-16** — Merge branch Mat `a90b6354` ke develop (`df0ec5d5`): EMP-D13 ekspor/impor magang terpisah, EMP-D14 ekspor per Head Office/Site, API inti penilaian kinerja (PK T1/T2a, 1 migrasi), TM-D109. Review 0 berat; S1–S2 & M1–M4 → backlog Mat. Belum staging. (Oatse/Mat) → [karyawan/log](features/karyawan/log.md)

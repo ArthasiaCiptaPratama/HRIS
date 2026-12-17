@@ -16,7 +16,7 @@ import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
 import { crashNextImage } from "../../helpers/image-worker.ts";
-import { createFakeStorage } from "../../helpers/storage.ts";
+import { createFakeStorage, sampleBytes } from "../../helpers/storage.ts";
 
 // D-060: lampiran Google Drive di Import — antrean saat simpan, proses bertahap lewat service account
 // (Drive palsu), hak tulis dokumen sensitif, sidik jari (sama → lewati, beda → versi baru), coba ulang.
@@ -378,6 +378,30 @@ describe("Lampiran Google Drive di Import (D-060)", () => {
     await call("POST", `/employee-imports/${saved.jobId}/attachments/retry`, sa.headers);
     expect((await processAll(sa, saved.jobId)).items[0].status).toBe("DONE");
     expect(fake.uploaded.length).toBeGreaterThan(stored);
+  });
+
+  test("EMP-D16: KTP PDF 7 MB masuk, lebih 1 byte dilewati; KK lebih dari 5 MB dilewati", async () => {
+    const MB = 1024 * 1024;
+    const pdf = async (name: string, size: number) =>
+      driveFiles.set(fileId(name), {
+        bytes: await sampleBytes("application/pdf", size),
+        mimeType: "application/pdf",
+      });
+    await pdf("ktp7", 7 * MB);
+    await pdf("ktpover", 7 * MB + 1);
+    await pdf("kkover", 5 * MB + 1);
+    const run = async (row: Record<string, unknown>) => {
+      const { saved } = await importAs(sa, [{ employeeNumber: NUM("C"), ...row }]);
+      const { items } = await processAll(sa, saved.jobId);
+      return Object.fromEntries(
+        items.map((i: { field: string; status: string }) => [i.field, i.status]),
+      );
+    };
+    expect(await run({ attachKtp: link("ktp7"), attachKk: link("kkover") })).toEqual({
+      attachKtp: "DONE",
+      attachKk: "SKIPPED",
+    });
+    expect(await run({ attachKtp: link("ktpover") })).toEqual({ attachKtp: "SKIPPED" });
   });
 
   test("bukan tautan Drive = peringatan, tidak masuk antrean", async () => {

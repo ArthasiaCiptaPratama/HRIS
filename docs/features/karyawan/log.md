@@ -3,6 +3,14 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### 2026-12-17 — EMP-D16: batas unggah KTP 5 → 7 MB (Oatse)
+- **Sumber:** handoff supervisor 2026-12-17 10:34 (KUTIPAN PENGGUNA 10:34 WIB, lihat EMP-D16); lingkup: persetujuan supervisor atas nama pengguna.
+- **Dikerjakan:** shared `documentMaxSizeMb` + `KTP_MAX_SIZE_MB`; API `EMPLOYEE_DOCUMENT_BUCKET_MAX_BYTES`, batas per jenis di wizard, pesan galat mengikuti batasnya; web wizard (cek sebelum unggah + teks langkah Dokumen); migrasi `20261217034500_emp_d16_ktp_max_size_7mb` (CHECK 1–7, KTP = 7 bila masih 5) di DB lokal.
+- **Keputusan:** EMP-D16.
+- **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2258/2260 ⚠ (2 gagal lama yang sama, data jenis cuti DB lokal) · web 923 ✔ (1 skip) · `db:check` ✔. Test batas: KTP tepat 7 MB masuk, +1 byte ditolak (wizard, dokumen HR, pengajuan, impor); KK/sertifikat +1 byte di atas 5 MB ditolak; sertifikat yang mengaku KTP ditolak. Unggah lewat browser ke bucket sungguhan belum diuji.
+- **Kontrak:** bentuk OpenAPI tidak berubah (`maxBytes`/`maxSizeMb` tetap angka).
+- **Berikutnya:** rilis staging (butuh kata pengguna) dengan urutan di RELEASE #160.
+
 ### 2026-12-17 — EMP-D15: 500 daftar karyawan saat lampiran impor diproses + uji ekspor staging (Oatse)
 - **Sumber:** handoff supervisor 2026-12-17 09:18; KUTIPAN PENGGUNA 09:18 WIB "7. Boleh cek dan perbaiki jika ada masalah."; rencana: persetujuan supervisor atas nama pengguna.
 - **Akar masalah:** sesudah impor, halaman memanggil `POST /employee-imports/{id}/attachments/process`; Jimp (JS murni) mengolah gambar di thread API dan memblokir event loop beberapa detik. Request lain tertahan dan transaksi baca `loadMasterData` melewati batas Prisma (mulai 2 dtk, selesai 5 dtk) → 500.

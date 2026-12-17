@@ -252,7 +252,7 @@ const DOCUMENT_MAX_SIDE = 3000;
 export function documentUploadRules(
   allowed: readonly string[],
   maxBytes: number,
-  invalid = "Dokumen harus PDF, JPG, atau PNG maksimal 5 MB.",
+  invalid = `Dokumen harus PDF, JPG, atau PNG maksimal ${maxBytes / (1024 * 1024)} MB.`,
 ): UploadRules {
   return {
     allowed,
