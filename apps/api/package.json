@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "NODE_ENV=development bun --env-file=../../.env --watch src/server.ts",
     "start": "bun src/server.ts",
-    "build": "bun build src/index.ts --target=bun --outdir=dist",
+    "build": "bun build src/index.ts src/image-worker.ts --target=bun --outdir=dist",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "NODE_ENV=test bun --env-file=../../.env test",
     "db:approve-normal-punches": "bun --env-file=../../.env scripts/approve-normal-pending-punches.ts",

@@ -16,7 +16,7 @@ COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY apps/api apps/api
 RUN cd apps/api && bunx prisma generate \
-  && bun build src/server.ts --target=bun --outdir=dist
+  && bun build src/server.ts src/image-worker.ts --target=bun --outdir=dist
 
 FROM oven/bun:1.4.2-alpine AS runtime
 WORKDIR /app

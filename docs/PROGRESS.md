@@ -121,7 +121,6 @@ Ringkasan & status. Pertanyaan lengkap + rekomendasi: [decisions.md](decisions.m
 
 ## Backlog
 
-- **(2026-12-16, temuan supervisor di staging)** 1× 500 `GET /employees` pukul 16:05:51 WIB (versi sebelum gel. 58): transaksi melewati batas 5 detik di `department.findMany`. Pola serupa tercatat 15 Des 10:32. Penyebab belum ditelusuri; dicatat saja, belum dijadwalkan.
 - **(2026-12-15, REC-D26)** Fitur selanjutnya di luar Rekrutmen (papan tulis pengguna 15 Des): **PAR** (Personal Activity Report: form Mutasi, Demosi, Kenaikan gaji; riwayat jabatan `movementType` sudah ada), **WLKP** (wajib lapor ketenagakerjaan), dan **Cuti** dalam alur baru (cuti sudah ada di Time Management). Belum dirancang. → [recruitment/README](features/recruitment/README.md#rec-d26)
 - **(2026-12-14, IAM-D5)** Filter **Aktor** di Audit log hanya memuat 100 akun pertama (`GET /accounts?pageSize=100`); akun di luar itu tidak bisa dipilih. Perlu pemilih akun dengan pencarian server (mis. `q` email/nama) saat jumlah akun > 100. Juga: tabel lain dengan deretan tombol aksi belum memakai `RowActionsMenu` (tanya pengguna sebelum memigrasi).
 - **(2026-12-07, EMP-D11 T10 — sisa)** Wizard `saveSection` & persetujuan pengajuan ubah data sudah memakai `rethrowUnique` (W1a, ONB-D4). Tersisa batch calon `onboarding.service.ts` (~333–335): banyak baris dalam satu transaksi, nilai yang bentrok tidak diketahui → tetap pesan umum.
@@ -198,6 +197,7 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
 
+- **2026-12-17** — 500 daftar karyawan di staging (15 & 16 Des): olah gambar lampiran impor memblokir API → dipindah ke worker (EMP-D15) di develop, belum staging; ekspor staging dicek benar. (Oatse) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-16** — Tabel Penerimaan: sort, kolom Nama, kirim ulang undangan massal lewat mode pilih (ONB-D9) ✔ develop `73be6d77`, ✔ staging gel. 58; kirim massal sungguhan di staging belum diuji. (Oatse) → [onboarding/log](features/onboarding/log.md)
 - **2026-12-16** — Merge branch Mat `a90b6354` ke develop (`df0ec5d5`): EMP-D13 ekspor/impor magang terpisah, EMP-D14 ekspor per Head Office/Site, API inti penilaian kinerja (PK T1/T2a, 1 migrasi), TM-D109. Review 0 berat; S1–S2 & M1–M4 → backlog Mat. Belum staging. (Oatse/Mat) → [karyawan/log](features/karyawan/log.md)
 - **2026-12-15** — Rekrutmen: rencana direvisi dari papan tulis pengguna — FPTK + persetujuan berurutan (HO → Pak Marco, Site → Pak Dhanit; ditolak = gugur), SLA tahap 7 hari, Tes DISC unduh/unggah, Offering Letter dengan gaji + batas 7 hari lalu terminated, PKWT/SPPD/IM (R6, menunggu data contoh); REC-D17–D27, fase R0b/R6/R7. Dokumen saja; branch `rekrutmen-r0` tidak diubah. (Oatse) → [recruitment/log](features/recruitment/log.md)
