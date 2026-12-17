@@ -121,6 +121,7 @@ Ringkasan & status. Pertanyaan lengkap + rekomendasi: [decisions.md](decisions.m
 
 ## Backlog
 
+- **(2026-12-17, tinjauan supervisor EMP-D15)** Dokumen JPEG/PNG dari **impor** (`prepareDocument`, `import-attachment-files.ts`) yang sudah muat disimpan apa adanya, jadi EXIF/GPS-nya ikut tersimpan; unggahan biasa sudah di-encode ulang tanpa EXIF (ONB-D7). Perilaku lama, belum dijadwalkan.
 - **(2026-12-15, REC-D26)** Fitur selanjutnya di luar Rekrutmen (papan tulis pengguna 15 Des): **PAR** (Personal Activity Report: form Mutasi, Demosi, Kenaikan gaji; riwayat jabatan `movementType` sudah ada), **WLKP** (wajib lapor ketenagakerjaan), dan **Cuti** dalam alur baru (cuti sudah ada di Time Management). Belum dirancang. → [recruitment/README](features/recruitment/README.md#rec-d26)
 - **(2026-12-14, IAM-D5)** Filter **Aktor** di Audit log hanya memuat 100 akun pertama (`GET /accounts?pageSize=100`); akun di luar itu tidak bisa dipilih. Perlu pemilih akun dengan pencarian server (mis. `q` email/nama) saat jumlah akun > 100. Juga: tabel lain dengan deretan tombol aksi belum memakai `RowActionsMenu` (tanya pengguna sebelum memigrasi).
 - **(2026-12-07, EMP-D11 T10 — sisa)** Wizard `saveSection` & persetujuan pengajuan ubah data sudah memakai `rethrowUnique` (W1a, ONB-D4). Tersisa batch calon `onboarding.service.ts` (~333–335): banyak baris dalam satu transaksi, nilai yang bentrok tidak diketahui → tetap pesan umum.
