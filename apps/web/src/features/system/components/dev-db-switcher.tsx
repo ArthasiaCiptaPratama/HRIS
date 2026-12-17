@@ -4,6 +4,7 @@ import { env } from "@/lib/env";
 import { activeSupabaseUrl, DEV_AUTH_KEY } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import { DevAccountSwitcher, tabAccountEmail } from "./dev-account-switcher";
+import { DevAsPrompt, OpenHcButton } from "./dev-app-switch";
 
 // DEV-ONLY: dirender hanya saat import.meta.env.DEV (providers.tsx, lazy → tak masuk bundle produksi).
 // Satu klik = pindah penuh lokal ⇄ Supabase (DB, dan Auth/Storage pada mode terpisah) lewat /dev/db yang
@@ -177,94 +178,104 @@ export function DevDbSwitcher() {
   const tabAccount = tabAccountEmail()?.replace(/@arthasia\.test$/, "") ?? null;
   const allLocal = info.target === "local" && info.auth?.target === "local";
 
+  // Permintaan `?devAs=` dari app lain (HC Service) — tampil walau panel terlipat.
+  const devAsPrompt = <DevAsPrompt local={allLocal} />;
+
   if (!open) {
     return (
-      <div ref={box} className="fixed z-[100]" style={{ left: pos.x, bottom: pos.y }}>
-        <button
-          type="button"
-          {...handlers}
-          onClick={() => wasClick() && toggle(true)}
-          title={`DB dev: ${info.host} — klik untuk buka, tahan & geser untuk memindah`}
-          className="flex cursor-grab touch-none items-center gap-1.5 rounded-full border border-amber-400/60 bg-amber-50/90 px-2.5 py-1 text-[11px] font-medium text-amber-900 opacity-60 shadow-sm backdrop-blur transition-opacity hover:opacity-100 active:cursor-grabbing dark:bg-amber-950/80 dark:text-amber-200"
-        >
-          <span className={cn("size-2 rounded-full", dot)} />
-          DB · {LABELS[info.target]}
-          {tabAccount ? <span className="font-mono">· {tabAccount}</span> : null}
-        </button>
-      </div>
+      <>
+        {devAsPrompt}
+        <div ref={box} className="fixed z-[100]" style={{ left: pos.x, bottom: pos.y }}>
+          <button
+            type="button"
+            {...handlers}
+            onClick={() => wasClick() && toggle(true)}
+            title={`DB dev: ${info.host} — klik untuk buka, tahan & geser untuk memindah`}
+            className="flex cursor-grab touch-none items-center gap-1.5 rounded-full border border-amber-400/60 bg-amber-50/90 px-2.5 py-1 text-[11px] font-medium text-amber-900 opacity-60 shadow-sm backdrop-blur transition-opacity hover:opacity-100 active:cursor-grabbing dark:bg-amber-950/80 dark:text-amber-200"
+          >
+            <span className={cn("size-2 rounded-full", dot)} />
+            DB · {LABELS[info.target]}
+            {tabAccount ? <span className="font-mono">· {tabAccount}</span> : null}
+          </button>
+        </div>
+      </>
     );
   }
 
   return (
-    <div
-      ref={box}
-      className="fixed z-[100] w-64 rounded-xl border border-amber-400/60 bg-amber-50/95 p-3 text-xs shadow-lg backdrop-blur dark:bg-amber-950/90"
-      // Badge di tepi kanan → panel (w-64) dibuka ke kiri supaya tidak terpotong layar.
-      style={{ left: Math.max(8, Math.min(pos.x, window.innerWidth - 264)), bottom: pos.y }}
-    >
-      <div className="mb-2 flex items-center gap-2">
-        <button
-          type="button"
-          {...handlers}
-          onClick={() => wasClick()}
-          aria-label="Geser panel DB"
-          title="Tahan & geser untuk memindah"
-          className="flex min-w-0 flex-1 cursor-grab touch-none items-center gap-1.5 text-left active:cursor-grabbing"
-        >
-          <GripVertical className="size-3.5 shrink-0 text-amber-600" />
-          <span className="font-semibold text-amber-900 dark:text-amber-200">DB (dev)</span>
-          <span className={cn("size-2 shrink-0 rounded-full", dot)} />
-        </button>
-        <button
-          type="button"
-          onClick={() => toggle(false)}
-          aria-label="Lipat panel DB"
-          className="rounded p-0.5 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900"
-        >
-          <Minus className="size-3.5" />
-        </button>
-      </div>
-      <p
-        className="mb-2 truncate font-mono text-[10px] text-amber-700 dark:text-amber-300"
-        title={info.host}
+    <>
+      {devAsPrompt}
+      <div
+        ref={box}
+        className="fixed z-[100] w-64 rounded-xl border border-amber-400/60 bg-amber-50/95 p-3 text-xs shadow-lg backdrop-blur dark:bg-amber-950/90"
+        // Badge di tepi kanan → panel (w-64) dibuka ke kiri supaya tidak terpotong layar.
+        style={{ left: Math.max(8, Math.min(pos.x, window.innerWidth - 264)), bottom: pos.y }}
       >
-        {info.host}
-      </p>
-      {info.auth ? (
-        <p className="mb-2 text-[10px] text-amber-700 dark:text-amber-300">
-          Auth & Storage: <span className="font-semibold">{LABELS[info.auth.target]}</span>
-          {info.separated ? " · ikut ditukar" : " · tetap (mode DB saja)"}
-        </p>
-      ) : null}
-      <div className="grid grid-cols-2 gap-1.5">
-        {(["local", "supabase"] as const).map((t) => (
+        <div className="mb-2 flex items-center gap-2">
           <button
-            key={t}
             type="button"
-            disabled={busy || !info.profiles[t]}
-            title={info.profiles[t] ? undefined : `Isi ${PROFILE_ENV[t]} di .env`}
-            onClick={() => void switchTo(t)}
-            aria-pressed={info.target === t}
-            className={cn(
-              "rounded-md border px-2 py-1.5 font-medium transition-colors disabled:opacity-50",
-              info.target === t
-                ? "border-amber-500 bg-amber-500 text-white"
-                : "border-amber-300 bg-white text-amber-900 hover:bg-amber-100 dark:bg-transparent dark:text-amber-200",
-            )}
+            {...handlers}
+            onClick={() => wasClick()}
+            aria-label="Geser panel DB"
+            title="Tahan & geser untuk memindah"
+            className="flex min-w-0 flex-1 cursor-grab touch-none items-center gap-1.5 text-left active:cursor-grabbing"
           >
-            {LABELS[t]}
+            <GripVertical className="size-3.5 shrink-0 text-amber-600" />
+            <span className="font-semibold text-amber-900 dark:text-amber-200">DB (dev)</span>
+            <span className={cn("size-2 shrink-0 rounded-full", dot)} />
           </button>
-        ))}
-      </div>
-      {!info.profiles.local || !info.profiles.supabase ? (
-        <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
-          Isi {!info.profiles.local ? "LOCAL_DATABASE_URL" : "SUPABASE_DATABASE_URL"} di .env untuk
-          mengaktifkan.
+          <button
+            type="button"
+            onClick={() => toggle(false)}
+            aria-label="Lipat panel DB"
+            className="rounded p-0.5 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900"
+          >
+            <Minus className="size-3.5" />
+          </button>
+        </div>
+        <p
+          className="mb-2 truncate font-mono text-[10px] text-amber-700 dark:text-amber-300"
+          title={info.host}
+        >
+          {info.host}
         </p>
-      ) : null}
-      {error ? <p className="mt-2 text-[11px] text-red-600">{error}</p> : null}
-      {busy ? <p className="mt-2 text-[11px] text-amber-700">Menukar & memuat ulang…</p> : null}
-      {allLocal ? <DevAccountSwitcher /> : null}
-    </div>
+        {info.auth ? (
+          <p className="mb-2 text-[10px] text-amber-700 dark:text-amber-300">
+            Auth & Storage: <span className="font-semibold">{LABELS[info.auth.target]}</span>
+            {info.separated ? " · ikut ditukar" : " · tetap (mode DB saja)"}
+          </p>
+        ) : null}
+        <div className="grid grid-cols-2 gap-1.5">
+          {(["local", "supabase"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              disabled={busy || !info.profiles[t]}
+              title={info.profiles[t] ? undefined : `Isi ${PROFILE_ENV[t]} di .env`}
+              onClick={() => void switchTo(t)}
+              aria-pressed={info.target === t}
+              className={cn(
+                "rounded-md border px-2 py-1.5 font-medium transition-colors disabled:opacity-50",
+                info.target === t
+                  ? "border-amber-500 bg-amber-500 text-white"
+                  : "border-amber-300 bg-white text-amber-900 hover:bg-amber-100 dark:bg-transparent dark:text-amber-200",
+              )}
+            >
+              {LABELS[t]}
+            </button>
+          ))}
+        </div>
+        {!info.profiles.local || !info.profiles.supabase ? (
+          <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
+            Isi {!info.profiles.local ? "LOCAL_DATABASE_URL" : "SUPABASE_DATABASE_URL"} di .env
+            untuk mengaktifkan.
+          </p>
+        ) : null}
+        {error ? <p className="mt-2 text-[11px] text-red-600">{error}</p> : null}
+        {busy ? <p className="mt-2 text-[11px] text-amber-700">Menukar & memuat ulang…</p> : null}
+        <OpenHcButton />
+        {allLocal ? <DevAccountSwitcher /> : null}
+      </div>
+    </>
   );
 }

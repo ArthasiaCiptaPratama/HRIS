@@ -284,7 +284,7 @@ export async function listActiveAccountsByEmailSuffix(suffix: string) {
   return getPrisma().account.findMany({
     where: { isActive: true, email: { endsWith: suffix } },
     orderBy: [{ role: "asc" }, { email: "asc" }],
-    select: { email: true, role: true, employeeId: true },
+    select: { email: true, role: true, employeeId: true, employee: { select: { fullName: true } } },
   });
 }
 

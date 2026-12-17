@@ -1690,8 +1690,14 @@ export async function listDataChangeReviewers(
 /** DEV-ONLY: akun uji aktif (email berakhiran `suffix`) untuk switcher akun di web lokal. */
 export async function listTestAccounts(
   suffix: string,
-): Promise<{ email: string; role: string; employeeId: string | null }[]> {
-  return repository.listActiveAccountsByEmailSuffix(suffix);
+): Promise<{ email: string; role: string; employeeId: string | null; fullName: string | null }[]> {
+  // fullName = nama karyawan tertaut (dipakai konfirmasi "pindah app" HRIS ⇄ HC Service), null bila belum tertaut.
+  return (await repository.listActiveAccountsByEmailSuffix(suffix)).map((a) => ({
+    email: a.email,
+    role: a.role,
+    employeeId: a.employeeId,
+    fullName: a.employee?.fullName ?? null,
+  }));
 }
 
 export async function listApproverAccounts(): Promise<

@@ -154,6 +154,7 @@ apps/web/
 │   ├── lib/
 │   │   ├── env.ts                    [done] Validasi `import.meta.env` (VITE_*); `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY` wajib
 │   │   ├── supabase.ts               [done] supabase-js (sesi persist, auto refresh, `detectSessionInUrl` untuk link undangan/reset)
+│   │   ├── dev-as.ts                 [done] DEV-only: tangkap `?devAs=<email @arthasia.test>` (pindah app HRIS ⇄ HC Service) sebelum router, simpan `hris.dev.pendingDevAs`, hapus parameter; konfirmasi di `features/system/components/dev-app-switch.tsx` (+ tombol Buka HC)
 │   │   ├── api-client.ts             [done] `createApiClient()`: fetch + Bearer + parsing envelope → `ApiError`
 │   │   ├── api.ts                    [done] Instance api client (token dari sesi Supabase)
 │   │   ├── access.ts                 [done] Helper akses UI sejalan dengan `iam.policy.ts` (bukan pengganti cek API)

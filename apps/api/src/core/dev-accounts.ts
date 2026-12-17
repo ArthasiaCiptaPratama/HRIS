@@ -17,7 +17,9 @@ const isLocalHost = (host: string) =>
 export interface DevAccountDeps {
   listAccounts: (
     suffix: string,
-  ) => Promise<{ email: string; role: string; employeeId: string | null }[]>;
+  ) => Promise<
+    { email: string; role: string; employeeId: string | null; fullName?: string | null }[]
+  >;
   databaseHost: () => string;
   auth: () => { url: string | undefined; serviceRoleKey: string | undefined };
   fetch: typeof fetch;

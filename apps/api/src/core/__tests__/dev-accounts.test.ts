@@ -5,8 +5,13 @@ import { type DevAccountDeps, registerDevAccountRoutes } from "../dev-accounts.t
 // DEV-ONLY switcher akun uji: hanya lokal, hanya @arthasia.test, service key tidak keluar.
 const KEY = "service-role-rahasia";
 const accounts = [
-  { email: "karyawan.lokal@arthasia.test", role: "EMPLOYEE", employeeId: "e1" },
-  { email: "hr.lokal@arthasia.test", role: "HR_ADMIN", employeeId: null },
+  {
+    email: "karyawan.lokal@arthasia.test",
+    role: "EMPLOYEE",
+    employeeId: "e1",
+    fullName: "Rina Lestari",
+  },
+  { email: "hr.lokal@arthasia.test", role: "HR_ADMIN", employeeId: null, fullName: null },
 ];
 
 function setup(overrides: Partial<DevAccountDeps> = {}) {
@@ -46,7 +51,10 @@ describe("switcher akun uji (dev)", () => {
   test("daftar akun uji lokal", async () => {
     const res = await setup().app.request("/api/v1/dev/test-accounts");
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { data: unknown[] }).data).toHaveLength(2);
+    const data = ((await res.json()) as { data: { fullName: string | null }[] }).data;
+    expect(data).toHaveLength(2);
+    // fullName opsional untuk konfirmasi "pindah app" (HRIS ⇄ HC Service): nama karyawan atau null.
+    expect(data.map((a) => a.fullName)).toEqual(["Rina Lestari", null]);
   });
 
   test("sesi akun uji: magic link lokal → token; service key tidak ada di respons", async () => {
