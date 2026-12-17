@@ -9,7 +9,8 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Keputusan:** EMP-D16.
 - **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2258/2260 ⚠ (2 gagal lama yang sama, data jenis cuti DB lokal) · web 923 ✔ (1 skip) · `db:check` ✔. Test batas: KTP tepat 7 MB masuk, +1 byte ditolak (wizard, dokumen HR, pengajuan, impor); KK/sertifikat +1 byte di atas 5 MB ditolak; sertifikat yang mengaku KTP ditolak. Unggah lewat browser ke bucket sungguhan belum diuji.
 - **Kontrak:** bentuk OpenAPI tidak berubah (`maxBytes`/`maxSizeMb` tetap angka).
-- **Berikutnya:** rilis staging (butuh kata pengguna) dengan urutan di RELEASE #160.
+- **Rilis:** ✔ staging gel. 59 2026-12-17 11:33:28 WIB (Deploy staging 49976357864), bucket 7 MB ✔.
+- **Berikutnya:** uji browser di staging: KTP PDF 5–7 MB masuk, KK > 5 MB ditolak.
 
 ### 2026-12-17 — EMP-D15: 500 daftar karyawan saat lampiran impor diproses + uji ekspor staging (Oatse)
 - **Sumber:** handoff supervisor 2026-12-17 09:18; KUTIPAN PENGGUNA 09:18 WIB "7. Boleh cek dan perbaiki jika ada masalah."; rencana: persetujuan supervisor atas nama pengguna.
@@ -22,7 +23,8 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Lanjutan (`bf0cf173`):** tinjauan keamanan otomatis: gambar yang membuat worker crash/macet diolah ulang di thread utama dan bisa memblokir API. Opsi A (persetujuan supervisor atas nama pengguna): gambar ditolak, cadangan hanya untuk gagal dimuat. Test baru di runner, unggah dokumen (422, file mentah terhapus, tanpa baris), dan lampiran impor (`FAILED` → coba ulang masuk) gagal di kode lama, lulus sesudahnya; `terminate()` terbukti menghentikan worker yang macet di Bun 1.3.14 & 1.4.2. api 2252/2254 (2 gagal lama yang sama). CI `409ad544` #49961462329 ✔.
 - **Bukti build tanpa deploy:** Bun 1.3.14 (versi `bunVersion: "1.x"` di Vercel; lokal/CI 1.4.2) lulus 10 test runner; bundel di 1.3.14 + foto 24 MP: 8 baca master data ≤ 59 ms dengan worker, 3 gagal bila berkas worker dihapus (jalur cadangan = perilaku lama, hasil gambar sama); `vercel build` lokal (CLI 61) menaruh `dist/image-worker.js` di dalam fungsi. Dokumen Vercel tidak menyebut Worker secara tegas; dokumen Bun menandai Worker eksperimental.
 - **Uji staging (baca saja):** ekspor karyawan 65 = 5 HO + 60 Site = layar = DB; magang 8 = 8; khusus Head Office 5 = 5; NIP ganda 0 (khusus Site tidak diunduh terpisah). `/appraisals`: belum ada halaman web di staging, API tanpa login 401; respons dengan login belum diuji.
-- **Berikutnya:** rilis staging (butuh kata pengguna), lalu impor berlampiran berikutnya dicek: tanpa 500 dan tanpa log `image worker unavailable`.
+- **Rilis:** ✔ staging gel. 59 2026-12-17 11:33:28 WIB (Deploy staging 49976357864).
+- **Berikutnya:** impor berlampiran berikutnya di staging dicek: tanpa 500 dan tanpa log `image worker unavailable`.
 
 ### 2026-12-16 — Review & merge EMP-D13/D14 (branch Mat) ke develop (Oatse)
 - **Sumber:** handoff supervisor 2026-12-16 09:03; merge + push develop: KUTIPAN PENGGUNA ±09:4x WIB "Boleh merge dan kirim" lewat supervisor.
