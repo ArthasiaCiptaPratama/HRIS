@@ -18,6 +18,7 @@ Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09
 - **Dikerjakan:** merge tanpa konflik; perbaikan (a)–(c) di item README "Perbaikan review": `core/dev.ts` `isDirectLocal`, `dev-account-switcher.tsx` `fetchTestAccounts` (null = tidak bisa dibaca), `dev-app-switch.tsx` `hcDevBase`, `.env.example`.
 - **Keputusan:** tidak ada keputusan baru (dev tooling).
 - **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2259/2261 ⚠ (2 gagal lama, data jenis cuti DB lokal) · web 947 ✔ (1 skip). Server dev sungguhan: permintaan seperti browser 200, lewat header tunnel/Host luar 403 (termasuk `POST /dev/db`), endpoint biasa tidak terdampak.
+- **Lanjutan (tinjauan keamanan otomatis, persetujuan supervisor atas nama pengguna):** POST lintas situs ke `/dev/db` terbukti lolos penjaga (400 validasi, target tidak valid) → `isLocalOrigin` di `core/dev.ts`, kini 403; test baru gagal di kode lama, lulus sesudahnya. Temuan kedua (header bisa tidak dikirim/dipalsukan): batas yang diterima — tunnel yang menulis ulang Host dan tidak menambah header penerus (mis. `ssh -R`) tetap tampak lokal; yang terbuka hanya data & akun uji lokal, dan perlu tunnel yang dibuka pemilik laptop.
 - **Masalah / catatan:** alur lintas app dengan HC belum diuji (repo HC tidak boleh disentuh). HC yang memanggil endpoint dev dari prosesnya tetap jalan selama tidak meneruskan header penerus.
 
 ### 2026-12-17 — DEV-only: pindah app lokal HRIS ⇄ HC Service (Mat/Claude)

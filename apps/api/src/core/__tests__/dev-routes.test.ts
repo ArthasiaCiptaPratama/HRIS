@@ -83,6 +83,41 @@ describe("dev routes", () => {
       await server.stop(true);
     }
   });
+  test("permintaan dari situs lain (Origin luar/null) ditolak; web lokal & proses tanpa Origin diterima", async () => {
+    const app = setup();
+    // Target tidak valid: lolos penjaga = 400 (validasi), DB tidak pernah berpindah.
+    const status = async (method: "GET" | "POST", origin?: string) =>
+      (
+        await app.request(
+          "http://localhost:3000/api/v1/dev/db",
+          {
+            method,
+            headers: { "Content-Type": "text/plain", ...(origin ? { Origin: origin } : {}) },
+            ...(method === "POST" ? { body: '{"target":"tidak-valid"}' } : {}),
+          },
+          peer("127.0.0.1"),
+        )
+      ).status;
+    for (const origin of [
+      "https://situs-jahat.example",
+      "http://localhost.evil.com",
+      "http://localhost@evil.com",
+      "null",
+    ]) {
+      expect([origin, await status("GET", origin)]).toEqual([origin, 403]);
+      expect([origin, await status("POST", origin)]).toEqual([origin, 403]);
+    }
+    for (const origin of [
+      "http://localhost:5173",
+      "http://localhost:5180",
+      "http://127.0.0.1:5173",
+      "http://[::1]:5173",
+      undefined,
+    ]) {
+      expect([origin, await status("GET", origin)]).toEqual([origin, 200]);
+      expect([origin, await status("POST", origin)]).toEqual([origin, 400]);
+    }
+  });
   test("production/test menonaktifkan route dev walau peer loopback", async () => {
     for (const mode of ["production", "test"] as const) {
       for (const method of ["GET", "POST"]) {
