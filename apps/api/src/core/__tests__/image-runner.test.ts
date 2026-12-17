@@ -4,8 +4,8 @@ import { type ImageJob, processImage } from "../image-ops.ts";
 import { createImageRunner, type ImageRunnerOptions } from "../image-runner.ts";
 import { createLogger } from "../logger.ts";
 
-// EMP-D15: olah gambar di worker — event loop API tidak terblokir, worker rusak → jalur cadangan yang
-// tetap meng-encode ulang, antrean satu per waktu dengan batas tunggu.
+// EMP-D15: olah gambar di worker — event loop API tidak terblokir, worker gagal dimuat → jalur cadangan
+// yang tetap meng-encode ulang, crash/macet → gambar ditolak, antrean satu per waktu dengan batas tunggu.
 const MARKER = "GPS-RAHASIA";
 const jpeg = async (width: number, height: number) =>
   new Uint8Array(await new Jimp({ width, height, color: 0xcc3333ff }).getBuffer("image/jpeg"));
@@ -69,12 +69,11 @@ describe("hasil", () => {
   });
 });
 
-describe("worker rusak → diolah di thread utama, bukan diteruskan mentah", () => {
-  const cases: [string, ImageRunnerOptions, string][] = [
+describe("worker gagal dimuat → diolah di thread utama, bukan diteruskan mentah", () => {
+  const cases: [string, ImageRunnerOptions][] = [
     [
       "gagal dimuat (berkas tidak ada)",
       { createWorker: () => new Worker(new URL("./tidak-ada.ts", import.meta.url).href) },
-      "load",
     ],
     [
       "konstruktor melempar",
@@ -83,13 +82,10 @@ describe("worker rusak → diolah di thread utama, bukan diteruskan mentah", () 
           throw new Error("Worker tidak didukung");
         },
       },
-      "load",
     ],
-    ["tidak pernah menjawab", { createWorker: broken("silent"), startTimeoutMs: 300 }, "load"],
-    ["crash di tengah gambar", { createWorker: broken("crash") }, "crash"],
-    ["macet", { createWorker: broken("hang"), jobTimeoutMs: 300 }, "timeout"],
+    ["tidak pernah menjawab", { createWorker: broken("silent"), startTimeoutMs: 300 }],
   ];
-  test.each(cases)("%s", async (_name, options, reason) => {
+  test.each(cases)("%s", async (_name, options) => {
     const { run, logs } = setup(options);
     const bytes = await taggedJpeg();
     const result = await run(job(bytes), "interactive");
@@ -97,10 +93,10 @@ describe("worker rusak → diolah di thread utama, bukan diteruskan mentah", () 
     if (result.status !== "ok") throw new Error(result.status);
     expect(Buffer.from(result.bytes).includes(MARKER)).toBe(false);
     expect(logs).toHaveLength(1);
-    expect(JSON.parse(logs[0] as string)).toMatchObject({ level: "warn", reason });
+    expect(JSON.parse(logs[0] as string)).toMatchObject({ level: "warn", reason: "load" });
   });
 
-  test("gagal dimuat tidak dicoba ulang di setiap gambar; crash dicoba lagi dengan worker baru", async () => {
+  test("gagal dimuat tidak dicoba ulang di setiap gambar", async () => {
     let spawned = 0;
     const failing = setup({
       createWorker: () => {
@@ -112,20 +108,31 @@ describe("worker rusak → diolah di thread utama, bukan diteruskan mentah", () 
     await failing.run(job(bytes), "batch");
     await failing.run(job(bytes), "batch");
     expect(spawned).toBe(1);
+  });
+});
 
+describe("worker crash/macet saat mengolah → gambar ditolak, gambar berikutnya jalan", () => {
+  test.each([["crash"], ["timeout"]])("%s", async (reason) => {
     let created = 0;
-    const crashing = setup({
+    const { run, logs } = setup({
       createWorker: () => {
         created += 1;
         return created === 1
-          ? broken("crash")()
+          ? broken(reason === "crash" ? "crash" : "hang")()
           : new Worker(new URL("../../image-worker.ts", import.meta.url).href);
       },
+      jobTimeoutMs: 1_000,
     });
-    await crashing.run(job(bytes), "batch");
-    expect((await crashing.run(job(bytes), "batch")).status).toBe("ok");
+    const bytes = await jpeg(20, 20);
+    const [rejected, next] = await Promise.all([
+      run(job(bytes), "batch"),
+      run(job(bytes), "batch"),
+    ]);
+    expect(rejected.status).toBe("unreadable");
+    expect(next.status).toBe("ok");
     expect(created).toBe(2);
-    expect(crashing.logs).toHaveLength(1);
+    expect(logs).toHaveLength(1);
+    expect(JSON.parse(logs[0] as string)).toMatchObject({ level: "warn", reason });
   });
 });
 
@@ -154,7 +161,8 @@ describe("antrean", () => {
     const bytes = await jpeg(20, 20);
     const first = run(job(bytes), "batch");
     await expect(run(job(bytes), "interactive")).rejects.toMatchObject({ status: 503 });
-    expect((await first).status).toBe("ok");
-    expect((await run(job(bytes), "interactive")).status).toBe("ok");
+    // Macet → ditolak; antrean tidak ikut berhenti.
+    expect((await first).status).toBe("unreadable");
+    expect((await run(job(bytes), "interactive")).status).toBe("unreadable");
   });
 });

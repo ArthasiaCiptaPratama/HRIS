@@ -10,6 +10,7 @@ import { derivedPath } from "../../../src/modules/employee/upload-sanitize.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
+import { crashNextImage } from "../../helpers/image-worker.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // D-055 (Arsip gelombang 1b): jenis dokumen (SA), dokumen berversi & bermasa berlaku, tautan baca,
@@ -461,5 +462,35 @@ describe("keamanan unggah dokumen HR (ONB-D7)", () => {
     expect(stored.includes("Exif")).toBe(false);
     expect(stored.includes("GPS-HR-X")).toBe(false);
     expect(fake.has(BUCKET, good)).toBe(false);
+  });
+
+  test("EMP-D15: gambar membuat worker crash → 422, file mentah dihapus, tanpa baris; unggahan berikutnya masuk", async () => {
+    const target = ids.team;
+    const upload = async () => {
+      const res = await call("POST", `/employees/${target}/documents/upload-url`, sa.headers, {
+        documentTypeId: types.ktp,
+        contentType: "image/jpeg",
+      });
+      const path = ((await body(res)).data as { path: string }).path;
+      fake.putObject(BUCKET, path, { size: 1024, contentType: "image/jpeg" });
+      return path;
+    };
+    const save = (path: string) =>
+      call("POST", `/employees/${target}/documents`, sa.headers, {
+        documentTypeId: types.ktp,
+        path,
+      });
+    const rows = () => prisma.employeeDocument.count({ where: { employeeId: target } });
+    const before = await rows();
+
+    const bad = await upload();
+    crashNextImage();
+    expect((await save(bad)).status).toBe(422);
+    expect(fake.has(BUCKET, bad)).toBe(false);
+    expect(fake.has(BUCKET, derivedPath(bad, "image/jpeg"))).toBe(false);
+    expect(await rows()).toBe(before);
+
+    expect((await save(await upload())).status).toBe(201);
+    expect(await rows()).toBe(before + 1);
   });
 });

@@ -15,6 +15,7 @@ import { loadActor } from "../../../src/modules/iam/iam.service.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId } from "../../helpers/company.ts";
+import { crashNextImage } from "../../helpers/image-worker.ts";
 import { createFakeStorage } from "../../helpers/storage.ts";
 
 // D-060: lampiran Google Drive di Import — antrean saat simpan, proses bertahap lewat service account
@@ -360,6 +361,23 @@ describe("Lampiran Google Drive di Import (D-060)", () => {
     const second = await processAttachments(ctx, saved.jobId, () => clock);
     expect(second.counts.pending).toBe(0);
     expect(second.counts.done).toBe(3);
+  });
+
+  test("EMP-D15: gambar membuat worker crash → FAILED tanpa file tersimpan; coba ulang masuk", async () => {
+    await put("crash", 0x224466ff);
+    const { saved } = await importAs(sa, [
+      { employeeNumber: NUM("B"), attachPhoto: link("crash") },
+    ]);
+    const stored = fake.uploaded.length;
+    crashNextImage();
+    const failed = await processAll(sa, saved.jobId);
+    expect(failed.items[0]).toMatchObject({ field: "attachPhoto", status: "FAILED" });
+    expect(failed.items[0].reason).toContain("gambar tidak selesai diolah");
+    expect(fake.uploaded).toHaveLength(stored);
+
+    await call("POST", `/employee-imports/${saved.jobId}/attachments/retry`, sa.headers);
+    expect((await processAll(sa, saved.jobId)).items[0].status).toBe("DONE");
+    expect(fake.uploaded.length).toBeGreaterThan(stored);
   });
 
   test("bukan tautan Drive = peringatan, tidak masuk antrean", async () => {

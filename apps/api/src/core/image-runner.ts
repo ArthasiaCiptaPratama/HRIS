@@ -9,8 +9,9 @@ import { createLogger, type Logger } from "./logger.ts";
 //
 // - Satu gambar per waktu (memori dekode ±100 MB per gambar). Unggahan pengguna (`interactive`)
 //   mendahului lampiran impor (`batch`); menunggu giliran dibatasi `queueTimeoutMs`.
-// - Worker tidak bisa dipakai (gagal dimuat, crash, macet) → gambar diolah di thread ini dengan fungsi
-//   yang sama (`processImage`). Tidak ada jalur yang meneruskan gambar mentah.
+// - Worker gagal dimuat → gambar diolah di thread ini dengan fungsi yang sama (`processImage`).
+// - Worker crash/macet saat mengolah → gambarnya ditolak (`unreadable`) dan worker diganti. Tidak diulang
+//   di thread ini: gambar yang sengaja dibuat berat akan memblokir API tanpa batas waktu.
 // - Bun menandai `terminate()` masih eksperimental → satu worker dipakai ulang, dihentikan hanya bila rusak.
 
 export type ImagePriority = "interactive" | "batch";
@@ -35,7 +36,7 @@ type Task = {
   waiting: ReturnType<typeof setTimeout>;
 };
 
-/** Worker tidak bisa dipakai — bukan kesalahan gambarnya. */
+/** `load` = worker belum mulai (bukan salah gambarnya); `crash`/`timeout` = berhenti saat mengolah. */
 class WorkerUnavailable extends Error {
   constructor(readonly reason: "load" | "crash" | "timeout") {
     super(reason);
@@ -122,7 +123,7 @@ export function createImageRunner(options: ImageRunnerOptions = {}) {
       try {
         current.postMessage({ id, job } satisfies WorkerRequest);
       } catch {
-        unavailable("crash");
+        unavailable("load");
       }
     });
   }
@@ -134,7 +135,14 @@ export function createImageRunner(options: ImageRunnerOptions = {}) {
       } catch (error) {
         if (!(error instanceof WorkerUnavailable)) throw error;
         discard();
-        if (error.reason === "load") unavailableUntil = Date.now() + retryAfterMs;
+        if (error.reason !== "load") {
+          logger.warn("image worker failed, image rejected", {
+            reason: error.reason,
+            bytes: job.bytes.byteLength,
+          });
+          return { status: "unreadable", message: "gambar tidak selesai diolah" };
+        }
+        unavailableUntil = Date.now() + retryAfterMs;
         logger.warn("image worker unavailable, processing in main thread", {
           reason: error.reason,
         });
