@@ -56,7 +56,9 @@ export function RequireAuth() {
   if (
     isStandalone() &&
     !isAbsenPath(location.pathname) &&
-    !location.pathname.startsWith("/onboarding")
+    !location.pathname.startsWith("/onboarding") &&
+    // DEV-only app switcher (the route only exists in DEV); its HRIS card still leads to /absen.
+    !(import.meta.env.DEV && location.pathname === "/apps")
   ) {
     return <Navigate to="/absen" replace />;
   }

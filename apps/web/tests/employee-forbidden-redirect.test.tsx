@@ -59,6 +59,8 @@ function renderRouter(path: string) {
 const info = vi.spyOn(toast, "info");
 
 beforeEach(() => {
+  // Post-login redirect to /apps is DEV-only; these tests cover the non-DEV (staging/production) flow.
+  vi.stubEnv("DEV", false);
   emit = null;
   info.mockClear();
   authState.session = { access_token: "t", user: { id: "u" } };
@@ -69,7 +71,10 @@ beforeEach(() => {
     return { data: { subscription: { unsubscribe: vi.fn() } } };
   }) as never);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 const toAbsen = async (router: ReturnType<typeof renderRouter>) => {
   await waitFor(() => expect(router.state.location.pathname).toBe("/absen"), { timeout: 15000 });

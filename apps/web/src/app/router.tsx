@@ -28,6 +28,25 @@ export const routes: RouteObject[] = [
   { path: "/lupa-password", Component: ForgotPasswordPage, ErrorBoundary: ErrorPage },
   { path: "/auth/callback", Component: AuthCallbackPage, ErrorBoundary: ErrorPage },
   { path: "/auth/atur-password", Component: SetPasswordPage, ErrorBoundary: ErrorPage },
+  // DEV-ONLY: portal Pilih Aplikasi (HRIS ⇄ HC Service). Outside DEV the route is not registered at all (normal
+  // not-found handling) and, being a ternary, the build drops the dynamic import. Needs a session: RequireAuth.
+  ...(import.meta.env.DEV
+    ? [
+        {
+          Component: RequireAuth,
+          HydrateFallback: RouteHydrateFallback,
+          ErrorBoundary: ErrorPage,
+          children: [
+            {
+              path: "/apps",
+              lazy: async () => ({
+                Component: (await import("@/features/system/pages/apps-page")).AppsPage,
+              }),
+            },
+          ],
+        } satisfies RouteObject,
+      ]
+    : []),
   {
     // Semua halaman di bawah ini butuh sesi + akun aktif (GET /me); guard hanya kenyamanan UI.
     Component: RequireAuth,

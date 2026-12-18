@@ -17,6 +17,16 @@ vi.mock("@/lib/supabase", () => ({
   devTabAuthKey: "sb-dev-tab-test",
 }));
 
+// OpenHcButton membaca email sesi Supabase lewat useAuth (fallback bila tab tak memakai akun uji).
+const authMock = vi.hoisted(() => ({ email: null as string | null }));
+vi.mock("@/features/auth/auth-provider", () => ({
+  useAuth: () => ({
+    session: authMock.email ? { user: { email: authMock.email } } : null,
+    loading: false,
+    signOut: vi.fn(),
+  }),
+}));
+
 const ACCOUNTS = [
   {
     email: "karyawan.lokal@arthasia.test",
@@ -46,6 +56,7 @@ const tabAs = (email: string) =>
   sessionStorage.setItem(TAB_KEY, JSON.stringify({ user: { email } }));
 
 beforeEach(() => {
+  authMock.email = null;
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
 });
@@ -87,6 +98,26 @@ describe("Buka HC", () => {
   it("login biasa di tab yang sebelumnya memakai akun uji → HC tanpa parameter", async () => {
     // Kunci sesi tab masih ada, tetapi isinya kini sesi akun biasa.
     tabAs("budi@perusahaan.co.id");
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<OpenHcButton />);
+    await userEvent.click(screen.getByRole("button", { name: /Buka HC/ }));
+    expect(open).toHaveBeenCalledWith("http://localhost:5180/", "_blank", "noopener");
+  });
+
+  it("login biasa (tanpa kunci tab) memakai email sesi akun uji → devAs", async () => {
+    authMock.email = "hr.lokal@arthasia.test";
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<OpenHcButton />);
+    await userEvent.click(screen.getByRole("button", { name: /Buka HC/ }));
+    expect(open).toHaveBeenCalledWith(
+      "http://localhost:5180/?devAs=hr.lokal%40arthasia.test",
+      "_blank",
+      "noopener",
+    );
+  });
+
+  it("login biasa dengan email sesi bukan akun uji → HC tanpa parameter", async () => {
+    authMock.email = "budi@perusahaan.co.id";
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     render(<OpenHcButton />);
     await userEvent.click(screen.getByRole("button", { name: /Buka HC/ }));
@@ -149,8 +180,9 @@ describe("tangkap ?devAs=", () => {
 
 describe("konfirmasi devAs", () => {
   it("menampilkan nama, Masuk → sesi akun uji tab ini", async () => {
-    // jsdom tidak bernavigasi; cukup pastikan sesi tersimpan dan tidak melempar.
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // jsdom tidak bernavigasi: location.assign di-stub; setiap login DEV mendarat di /apps.
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
     const fetchMock = mockApi();
     sessionStorage.setItem(PENDING_DEV_AS_KEY, "karyawan.lokal@arthasia.test");
     render(<DevAsPrompt local />);
@@ -162,6 +194,7 @@ describe("konfirmasi devAs", () => {
     expect(sessionStorage.getItem(PENDING_DEV_AS_KEY)).toBeNull();
     const post = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/dev/test-session"));
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ email: "karyawan.lokal@arthasia.test" });
+    expect(assign).toHaveBeenCalledWith("/apps");
   });
 
   it("tanpa nama → email; Batal → tidak membuat sesi", async () => {

@@ -1,5 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useAuth } from "@/features/auth/auth-provider";
 import { clearPendingDevAs, parseDevAs, pendingDevAs } from "@/lib/dev-as";
 import {
   fetchTestAccounts,
@@ -28,11 +29,19 @@ export function hcDevUrl(rawEmail: string | null): string {
   return url.toString();
 }
 
+/** Email akun aktif: kunci sesi tab (akun uji) dulu, lalu email sesi Supabase (login biasa). */
+export function hcAccountEmail(sessionEmail?: string | null): string | null {
+  return tabAccountEmail() ?? sessionEmail ?? null;
+}
+
 export function OpenHcButton() {
+  const { session } = useAuth();
   return (
     <button
       type="button"
-      onClick={() => window.open(hcDevUrl(tabAccountEmail()), "_blank", "noopener")}
+      onClick={() =>
+        window.open(hcDevUrl(hcAccountEmail(session?.user.email)), "_blank", "noopener")
+      }
       className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-300 bg-white px-2 py-1.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:bg-transparent dark:text-amber-200"
     >
       <ExternalLink className="size-3.5" />

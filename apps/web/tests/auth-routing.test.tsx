@@ -14,10 +14,15 @@ const health = {
 const emptyNotifications = { data: [], meta: { page: 1, pageSize: 5, total: 0, unreadCount: 0 } };
 
 beforeEach(() => {
+  // Post-login redirect to /apps is DEV-only; these tests cover the non-DEV (staging/production) flow.
+  vi.stubEnv("DEV", false);
   authState.session = null;
   vi.clearAllMocks();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("route guard & menu per role", () => {
   it("tanpa sesi → diarahkan ke halaman login", async () => {

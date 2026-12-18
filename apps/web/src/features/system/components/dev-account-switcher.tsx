@@ -50,7 +50,7 @@ export async function fetchTestAccounts(): Promise<TestAccount[]> {
  * Masuk sebagai akun uji di tab ini saja: sesi dari /dev/test-session disimpan di sessionStorage tab, lalu
  * halaman dimuat ulang ke beranda peran. Melempar Error berpesan bila gagal.
  */
-export async function startTestSession(account: Pick<TestAccount, "email" | "role">) {
+export async function startTestSession(account: Pick<TestAccount, "email">) {
   const res = await fetch(`${env.VITE_API_BASE_URL}/dev/test-session`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -61,7 +61,8 @@ export async function startTestSession(account: Pick<TestAccount, "email" | "rol
   const key = devTabAuthKey ?? `sb-dev-tab-${crypto.randomUUID().slice(0, 8)}`;
   sessionStorage.setItem(key, JSON.stringify(json.data));
   sessionStorage.setItem(DEV_TAB_AUTH_KEY, key);
-  window.location.assign(account.role === "EMPLOYEE" ? "/absen" : "/");
+  // Every DEV login (switcher or inbound `?devAs=`) lands on the app switcher.
+  window.location.assign("/apps");
 }
 
 export function DevAccountSwitcher() {

@@ -49,6 +49,17 @@ export function safeNext(next: string | null, standalone = isStandalone()): stri
   return safe ?? "/";
 }
 
+/**
+ * Tujuan setelah login. DEV lokal: portal Pilih Aplikasi (`/apps`), tujuan asli dibawa lewat `?next`.
+ * Di luar DEV tetap `safeNext`. Aplikasi layar utama di DEV juga lewat /apps (kartu HRIS-nya tetap ke /absen).
+ */
+export function postLoginPath(next: string | null, standalone = isStandalone()): string {
+  const target = safeNext(next, standalone);
+  if (!import.meta.env.DEV) return target;
+  if (target === "/" || target.startsWith("/apps")) return "/apps";
+  return `/apps?next=${encodeURIComponent(target)}`;
+}
+
 export function LoginPage() {
   const { session } = useAuth();
   const [params] = useSearchParams();
@@ -61,7 +72,7 @@ export function LoginPage() {
   // `afterLogin`: tujuan ?next bisa milik akun sebelumnya (sesi dipakai bersama semua tab); bila akun yang
   // baru masuk tidak berhak, guard mengalihkan ke Beranda alih-alih "Akses ditolak".
   if (session)
-    return <Navigate to={safeNext(params.get("next"))} replace state={{ afterLogin: true }} />;
+    return <Navigate to={postLoginPath(params.get("next"))} replace state={{ afterLogin: true }} />;
 
   const nik = Boolean(env.VITE_LOGIN_EMAIL_DOMAIN);
   const onSubmit = form.handleSubmit(async ({ identifier, password }) => {

@@ -96,10 +96,15 @@ const onAbsenHome = () =>
     : screen.findByText("Menu", {}, { timeout: 15000 });
 
 beforeEach(() => {
+  // Post-login redirect to /apps is DEV-only; these tests cover the non-DEV (staging/production) flow.
+  vi.stubEnv("DEV", false);
   authState.session = { access_token: "t", user: { id: "u" } };
   vi.clearAllMocks();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe.skipIf(!tmOn("tmAbsen"))("#102: karyawan berberanda di halaman absen", () => {
   it("EMPLOYEE tertaut: membuka / langsung ke beranda absen tanpa meminta data dashboard", async () => {

@@ -25,10 +25,15 @@ const narrow = (matches: boolean) =>
   );
 
 beforeEach(() => {
+  // Post-login redirect to /apps is DEV-only; these tests cover the non-DEV (staging/production) flow.
+  vi.stubEnv("DEV", false);
   authState.session = { access_token: "t", user: { id: "u" } };
   vi.clearAllMocks();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe.skipIf(!portalOn())("mendarat setelah login (ESS-D18)", () => {
   it("atasan bertaut karyawan di layar sempit → portal /absen", async () => {

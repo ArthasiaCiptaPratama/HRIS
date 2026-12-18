@@ -68,9 +68,14 @@ function renderRouter(path: string) {
 }
 
 beforeEach(() => {
+  // Post-login redirect to /apps is DEV-only; these tests cover the non-DEV (staging/production) flow.
+  vi.stubEnv("DEV", false);
   authState.session = { access_token: "t", user: { id: "u" } };
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 const landsOn = (router: ReturnType<typeof renderRouter>, path: string) =>
   waitFor(() => expect(router.state.location.pathname).toBe(path), { timeout: 15000 });
