@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api-client";
 import { isAbsenPath, isStandalone, openInBrowser } from "@/lib/standalone";
 import { useMe } from "../api";
 import { useAuth } from "../auth-provider";
+import { clearFreshLogin } from "../fresh-login";
 import type { Me } from "../schemas";
 
 export function FullPageMessage({ children }: { children: ReactNode }) {
@@ -50,16 +51,16 @@ export function RequireAuth() {
   }
   // D-045 b: calon yang belum disetujui hanya memakai wizard (API juga menolak endpoint lain).
   if (me.data.onboarding?.locked && !location.pathname.startsWith("/onboarding")) {
+    if (import.meta.env.DEV) clearFreshLogin();
     return <Navigate to="/onboarding" replace />;
   }
   // TM-D32: aplikasi layar utama hanya memakai Absen (login/atur password ada di luar guard ini).
   if (
     isStandalone() &&
     !isAbsenPath(location.pathname) &&
-    !location.pathname.startsWith("/onboarding") &&
-    // DEV-only app switcher (the route only exists in DEV); its HRIS card still leads to /absen.
-    !(import.meta.env.DEV && location.pathname === "/apps")
+    !location.pathname.startsWith("/onboarding")
   ) {
+    if (import.meta.env.DEV) clearFreshLogin();
     return <Navigate to="/absen" replace />;
   }
   return <Outlet />;

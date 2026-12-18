@@ -12,7 +12,7 @@ import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import { useAuth } from "../auth-provider";
 import { type SetPasswordForm, setPasswordFormSchema } from "../schemas";
-import { AuthCard, postLoginPath } from "./login-page";
+import { AuthCard, safeNext } from "./login-page";
 
 /** Input password dengan tombol tampilkan/sembunyikan (ikon mata). */
 function PasswordInput({
@@ -189,7 +189,7 @@ export function SetPasswordPage() {
       return;
     }
     toast.success("Password tersimpan.");
-    navigate(postLoginPath(null), { replace: true });
+    navigate(safeNext(null), { replace: true });
   });
 
   return (

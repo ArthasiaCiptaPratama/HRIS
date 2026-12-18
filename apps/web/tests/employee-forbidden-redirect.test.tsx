@@ -59,7 +59,7 @@ function renderRouter(path: string) {
 const info = vi.spyOn(toast, "info");
 
 beforeEach(() => {
-  // Post-login redirect to /apps is DEV-only; these tests cover the non-DEV (staging/production) flow.
+  // Post-login redirect to the app picker is DEV-only; these tests cover the non-DEV (staging/production) flow.
   vi.stubEnv("DEV", false);
   emit = null;
   info.mockClear();

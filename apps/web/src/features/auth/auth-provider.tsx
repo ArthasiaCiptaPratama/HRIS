@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { wipeAllDrafts } from "@/features/onboarding/draft-vault";
 import { supabase } from "@/lib/supabase";
+import { clearFreshLogin } from "./fresh-login";
 
 interface AuthState {
   session: Session | null;
@@ -33,12 +34,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const userId = next?.user.id;
       const switched = Boolean(lastUserId && userId && userId !== lastUserId);
       if (userId) lastUserId = userId;
+      // In DEV, forget the previous account at sign-out so a new form login can set its marker.
+      else if (import.meta.env.DEV) lastUserId = undefined;
       // Data milik sesi lama tidak boleh terlihat oleh sesi berikutnya.
       if (!next) {
+        if (import.meta.env.DEV) clearFreshLogin();
         queryClient.clear();
         // ONB-D7 W2c: salinan draf wizard di perangkat ikut dihapus (sesi berakhir di tab mana pun).
         void wipeAllDrafts();
       } else if (switched) {
+        if (import.meta.env.DEV) clearFreshLogin();
         // Akun berganti tanpa keluar (mis. masuk akun lain di tab lain): salinan akun lama ikut dihapus.
         void wipeAllDrafts();
       }
@@ -56,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // IAM-D? (KUTIPAN PENGGUNA 2026-12-01): Keluar / "Masuk dengan akun lain" hanya mengakhiri sesi di
       // perangkat/browser ini. Bawaan Supabase `global` mencabut sesi akun di semua perangkat.
       signOut: async () => {
+        if (import.meta.env.DEV) clearFreshLogin();
         await supabase.auth.signOut({ scope: "local" });
         queryClient.clear();
         await wipeAllDrafts();

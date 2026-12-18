@@ -68,7 +68,7 @@ function renderRouter(path: string) {
 }
 
 beforeEach(() => {
-  // Post-login redirect to /apps is DEV-only; these tests cover the non-DEV (staging/production) flow.
+  // Post-login redirect to the app picker is DEV-only; these tests cover the non-DEV (staging/production) flow.
   vi.stubEnv("DEV", false);
   authState.session = { access_token: "t", user: { id: "u" } };
 });
@@ -120,6 +120,23 @@ describe.skipIf(!tmOn("tmAbsen"))("TM-D32: standalone (dibuka dari ikon layar ut
   it("login dengan ?next ke halaman web → tetap /absen", async () => {
     backend("EMPLOYEE", "emp-1");
     await landsOn(renderRouter("/login?next=%2Ftime%2Fcuti"), "/absen");
+  });
+
+  it("setelah menyimpan password, langsung membuka /absen", async () => {
+    backend("EMPLOYEE", "emp-1");
+    const router = renderRouter("/auth/atur-password");
+    const visited: string[] = [];
+    const unsubscribe = router.subscribe(({ location }) => visited.push(location.pathname));
+    try {
+      const user = userEvent.setup();
+      await user.type(await screen.findByLabelText("Password baru"), "Password-Kuat-123!");
+      await user.type(screen.getByLabelText("Ulangi password"), "Password-Kuat-123!");
+      await user.click(screen.getByRole("button", { name: "Simpan password" }));
+      await landsOn(router, "/absen");
+      expect(visited).not.toContain("/");
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("Akun tanpa data karyawan: pesan + 'Buka web di browser' (membuka web penuh)", async () => {

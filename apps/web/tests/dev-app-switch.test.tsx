@@ -43,7 +43,10 @@ function mockApi() {
     if (url.endsWith("/dev/test-accounts")) return Response.json({ data: ACCOUNTS });
     if (url.endsWith("/dev/test-session") && init?.method === "POST") {
       return Response.json({
-        data: { access_token: "tok", user: { email: "karyawan.lokal@arthasia.test" } },
+        data: {
+          access_token: "tok",
+          user: { id: "akun-uji", email: "karyawan.lokal@arthasia.test" },
+        },
       });
     }
     return new Response(null, { status: 404 });
@@ -77,6 +80,11 @@ describe("Buka HC", () => {
   it("VITE_HC_DEV_URL menimpa bawaan", () => {
     vi.stubEnv("VITE_HC_DEV_URL", "http://127.0.0.1:6000");
     expect(hcDevUrl(null)).toBe("http://127.0.0.1:6000/");
+  });
+
+  it("VITE_HC_DEV_URL hanya menerima URL HTTP(S)", () => {
+    vi.stubEnv("VITE_HC_DEV_URL", "file:///tmp/hc");
+    expect(() => hcDevUrl(null)).toThrow("HTTP atau HTTPS");
   });
 
   it("tab akun uji → tab baru noopener dengan devAs", async () => {
@@ -180,7 +188,7 @@ describe("tangkap ?devAs=", () => {
 
 describe("konfirmasi devAs", () => {
   it("menampilkan nama, Masuk → sesi akun uji tab ini", async () => {
-    // jsdom tidak bernavigasi: location.assign di-stub; setiap login DEV mendarat di /apps.
+    // Stub navigation in jsdom. Employee accounts go directly to Absen.
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });
     const fetchMock = mockApi();
@@ -194,7 +202,18 @@ describe("konfirmasi devAs", () => {
     expect(sessionStorage.getItem(PENDING_DEV_AS_KEY)).toBeNull();
     const post = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/dev/test-session"));
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ email: "karyawan.lokal@arthasia.test" });
-    expect(assign).toHaveBeenCalledWith("/apps");
+    expect(assign).toHaveBeenCalledWith("/absen");
+  });
+
+  it("konfirmasi akun HR menyiapkan penanda sesi dan membuka pemilih", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    mockApi();
+    sessionStorage.setItem(PENDING_DEV_AS_KEY, "hr.lokal@arthasia.test");
+    render(<DevAsPrompt local />);
+    await userEvent.click(await screen.findByRole("button", { name: "Masuk" }));
+    expect(sessionStorage.getItem("hris.fresh-login")).toBe("akun-uji");
+    expect(assign).toHaveBeenCalledWith("/pilih-aplikasi");
   });
 
   it("tanpa nama → email; Batal → tidak membuat sesi", async () => {

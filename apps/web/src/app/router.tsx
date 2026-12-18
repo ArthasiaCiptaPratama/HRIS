@@ -28,25 +28,6 @@ export const routes: RouteObject[] = [
   { path: "/lupa-password", Component: ForgotPasswordPage, ErrorBoundary: ErrorPage },
   { path: "/auth/callback", Component: AuthCallbackPage, ErrorBoundary: ErrorPage },
   { path: "/auth/atur-password", Component: SetPasswordPage, ErrorBoundary: ErrorPage },
-  // DEV-ONLY: portal Pilih Aplikasi (HRIS ⇄ HC Service). Outside DEV the route is not registered at all (normal
-  // not-found handling) and, being a ternary, the build drops the dynamic import. Needs a session: RequireAuth.
-  ...(import.meta.env.DEV
-    ? [
-        {
-          Component: RequireAuth,
-          HydrateFallback: RouteHydrateFallback,
-          ErrorBoundary: ErrorPage,
-          children: [
-            {
-              path: "/apps",
-              lazy: async () => ({
-                Component: (await import("@/features/system/pages/apps-page")).AppsPage,
-              }),
-            },
-          ],
-        } satisfies RouteObject,
-      ]
-    : []),
   {
     // Semua halaman di bawah ini butuh sesi + akun aktif (GET /me); guard hanya kenyamanan UI.
     Component: RequireAuth,
@@ -55,6 +36,17 @@ export const routes: RouteObject[] = [
     children: [
       // D-045 b: wizard isi data (halaman mandiri; calon terkunci di sini sampai disetujui).
       { path: "/onboarding", lazy: pages.onboardingWizard },
+      // The picker is available only in DEV and is excluded from production bundles.
+      ...(import.meta.env.DEV
+        ? [
+            {
+              path: "/pilih-aplikasi",
+              lazy: async () => ({
+                Component: (await import("@/features/auth/pages/app-picker-page")).AppPickerPage,
+              }),
+            },
+          ]
+        : []),
       // D-067: absen PWA (tata letak HP, tanpa kerangka web; dipasang ke layar utama).
       // Aplikasi HP: semua menu absen di dalam shell HP yang sama (siap dibungkus jadi aplikasi HP).
       {

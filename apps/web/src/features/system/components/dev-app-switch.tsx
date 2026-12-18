@@ -25,6 +25,9 @@ export function hcDevUrl(rawEmail: string | null): string {
   const base =
     (import.meta.env.VITE_HC_DEV_URL as string | undefined)?.trim() || HC_DEV_URL_DEFAULT;
   const url = new URL("/", base);
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("URL HC Service harus menggunakan HTTP atau HTTPS.");
+  }
   if (email) url.searchParams.set("devAs", email);
   return url.toString();
 }

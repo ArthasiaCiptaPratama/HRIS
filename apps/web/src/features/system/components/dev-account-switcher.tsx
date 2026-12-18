@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { clearFreshLogin, markDevLogin } from "@/features/auth/fresh-login";
 import { env } from "@/lib/env";
+import { isStandalone } from "@/lib/standalone";
 import { DEV_TAB_AUTH_KEY, devTabAuthKey } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -46,23 +48,27 @@ export async function fetchTestAccounts(): Promise<TestAccount[]> {
   }
 }
 
-/**
- * Masuk sebagai akun uji di tab ini saja: sesi dari /dev/test-session disimpan di sessionStorage tab, lalu
- * halaman dimuat ulang ke beranda peran. Melempar Error berpesan bila gagal.
- */
-export async function startTestSession(account: Pick<TestAccount, "email">) {
+/** Store the test session in this tab before navigating to the role home or picker. */
+export async function startTestSession(account: Pick<TestAccount, "email" | "role">) {
   const res = await fetch(`${env.VITE_API_BASE_URL}/dev/test-session`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: account.email }),
   });
-  const json = (await res.json()) as { data?: unknown; error?: { message: string } };
+  const json = (await res.json()) as {
+    data?: { user?: { id?: string } };
+    error?: { message: string };
+  };
   if (!res.ok || !json.data) throw new Error(json.error?.message ?? "Gagal masuk.");
   const key = devTabAuthKey ?? `sb-dev-tab-${crypto.randomUUID().slice(0, 8)}`;
   sessionStorage.setItem(key, JSON.stringify(json.data));
   sessionStorage.setItem(DEV_TAB_AUTH_KEY, key);
-  // Every DEV login (switcher or inbound `?devAs=`) lands on the app switcher.
-  window.location.assign("/apps");
+  clearFreshLogin();
+  if (isStandalone() || account.role === "EMPLOYEE") window.location.assign("/absen");
+  else if (import.meta.env.DEV && json.data.user?.id) {
+    markDevLogin(json.data.user.id);
+    window.location.assign("/pilih-aplikasi");
+  } else window.location.assign("/");
 }
 
 export function DevAccountSwitcher() {
@@ -89,6 +95,7 @@ export function DevAccountSwitcher() {
   }
 
   function backToSharedLogin() {
+    clearFreshLogin();
     try {
       if (devTabAuthKey) sessionStorage.removeItem(devTabAuthKey);
       sessionStorage.removeItem(DEV_TAB_AUTH_KEY);

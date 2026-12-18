@@ -96,7 +96,7 @@ const onAbsenHome = () =>
     : screen.findByText("Menu", {}, { timeout: 15000 });
 
 beforeEach(() => {
-  // Post-login redirect to /apps is DEV-only; these tests cover the non-DEV (staging/production) flow.
+  // Post-login redirect to the app picker is DEV-only; these tests cover the non-DEV (staging/production) flow.
   vi.stubEnv("DEV", false);
   authState.session = { access_token: "t", user: { id: "u" } };
   vi.clearAllMocks();
