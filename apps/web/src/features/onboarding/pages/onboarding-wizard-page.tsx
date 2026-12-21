@@ -153,6 +153,11 @@ const STEPS: { key: StepKey; label: string; description: string }[] = [
     description: "Periksa kelengkapan, lalu kirim data Anda untuk diperiksa HR.",
   },
 ];
+/** ONB-D10: profil tanpa NPWP/BPJS & SIM/sertifikasi (eksternal) memakai keterangan langkah yang lebih ringkas. */
+const LEAN_DESCRIPTIONS: Partial<Record<StepKey, string>> = {
+  personal: "Identitas sesuai KTP, alamat, dan kontak. Foto profil wajib (rasio 3:4).",
+  documents: "Salinan KTP yang jelas terbaca. PDF, JPG, atau PNG, maksimal 7 MB.",
+};
 
 const reviewKeyOf = (step: StepKey): ReviewSection | null => (step === "summary" ? null : step);
 /** Langkah tempat kekurangan dilengkapi; buku rekening diunggah di langkah Rekening bila tampil (W2b). */
@@ -491,7 +496,10 @@ export function OnboardingWizardPage() {
               >
                 {currentStep?.label}
               </h2>
-              <p className="text-muted-foreground mt-0.5 text-sm">{currentStep?.description}</p>
+              <p className="text-muted-foreground mt-0.5 text-sm">
+                {(!profile.credentials && currentStep && LEAN_DESCRIPTIONS[currentStep.key]) ||
+                  currentStep?.description}
+              </p>
             </header>
             <div className="space-y-5 px-5 py-5 sm:px-6">
               {dirty.has(current) ? (
@@ -3712,9 +3720,11 @@ function DocumentsStep({
           <p className="text-sm font-medium">
             {uploadedRequired.length} dari {requiredTypes.length} dokumen wajib terunggah
           </p>
-          <p className="text-muted-foreground text-xs">
-            Dokumen opsional (NPWP, BPJS, CV) membantu HR, tetapi tidak menghalangi pengiriman.
-          </p>
+          {profile.allowedDocuments === null ? (
+            <p className="text-muted-foreground text-xs">
+              Dokumen opsional (NPWP, BPJS, CV) membantu HR, tetapi tidak menghalangi pengiriman.
+            </p>
+          ) : null}
         </div>
         <div
           className="bg-muted h-1.5 w-full overflow-hidden rounded-full sm:w-40"

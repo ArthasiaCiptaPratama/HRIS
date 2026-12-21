@@ -13,6 +13,11 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-21 — W4a: E2E lokal + test draf perangkat, push (Oatse)
+- **Dikerjakan:** test web draf Rekening yang dipulihkan untuk calon eksternal tidak menahan Kirim (gagal bila perbaikan dibalik); E2E lokal desktop + 390 px Outsourcing & Internal (`QA/2026-12-21-w4a-profil/`, 7 screenshot); keterangan langkah & catatan dokumen opsional diringkas untuk eksternal (teks saja).
+- **Verifikasi:** typecheck ✔, biome ✔, web onboarding 121 ✔; data uji lokal dihapus, akun SA lokal dikembalikan (`employeeId` null), server dev dimatikan.
+- **Berikutnya:** W4b link publik.
+
 ### 2026-12-21 — W4a profil isian per kelompok (ONB-D10) (Oatse)
 - **Dikerjakan:** shared profil + kelengkapan per kelompok; API `profile` di respons, 422 `SECTION_NOT_APPLICABLE`/`DOCUMENT_NOT_APPLICABLE`, Setujui menilai profil & menolak ganti status lintas kelompok, field tak ditanyakan dibuang; web wizard/review per profil (Codex luna-high, ronde 1 + ulang karena timeout config Codex; seluruh diff dibaca).
 - **Keputusan:** ONB-D10 diperbarui: ganti status saat Setujui hanya dalam kelompok yang sama (temuan /code-review high — calon buntu bila HR ganti eksternal → internal).
