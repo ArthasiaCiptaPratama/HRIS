@@ -2,6 +2,7 @@ import {
   employmentCategoryGroupSchema,
   identityCheckStateSchema,
   ONBOARDING_DECISIONS,
+  ONBOARDING_LINK_STATES,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
   ptkpStatusSchema,
@@ -115,6 +116,32 @@ export const emailInviteResultSchema = z.object({
 export const inviteExistingResultSchema = z.object({
   queued: z.number(),
   skipped: z.array(z.object({ employeeId: z.string(), code: z.string(), message: z.string() })),
+});
+
+export const onboardingLinkSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  companyId: z.string(),
+  companyName: z.string(),
+  employmentStatusId: z.string(),
+  employmentStatusName: z.string(),
+  positionId: z.string(),
+  positionName: z.string(),
+  defaultJoinDate: z.string().nullable(),
+  maxRegistrations: z.number(),
+  registrationCount: z.number(),
+  expiresAt: z.string(),
+  closedAt: z.string().nullable(),
+  createdAt: z.string(),
+  state: z.enum(ONBOARDING_LINK_STATES),
+});
+export const publicOnboardingLinkSchema = z.object({
+  companyName: z.string(),
+  employmentStatusName: z.string(),
+  defaultJoinDate: z.string().nullable(),
+});
+export const onboardingLinkCreateResultSchema = onboardingLinkSchema.extend({
+  url: z.string().url(),
 });
 
 export const one = <T extends z.ZodType>(item: T) => z.object({ data: item });

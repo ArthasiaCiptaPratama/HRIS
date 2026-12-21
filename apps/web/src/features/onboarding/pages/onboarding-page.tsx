@@ -4,6 +4,7 @@ import {
   Ban,
   ClipboardCheck,
   FileUp,
+  Link2,
   LockOpen,
   Mail,
   MailCheck,
@@ -420,6 +421,12 @@ export function OnboardingPage() {
         description="Undang calon lewat email atau impor dari portal, lalu kirim undangan aktivasi. Calon tampil di Data Karyawan setelah datanya disetujui."
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <Link to="/penerimaan/link">
+                <Link2 />
+                Link pendaftaran
+              </Link>
+            </Button>
             <Button variant="outline" onClick={() => setInviteOpen(true)}>
               <UserPlus /> Undang Karyawan Terdaftar
             </Button>

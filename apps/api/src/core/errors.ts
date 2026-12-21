@@ -63,6 +63,13 @@ export class RateLimitedError extends AppError {
   }
 }
 
+/** ONB-D11: sumber pernah ada tetapi tidak berlaku lagi (link pendaftaran ditutup/kedaluwarsa/penuh). */
+export class GoneError extends AppError {
+  constructor(message: string) {
+    super(410, "GONE", message);
+  }
+}
+
 export class AppUpdateRequiredError extends AppError {
   constructor(details: { minVersion: string; downloadUrl: string | null }) {
     super(

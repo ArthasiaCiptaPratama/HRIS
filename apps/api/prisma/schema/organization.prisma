@@ -20,6 +20,7 @@ model Company {
   importJobs        ImportJob[]
   // Sisi balik employee.onboarding_batches (D-045).
   onboardingBatches OnboardingBatch[]
+  onboardingLinks   OnboardingLink[]
   // D-052: unit organisasi milik PT ini.
   departments       Department[]
   createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -74,6 +75,7 @@ model Position {
   level                   PositionLevel?
   department              Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   employees               Employee[]
+  onboardingLinks         OnboardingLink[]
   employmentHistoriesFrom EmploymentHistory[] @relation("HistoryFromPosition")
   employmentHistoriesTo   EmploymentHistory[] @relation("HistoryToPosition")
   orgPosts                OrgPost[]
@@ -187,6 +189,7 @@ model EmploymentStatus {
   // Nullable: status baru buatan SUPER_ADMIN boleh tanpa kategori (hanya tampil di "Semua Karyawan Aktif").
   category                EmploymentCategory?
   employees               Employee[]
+  onboardingLinks         OnboardingLink[]
   employmentHistoriesFrom EmploymentHistory[] @relation("HistoryFromStatus")
   employmentHistoriesTo   EmploymentHistory[] @relation("HistoryToStatus")
   createdAt               DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)

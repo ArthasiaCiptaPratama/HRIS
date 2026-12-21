@@ -26,6 +26,7 @@ import { pages } from "./route-preload";
 export const routes: RouteObject[] = [
   { path: "/login", Component: LoginPage, ErrorBoundary: ErrorPage },
   { path: "/lupa-password", Component: ForgotPasswordPage, ErrorBoundary: ErrorPage },
+  { path: "/daftar/:token", lazy: pages.publicOnboardingLink, ErrorBoundary: ErrorPage },
   { path: "/auth/callback", Component: AuthCallbackPage, ErrorBoundary: ErrorPage },
   { path: "/auth/atur-password", Component: SetPasswordPage, ErrorBoundary: ErrorPage },
   {
@@ -230,6 +231,10 @@ export const routes: RouteObject[] = [
               {
                 path: "impor",
                 lazy: FEATURES.onboarding ? pages.onboardingImport : pages.maintenance,
+              },
+              {
+                path: "link",
+                lazy: FEATURES.onboarding ? pages.onboardingLinks : pages.maintenance,
               },
               {
                 // D-045 c: review isian calon (SA / HR + grant; cakupan PT dicek API).

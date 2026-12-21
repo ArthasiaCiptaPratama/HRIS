@@ -277,14 +277,14 @@ Aturan:
 |---|---|
 | `employee.onboarding_links` | `id`, `name` (label HR), `company_id`, `employment_status_id`, `position_id` (jabatan bawaan, ONB-OD1), `default_join_date?`, `max_registrations` (wajib, 1–500), `registration_count`, `expires_at` (wajib, ≤ 90 hari), `closed_at?`, `token_hash` (SHA-256, unik; token 32 byte acak base64url hanya tampil ke HR), `created_by`, timestamps |
 | `employees.onboarding_link_id` | FK nullable → penanda "Daftar lewat link" |
-| `public_hits` | `key` (`ip:<hash>` / `link:<id>`), `window_start`, `count` — rate limit rute publik, dibersihkan cron (pola rekrutmen design §6) |
+| `employee.onboarding_link_hits` | `key_hash` (SHA-256 dari `view-ip:`/`register-ip:`/`register-link:`), `created_at` — rate limit rute publik (pola `iam.password_reset_attempts`), dibersihkan cron > 24 jam (*W4b: menggantikan rancangan `public_hits`*) |
 
 **HR (Penerimaan › Link pendaftaran):** buat link (PT dalam cakupan aktor, status, jabatan bawaan, tanggal masuk bawaan opsional, batas pendaftar, kedaluwarsa) → salin URL `<web>/daftar/<token>`; daftar link (terpakai/batas, status Aktif/Penuh/Kedaluwarsa/Ditutup); **Tutup link** (tidak bisa dibuka lagi; buat link baru). Akses = aturan impor calon (§12: SA semua PT, HR_ADMIN PT ditugaskan). URL hanya tampil sekali saat dibuat (DB menyimpan hash token); bila hilang, HR menutup link dan membuat yang baru.
 
 **Calon (halaman publik `/daftar/:token`, di luar `AppLayout`):**
 1. `GET /api/v1/public/onboarding-links/{token}` → nama PT, label status, tanggal masuk bawaan; 410 bila ditutup/kedaluwarsa/penuh, 404 bila token tidak dikenal (pesan sama untuk calon).
 2. Form: nama lengkap, email pribadi, no. HP, tanggal masuk (prefill bawaan link), centang persetujuan pemrosesan data + isian honeypot tersembunyi.
-3. `POST /api/v1/public/onboarding-links/{token}/register` → transaksi dengan **kunci baris link** (`FOR UPDATE`): cek terbuka & kuota, buat karyawan `INVITED` (PT/status/jabatan dari link, NIP kosong, `onboarding_link_id`), akun `iam` EMPLOYEE tertaut, antrean undangan (§5), `registration_count + 1`; lalu dicoba kirim langsung seperti ONB-D8 butir 4.
+3. `POST /api/v1/public/onboarding-links/{token}/register` → transaksi dengan **kunci baris link** (`FOR UPDATE`): cek terbuka & kuota, buat karyawan `INVITED` (PT/status/jabatan dari link, NIP kosong, `onboarding_link_id`, tanpa batch penerimaan), antrean undangan (§5, `queued_by` = pembuat link), `registration_count + 1`; lalu dicoba kirim langsung seperti ONB-D8 butir 4 — akun `iam` EMPLOYEE dibuat saat undangan terkirim (jalur undangan yang sama, *W4b*). IP klien: `x-vercel-forwarded-for` → `x-real-ip` → elemen terakhir `x-forwarded-for` (elemen pertama bisa dipalsukan klien). Token di path disamarkan di log request.
 4. Respons **selalu sama** (202 "Bila data benar, tautan aktivasi dikirim ke email Anda. Bisa tiba hingga 1 jam.") — termasuk bila email sudah dipakai akun/karyawan lain (tidak ada data dibuat, tidak ada email dikirim, kuota tidak terpakai; audit tanpa email). Tidak ada enumerasi email.
 5. Email undangan → atur password di `/auth/callback` (= **verifikasi email**; akun belum bisa dipakai sebelum itu) → `FILLING` → wizard profil (§17.2).
 
@@ -294,8 +294,8 @@ Aturan:
 
 | Ancaman | Pengaman |
 |---|---|
-| Akun palsu / email orang lain | Akun aktif hanya lewat tautan di email (verifikasi); pendaftar yang tidak aktivasi dalam **7 hari** dihapus permanen oleh `onboarding-maintenance` (karyawan, akun `iam`, antrean; user Auth di-ban + email anonim seperti ONB-D1) dan kuota link dikembalikan |
-| Banjir pendaftaran | Link hanya dibuat HR; batas pendaftar + kedaluwarsa wajib; tombol Tutup; rate limit per IP 5 daftar/jam & 60 GET/jam, per link 30 daftar/jam (429); honeypot terisi → respons sama, tidak ada data |
+| Akun palsu / email orang lain | Akun aktif hanya lewat tautan di email (verifikasi); pendaftar yang tidak aktivasi dalam **7 hari sejak undangan terakhir terkirim** (undangan masih antre tidak dihitung) dihapus permanen oleh `onboarding-maintenance` (karyawan, akun `iam`, antrean; user Auth di-ban + email anonim seperti ONB-D1) dan kuota link dikembalikan |
+| Banjir pendaftaran | Link hanya dibuat HR; batas pendaftar + kedaluwarsa wajib; tombol Tutup; honeypot terisi → respons sama, tidak ada data; tanggal masuk hari ini −30 s.d. +180 hari (juga tanggal bawaan link). **Rate limit (keputusan supervisor atas nama pengguna 2026-12-21, ralat tinjauan W4b — vendor, karyawan & magang bisa mendaftar dari satu wifi):** (a) pendaftaran **berhasil** tidak dihitung ke batas IP — batasnya kuota link (`max_registrations`); (b) **percobaan gagal/mencurigakan** (validasi 400, isian jebakan, email terpakai) dibatasi **10/jam per IP + link** → 429 hanya untuk link itu; (c) rem kasar **100 percobaan/jam per IP** (semua percobaan); (d) lihat info link **300/jam per IP** (token 32 byte, tebak token tidak realistis). Test: 25 sukses satu IP ke 3 link lolos; 11 gagal satu IP ke satu link → 429, link lain tetap bisa |
 | Bot (captcha) | **Tanpa captcha di W4** (ONB-OD2); Cloudflare Turnstile ditambahkan bila ada spam nyata (butuh akun luar = kata pengguna) |
 | Kuota email Supabase | Antrean `ONBOARDING_INVITES_PER_HOUR` (25) dipakai bersama; kelebihan tetap `QUEUED` dan dikirim bertahap (pesan "hingga 1 jam"); HR melihat antrean seperti biasa |
 | Email / NIK ganda | Email: lihat respons sama (butir 4) + unik `personal_email`. NIK: dicek saat simpan Pribadi (409 pesan umum, ONB-D4) dan lagi saat Setujui |

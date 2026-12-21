@@ -597,7 +597,7 @@ async function currentInvitationStatus(employeeId: string): Promise<"SENT" | "QU
 }
 
 /** Coba kirim undangan antrean milik satu calon sekarang (dalam kuota per jam seluruh sistem). */
-async function sendNow(
+export async function sendNow(
   employeeId: string,
   deps: InvitationDeps,
   now: Date,

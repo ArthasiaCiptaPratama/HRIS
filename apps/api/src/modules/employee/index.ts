@@ -42,8 +42,10 @@ export {
 // EMP-D6: homebase per tanggal untuk payroll (tanpa FK lintas modul).
 export { getHomebasesOn, type HomebaseOnDate } from "./homebase.service.ts";
 export { processInvitations as processOnboardingInvitations } from "./onboarding.service.ts";
+export { registerOnboardingLinkRoutes } from "./onboarding-link.routes.ts";
 export {
   purgeCancelledCandidates,
+  purgeStaleLinkRegistrations,
   remindStaleInvitations,
 } from "./onboarding-maintenance.service.ts";
 export {

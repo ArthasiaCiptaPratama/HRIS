@@ -13,6 +13,14 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-21 — W4b link pendaftaran publik (Oatse)
+- **Dikerjakan:** migrasi lokal `onboarding_links` + `onboarding_link_hits` + `employees.onboarding_link_id`; `onboarding-link.{repository,service,routes}.ts`; galat 410 `GONE` (shared `ERROR_CODES`, `GoneError`); `redactPath` di log request; purge 7 hari lewat helper bersama `purgeCandidates` (calon batal & pendaftar link). Web lewat Codex luna-high (seluruh diff dibaca); perbaikan sendiri: galat 500/jaringan tampil di form publik, `joinDate` tanpa variabel render, salin gagal → toast.
+- **Temuan:** log request mencatat path lengkap → token link bocor ke log (diperbaiki); rute lama memakai elemen pertama `x-forwarded-for` untuk audit IP (bisa dipalsukan; di luar cakupan, dilaporkan); `.env` lokal menunjuk Supabase Auth staging → E2E halaman HR tidak dijalankan.
+- **Tinjauan supervisor (catatan 1–3, butir 1 diralat):** rate limit register = sukses hanya dibatasi kuota link, percobaan gagal/mencurigakan 10/jam per IP+link (validasi body dihitung lewat hook rute), semua percobaan 100/jam per IP, lihat 300/jam per IP (design §17.3); tanggal masuk −30 s.d. +180 hari (shared `linkJoinDateRange`); log galat kirim hanya nama galat. **/code-review high:** purge dihitung dari `sentAt` undangan terakhir (bukan tanggal daftar; antre tidak dihapus), jabatan bawaan unit PT lain ditolak (D-052, opsi web disaring), "Berlaku s.d." tampil hari terakhir.
+- **Simplify/ponytail:** helper bersama `fieldErrors` (`lib/errors.ts`), `shiftIsoDate`/`jakartaToday` (shared), `FormField` & `formatDate` dipakai ulang; service tidak lagi mem-parse ulang body; tanggal masuk bawaan link divalidasi.
+- **Verifikasi:** api 2292 (2 gagal = cuti lama DB lokal; link 18), web 955 (+1 skip), shared 664, typecheck/biome/boundaries ✔, E2E publik lokal.
+- **Berikutnya:** tinjauan supervisor (risiko tinggi) → push; W4c.
+
 ### 2026-12-21 — W4a: E2E lokal + test draf perangkat, push (Oatse)
 - **Dikerjakan:** test web draf Rekening yang dipulihkan untuk calon eksternal tidak menahan Kirim (gagal bila perbaikan dibalik); E2E lokal desktop + 390 px Outsourcing & Internal (`QA/2026-12-21-w4a-profil/`, 7 screenshot); keterangan langkah & catatan dokumen opsional diringkas untuk eksternal (teks saja).
 - **Verifikasi:** typecheck ✔, biome ✔, web onboarding 121 ✔; data uji lokal dihapus, akun SA lokal dikembalikan (`employeeId` null), server dev dimatikan.

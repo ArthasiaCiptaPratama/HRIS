@@ -69,7 +69,9 @@ import {
   processOnboardingInvitations,
   promoteEmployee,
   purgeCancelledCandidates,
+  purgeStaleLinkRegistrations,
   registerEmployeeRoutes,
+  registerOnboardingLinkRoutes,
   registerRosterCoverage,
   remindStaleInvitations,
   scopeRequestActor,
@@ -366,6 +368,8 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     loginEmailDomain: deps.loginEmailDomain,
     googleDrive: deps.googleDrive,
   });
+  // ONB-D11: link pendaftaran publik (rute HR + rute publik tanpa `protect`).
+  registerOnboardingLinkRoutes(app, { protect, invitations, appUrl: deps.appUrl });
   registerCronRoutes(app, {
     cronSecret: deps.cronSecret,
     logger: deps.logger,
@@ -373,16 +377,21 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     // D-045 d: satu cron harian onboarding — hapus calon batal > 30 hari, pengingat undangan > 14 hari,
     // lalu sisa antrean undangan (Vercel Hobby: maks 1×/hari per cron).
     extraJobs: {
-      "onboarding-maintenance": async () => ({
-        purge: await purgeCancelledCandidates({
+      "onboarding-maintenance": async () => {
+        const maintenance = {
           authAdmin: deps.authAdmin,
           storage: deps.storage,
           anonymousDomain: deps.loginEmailDomain ?? FALLBACK_ANONYMOUS_AUTH_DOMAIN,
           logger: deps.logger,
-        }),
-        reminders: await remindStaleInvitations(),
-        invitations: await processOnboardingInvitations(null, invitations),
-      }),
+        };
+        return {
+          purge: await purgeCancelledCandidates(maintenance),
+          // ONB-D11: pendaftar link tanpa aktivasi > 7 hari + catatan rate limit > 24 jam.
+          purgeLinkRegistrations: await purgeStaleLinkRegistrations(maintenance),
+          reminders: await remindStaleInvitations(),
+          invitations: await processOnboardingInvitations(null, invitations),
+        };
+      },
       // D-069: perpanjang roster semua crew sampai horizon pengaturan Time Management.
       "roster-extend": () => extendAllRosters(),
       // D-070: hari absen tanpa absen pulang → NO_CHECKOUT + approval; D-013: retensi selfie 12 bulan.
