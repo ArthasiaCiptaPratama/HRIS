@@ -85,6 +85,8 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
   - [x] Cek tampilan lokal (SA, 62 karyawan, semua kelompok → 6 sheet, label & tanggal Excel benar) — `QA/2026-11-18-ekspor-karyawan/`
   - [x] Suite penuh: typecheck ✔ · biome ✔ · boundaries ✔ · shared 396 · api 1432 · web 419
 
+- [x] (tambahan 2026-12-21) API referensi akun untuk FPTK HC dengan akses per karyawan dan seed demo lokal. Tes API ditulis dan belum dijalankan.
+
 ## Keputusan
 
 Isi lengkap di [decisions.md](../../decisions.md).

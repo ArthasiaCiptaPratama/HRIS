@@ -13,6 +13,7 @@ import {
   canOnboardInCompany,
   canPivotPersonal,
   canPrintEmployee,
+  canReadAccountRef,
   canReadArchive,
   canReadBank,
   canReadDocuments,
@@ -644,5 +645,28 @@ describe("identityUnverified (milik sendiri)", () => {
     expect(canReadPersonal(a, self)).toBe(true);
     expect(canSubmitDataChange(a, self)).toBe(true);
     expect(canChangePhoto(a, self)).toBe(true);
+  });
+});
+
+describe("canReadAccountRef", () => {
+  test("self, SA, HR dalam cakupan, dan pembaca atasan sendiri (N+1) boleh", () => {
+    expect(canReadAccountRef(actor("EMP"), target("EMP", "self"), null)).toBe(true);
+    expect(canReadAccountRef(actor("SA"), target("SA", "other", "co-B"), null)).toBe(true);
+    expect(canReadAccountRef(actor("HR"), target("HR", "other"), null)).toBe(true);
+    expect(canReadAccountRef(actor("EMP"), target("EMP", "other"), "emp-other")).toBe(true);
+  });
+
+  test("HR di luar PT, atasan dari target, dan akun lain ditolak", () => {
+    expect(canReadAccountRef(actor("HR"), target("HR", "other", "co-B"), null)).toBe(false);
+    expect(canReadAccountRef(actor("MGR"), target("MGR", "team"), null)).toBe(false);
+    expect(canReadAccountRef(actor("EMP"), target("EMP", "other"), null)).toBe(false);
+    expect(canReadAccountRef(actor("EMP", [], null), target("EMP", "other"), "emp-other")).toBe(
+      false,
+    );
+  });
+
+  test("pembatasan Head Office berlaku juga untuk N+1", () => {
+    const restricted = { ...actor("HR"), hiddenEmployeeIds: new Set(["emp-other"]) };
+    expect(canReadAccountRef(restricted, target("HR", "other"), "emp-other")).toBe(false);
   });
 });

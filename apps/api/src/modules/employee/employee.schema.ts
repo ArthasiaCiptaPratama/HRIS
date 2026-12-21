@@ -142,6 +142,15 @@ const thlAttendanceSchema = z
   })
   .openapi("EmployeeThlAttendance");
 
+export const employeeAccountRefSchema = z
+  .object({
+    employeeId: z.uuid(),
+    authUserId: z.uuid().nullable(),
+    accountActive: z.boolean(),
+    fullName: z.string(),
+  })
+  .openapi("EmployeeAccountRef");
+
 export const employeeListItemSchema = z
   .object({
     id: z.uuid(),

@@ -15,7 +15,7 @@ import { registerArchiveRoutes } from "./archive.routes.ts";
 import * as pivot from "./dashboard-pivot.service.ts";
 import { registerDataChangeRoutes } from "./data-change.routes.ts";
 import { registerDocumentRoutes } from "./document.routes.ts";
-import { employeeStatusChangeResultSchema } from "./employee.contract.ts";
+import { employeeAccountRefSchema, employeeStatusChangeResultSchema } from "./employee.contract.ts";
 import {
   changeStatusBodySchema,
   createEmployeeBodySchema,
@@ -342,6 +342,19 @@ const routes = {
       ...errors(400, 401, 403, 404, 500),
     },
   }),
+  accountRef: createRoute({
+    method: "get",
+    path: `${P}/employees/{id}/account-ref`,
+    tags: TAGS,
+    summary:
+      "Referensi akun karyawan untuk diri sendiri, SA, HR dalam cakupan PT, atau N+1 sendiri",
+    security,
+    request: { params: idParamSchema },
+    responses: {
+      200: json("Referensi akun karyawan", dataEnvelope(employeeAccountRefSchema)),
+      ...errors(400, 401, 404, 500),
+    },
+  }),
   printForm: createRoute({
     method: "post",
     path: `${P}/employees/{id}/print`,
@@ -607,6 +620,9 @@ export function registerEmployeeRoutes(app: OpenAPIHono, deps: EmployeeRouteDeps
       ok(await service.getEmployee(ctx(c), c.req.valid("param").id, c.req.valid("query").view)),
       200,
     ),
+  );
+  app.openapi(guard(routes.accountRef), async (c) =>
+    c.json(ok(await service.getEmployeeAccountRef(ctx(c), c.req.valid("param").id)), 200),
   );
   app.openapi(guard(routes.printForm), async (c) =>
     c.json(

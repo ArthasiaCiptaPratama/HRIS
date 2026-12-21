@@ -326,6 +326,13 @@ export async function linkEmployee(tx: IamTx, accountId: string, employeeId: str
 
 // Dipakai modul employee lewat index.ts (D-035): keterhubungan akun ↔ data karyawan.
 
+export function findEmployeeAccountRef(employeeId: string) {
+  return getPrisma().account.findUnique({
+    where: { employeeId },
+    select: { authUserId: true, isActive: true },
+  });
+}
+
 export async function findAccountsByEmployeeIds(employeeIds: string[]) {
   if (employeeIds.length === 0) return [];
   return getPrisma().account.findMany({

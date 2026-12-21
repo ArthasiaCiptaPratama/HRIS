@@ -26,6 +26,7 @@
     "db:migrate": "bun run --filter @hris/api db:migrate",
     "db:deploy": "bun run --filter @hris/api db:deploy",
     "db:reset": "bun run --filter @hris/api db:reset",
+    "db:seed:hc-fptk": "bun run --filter @hris/api db:seed:hc-fptk",
     "db:seed": "bun run --filter @hris/api db:seed",
     "db:check": "bun run --filter @hris/api db:check",
     "db:use": "bun run --cwd apps/api db:use",

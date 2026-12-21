@@ -1,4 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import { POSITION_LEVEL_LABELS } from "@hris/shared";
 import type { MiddlewareHandler } from "hono";
 import { API_BASE_PATH, BEARER_SCHEME } from "../../core/openapi.ts";
 import { dataEnvelope, ERROR_RESPONSES, ok } from "../../core/response.ts";
@@ -23,7 +24,9 @@ const masterDataSchema = z
   .object({
     companies: z.array(companySchema),
     departments: z.array(departmentSchema),
-    positions: z.array(positionSchema),
+    positions: z.array(
+      positionSchema.extend({ levelLabel: z.string().nullable() }).openapi("MasterDataPosition"),
+    ),
     employmentStatuses: z.array(employmentStatusSchema),
     grades: z.array(gradeSchema),
     workLocations: z.array(workLocationSchema),
@@ -52,9 +55,19 @@ const masterDataRoute = createRoute({
 });
 
 export function registerOrganizationRoutes(app: OpenAPIHono, deps: OrganizationRouteDeps): void {
-  app.openapi({ ...masterDataRoute, middleware: deps.protect }, async (c) =>
-    c.json(ok(await service.listMasterData(c.get("actor"))), 200),
-  );
+  app.openapi({ ...masterDataRoute, middleware: deps.protect }, async (c) => {
+    const master = await service.listMasterData(c.get("actor"));
+    return c.json(
+      ok({
+        ...master,
+        positions: master.positions.map((position) => ({
+          ...position,
+          levelLabel: position.level ? POSITION_LEVEL_LABELS[position.level] : null,
+        })),
+      }),
+      200,
+    );
+  });
   registerOrganizationAdminRoutes(app, deps.protect);
   registerOrgPostRoutes(app, deps.protect);
 }

@@ -42,6 +42,21 @@ export function canViewEmployee(actor: Actor, target: EmployeeTarget): boolean {
   return actor.role === ROLE.MANAGER && isInTeam(actor, target);
 }
 
+/** Referensi login hanya untuk diri sendiri, operator berwenang, atau N+1 aktor. */
+export function canReadAccountRef(
+  actor: Actor,
+  target: EmployeeTarget,
+  actorManagerId: string | null | undefined,
+): boolean {
+  if (isHiddenEmployee(actor, target.employeeId)) return false;
+  return (
+    isSelf(actor, target) ||
+    actor.role === ROLE.SUPER_ADMIN ||
+    (actor.role === ROLE.HR_ADMIN && isInCompanyScope(actor, target)) ||
+    (actor.employeeId !== null && actorManagerId === target.employeeId)
+  );
+}
+
 // "Tambah/ubah/nonaktifkan karyawan, tempatkan jabatan, isi manager_id": SA ✅ HR ✅.
 export function canManageEmployees(actor: Actor): boolean {
   return isAdmin(actor);

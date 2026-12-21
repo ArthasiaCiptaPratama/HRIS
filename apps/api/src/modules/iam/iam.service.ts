@@ -1742,6 +1742,10 @@ export async function listDisciplineWriters(
   return [...admins, ...hrs].map((a) => ({ accountId: a.id, email: a.email }));
 }
 
+export function getEmployeeAccountRef(employeeId: string) {
+  return repository.findEmployeeAccountRef(employeeId);
+}
+
 export async function getEmployeeAccountStates(
   employeeIds: string[],
 ): Promise<EmployeeAccountState[]> {

@@ -160,6 +160,7 @@ afterAll(async () => {
   await prisma.employee.deleteMany({ where: { id: { in: employeeIds } } });
   await prisma.company.delete({ where: { id: ids.otherCompany } });
   await prisma.workLocation.delete({ where: { id: ids.location } });
+  await prisma.workLocation.deleteMany({ where: { name: `HO ${RUN}` } });
   await prisma.position.deleteMany({ where: { departmentId: ids.department } });
   await prisma.department.delete({ where: { id: ids.department } });
   await prisma.employmentStatus.deleteMany({
@@ -343,6 +344,91 @@ describe("GET /employees/:id (detail & data sensitif)", () => {
     expect(await code(await call("GET", "/employees/bukan-uuid", sa.headers))).toBe(
       "VALIDATION_ERROR",
     );
+  });
+});
+
+describe("GET /employees/:id/account-ref", () => {
+  const path = (id: string) => `/employees/${id}/account-ref`;
+
+  test("diri sendiri, SA, HR dalam cakupan, dan bawahan yang membaca atasan sendiri menerima respons minimal", async () => {
+    for (const caller of [mgr, sa, hr, teamAccount]) {
+      const response = await call("GET", path(ids.managerEmp), caller.headers);
+      expect(response.status).toBe(200);
+      expect((await body(response)).data).toEqual({
+        employeeId: ids.managerEmp,
+        authUserId: mgr.account.authUserId,
+        accountActive: true,
+        fullName: `Uji ${RUN} M1`,
+      });
+    }
+  });
+
+  test("karyawan tanpa akun mengembalikan referensi kosong", async () => {
+    const response = await call("GET", path(ids.otherCompanyEmp), sa.headers);
+    expect(response.status).toBe(200);
+    expect((await body(response)).data).toEqual({
+      employeeId: ids.otherCompanyEmp,
+      authUserId: null,
+      accountActive: false,
+      fullName: `Uji ${RUN} C1`,
+    });
+  });
+
+  test("akun nonaktif mengembalikan accountActive=false dengan authUserId akun tersebut", async () => {
+    const employeeId = await makeEmployee("A1");
+    const inactive = await auth.loginAs("EMPLOYEE", { employeeId, isActive: false });
+    const response = await call("GET", path(employeeId), sa.headers);
+    expect(response.status).toBe(200);
+    expect((await body(response)).data).toEqual({
+      employeeId,
+      authUserId: inactive.account.authUserId,
+      accountActive: false,
+      fullName: `Uji ${RUN} A1`,
+    });
+  });
+
+  test("HR/SA yang dibatasi dari Head Office mendapat 404 untuk karyawan HO (hiddenEmployeeIds)", async () => {
+    const location = await prisma.workLocation.create({
+      data: { name: `HO ${RUN}`, isHeadOffice: true },
+    });
+    const hoEmp = await makeEmployee("HO1", { workLocationId: location.id });
+    const restricted = await auth.loginAs("HR_ADMIN", {});
+    await prisma.account.update({
+      where: { id: restricted.account.id },
+      data: { restrictHeadOffice: true },
+    });
+    expect((await call("GET", path(hoEmp), restricted.headers)).status).toBe(404);
+    // tanpa pembatasan, HR yang sama cakupannya tetap dapat membaca
+    expect((await call("GET", path(hoEmp), hr.headers)).status).toBe(200);
+  });
+
+  test("audit account_ref.read hanya untuk pembacaan SA/HR, bukan diri sendiri atau N+1", async () => {
+    const audits = () =>
+      prisma.auditLog.findMany({
+        where: { action: "employee.account_ref.read", entityId: ids.managerEmp },
+        select: { actorAccountId: true },
+      });
+    const before = (await audits()).length;
+    // diri sendiri dan bawahan (atasannya = target) tidak dicatat
+    await call("GET", path(ids.managerEmp), mgr.headers);
+    await call("GET", path(ids.managerEmp), teamAccount.headers);
+    expect((await audits()).length).toBe(before);
+    // SA dan HR dalam cakupan dicatat
+    await call("GET", path(ids.managerEmp), sa.headers);
+    await call("GET", path(ids.managerEmp), hr.headers);
+    const actors = (await audits()).map((row) => row.actorAccountId);
+    expect(actors.length).toBe(before + 2);
+    expect(actors).toEqual(expect.arrayContaining([sa.account.id, hr.account.id]));
+    expect(actors).not.toContain(mgr.account.id);
+    expect(actors).not.toContain(teamAccount.account.id);
+  });
+
+  test("menyamarkan akses di luar cakupan dan memvalidasi sesi serta ID", async () => {
+    expect((await call("GET", path(ids.managerEmp), {})).status).toBe(401);
+    expect((await call("GET", path("bukan-uuid"), sa.headers)).status).toBe(400);
+    expect((await call("GET", path(ids.managerEmp), hrOther.headers)).status).toBe(404);
+    expect((await call("GET", path(ids.managerEmp), emp.headers)).status).toBe(404);
+    expect((await call("GET", path(ids.teamEmp), mgr.headers)).status).toBe(404);
   });
 });
 

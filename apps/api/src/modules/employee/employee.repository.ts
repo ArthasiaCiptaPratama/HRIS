@@ -88,6 +88,19 @@ export async function countByStatus(where: EmployeeWhere) {
   });
 }
 
+export function findEmployeeAccountRefTarget(id: string) {
+  return getPrisma().employee.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      fullName: true,
+      companyId: true,
+      managerId: true,
+      onboardingStatus: true,
+    },
+  });
+}
+
 export async function findEmployee(id: string, tx: EmployeeTx = getPrisma()) {
   return tx.employee.findUnique({
     where: { id },

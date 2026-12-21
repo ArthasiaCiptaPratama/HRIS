@@ -21,6 +21,7 @@
     "bootstrap:super-admin": "bun --env-file=../../.env scripts/bootstrap-super-admin.ts",
     "recover:primary-admin": "bun --env-file=../../.env scripts/recover-primary-admin.ts",
     "dev:account": "NODE_ENV=development bun --env-file=../../.env scripts/create-dev-account.ts",
+    "db:seed:hc-fptk": "bun --env-file=../../.env scripts/guard-local-db.ts && NODE_ENV=development bun --env-file=../../.env scripts/seed-hc-fptk-local.ts",
     "db:seed:time": "bun --env-file=../../.env scripts/guard-local-db.ts && bun --env-file=../../.env scripts/seed-time-management-local.ts",
     "db:seed:qa": "bun --env-file=../../.env scripts/guard-local-db.ts && bun --env-file=../../.env scripts/seed-qa-time.ts",
     "db:seed:acceptance": "bun --env-file=../../.env scripts/guard-local-db.ts && bun --env-file=../../.env scripts/seed-qa-acceptance.ts",

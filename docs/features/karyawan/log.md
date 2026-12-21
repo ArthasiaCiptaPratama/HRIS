@@ -193,6 +193,18 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-21 — Putaran perbaikan referensi akun untuk FPTK HC
+
+- Audit `employee.account_ref.read` kini hanya ditulis untuk pembacaan SA/HR atas karyawan lain, bukan jalur diri sendiri maupun N+1 (atasan yang menyelesaikan referensi bawahannya).
+- `db:seed:hc-fptk` memakai nomor karyawan `DEMO-FPTK-SA` dan `DEMO-FPTK-HR` (sebelumnya SA memakai `TMDEMO-SA` milik seed Time Management sehingga datanya tertimpa). Seed hanya membuat/menyegarkan karyawan miliknya sendiri; akun SA lokal kini tertaut ke `DEMO-FPTK-SA`. Seed dijalankan ulang di DB lokal dan berhasil.
+- Tes integrasi `employees.test.ts`: judul diperjelas ("membaca atasan sendiri"), kasus baru karyawan tersembunyi (`hiddenEmployeeIds`, pembatasan Head Office) → 404, akun nonaktif → `accountActive: false`, dan audit hanya untuk pembacaan SA/HR. **Tes API tidak dijalankan** (`test:api` HRIS dilarang di sesi ini); typecheck, Biome, boundaries, dan tes unit policy lulus.
+
+### 2026-12-21 — Referensi akun untuk FPTK HC
+
+- `GET /api/v1/employees/{id}/account-ref` mengembalikan identitas karyawan, UUID Auth, status akun, dan nama untuk diri sendiri, SA, HR dalam cakupan PT, atau pemohon yang menyelesaikan referensi N+1 sendiri. Aturan visibilitas HO berlaku dan akses oleh pihak lain diaudit.
+- `/master-data` menyertakan label level jabatan dari `POSITION_LEVEL_LABELS`. `bun run db:seed:hc-fptk` menautkan HR dan Super Admin demo ke karyawan ACP dengan manajer demo yang sama. Seed lokal berhasil. Tes API ditulis dan belum dijalankan.
+
+
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
 ### 2026-11-12 — Homebase / Point of Hire tahap A–C (EMP-D6) (Oatse)

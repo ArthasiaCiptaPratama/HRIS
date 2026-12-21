@@ -62,6 +62,7 @@ import {
   getAccountLinksForEmployees,
   getAccountSummaries,
   getEmployeeAccountStates,
+  getEmployeeAccountRef as loadEmployeeAccountRef,
   type NikLoginDeps,
 } from "../iam/index.ts";
 import { notify } from "../notification/index.ts";
@@ -988,6 +989,33 @@ export async function listFieldChanges(ctx: RequestContext, id: string, query: F
       total,
       totalPages: Math.ceil(total / query.pageSize),
     },
+  };
+}
+
+export async function getEmployeeAccountRef(ctx: RequestContext, id: string) {
+  const row = await repository.findEmployeeAccountRefTarget(id);
+  if (!row || !visibleToActor(ctx.actor, row)) throw new NotFoundError("Karyawan tidak ditemukan.");
+
+  const target = targetOf(row);
+  // Audit hanya untuk pembacaan operator (SA/HR) atas karyawan lain; jalur diri sendiri dan N+1 tidak dicatat.
+  const operatorRead = policy.canReadAccountRef(ctx.actor, target, null);
+  if (!operatorRead) {
+    const requester = ctx.actor.employeeId
+      ? await repository.findEmployeeAccountRefTarget(ctx.actor.employeeId)
+      : null;
+    if (!policy.canReadAccountRef(ctx.actor, target, requester?.managerId))
+      throw new NotFoundError("Karyawan tidak ditemukan.");
+  }
+
+  const account = await loadEmployeeAccountRef(id);
+  if (operatorRead && ctx.actor.employeeId !== id) {
+    await writeAudit({ ...auditBase(ctx), action: "employee.account_ref.read", entityId: id });
+  }
+  return {
+    employeeId: id,
+    authUserId: account?.authUserId ?? null,
+    accountActive: account?.isActive ?? false,
+    fullName: row.fullName,
   };
 }
 
