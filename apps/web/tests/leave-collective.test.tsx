@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/app/feature-flags";
 import { addDays, todayIn } from "@/features/time-management/components/display";
 import {
@@ -20,6 +20,9 @@ vi.mock("@/lib/supabase", async () => ({
 
 // TM-D93–D97 — cuti bersama: banner, dialog sederhana (tanpa alasan/lampiran/foto), pemilih, lapor cepat.
 
+// Tanggal tetap: test memakai hari ini +3/+4; dekat 24–25 Des tanggal itu bertabrakan dengan libur Natal
+// sungguhan sehingga rentang cuti terpotong. Hanya Date yang dipalsukan (timer & userEvent tetap asli).
+vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-02T02:00:00.000Z") });
 const today = todayIn();
 const hol = (date: string, name: string, kind = "COLLECTIVE_LEAVE") => ({
   id: `h-${date}`,
@@ -153,6 +156,7 @@ beforeEach(() => {
   authState.session = { access_token: "tok", user: { id: "u1" } };
 });
 afterEach(() => vi.unstubAllGlobals());
+afterAll(() => vi.useRealTimers());
 
 const natal = () => [hol(addDays(today, 3), "Natal"), hol(addDays(today, 4), "Cuti bersama Natal")];
 
