@@ -266,7 +266,8 @@ Field EXTERNAL (keputusan supervisor 2026-12-21 11:4x):
 Aturan:
 - API menolak simpan bagian yang tidak berlaku untuk profil calon (422 `SECTION_NOT_APPLICABLE`); kelengkapan kirim & setuju hanya menilai bagian profil.
 - Penomoran langkah wizard menghitung langkah profil ("Langkah n dari 4" untuk eksternal; ONB-D6 butir 3).
-- HR mengganti status ke **kelompok lain** saat Setujui → syarat setuju dinilai dengan profil status baru; kekurangan yang muncul (mis. eksternal → internal: rekening, keluarga) membuat Setujui ditolak dengan daftar kekurangan, dan HR memakai "Minta revisi" (bagian yang baru berlaku ikut bisa dibuka). Data yang sudah ada tidak dihapus bila berpindah ke profil yang lebih ringan.
+- HR mengganti status saat Setujui **hanya dalam kelompok yang sama** (mis. Outsourcing → Vendor). Ganti ke kelompok lain → 422 di `work.employmentStatusId` ("batalkan lalu undang ulang dengan status yang benar"), karena isian profil kelompok lain tidak pernah diminta wizard dan tidak bisa dibuka lewat revisi (*diubah 2026-12-21 W4a, temuan /code-review; sebelumnya: dinilai dengan profil baru + Minta revisi*). Data yang sudah ada tidak dihapus.
+- Server membuang diam-diam field Pribadi/kontak darurat yang tidak ditanyakan profil (klien lama, tab basi); salinan draf perangkat untuk bagian di luar profil dibuang setelah dipulihkan.
 
 ### 17.3 Link publik (ONB-D11)
 

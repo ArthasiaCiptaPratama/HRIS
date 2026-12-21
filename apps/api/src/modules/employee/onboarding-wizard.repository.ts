@@ -83,7 +83,8 @@ export async function loadSelf(employeeId: string, db: EmployeeTx = getPrisma())
       onboardingWorkCheckedAt: true,
       onboardingWorkNote: true,
       company: { select: { name: true } },
-      employmentStatus: { select: { name: true } },
+      // ONB-D10: kategori status → profil isian wizard.
+      employmentStatus: { select: { name: true, category: true } },
       position: { select: { name: true, department: { select: { name: true } } } },
       personal: true,
       bankAccount: true,

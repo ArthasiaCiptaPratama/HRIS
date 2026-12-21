@@ -14,6 +14,7 @@ const DOC_ID = "00000000-0000-4000-8000-0000000003d1";
 
 const mine = (over: Record<string, unknown> = {}) => ({
   employeeId: EMP,
+  profile: "INTERNAL",
   status: "FILLING",
   mode: "candidate",
   editable: true,

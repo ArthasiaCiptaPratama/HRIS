@@ -201,6 +201,7 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
 
+- **2026-12-21** — W4a onboarding: profil isian per kelompok status (ONB-D10) — eksternal hanya Pribadi minimal + KD + KTP; commit lokal, belum push/E2E. (Oatse) → [onboarding/log](features/onboarding/log.md)
 - **2026-12-21** — Desain W4 onboarding: link pendaftaran publik + profil isian per kelompok status (ONB-D10–D12, ONB-OD1–OD3); dokumen saja. (Oatse) → [onboarding/log](features/onboarding/log.md)
 - **2026-12-17** — Merge Mat `8a4f9f98` ke develop: pindah app HRIS ⇄ HC (dev-only) + 3 perbaikan review (route dev menolak tunnel). Alur lintas app belum diuji. (Oatse/Mat) → [fondasi/log](features/fondasi/log.md)
 - **2026-12-17** — Batas unggah KTP naik 5 → 7 MB, jenis lain tetap 5 MB (EMP-D16) ✔ develop `1070b314`, ✔ staging gel. 59; unggah KTP 5–7 MB dan tolak KK > 5 MB lewat browser belum diuji. (Oatse) → [karyawan/log](features/karyawan/log.md)

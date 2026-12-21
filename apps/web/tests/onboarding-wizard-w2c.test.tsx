@@ -25,6 +25,7 @@ const ACCOUNT = "u";
 
 const mine = (over: Record<string, unknown> = {}, personal: Record<string, unknown> = {}) => ({
   employeeId: EMP,
+  profile: "INTERNAL",
   status: "FILLING",
   mode: "candidate",
   editable: true,

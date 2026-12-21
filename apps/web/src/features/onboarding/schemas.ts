@@ -1,4 +1,5 @@
 import {
+  employmentCategoryGroupSchema,
   identityCheckStateSchema,
   ONBOARDING_DECISIONS,
   onboardingInvitationStatusSchema,
@@ -122,6 +123,7 @@ export const one = <T extends z.ZodType>(item: T) => z.object({ data: item });
 const ns = z.string().nullable();
 export const myOnboardingSchema = z.object({
   employeeId: z.string(),
+  profile: employmentCategoryGroupSchema,
   status: onboardingStatusSchema,
   mode: z.enum(["candidate", "completion"]).nullable(),
   editable: z.boolean(),

@@ -35,6 +35,7 @@ const WORK = {
 };
 const mine = (over: Record<string, unknown> = {}) => ({
   employeeId: EMP,
+  profile: "INTERNAL",
   status: "FILLING",
   mode: "candidate",
   editable: true,

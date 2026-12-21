@@ -16,6 +16,7 @@ const EMP = "00000000-0000-4000-8000-000000000201";
 
 const mine = (over: Record<string, unknown> = {}) => ({
   employeeId: EMP,
+  profile: "INTERNAL",
   status: "FILLING",
   mode: "candidate",
   editable: true,

@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { EDUCATION_LEVELS, genderSchema } from "./employee.ts";
+import {
+  CATEGORIES_BY_GROUP,
+  EDUCATION_LEVELS,
+  type EmploymentCategory,
+  type EmploymentCategoryGroup,
+  genderSchema,
+} from "./employee.ts";
 import {
   DRIVING_LICENSE_LABELS,
   type DrivingLicenseType,
@@ -483,19 +489,97 @@ const PERSONAL_APPROVE_REQUIRED: [keyof OnboardingSnapshot["personal"], string][
   ["phoneNumber", "No. HP"],
 ];
 
+// ── Profil isian per kelompok status kepegawaian (ONB-D10, design §17.2) ──────────────────────
+
+const EXTERNAL_PERSONAL_APPROVE: [keyof OnboardingSnapshot["personal"], string][] =
+  PERSONAL_APPROVE_REQUIRED.filter(([field]) => field !== "religion" && field !== "maritalStatus");
+const EXTERNAL_PERSONAL_SUBMIT: [keyof OnboardingSnapshot["personal"], string][] =
+  PERSONAL_SUBMIT_REQUIRED.filter(
+    ([field]) => !["religion", "maritalStatus", "ethnicity", "bloodType"].includes(field),
+  );
+
+export interface OnboardingProfile {
+  group: EmploymentCategoryGroup;
+  /** Bagian data yang tampil & boleh disimpan; bagian lain ditolak API (422 SECTION_NOT_APPLICABLE). */
+  sections: readonly OnboardingSection[];
+  /** SIM & sertifikasi di langkah Dokumen. */
+  credentials: boolean;
+  /** Alamat KD1 & kontak darurat 2. */
+  emergencyDetail: boolean;
+  /** NPWP & BPJS (nomor dan kartunya). */
+  taxIds: boolean;
+  personalSubmit: readonly [keyof OnboardingSnapshot["personal"], string][];
+  personalApprove: readonly [keyof OnboardingSnapshot["personal"], string][];
+  requiredDocuments: readonly DocumentType[];
+  /** null = semua jenis boleh diunggah. */
+  allowedDocuments: readonly DocumentType[] | null;
+}
+
+const INTERNAL_PROFILE: Omit<OnboardingProfile, "group"> = {
+  sections: ONBOARDING_SECTIONS,
+  credentials: true,
+  emergencyDetail: true,
+  taxIds: true,
+  personalSubmit: PERSONAL_SUBMIT_REQUIRED,
+  personalApprove: PERSONAL_APPROVE_REQUIRED,
+  requiredDocuments: REQUIRED_DOCUMENTS,
+  allowedDocuments: null,
+};
+
+export const ONBOARDING_PROFILES: Record<EmploymentCategoryGroup, OnboardingProfile> = {
+  INTERNAL: { group: "INTERNAL", ...INTERNAL_PROFILE },
+  // Isi sama dengan internal; profil terpisah supaya bisa berbeda nanti.
+  INTERNSHIP: { group: "INTERNSHIP", ...INTERNAL_PROFILE },
+  EXTERNAL: {
+    group: "EXTERNAL",
+    sections: ["personal", "emergency"],
+    credentials: false,
+    emergencyDetail: false,
+    taxIds: false,
+    personalSubmit: EXTERNAL_PERSONAL_SUBMIT,
+    personalApprove: EXTERNAL_PERSONAL_APPROVE,
+    requiredDocuments: ["KTP"],
+    allowedDocuments: ["KTP"],
+  },
+};
+
+/** Kelompok dari kategori status; status tanpa kategori = INTERNAL (profil terlengkap). */
+export function onboardingGroupOf(
+  category: EmploymentCategory | null | undefined,
+): EmploymentCategoryGroup {
+  if (!category) return "INTERNAL";
+  const found = (Object.keys(CATEGORIES_BY_GROUP) as EmploymentCategoryGroup[]).find((group) =>
+    CATEGORIES_BY_GROUP[group].includes(category),
+  );
+  return found ?? "INTERNAL";
+}
+
+/** Bagian data + Dokumen yang berlaku untuk profil (langkah wizard, catatan revisi, review). */
+export const profileCovers = (profile: OnboardingProfile, section: string) =>
+  section === "documents" || (profile.sections as readonly string[]).includes(section);
+
+/** Field Pribadi yang ditanyakan untuk profil ini. */
+export const profileAsks = (
+  profile: OnboardingProfile,
+  field: keyof OnboardingSnapshot["personal"],
+) => profile.personalSubmit.some(([key]) => key === field);
+
 export function onboardingCompleteness(
   s: OnboardingSnapshot,
   options: {
     stage?: "submit" | "approve";
     /** Mode calon: data suami/istri saat tidak menikah ikut dilaporkan (ONB-D5). */
     candidate?: boolean;
+    /** ONB-D10: kelompok status calon; default INTERNAL. */
+    group?: EmploymentCategoryGroup;
   } = {},
 ): MissingItem[] {
   const missing: MissingItem[] = [];
   const empty = (v: unknown) => v === null || v === undefined || v === "";
   const stage = options.stage ?? "submit";
-  const requiredPersonal =
-    stage === "approve" ? PERSONAL_APPROVE_REQUIRED : PERSONAL_SUBMIT_REQUIRED;
+  const profile = ONBOARDING_PROFILES[options.group ?? "INTERNAL"];
+  const has = (section: OnboardingSection) => profile.sections.includes(section);
+  const requiredPersonal = stage === "approve" ? profile.personalApprove : profile.personalSubmit;
   for (const [field, label] of requiredPersonal) {
     if (empty(s.personal[field]))
       missing.push({ section: "personal", field, message: `${label} wajib diisi.` });
@@ -507,7 +591,7 @@ export function onboardingCompleteness(
     // G2 (W1a): nomor/status BPJS TK/Kes tidak ditanyakan wizard lagi (ikut Form ACP) → tidak wajib di kirim
     // maupun setuju.
   ] as const;
-  for (const [number, absent, label] of optionalNumbers) {
+  for (const [number, absent, label] of profile.taxIds ? optionalNumbers : []) {
     if (empty(s.personal[number]) && !s.personal[absent]) {
       missing.push({
         section: "personal",
@@ -534,13 +618,14 @@ export function onboardingCompleteness(
       field: "phone",
       message: "No. HP kontak darurat wajib diisi.",
     });
-  if (stage === "submit" && empty(s.emergency.address))
+  if (stage === "submit" && profile.emergencyDetail && empty(s.emergency.address))
     missing.push({
       section: "emergency",
       field: "address",
       message: "Alamat kontak darurat wajib diisi.",
     });
   if (
+    has("family") &&
     stage === "approve" &&
     s.personal.maritalStatus === "MARRIED" &&
     !s.family.some((m) => m.relationship === "SPOUSE")
@@ -551,7 +636,7 @@ export function onboardingCompleteness(
       message: "Data suami/istri wajib diisi (status menikah).",
     });
   }
-  if (stage === "submit") {
+  if (has("family") && stage === "submit") {
     const requiredParent = (
       relationship: "FATHER" | "MOTHER",
       field: "father" | "mother",
@@ -647,21 +732,23 @@ export function onboardingCompleteness(
           });
     }
   }
-  if (empty(s.bank.bankName))
-    missing.push({ section: "bank", field: "bankName", message: "Nama bank wajib diisi." });
-  if (empty(s.bank.accountNumber))
-    missing.push({
-      section: "bank",
-      field: "accountNumber",
-      message: "Nomor rekening wajib diisi.",
-    });
-  if (empty(s.bank.accountHolder))
-    missing.push({
-      section: "bank",
-      field: "accountHolder",
-      message: "Nama pemilik rekening wajib diisi.",
-    });
-  if (s.educations.length === 0) {
+  if (has("bank")) {
+    if (empty(s.bank.bankName))
+      missing.push({ section: "bank", field: "bankName", message: "Nama bank wajib diisi." });
+    if (empty(s.bank.accountNumber))
+      missing.push({
+        section: "bank",
+        field: "accountNumber",
+        message: "Nomor rekening wajib diisi.",
+      });
+    if (empty(s.bank.accountHolder))
+      missing.push({
+        section: "bank",
+        field: "accountHolder",
+        message: "Nama pemilik rekening wajib diisi.",
+      });
+  }
+  if (has("professional") && s.educations.length === 0) {
     missing.push({
       section: "professional",
       field: "education",
@@ -669,12 +756,12 @@ export function onboardingCompleteness(
     });
   }
   const docs = new Set(s.documents);
-  const required = [...REQUIRED_DOCUMENTS];
-  if (!empty(s.personal.npwpNumber)) required.push("NPWP");
+  const required = [...profile.requiredDocuments];
+  if (profile.taxIds && !empty(s.personal.npwpNumber)) required.push("NPWP");
   // Kartu BPJS: tidak menghalangi KIRIM (nomor tidak lagi ditanyakan wizard, jadi karyawan tidak bisa melihat
   // atau mengosongkan nomor dari import/draf lama), tetapi tetap wajib saat SETUJU bila nomornya ada (aturan lama
   // dipertahankan; HR bisa minta revisi dokumen atau mengunggahnya sendiri).
-  if (stage === "approve") {
+  if (profile.taxIds && stage === "approve") {
     if (!empty(s.personal.bpjsEmploymentNumber)) required.push("BPJS_EMPLOYMENT");
     if (!empty(s.personal.bpjsHealthNumber)) required.push("BPJS_HEALTH");
   }

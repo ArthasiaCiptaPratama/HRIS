@@ -18,6 +18,7 @@ const health = {
 
 const review = (over: Record<string, unknown> = {}) => ({
   employeeId: EMP,
+  profile: "INTERNAL",
   status: "SUBMITTED",
   mode: "candidate",
   editable: false,
@@ -151,6 +152,9 @@ describe.skipIf(!FEATURES.onboarding)("Review onboarding (D-045 c)", () => {
     renderAt(`/penerimaan/${EMP}`);
     expect(await screen.findByRole("heading", { name: "Ani Calon" })).toBeInTheDocument();
     expect(screen.getByText("6271010101000001")).toBeInTheDocument();
+    // Regresi ONB-D10: profil INTERNAL tetap menampilkan No. KK & kota asal.
+    expect(screen.getByText("6271010101000002")).toBeInTheDocument();
+    expect(screen.getByText("Kapuas")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "KTP" })).toHaveAttribute(
       "href",
       "https://files.test/ktp.pdf",

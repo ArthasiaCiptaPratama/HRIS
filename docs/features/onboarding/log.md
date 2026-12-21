@@ -13,6 +13,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-21 — W4a profil isian per kelompok (ONB-D10) (Oatse)
+- **Dikerjakan:** shared profil + kelengkapan per kelompok; API `profile` di respons, 422 `SECTION_NOT_APPLICABLE`/`DOCUMENT_NOT_APPLICABLE`, Setujui menilai profil & menolak ganti status lintas kelompok, field tak ditanyakan dibuang; web wizard/review per profil (Codex luna-high, ronde 1 + ulang karena timeout config Codex; seluruh diff dibaca).
+- **Keputusan:** ONB-D10 diperbarui: ganti status saat Setujui hanya dalam kelompok yang sama (temuan /code-review high — calon buntu bila HR ganti eksternal → internal).
+- **Verifikasi:** typecheck 3 workspace ✔, biome ✔, boundaries ✔, shared 664 ✔, api 2273/2276 (3 gagal cuti/izin lama DB lokal, lulus di CI), web 949/951 (+1 skip; `leave-collective` bergantung tanggal 24–25 Des, gagal juga di HEAD bersih). Regresi: test web review No. KK/kota asal internal, api `onboarding-profile` (internal & existing Vendor). /code-review high 3 temuan + ponytail-review 1 + simplify → diperbaiki.
+- **Masalah / catatan:** belum E2E browser; pemulihan draf perangkat bagian di luar profil diperbaiki tanpa test khusus.
+- **Berikutnya:** tinjauan supervisor → push; E2E lokal; W4b.
+
 ### 2026-12-21 — Desain W4: link publik + profil isian per kelompok (ONB-D10–D12) (Oatse)
 - **Dikerjakan:** design §17 (dua cara mengundang, profil INTERNAL/INTERNSHIP/EXTERNAL, link publik + pengaman, urutan terbalik, API, fase W4a–W4c + test) + catatan silang §3/§4.2/§7/§8; README: ONB-D10–D12, ONB-OD1–OD3, checklist W4. Dokumen saja.
 - **Keputusan:** ONB-D10, ONB-D11, ONB-D12 (desain disetujui supervisor atas nama pengguna 2026-12-21 11:4x WIB); OD1 (a) jabatan bawaan di link & OD2 tanpa captcha dipakai sementara; OD3 "kontrak kerja" menunggu pengguna.

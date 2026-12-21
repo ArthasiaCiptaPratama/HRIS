@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import {
   documentTypeSchema,
   drivingLicenseTypeSchema,
+  employmentCategoryGroupSchema,
   identityCheckStateSchema,
   ONBOARDING_BULK_RESEND_MAX,
   ONBOARDING_MAX_ROWS,
@@ -223,6 +224,8 @@ const nullableString = z.string().nullable();
 export const myOnboardingSchema = z
   .object({
     employeeId: z.uuid(),
+    /** ONB-D10: profil isian = kelompok status kepegawaian (`ONBOARDING_PROFILES` di @hris/shared). */
+    profile: employmentCategoryGroupSchema,
     status: onboardingStatusSchema,
     mode: z.enum(["candidate", "completion"]).nullable(),
     editable: z.boolean(),

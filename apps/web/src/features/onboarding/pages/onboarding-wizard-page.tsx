@@ -12,11 +12,13 @@ import {
   type IdentityCheckMethod,
   MARITAL_STATUS_LABELS,
   MARITAL_STATUSES,
+  ONBOARDING_PROFILES,
   ONBOARDING_WORK_NOTE_MAX,
   type OnboardingSection,
+  profileAsks,
+  profileCovers,
   RELIGION_LABELS,
   RELIGIONS,
-  REQUIRED_DOCUMENTS,
   REVIEW_SECTION_LABELS,
   type ReviewSection,
   type WizardSaveSection,
@@ -205,6 +207,16 @@ export function OnboardingWizardPage() {
     store: drafts,
     baselineOf,
   });
+  // ONB-D10: draf bagian di luar profil (mis. dari salinan perangkat) dibuang setelah salinan perangkat dipulihkan
+  // (vault.ready) dan saat profil berganti; langkahnya tidak tampil sehingga tidak bisa disimpan.
+  const profileKey = mine.data?.profile;
+  useEffect(() => {
+    if (!profileKey || !vault.ready) return;
+    const profile = ONBOARDING_PROFILES[profileKey];
+    for (const section of ["family", "bank", "professional"] as const)
+      if (!profile.sections.includes(section)) drafts.clearStep(section);
+    if (!profile.credentials) drafts.clearStep("documents");
+  }, [drafts, profileKey, vault.ready]);
   const saveSection = useSaveOnboardingSection();
   const autosave = useAutosave({
     store: drafts,
@@ -239,6 +251,7 @@ export function OnboardingWizardPage() {
   if (mine.isPending) return <Shell header={header}>Memuat data…</Shell>;
   if (mine.isError) return <Shell header={header}>{errorMessage(mine.error)}</Shell>;
   const data = mine.data;
+  const profile = ONBOARDING_PROFILES[data.profile];
   // EMP-D11: karyawan existing yang diundang membuktikan identitas dulu; data pribadi belum dikirim API.
   if (data.identityCheck?.required && !data.identityCheck.verified) {
     return (
@@ -283,9 +296,9 @@ export function OnboardingWizardPage() {
   const steps = revision
     ? STEPS.filter((s) => {
         const key = reviewKeyOf(s.key);
-        return key === null || Boolean(revision.notes[key]);
+        return key === null || (profileCovers(profile, key) && Boolean(revision.notes[key]));
       })
-    : STEPS;
+    : STEPS.filter((s) => s.key === "summary" || profileCovers(profile, s.key));
   const bankVisible = steps.some((s) => s.key === "bank");
   // Unggah/hapus dokumen dibuka catatan bagian Dokumen saat revisi (API: assertEditable "documents").
   const documentsEditable = !revision || Boolean(revision.notes.documents);
@@ -424,6 +437,7 @@ export function OnboardingWizardPage() {
           <p>
             <span className="font-medium">HR meminta perbaikan pada:</span>{" "}
             {Object.keys(revision.notes)
+              .filter((k) => profileCovers(profile, k))
               .map((k) => REVIEW_SECTION_LABELS[k as ReviewSection])
               .join(", ")}
             . Bagian lain tidak perlu diubah.
@@ -539,7 +553,8 @@ export function OnboardingWizardPage() {
                           stepOf={(m) => stepOfMissing(m, bankVisible)}
                           beforeSubmit={async () => {
                             await autosave.settle();
-                            return STEPS.filter((s) => drafts.isDirty(s.key)).map((s) => s.label);
+                            // Hanya langkah yang tampil: bagian di luar profil tidak bisa dibuka/disimpan.
+                            return steps.filter((s) => drafts.isDirty(s.key)).map((s) => s.label);
                           }}
                         />
                       ) : null}
@@ -846,14 +861,22 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 function useDraft<T>(
   key: string,
   initial: () => T,
+  /** ONB-D10: buang isian yang tidak berlaku untuk profil (mis. dari draf pulihan). */
+  sanitize?: (value: T) => T,
 ): [T, (update: T | ((prev: T) => T)) => void, (adopt: (prev: T) => T) => void] {
   const store = useContext(DraftContext);
   const [value, setValue] = useState<T>(() => {
     const stored = store?.read(key);
-    if (stored === undefined) return initial();
+    if (stored === undefined) return sanitize ? sanitize(initial()) : initial();
     // W2c: draf pulihan dari perangkat tidak memuat NIK/NPWP/no. rekening → diisi dari nilai awal (server).
     const init = initial();
-    return (isPlainObject(stored) && isPlainObject(init) ? { ...init, ...stored } : stored) as T;
+    const merged = (
+      isPlainObject(stored) && isPlainObject(init) ? { ...init, ...stored } : stored
+    ) as T;
+    if (!sanitize) return merged;
+    const value = sanitize(merged);
+    store?.patch(key, value);
+    return value;
   });
   const touched = useRef(false);
   const silent = useRef(false);
@@ -1240,35 +1263,48 @@ function DateParts({
 
 function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void }) {
   const p = data.personal;
+  const profile = ONBOARDING_PROFILES[data.profile];
+  const includes = (field: keyof typeof p) => profileAsks(profile, field);
   const sameInitially =
     Boolean(p.domicileAddress) &&
     p.domicileAddress === p.ktpAddress &&
     WILAYAH_KEYS.every((k) => p[`domicile${k}`] === p[`ktp${k}`]);
-  const [v, setV] = useDraft("personal", () => ({
-    fullName: p.fullName,
-    gender: p.gender ?? "",
-    birthPlace: p.birthPlace ?? "",
-    birthDate: p.birthDate ?? "",
-    ktpNumber: p.ktpNumber ?? "",
-    religion: p.religion ?? "",
-    maritalStatus: p.maritalStatus ?? "",
-    ethnicity: p.ethnicity ?? "",
-    bloodType: p.bloodType ?? "",
-    ktpAddress: p.ktpAddress ?? "",
-    ktpProvince: p.ktpProvince ?? "",
-    ktpCity: p.ktpCity ?? "",
-    ktpDistrict: p.ktpDistrict ?? "",
-    ktpVillage: p.ktpVillage ?? "",
-    sameAsKtp: sameInitially,
-    domicileAddress: p.domicileAddress ?? "",
-    domicileProvince: p.domicileProvince ?? "",
-    domicileCity: p.domicileCity ?? "",
-    domicileDistrict: p.domicileDistrict ?? "",
-    domicileVillage: p.domicileVillage ?? "",
-    phoneNumber: p.phoneNumber ?? "",
-    npwpNumber: p.npwpNumber ?? "",
-    npwpAbsent: p.npwpAbsent,
-  }));
+  const [v, setV] = useDraft(
+    "personal",
+    () => ({
+      fullName: p.fullName,
+      gender: p.gender ?? "",
+      birthPlace: p.birthPlace ?? "",
+      birthDate: p.birthDate ?? "",
+      ktpNumber: p.ktpNumber ?? "",
+      religion: p.religion ?? "",
+      maritalStatus: p.maritalStatus ?? "",
+      ethnicity: p.ethnicity ?? "",
+      bloodType: p.bloodType ?? "",
+      ktpAddress: p.ktpAddress ?? "",
+      ktpProvince: p.ktpProvince ?? "",
+      ktpCity: p.ktpCity ?? "",
+      ktpDistrict: p.ktpDistrict ?? "",
+      ktpVillage: p.ktpVillage ?? "",
+      sameAsKtp: sameInitially,
+      domicileAddress: p.domicileAddress ?? "",
+      domicileProvince: p.domicileProvince ?? "",
+      domicileCity: p.domicileCity ?? "",
+      domicileDistrict: p.domicileDistrict ?? "",
+      domicileVillage: p.domicileVillage ?? "",
+      phoneNumber: p.phoneNumber ?? "",
+      npwpNumber: p.npwpNumber ?? "",
+      npwpAbsent: p.npwpAbsent,
+    }),
+    (current) => ({
+      ...current,
+      ...(!includes("religion") ? { religion: "" } : {}),
+      ...(!includes("maritalStatus") ? { maritalStatus: "" } : {}),
+      ...(!includes("ethnicity") ? { ethnicity: "" } : {}),
+      ...(!includes("bloodType") ? { bloodType: "" } : {}),
+      ...(!profile.taxIds ? { npwpNumber: "", npwpAbsent: false } : {}),
+    }),
+  );
   const { submit, pending, errors, issues, fail } = useSection("personal", onDone, (path) =>
     // "Sama dengan KTP": field domisili tidak tampil → error-nya ditampilkan di dekat centang (pesannya
     // menyebut domisili, mis. "Sudah terisi; koreksi lewat HR."), bukan di field KTP.
@@ -1362,28 +1398,32 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
         birthPlace: nn(v.birthPlace),
         birthDate: v.birthDate || null,
         ktpNumber: nn(v.ktpNumber),
-        religion: v.religion || null,
-        maritalStatus: v.maritalStatus || null,
-        ethnicity: nn(v.ethnicity),
+        ...(includes("religion") ? { religion: v.religion || null } : {}),
+        ...(includes("maritalStatus") ? { maritalStatus: v.maritalStatus || null } : {}),
+        ...(includes("ethnicity") ? { ethnicity: nn(v.ethnicity) } : {}),
         // Nilai lama di luar 13 pilihan tampil "Pilih" → tidak dikirim ulang diam-diam (kecuali terkunci).
         // Nilai lama di luar 13 pilihan yang belum dipilih ulang: tidak dikirim (tidak disentuh), bukan dihapus.
-        bloodType: lock("bloodType")
-          ? nn(v.bloodType)
-          : bloodUnknown
-            ? undefined
-            : nn(bloodSelectValue(v.bloodType)),
+        ...(includes("bloodType")
+          ? {
+              bloodType: lock("bloodType")
+                ? nn(v.bloodType)
+                : bloodUnknown
+                  ? undefined
+                  : nn(bloodSelectValue(v.bloodType)),
+            }
+          : {}),
         ktpAddress: nn(v.ktpAddress),
         ...Object.fromEntries(WILAYAH_KEYS.map((k) => [`ktp${k}`, nn(v[`ktp${k}`])])),
         ...domicile,
         phoneNumber: nn(v.phoneNumber),
-        npwpNumber: nn(v.npwpNumber),
-        npwpAbsent: v.npwpAbsent,
+        ...(profile.taxIds ? { npwpNumber: nn(v.npwpNumber), npwpAbsent: v.npwpAbsent } : {}),
       },
     };
   };
   // W2c: status kawin yang berubah dari "Kawin" tidak dikirim otomatis (server menghapus data suami/istri);
   // ditahan sampai Simpan manual, langkah tetap "belum disimpan". Isian lain di langkah ini tetap otomatis.
-  const holdMarital = () => p.maritalStatus === "MARRIED" && v.maritalStatus !== "MARRIED";
+  const holdMarital = () =>
+    includes("maritalStatus") && p.maritalStatus === "MARRIED" && v.maritalStatus !== "MARRIED";
   useAutosaveTarget(
     "personal",
     "personal",
@@ -1457,53 +1497,61 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
               autoComplete: "tel",
               placeholder: "08…",
             })}
-            <Field id="p-religion" label="Agama">
-              <FormSelect
-                id="p-religion"
-                value={v.religion}
-                onChange={set("religion")}
-                disabled={lock("religion")}
-                placeholder="Pilih"
-                options={RELIGIONS.map((r) => ({ value: r, label: RELIGION_LABELS[r] }))}
-              />
-            </Field>
-            <Field id="p-maritalStatus" label="Status perkawinan">
-              <FormSelect
-                id="p-maritalStatus"
-                value={v.maritalStatus}
-                onChange={set("maritalStatus")}
-                disabled={lock("maritalStatus")}
-                placeholder="Pilih"
-                options={MARITAL_STATUSES.map((m) => ({
-                  value: m,
-                  label: MARITAL_STATUS_LABELS[m],
-                }))}
-              />
-            </Field>
-            {text("ethnicity", "Suku", { maxLength: 50, placeholder: "mis. Jawa" })}
-            <Field
-              id="p-bloodType"
-              label="Golongan darah"
-              hint={
-                bloodUnknown
-                  ? `Nilai tersimpan "${v.bloodType}" tidak dikenali; pilih ulang. ${SENSITIVE}`
-                  : SENSITIVE
-              }
-            >
-              {lock("bloodType") && bloodSelectValue(v.bloodType) === "" ? (
-                // Terkunci tetapi di luar daftar (data lama): tampil apa adanya, bukan "Pilih" kosong.
-                <Input id="p-bloodType" value={v.bloodType} disabled />
-              ) : (
+            {includes("religion") ? (
+              <Field id="p-religion" label="Agama">
                 <FormSelect
-                  id="p-bloodType"
-                  value={bloodSelectValue(v.bloodType)}
-                  onChange={set("bloodType")}
-                  disabled={lock("bloodType")}
+                  id="p-religion"
+                  value={v.religion}
+                  onChange={set("religion")}
+                  disabled={lock("religion")}
                   placeholder="Pilih"
-                  options={BLOOD_TYPE_OPTIONS}
+                  options={RELIGIONS.map((r) => ({ value: r, label: RELIGION_LABELS[r] }))}
                 />
-              )}
-            </Field>
+              </Field>
+            ) : null}
+            {includes("maritalStatus") ? (
+              <Field id="p-maritalStatus" label="Status perkawinan">
+                <FormSelect
+                  id="p-maritalStatus"
+                  value={v.maritalStatus}
+                  onChange={set("maritalStatus")}
+                  disabled={lock("maritalStatus")}
+                  placeholder="Pilih"
+                  options={MARITAL_STATUSES.map((m) => ({
+                    value: m,
+                    label: MARITAL_STATUS_LABELS[m],
+                  }))}
+                />
+              </Field>
+            ) : null}
+            {includes("ethnicity")
+              ? text("ethnicity", "Suku", { maxLength: 50, placeholder: "mis. Jawa" })
+              : null}
+            {includes("bloodType") ? (
+              <Field
+                id="p-bloodType"
+                label="Golongan darah"
+                hint={
+                  bloodUnknown
+                    ? `Nilai tersimpan "${v.bloodType}" tidak dikenali; pilih ulang. ${SENSITIVE}`
+                    : SENSITIVE
+                }
+              >
+                {lock("bloodType") && bloodSelectValue(v.bloodType) === "" ? (
+                  // Terkunci tetapi di luar daftar (data lama): tampil apa adanya, bukan "Pilih" kosong.
+                  <Input id="p-bloodType" value={v.bloodType} disabled />
+                ) : (
+                  <FormSelect
+                    id="p-bloodType"
+                    value={bloodSelectValue(v.bloodType)}
+                    onChange={set("bloodType")}
+                    disabled={lock("bloodType")}
+                    placeholder="Pilih"
+                    options={BLOOD_TYPE_OPTIONS}
+                  />
+                )}
+              </Field>
+            ) : null}
           </div>
 
           <div className="space-y-4">
@@ -1556,34 +1604,36 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
             )}
           </div>
 
-          <Field id="p-npwpNumber" label="NPWP">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <Input
-                id="p-npwpNumber"
-                inputMode="numeric"
-                value={v.npwpNumber}
-                disabled={v.npwpAbsent || lock("npwpNumber") || lock("npwpAbsent")}
-                onChange={(e) => set("npwpNumber")(e.target.value)}
-              />
-              <label className="flex shrink-0 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="accent-brand size-4"
-                  aria-label="NPWP: belum punya"
-                  checked={v.npwpAbsent}
-                  disabled={lock("npwpNumber") || lock("npwpAbsent")}
-                  onChange={(e) =>
-                    setV((s) => ({
-                      ...s,
-                      npwpAbsent: e.target.checked,
-                      npwpNumber: e.target.checked ? "" : s.npwpNumber,
-                    }))
-                  }
+          {profile.taxIds ? (
+            <Field id="p-npwpNumber" label="NPWP">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <Input
+                  id="p-npwpNumber"
+                  inputMode="numeric"
+                  value={v.npwpNumber}
+                  disabled={v.npwpAbsent || lock("npwpNumber") || lock("npwpAbsent")}
+                  onChange={(e) => set("npwpNumber")(e.target.value)}
                 />
-                Belum punya
-              </label>
-            </div>
-          </Field>
+                <label className="flex shrink-0 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="accent-brand size-4"
+                    aria-label="NPWP: belum punya"
+                    checked={v.npwpAbsent}
+                    disabled={lock("npwpNumber") || lock("npwpAbsent")}
+                    onChange={(e) =>
+                      setV((s) => ({
+                        ...s,
+                        npwpAbsent: e.target.checked,
+                        npwpNumber: e.target.checked ? "" : s.npwpNumber,
+                      }))
+                    }
+                  />
+                  Belum punya
+                </label>
+              </div>
+            </Field>
+          ) : null}
           <StepActions pending={pending} />
         </fieldset>
       </form>
@@ -1731,16 +1781,31 @@ function EmergencyStep({
   onBack: () => void;
 }) {
   const e = data.emergency;
-  const [v, setV] = useDraft("emergency", () => ({
-    name: e.name ?? "",
-    relationship: e.relationship ?? "",
-    phone: e.phone ?? "",
-    address: e.address ?? "",
-    contact2Name: e.contact2Name ?? "",
-    contact2Relationship: e.contact2Relationship ?? "",
-    contact2Phone: e.contact2Phone ?? "",
-    contact2Address: e.contact2Address ?? "",
-  }));
+  const profile = ONBOARDING_PROFILES[data.profile];
+  const [v, setV] = useDraft(
+    "emergency",
+    () => ({
+      name: e.name ?? "",
+      relationship: e.relationship ?? "",
+      phone: e.phone ?? "",
+      address: e.address ?? "",
+      contact2Name: e.contact2Name ?? "",
+      contact2Relationship: e.contact2Relationship ?? "",
+      contact2Phone: e.contact2Phone ?? "",
+      contact2Address: e.contact2Address ?? "",
+    }),
+    (current) =>
+      profile.emergencyDetail
+        ? current
+        : {
+            ...current,
+            address: "",
+            contact2Name: "",
+            contact2Relationship: "",
+            contact2Phone: "",
+            contact2Address: "",
+          },
+  );
   const hasSecond = Boolean(
     e.contact2Name || e.contact2Relationship || e.contact2Phone || e.contact2Address,
   );
@@ -1769,9 +1834,9 @@ function EmergencyStep({
     name: nn(v.name),
     relationship: nn(v.relationship),
     phone: nn(v.phone),
-    address: nn(v.address),
+    ...(profile.emergencyDetail ? { address: nn(v.address) } : {}),
     // Kontak 2 opsional: blok ditutup tanpa data lama → tidak dikirim (tidak disentuh).
-    ...(second || hasSecond
+    ...(profile.emergencyDetail && (second || hasSecond)
       ? {
           contact2Name: nn(v.contact2Name),
           contact2Relationship: nn(v.contact2Relationship),
@@ -1816,17 +1881,19 @@ function EmergencyStep({
             onChange={(x) => set(phoneKey)(x.target.value)}
           />
         </Field>
-        <div className="sm:col-span-3">
-          <Field id={`e-address${n}`} label="Alamat lengkap">
-            <Textarea
-              id={`e-address${n}`}
-              rows={2}
-              value={v[addressKey]}
-              disabled={locked(addressKey)}
-              onChange={(x) => set(addressKey)(x.target.value)}
-            />
-          </Field>
-        </div>
+        {profile.emergencyDetail ? (
+          <div className="sm:col-span-3">
+            <Field id={`e-address${n}`} label="Alamat lengkap">
+              <Textarea
+                id={`e-address${n}`}
+                rows={2}
+                value={v[addressKey]}
+                disabled={locked(addressKey)}
+                onChange={(x) => set(addressKey)(x.target.value)}
+              />
+            </Field>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -1845,16 +1912,16 @@ function EmergencyStep({
             <h2 className="font-medium">Kontak darurat 1</h2>
             {contact("")}
           </section>
-          {second ? (
+          {profile.emergencyDetail && second ? (
             <section className="space-y-3">
               <h2 className="font-medium">Kontak darurat 2 (opsional)</h2>
               {contact("2")}
             </section>
-          ) : (
+          ) : profile.emergencyDetail ? (
             <Button type="button" variant="outline" onClick={() => setSecond(true)}>
               <Plus /> Tambah kontak darurat ke-2 (opsional)
             </Button>
-          )}
+          ) : null}
           <StepActions pending={pending} onBack={onBack} />
         </fieldset>
       </form>
@@ -3610,8 +3677,9 @@ function DocumentsStep({
   const [busyType, setBusyType] = useState<DocumentType | null>(null);
   // W0: hapus dokumen selalu dikonfirmasi dulu (tidak bisa dibatalkan).
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; label: string } | null>(null);
-  const required = new Set<DocumentType>(REQUIRED_DOCUMENTS);
-  if (data.personal.npwpNumber) required.add("NPWP");
+  const profile = ONBOARDING_PROFILES[data.profile];
+  const required = new Set<DocumentType>(profile.requiredDocuments);
+  if (profile.taxIds && data.personal.npwpNumber) required.add("NPWP");
   const onFile = async (type: DocumentType, file: File) => {
     setBusyType(type);
     try {
@@ -3627,14 +3695,18 @@ function DocumentsStep({
   };
   // Sertifikat & SIM diunggah per baris di langkah SIM & sertifikasi (W2b).
   const types = DOCUMENT_TYPES.filter(
-    (t) => t !== "OTHER" && t !== "CERTIFICATE" && (bankBookHere || t !== "BANK_BOOK"),
+    (t) =>
+      t !== "OTHER" &&
+      t !== "CERTIFICATE" &&
+      (profile.allowedDocuments === null || profile.allowedDocuments.includes(t)) &&
+      (bankBookHere || t !== "BANK_BOOK"),
   );
   const requiredTypes = types.filter((t) => required.has(t));
   const uploadedRequired = requiredTypes.filter((t) => data.documents.some((d) => d.type === t));
   const ordered = [...requiredTypes, ...types.filter((t) => !required.has(t))];
   return (
     <div className="space-y-5">
-      <CredentialsSection data={data} flushRef={credentialsFlush} />
+      {profile.credentials ? <CredentialsSection data={data} flushRef={credentialsFlush} /> : null}
       <div className="bg-muted/40 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
         <div>
           <p className="text-sm font-medium">

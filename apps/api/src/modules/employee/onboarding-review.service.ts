@@ -2,6 +2,7 @@ import {
   type OnboardingDecisionBody,
   onboardingCompleteness,
   onboardingDecisionSchema,
+  onboardingGroupOf,
   REVIEW_SECTION_LABELS,
   type ReviewSection,
 } from "@hris/shared";
@@ -33,7 +34,7 @@ import { initialEffectiveFrom, writeInitialHomebase } from "./homebase-history.t
 import * as repo from "./onboarding.repository.ts";
 import type { OnboardingContext } from "./onboarding.service.ts";
 import * as wizardRepo from "./onboarding-wizard.repository.ts";
-import { describeOnboarding, snapshotOf } from "./onboarding-wizard.service.ts";
+import { describeOnboarding, groupOf, snapshotOf } from "./onboarding-wizard.service.ts";
 
 // D-045 c / D-047 (design §8): review isian onboarding oleh SA, atau HR_ADMIN ber-grant
 // `employee.onboarding.review` di PT calon. Reviewer tidak mengedit isian calon — kecuali PTKP & data kerja.
@@ -197,16 +198,35 @@ export async function decide(
     );
   }
   if (input.decision === "APPROVED") {
-    const missing = onboardingCompleteness(snapshotOf(row), { stage: "approve" });
-    if (missing.length > 0) throw new BusinessRuleError("Data belum lengkap.", missing);
-    // D-063: NIP boleh kosong untuk karyawan hasil import, tetapi persetujuan onboarding butuh NIP (D-048).
-    if (!row.employeeNumber) throw new BusinessRuleError("Isi NIP sebelum menyetujui.");
     if (input.work && completion) {
       throw new BusinessRuleError(
         "Data kerja karyawan terdaftar diubah lewat menu Karyawan (tercatat di riwayat).",
       );
     }
+    // Status baru divalidasi dulu: profil di bawah dibaca dari status itu (ONB-D10).
     if (input.work) await assertWorkRefs(ctx.actor, input.work, row);
+    // ONB-D10: ganti status hanya dalam kelompok yang sama — isian profil kelompok lain (mis. rekening untuk
+    // internal) tidak pernah diminta wizard dan tidak bisa dibuka lewat revisi.
+    const group = groupOf(row);
+    const statusId = input.work?.employmentStatusId;
+    if (statusId && statusId !== row.employmentStatusId) {
+      const next = (await getMasterLookup()).statuses.get(statusId)?.category;
+      if (onboardingGroupOf(next) !== group)
+        throw new BusinessRuleError(
+          "Status kepegawaian baru berbeda kelompok dengan isian calon.",
+          [
+            {
+              path: "work.employmentStatusId",
+              message:
+                "Pilih status dalam kelompok yang sama; untuk kelompok lain batalkan lalu undang ulang dengan status yang benar.",
+            },
+          ],
+        );
+    }
+    const missing = onboardingCompleteness(snapshotOf(row), { stage: "approve", group });
+    if (missing.length > 0) throw new BusinessRuleError("Data belum lengkap.", missing);
+    // D-063: NIP boleh kosong untuk karyawan hasil import, tetapi persetujuan onboarding butuh NIP (D-048).
+    if (!row.employeeNumber) throw new BusinessRuleError("Isi NIP sebelum menyetujui.");
   }
 
   let nikLogin = false;
