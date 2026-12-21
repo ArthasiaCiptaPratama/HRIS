@@ -9,6 +9,7 @@ import {
   shiftIsoDate,
 } from "@hris/shared";
 import { writeAudit } from "../../core/audit.ts";
+import { runInBackground } from "../../core/background.ts";
 import {
   BusinessRuleError,
   ForbiddenError,
@@ -315,14 +316,17 @@ export async function registerViaLink(
     if ((error as { code?: string } | null)?.code === "P2002") return;
     throw error;
   }
-  try {
-    await sendNow(employeeId, deps, now);
-  } catch (error) {
-    // Tetap di antrean; pemroses berikutnya mengirim. Log tanpa data calon.
-    deps.logger?.error("onboarding link: send failed after register", {
-      employeeId,
-      // Nama galat saja: pesan dari Auth bisa memuat alamat email.
-      error: error instanceof Error ? error.name : "unknown",
-    });
-  }
+  // Dikirim sesudah respons: waktu respons tidak boleh membedakan email baru vs terpakai (enumerasi).
+  runInBackground("onboarding-link-invite", async () => {
+    try {
+      await sendNow(employeeId, deps, now);
+    } catch (error) {
+      // Tetap di antrean; pemroses berikutnya mengirim. Log tanpa data calon.
+      deps.logger?.error("onboarding link: send failed after register", {
+        employeeId,
+        // Nama galat saja: pesan dari Auth bisa memuat alamat email.
+        error: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  });
 }

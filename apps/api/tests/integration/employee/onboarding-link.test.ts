@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { createApp } from "../../../src/app.ts";
+import { settleBackground } from "../../../src/core/background.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { EMPLOYEE_DOCUMENT_BUCKET, EMPLOYEE_PHOTO_BUCKET } from "../../../src/core/storage.ts";
@@ -340,6 +341,8 @@ describe("ONB-D11 rute publik", () => {
       employmentStatusId: ids.status,
       personalEmail: body.personalEmail,
     });
+    // Undangan dikirim sesudah respons (tanpa beda waktu email baru vs terpakai).
+    await settleBackground();
     expect(fakeAuth.invited).toContain(body.personalEmail);
     const saved = await prisma.onboardingLink.findUniqueOrThrow({ where: { id: link.id } });
     expect(saved.registrationCount).toBe(1);
