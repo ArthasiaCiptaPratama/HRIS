@@ -54,6 +54,8 @@ Kolom baru `employee.employees.onboarding_status` (enum `OnboardingStatus`). Kar
 
 Karyawan **existing** yang diundang (§9) tetap `APPROVED` + penanda `completion_required = true` (hanya diminta melengkapi field wajib yang kosong); tetap tampil sebagai karyawan aktif.
 
+Pendaftar lewat link publik memakai status yang sama (daftar = `INVITED`, §17.4).
+
 Transisi yang sah: `NOT_INVITED → INVITED → FILLING → SUBMITTED → (REVISION_REQUESTED → SUBMITTED)* → APPROVED`; `CANCELLED` dari status mana pun sebelum `APPROVED`. Setiap transisi → `employment_histories`? **Tidak** — dicatat di tabel `onboarding_events` (§6) + audit; `employment_histories` hanya menerima `HIRED` saat `APPROVED` (tanggal efektif = `join_date`).
 
 ## 4. Penerimaan (sisi HR)
@@ -74,6 +76,7 @@ Transisi yang sah: `NOT_INVITED → INVITED → FILLING → SUBMITTED → (REVIS
 - **Urut berjalan per PT, tidak pernah reset** (tahun tidak ada di nomor, jadi reset per tanggal akan bentrok). Urut berikutnya = angka terbesar segmen terakhir dari nomor induk karyawan PT tersebut (semua format, termasuk pola lama `9999.AAA.999`) + 1; batch memberi urut berurutan.
 - Usulan dihitung di server saat pratinjau (`POST /onboarding-batches/preview`) dan **dikunci saat simpan** (dicek ulang di transaksi; bentrok → 409 dengan baris yang bentrok).
 - HR boleh menimpa per baris; tetap unik global (`employee_number` unik).
+- Pendaftar link publik tidak punya NIP sampai **Setujui**; saat itu diusulkan otomatis (§17.4, ONB-D12).
 
 ## 5. Undangan & antrean
 
@@ -125,6 +128,7 @@ Wizard 7 langkah, **draf tersimpan per langkah** (`PUT /onboarding/me/<bagian>`)
 | 7 Ringkasan & kirim | pernyataan kebenaran data (centang) | ✔ |
 
 - **PTKP tidak diisi calon** — ditetapkan reviewer saat menyetujui.
+- Langkah dan field wajib bergantung pada kelompok status kepegawaian (INTERNAL / INTERNSHIP / EXTERNAL) — §17.2, ONB-D10.
 - Validasi format memakai normalizer bersama `@hris/shared` (sama dengan import): NIK/KK 16 digit, NPWP 15/16 digit, HP `08…`, tanggal lahir masuk akal.
 - **Revisi:** hanya bagian yang diberi catatan yang bisa diubah; catatan reviewer tampil di atas bagian itu.
 - Data milik calon tidak pernah masuk log; pesan error tidak memuat nilai.
@@ -141,6 +145,7 @@ Wizard 7 langkah, **draf tersimpan per langkah** (`PUT /onboarding/me/<bagian>`)
 | **Minta revisi** | catatan ≥ 1 bagian | `REVISION_REQUESTED`, bagian bertanda terbuka, email + notifikasi berisi daftar **nama bagian** (tanpa nilai) |
 | **Batalkan penerimaan** | alasan | `CANCELLED`, akun dinonaktifkan (ban Supabase, D-034), dijadwalkan hapus permanen 30 hari (§11) |
 
+- Pendaftar link publik: HR melengkapi jabatan/lokasi/atasan di dialog Setujui, NIP otomatis — §17.4.
 - Reviewer **tidak mengedit** isian calon (kecuali PTKP & data kerja) — jelas siapa yang mengisi. Tidak boleh me-review data miliknya sendiri (§4.5.1).
 - Notifikasi ke reviewer saat calon mengirim: SA + HR ber-grant di PT terkait (in-app + email tanpa data sensitif).
 
@@ -230,3 +235,97 @@ Semua dengan Zod + OpenAPI, policy eksplisit (`onboarding.policy` di modul emplo
 | Akun uji & Playwright memakai login email | Script migrasi + pembaruan helper uji di bagian c |
 | Data sensitif calon yang batal | Hapus permanen 30 hari; file portal tidak disimpan |
 | Template email Supabase (undangan/reset) belum bernama Akselerasi Arthasia | Diperbarui di dashboard Supabase (izin pemilik projek) sebelum bagian a dirilis |
+
+## 17. Link publik & profil isian per kelompok (W4 — ONB-D10–D12, desain 2026-12-21)
+
+> Status: **desain disetujui supervisor atas nama pengguna 2026-12-21 11:4x WIB**; kode belum ada. Keputusan: [ONB-D10](README.md#onb-d10) (profil per kelompok), [ONB-D11](README.md#onb-d11) (link publik), [ONB-D12](README.md#onb-d12) (urutan terbalik & kepegawaian eksternal). OD: ONB-OD1 (jabatan bawaan di link), ONB-OD2 (captcha), ONB-OD3 ("kontrak kerja"). Sumber: serah-terima `.handoff/2026-12-21-1137-supervisor-ke-HRIS-onboarding-link-publik.md`.
+
+### 17.1 Dua cara mengundang
+
+| Cara | Siapa mengisi data kerja | Akun dibuat | Catatan |
+|---|---|---|---|
+| Undang lewat email / impor (§4, ONB-D8) | HR sebelum undangan | saat disimpan HR | tidak berubah |
+| **Link publik** (baru) | PT + status dari link; calon mengisi tanggal masuk (+ akhir kontrak bila eksternal); HR melengkapi sisanya saat review | saat calon mendaftar lewat link | satu link = 1 PT + 1 status kepegawaian; status lain = link lain |
+
+### 17.2 Profil isian per kelompok (ONB-D10)
+
+Kelompok diturunkan dari status kepegawaian calon: `EmploymentStatus.category` → `CATEGORIES_BY_GROUP` (`packages/shared/src/employee.ts`). Status **tanpa kategori** → profil INTERNAL (paling lengkap). Satu fungsi bersama `onboardingProfile(category)` di `@hris/shared` mengembalikan langkah yang tampil, field wajib (kirim & setuju), dan dokumen wajib; dipakai `onboardingCompleteness`, API simpan bagian, wizard web, dan halaman review. Berlaku untuk **semua jalur** (impor, undang email, link, mode lengkapi karyawan existing).
+
+| Profil | Langkah | Dokumen wajib |
+|---|---|---|
+| INTERNAL | seperti sekarang (Pribadi, Kontak darurat, Keluarga, Rekening, Profesional, Dokumen, Ringkasan) + Kepegawaian bila daftar lewat link | `REQUIRED_DOCUMENTS` sekarang |
+| INTERNSHIP | sama persis dengan INTERNAL (profil terpisah supaya bisa berbeda nanti) | sama |
+| EXTERNAL (Outsourcing, Vendor) | Pribadi → Kontak darurat → Kepegawaian → Dokumen → Ringkasan | KTP saja |
+
+Field EXTERNAL (keputusan supervisor 2026-12-21 11:4x):
+- **Pribadi:** nama lengkap, jenis kelamin, tempat & tanggal lahir, NIK KTP, alamat KTP (alamat, kel., kec., kota, prov.), alamat domisili (boleh "sama dengan KTP"), no. HP, foto profil 3:4 — semua wajib. **Tidak ditanyakan:** No. KK, agama, status nikah, kota asal, suku, gol. darah, NPWP, BPJS.
+- **Kontak darurat:** nama, hubungan, no. HP (wajib). Alamat KD1 dan KD2 tidak ditanyakan.
+- **Kepegawaian:** §17.4. **Dokumen:** KTP (SIM & sertifikasi tidak ditampilkan). **Ringkasan:** pernyataan kebenaran data.
+- **Tidak ada:** Keluarga, Rekening bank, Profesional/pendidikan.
+
+Aturan:
+- API menolak simpan bagian yang tidak berlaku untuk profil calon (422 `SECTION_NOT_APPLICABLE`); kelengkapan kirim & setuju hanya menilai bagian profil.
+- Penomoran langkah wizard menghitung langkah profil ("Langkah n dari 4" untuk eksternal; ONB-D6 butir 3).
+- HR mengganti status ke **kelompok lain** saat Setujui → syarat setuju dinilai dengan profil status baru; kekurangan yang muncul (mis. eksternal → internal: rekening, keluarga) membuat Setujui ditolak dengan daftar kekurangan, dan HR memakai "Minta revisi" (bagian yang baru berlaku ikut bisa dibuka). Data yang sudah ada tidak dihapus bila berpindah ke profil yang lebih ringan.
+
+### 17.3 Link publik (ONB-D11)
+
+**Data (migrasi aditif, W4b):**
+
+| Tabel / kolom | Isi |
+|---|---|
+| `employee.onboarding_links` | `id`, `name` (label HR), `company_id`, `employment_status_id`, `position_id` (jabatan bawaan, ONB-OD1), `default_join_date?`, `max_registrations` (wajib, 1–500), `registration_count`, `expires_at` (wajib, ≤ 90 hari), `closed_at?`, `token_hash` (SHA-256, unik; token 32 byte acak base64url hanya tampil ke HR), `created_by`, timestamps |
+| `employees.onboarding_link_id` | FK nullable → penanda "Daftar lewat link" |
+| `public_hits` | `key` (`ip:<hash>` / `link:<id>`), `window_start`, `count` — rate limit rute publik, dibersihkan cron (pola rekrutmen design §6) |
+
+**HR (Penerimaan › Link pendaftaran):** buat link (PT dalam cakupan aktor, status, jabatan bawaan, tanggal masuk bawaan opsional, batas pendaftar, kedaluwarsa) → salin URL `<web>/daftar/<token>`; daftar link (terpakai/batas, status Aktif/Penuh/Kedaluwarsa/Ditutup); **Tutup link** (tidak bisa dibuka lagi; buat link baru). Akses = aturan impor calon (§12: SA semua PT, HR_ADMIN PT ditugaskan). URL hanya tampil sekali saat dibuat (DB menyimpan hash token); bila hilang, HR menutup link dan membuat yang baru.
+
+**Calon (halaman publik `/daftar/:token`, di luar `AppLayout`):**
+1. `GET /api/v1/public/onboarding-links/{token}` → nama PT, label status, tanggal masuk bawaan; 410 bila ditutup/kedaluwarsa/penuh, 404 bila token tidak dikenal (pesan sama untuk calon).
+2. Form: nama lengkap, email pribadi, no. HP, tanggal masuk (prefill bawaan link), centang persetujuan pemrosesan data + isian honeypot tersembunyi.
+3. `POST /api/v1/public/onboarding-links/{token}/register` → transaksi dengan **kunci baris link** (`FOR UPDATE`): cek terbuka & kuota, buat karyawan `INVITED` (PT/status/jabatan dari link, NIP kosong, `onboarding_link_id`), akun `iam` EMPLOYEE tertaut, antrean undangan (§5), `registration_count + 1`; lalu dicoba kirim langsung seperti ONB-D8 butir 4.
+4. Respons **selalu sama** (202 "Bila data benar, tautan aktivasi dikirim ke email Anda. Bisa tiba hingga 1 jam.") — termasuk bila email sudah dipakai akun/karyawan lain (tidak ada data dibuat, tidak ada email dikirim, kuota tidak terpakai; audit tanpa email). Tidak ada enumerasi email.
+5. Email undangan → atur password di `/auth/callback` (= **verifikasi email**; akun belum bisa dipakai sebelum itu) → `FILLING` → wizard profil (§17.2).
+
+**Password:** dibuat calon di halaman atur password setelah membuka tautan email, **tidak** di halaman publik — password tidak pernah lewat API (D-033), user Auth hanya dibuat untuk email yang dikirimi undangan resmi, dan verifikasi email sekaligus terjadi. (Menyimpang dari tulisan serah-terima "email + password saat daftar"; hasil akhirnya sama — lihat ONB-D11.)
+
+**Pengaman:**
+
+| Ancaman | Pengaman |
+|---|---|
+| Akun palsu / email orang lain | Akun aktif hanya lewat tautan di email (verifikasi); pendaftar yang tidak aktivasi dalam **7 hari** dihapus permanen oleh `onboarding-maintenance` (karyawan, akun `iam`, antrean; user Auth di-ban + email anonim seperti ONB-D1) dan kuota link dikembalikan |
+| Banjir pendaftaran | Link hanya dibuat HR; batas pendaftar + kedaluwarsa wajib; tombol Tutup; rate limit per IP 5 daftar/jam & 60 GET/jam, per link 30 daftar/jam (429); honeypot terisi → respons sama, tidak ada data |
+| Bot (captcha) | **Tanpa captcha di W4** (ONB-OD2); Cloudflare Turnstile ditambahkan bila ada spam nyata (butuh akun luar = kata pengguna) |
+| Kuota email Supabase | Antrean `ONBOARDING_INVITES_PER_HOUR` (25) dipakai bersama; kelebihan tetap `QUEUED` dan dikirim bertahap (pesan "hingga 1 jam"); HR melihat antrean seperti biasa |
+| Email / NIK ganda | Email: lihat respons sama (butir 4) + unik `personal_email`. NIK: dicek saat simpan Pribadi (409 pesan umum, ONB-D4) dan lagi saat Setujui |
+| Data masuk tanpa diperiksa | Review HR tetap wajib (§8); calon tidak tampil di mana pun sebelum `APPROVED` |
+| Kebocoran data | Body rute publik tidak dicatat di log; audit `employee.onboarding.self_register` hanya `{ linkId }`; IP disimpan sebagai hash di `public_hits` saja |
+| Token bocor | Hanya hash di DB; link bisa ditutup kapan saja; kedaluwarsa wajib |
+
+### 17.4 Urutan terbalik & kepegawaian (ONB-D12)
+
+- **Status (§3) tidak berubah:** daftar = `INVITED`, atur password = `FILLING`, lalu `SUBMITTED` → review. Tidak ada status baru; pendaftar dibedakan oleh `onboarding_link_id`.
+- **Langkah Kepegawaian** (hanya pendaftar link, semua profil): PT & status dari link (terkunci, tampil saja), **tanggal masuk** (wajib; awal dari form daftar), dan khusus EXTERNAL **tanggal berakhir kontrak** (wajib, ≥ tanggal masuk; tanggal mulai kontrak = tanggal masuk), disimpan ke `employees.contract_end_date` (kolom yang sudah ada; tidak memakai tabel `contract.contracts` karena jenisnya hanya PKWT/Percobaan, KTR-D2). Bagian simpan baru `PUT /onboarding/me/employment`. Kartu "Data kerja (dari HR)" (ONB-D8) **tidak** tampil bagi pendaftar link — data kerjanya belum dari HR.
+- **NIP (§4.2):** pendaftar link belum punya NIP. Saat **Setujui**, NIP kosong → diusulkan otomatis dengan pola §4.2 memakai tanggal masuk final, dikunci di transaksi yang sama, bentrok dicoba ulang sekali (pola `onboarding-invite-retry.ts`, ONB-D8). HR tetap boleh mengisi NIP manual. Berlaku juga untuk calon lain yang NIP-nya kosong (menggantikan tolakan "Isi NIP sebelum menyetujui").
+- **Review (§8):** halaman review menampilkan penanda "Daftar lewat link: <nama link>"; dialog Setujui menampilkan jabatan bawaan link (wajib dikonfirmasi/diganti), lokasi kerja, atasan, homebase, tanggal masuk & akhir kontrak dari calon (boleh dikoreksi). Vendor penyalur tidak dicatat (belum ada kolom; di luar cakupan).
+- **Revisi:** "Kepegawaian" menjadi bagian yang bisa ditandai revisi.
+
+### 17.5 API baru (ringkas)
+
+| Endpoint | Siapa | Fungsi |
+|---|---|---|
+| `GET/POST /onboarding-links`, `POST /onboarding-links/{id}/close` | SA/HR (cakupan PT) | Daftar, buat (token tampil sekali), tutup |
+| `GET /public/onboarding-links/{token}`, `POST …/{token}/register` | publik (tanpa `protect`) | §17.3 |
+| `PUT /onboarding/me/employment` | calon | Langkah Kepegawaian |
+
+Galat: 400 validasi, 403/404 cakupan, 409, 410 link tidak berlaku, 422 bagian tidak berlaku / aturan, 429.
+
+### 17.6 Fase & pengujian
+
+| Fase | Isi | Migrasi | Test |
+|---|---|---|---|
+| **W4a** Profil per kelompok | `onboardingProfile`, kelengkapan kirim/setuju per profil, 422 bagian tak berlaku, wizard melompati langkah, review per profil | – | shared: tabel profil × kategori (termasuk null) × stage; api: EXTERNAL kirim lengkap tanpa rekening/keluarga, simpan Rekening eksternal 422, ganti kelompok saat Setujui; web: langkah dilompati + penomoran |
+| **W4b** Link publik | tabel link + `onboarding_link_id` + `public_hits`, CRUD link HR, rute publik, halaman `/daftar/:token`, purge 7 hari | ✔ aditif | api: akses HR (SA/HR PT/HR PT lain 404/Manager 403), 410 tutup/kedaluwarsa/penuh, kuota serentak (2 daftar paralel sisa 1 → 1 berhasil), respons sama untuk email terdaftar, honeypot, 429, body tidak di log, purge + kuota kembali; web: form, galat, 390 px |
+| **W4c** Kepegawaian + review | langkah Kepegawaian, `contract_end_date`, NIP otomatis saat Setujui, penanda link di review | – | api: kontrak < tanggal masuk 422, Setujui tanpa NIP → NIP terisi, bentrok dicoba ulang sekali; web: langkah per profil, dialog Setujui |
+
+Setiap fase: suite penuh + E2E lokal desktop & 390 px + /code-review high + reviewer supervisor, commit per fase. Email sungguhan & staging di luar cakupan sampai pengguna meminta.

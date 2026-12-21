@@ -13,6 +13,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-21 — Desain W4: link publik + profil isian per kelompok (ONB-D10–D12) (Oatse)
+- **Dikerjakan:** design §17 (dua cara mengundang, profil INTERNAL/INTERNSHIP/EXTERNAL, link publik + pengaman, urutan terbalik, API, fase W4a–W4c + test) + catatan silang §3/§4.2/§7/§8; README: ONB-D10–D12, ONB-OD1–OD3, checklist W4. Dokumen saja.
+- **Keputusan:** ONB-D10, ONB-D11, ONB-D12 (desain disetujui supervisor atas nama pengguna 2026-12-21 11:4x WIB); OD1 (a) jabatan bawaan di link & OD2 tanpa captcha dipakai sementara; OD3 "kontrak kerja" menunggu pengguna.
+- **Verifikasi:** temuan kode saat desain — `employees.position_id` NOT NULL (→ OD1), `employee_number` nullable tetapi approve menolak NIP kosong (`onboarding-review.service.ts:203`, → NIP otomatis), `contract_end_date` sudah ada, `EmploymentStatus.category` nullable (→ INTERNAL). Rujukan anchor dicek manual.
+- **Masalah / catatan:** password dibuat lewat tautan email, bukan di halaman daftar (beda dari tulisan serah-terima; hasilnya sama, dijelaskan di ONB-D11).
+- **Berikutnya:** W4a setelah supervisor membaca Hasil serah-terima.
+
 ### 2026-12-16 — Kirim ulang massal memakai mode pilih (ONB-D9) (Oatse)
 - **Dikerjakan:** kolom centang hanya muncul dalam mode pilih (`?pilih=1`) yang disaring server (`?resendable=true`); bar aksi di footer tabel; tooltip alasan di centang dihapus (menutupi baris lain). Kelayakan diperiksa setelah baris karyawan dikunci, termasuk batalkan/ubah email undangan; status akun dibaca lewat koneksi transaksi yang sama.
 - **Keputusan:** ONB-D9 butir 2, 4, 5 diperbarui (usul pengguna lewat supervisor).
