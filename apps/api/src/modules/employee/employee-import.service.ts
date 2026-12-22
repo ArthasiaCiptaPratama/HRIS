@@ -406,7 +406,6 @@ export async function analyze(
       .concat(existingList)
       .map((e) => [e.id, e]),
   );
-  const accountLinks = await getAccountLinksForEmployees([...existingById.keys()]);
   const emailOwners = await importRepo.findEmailOwners(
     normalized.flatMap((n) => (n.row.workEmail ? [n.row.workEmail] : [])),
   );
@@ -439,6 +438,11 @@ export async function analyze(
       ])
     ).map((e) => [e.id, e]),
   );
+  // Termasuk pemegang bagan pilihan HR: penjaga akun terlindungi berlaku untuk semua karyawan yang bisa ditulis.
+  const accountLinks = await getAccountLinksForEmployees([
+    ...existingById.keys(),
+    ...chosenTargets.keys(),
+  ]);
   const chartHolderTaken = new Set<string>();
 
   // EMP-D13: populasi import (karyawan aktif vs magang).
