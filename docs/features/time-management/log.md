@@ -11,6 +11,13 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-22 — Susulan TM-D110: crew bertanggal mundur & anggota yang sudah keluar (Oatse)
+- **Sumber:** tinjauan ponytail supervisor "Data crew HO dan Intern" atas `8c9bf6d4` (dua butir).
+- **Dikerjakan:** (1) anggota yang sudah keluar sebelum hari ini tidak lagi dihitung "keluar" saat tanggal efektif mundur (sebelumnya SA ditolak 422 "terjadwal", HR membuat pengajuan sia-sia); (2) anggota yang sudah keluar lalu dimasukkan lagi benar-benar menjadi anggota: keanggotaan lama di crew itu disambung (`joinCrew`), tidak bertumpuk (sebelumnya tersimpan "berhasil" tanpa efek); (3) ditemukan saat mengerjakan: `moveToCrew` pada kasus yang sama mengeluarkan orang dari crew asal tanpa memasukkannya ke crew tujuan — tertutup oleh `joinCrew` yang sama, juga untuk jalur persetujuan HR.
+- **Verifikasi:** 3 test baru di `roster-edit.test.ts` gagal dulu, lulus sesudahnya (21/21) · typecheck, biome ci, boundaries ✔ · api 2304 ✔ / 2 ✘ (cuti lama). Web & shared tidak berubah. Commit `36d8a7e5` (lokal).
+- **Masalah / catatan:** isi template bertanggal mundur (`setCrewMembers`) masih menganggap anggota yang sudah keluar sebagai anggota; tidak diubah karena pemanggilnya ikut mengirim anggota lama itu, jadi butuh perbaikan tersendiri. Dialog tidak dicek di browser.
+- **Berikutnya:** tinjauan supervisor → push.
+
 ### 2026-12-22 — TM-D110: perubahan crew oleh Super Admin langsung berlaku (Oatse)
 - **Sumber:** kutipan pengguna 2026-12-22 09:57 WIB, diteruskan sesi supervisor "Data crew HO dan Intern"; rencana disetujui supervisor atas nama pengguna.
 - **Dikerjakan:** `moveToCrew`/`leaveCrew` menerima beberapa karyawan sekaligus (handler approval memanggilnya dengan satu); jalur SA `applyCrewDirectly` + `assertNoUnseenSchedule`; kunci per karyawan `lockRosterEdits` (dipakai juga saat pengajuan disimpan); `assertPeriodsOpen` dipakai bersama isi template; dialog anggota memberi peringatan untuk tanggal mundur.
@@ -18,7 +25,7 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Keputusan:** TM-D110.
 - **Verifikasi:** typecheck ✔ · biome ci ✔ · boundaries ✔ · shared 664 ✔ · web 959 ✔ (+1 skip) · api 2310 ✔ / 2 ✘ (cuti lama di DB lokal: `quick-report` hari ke-7, `leave` keterangan & berkas) · test bersamaan terbukti gagal bila kuncinya dicabut · /code-review high (6 temuan: 4 diperbaiki, 2 sebagian — balapan pengajuan antar-HR belum ditutup, peringatan Alpha tanpa jumlah hari) + rapikan 4 sudut. Commit `8c9bf6d4`.
 - **Masalah / catatan:** dua pengajuan HR untuk karyawan yang sama pada saat bersamaan masih bisa sama-sama tersimpan (perilaku lama; cek hanya sebelum transaksi) — dilaporkan, belum diubah. Dialog belum dilihat di browser.
-- **Berikutnya:** tinjauan supervisor → push → CI → rilis lewat sesi HRIS-rilis.
+- **Berikutnya:** ~~tinjauan supervisor → push → CI~~ ✔ develop, CI 50961267028; rilis lewat sesi HRIS-rilis.
 
 ### 2026-12-14 — Catatan: pemberitahuan saldo cuti minus dihapus dari tampilan karyawan (Mat)
 - **Sumber:** permintaan pemilik projek (via Mat) 2026-12-11; dicatat atas pertanyaan review Oatse (commit di luar PK di branch `HRIS/Mat/Mac`).
