@@ -740,6 +740,7 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [TM-D107](features/time-management/README.md#tm-d107) | Pembatalan potongan cron cuti bersama hanya oleh pengajuan kategori cuti tahunan | [TM](features/time-management/README.md) |
 | [TM-D108](features/time-management/README.md#tm-d108) | TM-D104 = satu saklar kode `LEAVE_CARRY_UNTIL_MARCH` | [TM](features/time-management/README.md) |
 | [TM-D109](features/time-management/README.md#tm-d109) | Tanpa pemberitahuan saldo cuti minus di tampilan karyawan (web); aturan saldo tidak berubah | [TM](features/time-management/README.md) |
+| [TM-D110](features/time-management/README.md#tm-d110) | Perubahan crew oleh Super Admin langsung berlaku tanpa persetujuan (mengubah TM-D24, hanya jenis CREW) | [TM](features/time-management/README.md) |
 | [ESS-D1](features/ess/README.md#ess-d1) | Satu Portal Karyawan: PWA `/absen` diperluas (Beranda/Absen/Pengajuan/Slip/Profil), isi `/ess` → Profil; app mengikuti; mockup sebelum commit (mengubah TM-D30, saklar `selfService`) | [ESS](features/ess/README.md) |
 | [ESS-D2](features/ess/README.md#ess-d2) | "Pengajuan gaji" = Reimbursement multi-item, bukti wajib per item, total otomatis, tanpa batas nominal | [ESS](features/ess/README.md) |
 | [ESS-D3](features/ess/README.md#ess-d3) | Reimbursement: Atasan → HR_ADMIN PT/SA via mesin approval, lalu tandai Dibayar; tanpa grant baru | [ESS](features/ess/README.md) |

@@ -3,6 +3,23 @@
 Entri terbaru di **atas**. Format satu entri (salin):
 
 ```
+### YYYY-MM-DD — <judul singkat> (<PIC>)
+- **Dikerjakan:** … (rujuk item checklist README)
+- **Keputusan:** <PREFIX>-Dn baru / OD terjawab
+- **Verifikasi:** perintah + hasil nyata
+- **Masalah / catatan:** …
+- **Berikutnya:** …
+```
+
+### 2026-12-22 — TM-D110: perubahan crew oleh Super Admin langsung berlaku (Oatse)
+- **Sumber:** kutipan pengguna 2026-12-22 09:57 WIB, diteruskan sesi supervisor "Data crew HO dan Intern"; rencana disetujui supervisor atas nama pengguna.
+- **Dikerjakan:** `moveToCrew`/`leaveCrew` menerima beberapa karyawan sekaligus (handler approval memanggilnya dengan satu); jalur SA `applyCrewDirectly` + `assertNoUnseenSchedule`; kunci per karyawan `lockRosterEdits` (dipakai juga saat pengajuan disimpan); `assertPeriodsOpen` dipakai bersama isi template; dialog anggota memberi peringatan untuk tanggal mundur.
+- **Ikut diperbaiki:** karyawan yang keanggotaannya dihapus sebelum / pada hari mulainya kehilangan jadwal tanpa notifikasi — `regenerateCrew` kini membandingkan semua pemegang hari pola crew (berlaku juga untuk jalur persetujuan HR dan isi template).
+- **Keputusan:** TM-D110.
+- **Verifikasi:** typecheck ✔ · biome ci ✔ · boundaries ✔ · shared 664 ✔ · web 959 ✔ (+1 skip) · api 2310 ✔ / 2 ✘ (cuti lama di DB lokal: `quick-report` hari ke-7, `leave` keterangan & berkas) · test bersamaan terbukti gagal bila kuncinya dicabut · /code-review high (6 temuan: 4 diperbaiki, 2 sebagian — balapan pengajuan antar-HR belum ditutup, peringatan Alpha tanpa jumlah hari) + rapikan 4 sudut. Commit `8c9bf6d4`.
+- **Masalah / catatan:** dua pengajuan HR untuk karyawan yang sama pada saat bersamaan masih bisa sama-sama tersimpan (perilaku lama; cek hanya sebelum transaksi) — dilaporkan, belum diubah. Dialog belum dilihat di browser.
+- **Berikutnya:** tinjauan supervisor → push → CI → rilis lewat sesi HRIS-rilis.
+
 ### 2026-12-14 — Catatan: pemberitahuan saldo cuti minus dihapus dari tampilan karyawan (Mat)
 - **Sumber:** permintaan pemilik projek (via Mat) 2026-12-11; dicatat atas pertanyaan review Oatse (commit di luar PK di branch `HRIS/Mat/Mac`).
 - **Dikerjakan:** `fe53d9ae` — hapus tugas "Saldo cuti minus" (`personal-tasks.ts`), warna merah saldo negatif (`personal-dashboard.tsx`), teks "boleh sampai minus" di dialog cuti bersama (`leave-collective.tsx`). Aturan saldo tetap (minus tetap diizinkan). Mobile tidak diubah.
@@ -25,13 +42,6 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Masalah / catatan:** header `Idempotency-Key` belum dikirim web (klien API belum mendukung header khusus; opsional di backend; kirim ganda dicegah status pending). `StepBadge` di tabel masih menampilkan langkah atasan pertama saja. `scripts/seed-qa-acceptance.ts` bermasalah (jabatan dicari per nama yang tidak ada; reset menghapus baris tak bertanda; memakai SMTP/FCM asli) — jangan dijalankan sampai diperbaiki. Colima dinyalakan untuk DB lokal; ikut menyalakan container proyek lain (dimatikan pengguna sendiri).
 - **Berikutnya:** pengecekan gabungan + cek browser (akun `qa-tg.*`), commit per tugas, /kirim-oatse (kontrak aditif + 2 migrasi untuk antrean RELEASE), push.
 
-### YYYY-MM-DD — <judul singkat> (<PIC>)
-- **Dikerjakan:** … (rujuk item checklist README)
-- **Keputusan:** <PREFIX>-Dn baru / OD terjawab
-- **Verifikasi:** perintah + hasil nyata
-- **Masalah / catatan:** …
-- **Berikutnya:** …
-```
 
 ### 2026-12-10 — Perbaikan review Oatse: settleDebts dikunci, teks saldo ikut saklar (Mat)
 - **Dikerjakan:** (1) `settleDebts` memproses tiap karyawan dalam satu transaksi: `lockEmployeeYear` year−1 lalu year (urutan tetap), cek SETTLE year dan baca ulang hutang nyata (`realBalance`, tanpa HOLD/RELEASE, baru di repository) serta saldo year di dalam transaksi → cron leave-daily dan job SA "settle" serentak tidak melunasi hutang 2× (−3 tidak jadi +3). Jalur import (penutup hanya di year−1) ikut terlindungi lewat baca ulang hutang. (2) Deskripsi halaman Saldo Cuti (`leave-admin-pages.tsx`) ikut `LEAVE_CARRY_UNTIL_MARCH` (mati → "s.d. 31 Desember tahun jatahnya"). (3) Merge `HRIS/Mat/Windows` (df0ac39) dan develop `ce130e0` ke `HRIS/Mat/Mac`.
