@@ -388,6 +388,33 @@ const moveOf = (row: repository.RosterEditRow): CrewMove => ({
   effectiveDate: row.effectiveDate,
 });
 
+/**
+ * Jadikan anggota crew mulai `from`, tanpa tanggal akhir. Keanggotaan lama di crew yang sama disambung atau
+ * digantikan, supaya anggota yang pernah keluar tidak punya dua keanggotaan bertumpuk.
+ */
+async function joinCrew(
+  tx: repository.AttendanceTx,
+  crewId: string,
+  employeeIds: string[],
+  from: Date,
+) {
+  const joined = new Set<string>();
+  for (const m of await repository.openMemberships(tx, employeeIds, from)) {
+    if (m.crewId !== crewId) continue;
+    if (m.startDate >= from) await repository.deleteMembership(tx, m.id);
+    else {
+      await repository.endMembership(tx, m.id, null);
+      joined.add(m.employeeId);
+    }
+  }
+  await repository.addMembers(
+    tx,
+    employeeIds
+      .filter((id) => !joined.has(id))
+      .map((employeeId) => ({ crewId, employeeId, startDate: from })),
+  );
+}
+
 /** Pindahkan karyawan ke crew mulai tanggal efektif (atau hari ini bila sudah lewat). */
 async function moveToCrew(
   tx: repository.AttendanceTx,
@@ -427,22 +454,13 @@ async function moveToCrew(
 
   const fromDate = toDate(from);
   const touched = new Set<string>();
-  const members = new Set<string>();
   for (const m of await repository.openMemberships(tx, move.employeeIds, fromDate)) {
-    if (m.crewId === payload.crewId) {
-      members.add(m.employeeId);
-      continue;
-    }
+    if (m.crewId === payload.crewId) continue;
     touched.add(m.crewId);
     if (m.startDate >= fromDate) await repository.deleteMembership(tx, m.id);
     else await repository.endMembership(tx, m.id, toDate(isoAddDays(from, -1)));
   }
-  await repository.addMembers(
-    tx,
-    move.employeeIds
-      .filter((id) => !members.has(id))
-      .map((employeeId) => ({ crewId: payload.crewId, employeeId, startDate: fromDate })),
-  );
+  await joinCrew(tx, payload.crewId, move.employeeIds, fromDate);
   // Crew asal dulu, crew tujuan terakhir (lihat setCrewMembers).
   const past = from < today ? { employeeIds: move.employeeIds, from, keep } : undefined;
   for (const id of touched) await regenerateCrew(id, from, true, tx, past, afterCommit);
@@ -529,11 +547,14 @@ export async function requestCrewMembers(
   await assertCrewEmployees(crew.companyId, input.employeeIds, ctx.actor);
   const effective = toDate(input.effectiveDate);
   // Anggota yang keanggotaannya masih berjalan pada/setelah tanggal efektif — termasuk yang baru mulai
-  // sesudahnya (sebelumnya terlewat lalu terhapus tanpa approval bila tidak ada di daftar).
+  // sesudahnya (sebelumnya terlewat lalu terhapus tanpa approval bila tidak ada di daftar). Yang sudah keluar
+  // sebelum hari ini bukan anggota lagi walau tanggal efektif mundur melewati tanggal keluarnya.
+  const today = toDate(await settingsToday());
+  const since = effective > today ? effective : today;
   const current = new Set(
     crew.members
       .filter(
-        (m) => !isHiddenEmployee(ctx.actor, m.employeeId) && (!m.endDate || m.endDate >= effective),
+        (m) => !isHiddenEmployee(ctx.actor, m.employeeId) && (!m.endDate || m.endDate >= since),
       )
       .map((m) => m.employeeId),
   );
@@ -575,10 +596,7 @@ export async function requestCrewMembers(
     await repository.lockRosterEdits(tx, affected);
     // Langsung: anggota baru tanpa crew (anggota yang keluar tetap sampai disetujui).
     if (fresh.length > 0) {
-      await repository.addMembers(
-        tx,
-        fresh.map((employeeId) => ({ crewId, employeeId, startDate: effective })),
-      );
+      await joinCrew(tx, crewId, fresh, effective);
       // applyCrewDirectly membangkitkan crew ini juga: cukup sekali.
       if (!applyNow)
         await regenerateCrew(crewId, input.effectiveDate, true, tx, undefined, (task) =>
