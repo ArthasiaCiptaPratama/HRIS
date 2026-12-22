@@ -11,6 +11,12 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-22 — Impor ke Outsourcing/Vendor menonaktifkan akun (Oatse)
+- **Dikerjakan:** susulan IAM-D6 (`634db321`): `employee-import.service.ts` `becomesExternal` → `releasePendingManagerSteps` + `deactivateAccountOfEmployee(…, "employee.import")`; masalah baris `STATUS_EXTERNAL_ACCOUNT_DISABLED` (peringatan) dan `STATUS_EXTERNAL_PROTECTED_ACCOUNT` (error).
+- **Keputusan:** IAM-D6 butir (D), persetujuan supervisor atas nama pengguna.
+- **Verifikasi:** 2 test baru di `import.test.ts` (gagal dulu, lalu lulus); test ONB-D13 "impor tetap menerima Outsourcing & Vendor" tetap lulus. typecheck, biome, boundaries ✔; shared 655 ✔, web 956 ✔, api 2315 ✔ / 2 ✘ (cuti lama, hanya lokal).
+- **Masalah / catatan:** blokir login di Supabase terjadi di tengah transaksi impor (sama dengan baris keluar IMP-D3): bila baris sesudahnya gagal, data kembali tetapi blokir yang sudah terkirim tidak ditarik; HR memulihkan lewat menu Akun. Sisa yang tidak menonaktifkan akun: perubahan kategori status di Master Data (API tetap menolak). Pratinjau impor belum dicek di browser.
+
 ### 2026-12-22 — Karyawan Outsourcing/Vendor tanpa akses aplikasi (Oatse)
 - **Dikerjakan:** `scopeRequestActor` menolak akun karyawan eksternal di setiap permintaan (kecuali SUPER_ADMIN); `assertLinkableEmployee`, aktifkan kembali akun, dan naik ke SUPER_ADMIN → 422; `changeStatus` ke eksternal menonaktifkan akun + melepas persetujuan yang menunggu; peringatan di halaman Ubah Status.
 - **Keputusan:** IAM-D6.
