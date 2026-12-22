@@ -5,11 +5,13 @@ import {
   onboardingGroupOf,
   REVIEW_SECTION_LABELS,
   type ReviewSection,
+  suggestEmployeeNumbers,
 } from "@hris/shared";
 import { type Actor, isHiddenEmployee } from "../../core/access/index.ts";
 import { writeAudit } from "../../core/audit.ts";
 import {
   BusinessRuleError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
@@ -25,7 +27,7 @@ import {
   reactivateAccountOfEmployee,
 } from "../iam/index.ts";
 import { notify } from "../notification/index.ts";
-import { getMasterLookup } from "../organization/index.ts";
+import { getMasterLookup, positionAllowedForCompany } from "../organization/index.ts";
 import * as policy from "./employee.policy.ts";
 import * as employeeRepo from "./employee.repository.ts";
 import { assertWorkLocationScope, todayInJakarta } from "./employee.service.ts";
@@ -33,8 +35,15 @@ import { diffScalars, recordFieldChanges } from "./field-change.ts";
 import { initialEffectiveFrom, writeInitialHomebase } from "./homebase-history.ts";
 import * as repo from "./onboarding.repository.ts";
 import type { OnboardingContext } from "./onboarding.service.ts";
+import { saveWithFreshNumber } from "./onboarding-invite-retry.ts";
 import * as wizardRepo from "./onboarding-wizard.repository.ts";
-import { describeOnboarding, groupOf, snapshotOf } from "./onboarding-wizard.service.ts";
+import {
+  describeOnboarding,
+  groupOf,
+  isLinkCandidate,
+  isUniqueViolation,
+  snapshotOf,
+} from "./onboarding-wizard.service.ts";
 
 // D-045 c / D-047 (design §8): review isian onboarding oleh SA, atau HR_ADMIN ber-grant
 // `employee.onboarding.review` di PT calon. Reviewer tidak mengedit isian calon — kecuali PTKP & data kerja.
@@ -70,6 +79,8 @@ function awaitingDecision(row: Row, mode: ReviewMode | null) {
   if (mode === "candidate") return row.onboardingStatus === "SUBMITTED";
   return mode === "completion" && row.completionSubmittedAt !== null;
 }
+
+const NOT_AWAITING = "Data belum dikirim untuk direview atau sudah diputuskan.";
 
 async function loadForReview(ctx: OnboardingContext, employeeId: string) {
   const row = await wizardRepo.loadSelf(employeeId);
@@ -112,7 +123,9 @@ export async function getReview(ctx: OnboardingContext, employeeId: string, deps
       gradeId: row.gradeId,
       managerId: row.managerId,
       joinDate: row.joinDate.toISOString().slice(0, 10),
+      contractEndDate: row.contractEndDate?.toISOString().slice(0, 10) ?? null,
     },
+    link: row.onboardingLink,
     ptkpStatus: row.personal?.ptkpStatus ?? null,
     canDecide: awaitingDecision(row, mode),
     reviews: row.onboardingReviews.map((r) => ({
@@ -145,6 +158,9 @@ async function assertWorkRefs(actor: Actor, work: WorkCorrection, row: Row) {
     issues.push({ path: "work.employmentStatusId", message: "Status kepegawaian tidak valid." });
   if (!live(lookup.positions, work.positionId))
     issues.push({ path: "work.positionId", message: "Jabatan tidak valid." });
+  // D-052: koreksi jabatan saat Setujui tetap jabatan PT calon (dialog hanya menawarkan itu).
+  else if (work.positionId && !positionAllowedForCompany(lookup, work.positionId, row.companyId))
+    issues.push({ path: "work.positionId", message: "Jabatan ini milik unit perusahaan lain." });
   if (!live(lookup.locations, work.workLocationId))
     issues.push({ path: "work.workLocationId", message: "Lokasi kerja tidak valid." });
   if (!live(lookup.grades, work.gradeId))
@@ -189,9 +205,16 @@ export async function decide(
   const input = parsed.data;
   const { row, mode } = await loadForReview(ctx, employeeId);
   if (!awaitingDecision(row, mode)) {
-    throw new BusinessRuleError("Data belum dikirim untuk direview atau sudah diputuskan.");
+    throw new BusinessRuleError(NOT_AWAITING);
   }
   const completion = mode === "completion";
+  // Nilai akhir bila disetujui: koreksi HR, selain itu data calon.
+  const correction = input.decision === "APPROVED" ? input.work : undefined;
+  const finalJoin = correction?.joinDate ?? row.joinDate.toISOString().slice(0, 10);
+  const finalContractEnd =
+    correction?.contractEndDate === undefined
+      ? (row.contractEndDate?.toISOString().slice(0, 10) ?? null)
+      : correction.contractEndDate;
   if (input.decision === "CANCELLED" && completion) {
     throw new BusinessRuleError(
       "Karyawan terdaftar tidak bisa dibatalkan dari sini; gunakan Nonaktifkan karyawan.",
@@ -204,7 +227,11 @@ export async function decide(
       );
     }
     // Status baru divalidasi dulu: profil di bawah dibaca dari status itu (ONB-D10).
-    if (input.work) await assertWorkRefs(ctx.actor, input.work, row);
+    // Jabatan pendaftar link dinilai walau tidak dikoreksi: bisa diarsipkan setelah calon mengirim.
+    const work = isLinkCandidate(row)
+      ? { ...input.work, positionId: input.work?.positionId ?? row.positionId }
+      : input.work;
+    if (work) await assertWorkRefs(ctx.actor, work, row);
     // ONB-D10: ganti status hanya dalam kelompok yang sama — isian profil kelompok lain (mis. rekening untuk
     // internal) tidak pernah diminta wizard dan tidak bisa dibuka lewat revisi.
     const group = groupOf(row);
@@ -223,16 +250,53 @@ export async function decide(
           ],
         );
     }
-    const missing = onboardingCompleteness(snapshotOf(row), { stage: "approve", group });
+    // Dinilai atas nilai akhir: HR tidak bisa mengosongkan kontrak wajib (EXTERNAL link) lewat koreksi.
+    const missing = onboardingCompleteness(
+      { ...snapshotOf(row), contractEndDate: finalContractEnd },
+      { stage: "approve", group },
+    );
     if (missing.length > 0) throw new BusinessRuleError("Data belum lengkap.", missing);
-    // D-063: NIP boleh kosong untuk karyawan hasil import, tetapi persetujuan onboarding butuh NIP (D-048).
-    if (!row.employeeNumber) throw new BusinessRuleError("Isi NIP sebelum menyetujui.");
+    // Mode lengkapi tidak punya koreksi data kerja: HR tidak bisa memperbaikinya di sini.
+    if (!completion && finalContractEnd && finalContractEnd < finalJoin)
+      throw new ValidationError([
+        {
+          path: "work.contractEndDate",
+          message: "Tanggal berakhir kontrak tidak boleh sebelum tanggal masuk.",
+        },
+      ]);
+    if (!row.employeeNumber && completion)
+      throw new BusinessRuleError("Isi NIP sebelum menyetujui.");
+  }
+  if (
+    input.decision === "REVISION_REQUESTED" &&
+    !isLinkCandidate(row) &&
+    "employment" in input.sectionNotes
+  ) {
+    throw new BusinessRuleError("Bagian Kepegawaian hanya berlaku untuk pendaftar link.");
   }
 
   let nikLogin = false;
-  await employeeRepo.withTransaction(async (tx) => {
+  let finalEmployeeNumber = row.employeeNumber;
+  const autoNumber = input.decision === "APPROVED" && mode === "candidate" && !row.employeeNumber;
+  const apply = async (tx: employeeRepo.EmployeeTx) => {
+    // Dikunci & dibaca ulang: dua keputusan bersamaan tidak boleh memberi NIP / riwayat HIRED dua kali.
+    await employeeRepo.lockEmployee(tx, row.id);
+    const current = await wizardRepo.loadSelf(row.id, tx);
+    if (!current || reviewModeOf(current) !== mode || !awaitingDecision(current, mode))
+      throw new BusinessRuleError(NOT_AWAITING);
+    finalEmployeeNumber = current.employeeNumber;
     let toStatus = row.onboardingStatus;
     if (input.decision === "APPROVED") {
+      if (autoNumber && !finalEmployeeNumber) {
+        const code = current.company.code;
+        if (!code) throw new BusinessRuleError("Isi NIP sebelum menyetujui.");
+        finalEmployeeNumber =
+          suggestEmployeeNumbers({
+            existing: await repo.lockEmployeeNumbers(tx, row.companyId, code),
+            companyCode: code,
+            joinDates: [finalJoin],
+          })[0] ?? null;
+      }
       const beforePersonal = completion
         ? await tx.employeePersonal.findUnique({ where: { employeeId: row.id } })
         : null;
@@ -250,7 +314,7 @@ export async function decide(
         await employeeRepo.updateEmployee(tx, row.id, { completionRequired: false });
       } else {
         const work = input.work ?? {};
-        const joinDate = work.joinDate ? toDate(work.joinDate) : row.joinDate;
+        const joinDate = toDate(finalJoin);
         const employmentStatusId = work.employmentStatusId ?? row.employmentStatusId;
         const positionId = work.positionId ?? row.positionId;
         toStatus = "APPROVED";
@@ -266,6 +330,8 @@ export async function decide(
           joinDate,
           employmentStatusId,
           positionId,
+          employeeNumber: finalEmployeeNumber,
+          contractEndDate: finalContractEnd ? toDate(finalContractEnd) : null,
           ...(work.workLocationId !== undefined ? { workLocationId: work.workLocationId } : {}),
           ...(work.gradeId !== undefined ? { gradeId: work.gradeId } : {}),
           ...(work.managerId !== undefined ? { managerId: work.managerId } : {}),
@@ -292,7 +358,7 @@ export async function decide(
       // D-048: sejak disetujui akun login dengan NIK (email Auth → alamat turunan). Gagal → batal semua.
       const outcome = await applyNikLogin(
         row.id,
-        row.employeeNumber as string,
+        finalEmployeeNumber as string,
         { authAdmin: deps.authAdmin, domain: deps.loginEmailDomain },
         tx,
       );
@@ -340,16 +406,25 @@ export async function decide(
             ? { sections: Object.keys(input.sectionNotes) }
             : {}),
           ...(input.decision === "APPROVED"
-            ? { workCorrected: Boolean(input.work), loginByEmployeeNumber: nikLogin }
+            ? {
+                workCorrected: Boolean(input.work),
+                loginByEmployeeNumber: nikLogin,
+                numberGenerated: finalEmployeeNumber !== current.employeeNumber,
+              }
             : {}),
         },
         reason: input.decision === "CANCELLED" ? input.reason : null,
       },
       tx,
     );
-  });
+  };
+  const attempt = () =>
+    employeeRepo.withTransaction(apply).catch((error: unknown) => {
+      throw autoNumber && isUniqueViolation(error) ? new ConflictError() : error;
+    });
+  await saveWithFreshNumber(autoNumber, attempt, "Setujui");
 
-  await notifyOwner(row, input, nikLogin);
+  await notifyOwner({ ...row, employeeNumber: finalEmployeeNumber }, input, nikLogin);
   return { employeeId: row.id, decision: input.decision };
 }
 

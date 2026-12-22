@@ -17,6 +17,25 @@ export async function employeeNumbersInCompanies(companyIds: string[]) {
   );
 }
 
+/**
+ * NIP yang menentukan nomor urut berikutnya satu PT, dibaca di bawah kunci per PT (dua Setujui bersamaan tidak
+ * mendapat urut yang sama). NIP berkode PT ini milik karyawan yang sudah pindah PT ikut dihitung (unik lintas PT).
+ */
+export async function lockEmployeeNumbers(tx: EmployeeTx, companyId: string, companyCode: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`employee-number:${companyId}`}))`;
+  const rows = await tx.employee.findMany({
+    where: {
+      employeeNumber: { not: null },
+      OR: [
+        { companyId },
+        { employeeNumber: { contains: `.${companyCode}.`, mode: "insensitive" } },
+      ],
+    },
+    select: { employeeNumber: true },
+  });
+  return rows.flatMap((row) => (row.employeeNumber ? [row.employeeNumber] : []));
+}
+
 export async function findTakenNumbers(numbers: string[]) {
   if (numbers.length === 0) return [];
   const rows = await getPrisma().employee.findMany({

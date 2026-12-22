@@ -48,8 +48,10 @@ const activeLink = {
 };
 const masterData = {
   companies: [{ id: COMPANY, code: "ACP", name: "PT Arthasia" }],
-  departments: [],
-  positions: [{ id: POSITION, name: "Operator", departmentId: "", level: "L1A" }],
+  departments: [
+    { id: "dept-1", name: "Produksi", parentId: null, unitType: "DEPARTMENT", companyId: null },
+  ],
+  positions: [{ id: POSITION, name: "Operator", departmentId: "dept-1", level: "L1A" }],
   employmentStatuses: [{ id: STATUS, name: "Tetap", category: "INTERNAL" }],
   grades: [],
   workLocations: [],
@@ -149,8 +151,8 @@ describe("ONB-D11 link pendaftaran", () => {
     await user.keyboard("{ArrowDown}{Enter}");
     await user.click(within(dialog).getByRole("combobox", { name: "Status kepegawaian" }));
     await user.keyboard("{ArrowDown}{Enter}");
-    await user.click(within(dialog).getByRole("combobox", { name: "Jabatan bawaan" }));
-    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(within(dialog).getByRole("button", { name: "Jabatan awal" }));
+    await user.keyboard("Opera{Enter}");
     await user.click(within(dialog).getByRole("button", { name: "Buat link" }));
     expect(
       await within(dialog).findByDisplayValue("https://hris.test/daftar/secret-token"),
@@ -194,8 +196,8 @@ describe("ONB-D11 link pendaftaran", () => {
     await user.keyboard("{ArrowDown}{Enter}");
     await user.click(within(dialog).getByRole("combobox", { name: "Status kepegawaian" }));
     await user.keyboard("{ArrowDown}{Enter}");
-    await user.click(within(dialog).getByRole("combobox", { name: "Jabatan bawaan" }));
-    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(within(dialog).getByRole("button", { name: "Jabatan awal" }));
+    await user.keyboard("Opera{Enter}");
     await user.click(within(dialog).getByRole("button", { name: "Buat link" }));
     expect(await within(dialog).findByText("Tanggal kedaluwarsa tidak valid.")).toBeInTheDocument();
   });

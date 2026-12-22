@@ -242,6 +242,33 @@ describe.skipIf(!FEATURES.onboarding)("Review onboarding (D-045 c)", () => {
     );
   });
 
+  it("W4c: menampilkan asal link dan membolehkan persetujuan tanpa NIP", async () => {
+    const user = userEvent.setup();
+    reviewOver = {
+      employeeNumber: null,
+      profile: "EXTERNAL",
+      link: { name: "Penerimaan Kontrak", positionId: "pos-1" },
+      work: { ...review().work, contractEndDate: null },
+    };
+    mockFetch(hrWithGrant);
+    renderAt(`/penerimaan/${EMP}`);
+    expect(await screen.findByText("Daftar lewat link: Penerimaan Kontrak")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Setujui" }));
+    expect(screen.getByText("NIP diisi otomatis saat disetujui.")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: /PTKP/ }));
+    await user.click(await screen.findByRole("option", { name: "K/1" }));
+    expect(screen.getAllByRole("button", { name: "Setujui" }).at(-1)).toBeEnabled();
+  });
+
+  it("W4c: jabatan calon yang sudah tidak tersedia diberi peringatan di dialog Setujui", async () => {
+    const user = userEvent.setup();
+    reviewOver = { work: { ...review().work, positionId: "pos-arsip" } };
+    mockFetch(hrWithGrant);
+    renderAt(`/penerimaan/${EMP}`);
+    await user.click(await screen.findByRole("button", { name: "Setujui" }));
+    expect(await screen.findByText(/Jabatan calon tidak tersedia lagi/)).toBeInTheDocument();
+  });
+
   it("ONB W3: koreksi data kerja dari calon tampil di kartu Data kerja & dialog Setujui", async () => {
     const user = userEvent.setup();
     reviewOver = {

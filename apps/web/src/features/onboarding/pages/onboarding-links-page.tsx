@@ -6,11 +6,13 @@ import {
   onboardingLinkCreateSchema,
   shiftIsoDate,
 } from "@hris/shared";
-import { Link2, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy, Link2, Plus, TriangleAlert, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FormSelect } from "@/components/form-select";
+import { LazySelect } from "@/components/lazy-select";
 import { PageHeader } from "@/components/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +30,7 @@ import { FormField } from "@/features/employee/components/employee-work-fields";
 import { errorMessage, fieldErrors } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { useCloseOnboardingLink, useCreateOnboardingLink, useOnboardingLinks } from "../api";
+import { companyPositionOptions } from "../position-options";
 
 type Form = {
   name: string;
@@ -53,7 +56,7 @@ const LABELS: Record<Key, string> = {
   name: "Nama link",
   companyId: "Perusahaan",
   employmentStatusId: "Status kepegawaian",
-  positionId: "Jabatan bawaan",
+  positionId: "Jabatan awal",
   defaultJoinDate: "Tanggal masuk bawaan",
   maxRegistrations: "Batas pendaftar",
   expiresOn: "Berlaku sampai",
@@ -73,16 +76,13 @@ export function OnboardingLinksPage() {
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const [formError, setFormError] = useState("");
   const [createdUrl, setCreatedUrl] = useState("");
+  const [copied, setCopied] = useState(false);
   const [closeTarget, setCloseTarget] = useState<{ id: string; name: string } | null>(null);
   const set = (key: Key, value: string) => setForm((current) => ({ ...current, [key]: value }));
-  // D-052: hanya jabatan unit PT terpilih (atau unit tanpa PT).
-  const unitCompany = new Map(
-    (master.data?.departments ?? []).map((d) => [d.id, d.companyId ?? null]),
+  const positionOptions = useMemo(
+    () => companyPositionOptions(master.data, form.companyId),
+    [master.data, form.companyId],
   );
-  const positions = (master.data?.positions ?? []).filter((p) => {
-    const owner = unitCompany.get(p.departmentId);
-    return !owner || owner === form.companyId;
-  });
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const parsed = onboardingLinkCreateSchema.safeParse({
@@ -112,11 +112,13 @@ export function OnboardingLinksPage() {
     setErrors({});
     setFormError("");
     setCreatedUrl("");
+    setCopied(false);
     setOpen(true);
   };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(createdUrl);
+      setCopied(true);
       toast.success("Link disalin");
     } catch {
       toast.error("Gagal menyalin; pilih teks URL lalu salin manual.");
@@ -193,7 +195,7 @@ export function OnboardingLinksPage() {
             </DialogTitle>
             <DialogDescription>
               {createdUrl
-                ? "Salin URL sekarang. Link hanya ditampilkan sekali."
+                ? "Bagikan URL ini ke calon karyawan."
                 : "Tentukan perusahaan, status, jabatan, kuota, dan masa berlaku link."}
             </DialogDescription>
           </DialogHeader>
@@ -201,14 +203,24 @@ export function OnboardingLinksPage() {
             <div className="space-y-3">
               <Label htmlFor="created-url">URL link</Label>
               <div className="flex gap-2">
-                <Input id="created-url" readOnly value={createdUrl} />
+                <Input
+                  id="created-url"
+                  readOnly
+                  value={createdUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
                 <Button type="button" variant="outline" onClick={() => void copy()}>
-                  Salin
+                  {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+                  {copied ? "Tersalin" : "Salin"}
                 </Button>
               </div>
-              <p className="text-muted-foreground text-sm">
-                Link ini hanya ditampilkan sekali. Bila hilang, tutup link lalu buat yang baru.
-              </p>
+              <Alert>
+                <TriangleAlert aria-hidden />
+                <AlertDescription>
+                  URL hanya ditampilkan sekali dan tidak bisa dibuka lagi dari daftar. Bila hilang,
+                  tutup link ini lalu buat yang baru.
+                </AlertDescription>
+              </Alert>
             </div>
           ) : (
             <form
@@ -233,7 +245,7 @@ export function OnboardingLinksPage() {
                 <FormSelect
                   id="link-company"
                   value={form.companyId}
-                  onChange={(v) => set("companyId", v)}
+                  onChange={(v) => setForm((f) => ({ ...f, companyId: v, positionId: "" }))}
                   placeholder="Pilih perusahaan"
                   options={scope.companies.map((c) => ({ value: c.id, label: c.name }))}
                 />
@@ -258,16 +270,15 @@ export function OnboardingLinksPage() {
                 htmlFor="link-position"
                 label={LABELS.positionId}
                 error={errors.positionId}
+                hint="Isian awal; calon bisa menggantinya di langkah Kepegawaian."
               >
-                <FormSelect
+                <LazySelect
                   id="link-position"
                   value={form.positionId}
                   onChange={(v) => set("positionId", v)}
-                  placeholder="Pilih jabatan"
-                  options={positions.map((p) => ({
-                    value: p.id,
-                    label: p.name,
-                  }))}
+                  placeholder={form.companyId ? "Pilih jabatan" : "Pilih perusahaan dulu"}
+                  options={positionOptions}
+                  searchable
                 />
               </FormField>
               {(["defaultJoinDate", "maxRegistrations", "expiresOn"] as const).map((key) => (
@@ -276,6 +287,7 @@ export function OnboardingLinksPage() {
                   htmlFor={`link-${key}`}
                   label={LABELS[key]}
                   error={errors[key]}
+                  optional={key === "defaultJoinDate"}
                 >
                   <Input
                     id={`link-${key}`}

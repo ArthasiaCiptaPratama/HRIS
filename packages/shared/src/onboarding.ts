@@ -110,7 +110,8 @@ export function suggestEmployeeNumbers(input: {
 
 // ── Input penerimaan (API memvalidasi ulang; web memakai bentuk yang sama) ──────────────────────
 
-const isoDate = z.string().regex(ISO_DATE, "Format tanggal YYYY-MM-DD.");
+// Tanggal yang tidak ada (2026-13-45 / 2027-02-30) ditolak, bukan digeser Date.
+const isoDate = z.iso.date("Tanggal tidak valid (YYYY-MM-DD).");
 const optionalUuid = z.uuid().nullable().optional();
 
 /** Satu calon yang lolos, lengkap dengan data kerja (D-045 poin 1–3). */
@@ -161,7 +162,7 @@ export type OnboardingBatchInput = z.input<typeof onboardingBatchInputSchema>;
 // ── D-045 c / D-047: keputusan reviewer ───────────────────────────────────────────────────────
 
 /** Bagian yang bisa diberi catatan revisi (bagian wizard + dokumen). */
-export const REVIEW_SECTIONS = [...ONBOARDING_SECTIONS, "documents"] as const;
+export const REVIEW_SECTIONS = [...ONBOARDING_SECTIONS, "employment", "documents"] as const;
 export type ReviewSection = (typeof REVIEW_SECTIONS)[number];
 export const REVIEW_SECTION_LABELS: Record<ReviewSection, string> = {
   personal: "Data pribadi",
@@ -169,6 +170,7 @@ export const REVIEW_SECTION_LABELS: Record<ReviewSection, string> = {
   family: "Keluarga",
   bank: "Rekening",
   professional: "Pendidikan & pengalaman",
+  employment: "Kepegawaian",
   documents: "Dokumen",
 };
 
@@ -198,6 +200,7 @@ export const onboardingDecisionSchema = z.discriminatedUnion("decision", [
         managerId: optionalUuid,
         /** EMP-D6: homebase (POH) awal; berlaku mulai tanggal masuk. */
         homebaseId: optionalUuid,
+        contractEndDate: isoDate.nullable().optional(),
       })
       .optional(),
   }),
@@ -267,6 +270,18 @@ export function linkJoinDateRange(now = new Date()) {
     max: shiftIsoDate(today, ONBOARDING_LINK_JOIN_WINDOW.futureDays),
   };
 }
+export const onboardingEmploymentSchema = z
+  .object({
+    positionId: z.uuid("Pilih jabatan."),
+    // Rentang linkJoinDateRange dicek service hanya bila tanggal diubah: tanggal tersimpan yang sudah
+    // lewat rentang tidak boleh mengunci simpan jabatan/kontrak.
+    joinDate: isoDate,
+    contractEndDate: isoDate.nullable(),
+  })
+  .refine((value) => !value.contractEndDate || value.contractEndDate >= value.joinDate, {
+    path: ["contractEndDate"],
+    message: "Tanggal berakhir kontrak tidak boleh sebelum tanggal masuk.",
+  });
 export const ONBOARDING_LINK_MAX_DAYS = 90;
 
 /** HR membuat link: 1 PT + 1 status + jabatan bawaan (ONB-OD1). `expiresOn` = berlaku s.d. akhir hari itu (WIB). */

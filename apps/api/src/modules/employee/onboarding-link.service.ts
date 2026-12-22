@@ -18,7 +18,7 @@ import {
   RateLimitedError,
 } from "../../core/errors.ts";
 import { accountEmailsInUse } from "../iam/index.ts";
-import { getMasterLookup } from "../organization/index.ts";
+import { getMasterLookup, positionAllowedForCompany } from "../organization/index.ts";
 import * as policy from "./employee.policy.ts";
 import * as employeeRepo from "./employee.repository.ts";
 import * as repo from "./onboarding.repository.ts";
@@ -112,13 +112,10 @@ export async function createLink(
       path: "employmentStatusId",
       message: "Status kepegawaian tidak ditemukan atau diarsipkan.",
     });
-  const unitCompany = lookup.departments.get(
-    lookup.positions.get(input.positionId)?.departmentId ?? "",
-  )?.companyId;
   if (!live(lookup.positions, input.positionId))
     issues.push({ path: "positionId", message: "Jabatan tidak ditemukan atau diarsipkan." });
-  // D-052: jabatan unit PT lain tidak boleh jadi jabatan bawaan (pendaftar mewarisinya).
-  else if (unitCompany && unitCompany !== input.companyId)
+  // D-052: jabatan unit PT lain tidak boleh jadi jabatan awal (pendaftar mewarisinya).
+  else if (!positionAllowedForCompany(lookup, input.positionId, input.companyId))
     issues.push({ path: "positionId", message: "Jabatan ini milik unit perusahaan lain." });
   const today = jakartaToday(now);
   if (input.expiresOn < today || input.expiresOn > shiftIsoDate(today, ONBOARDING_LINK_MAX_DAYS))

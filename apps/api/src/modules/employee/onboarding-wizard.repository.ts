@@ -82,7 +82,10 @@ export async function loadSelf(employeeId: string, db: EmployeeTx = getPrisma())
       // ONB W3: kartu "Data kerja" di Ringkasan wizard (calon) + jawaban pemeriksaannya.
       onboardingWorkCheckedAt: true,
       onboardingWorkNote: true,
-      company: { select: { name: true } },
+      company: { select: { name: true, code: true } },
+      onboardingLinkId: true,
+      contractEndDate: true,
+      onboardingLink: { select: { name: true, positionId: true } },
       // ONB-D10: kategori status → profil isian wizard.
       employmentStatus: { select: { name: true, category: true } },
       position: { select: { name: true, department: { select: { name: true } } } },

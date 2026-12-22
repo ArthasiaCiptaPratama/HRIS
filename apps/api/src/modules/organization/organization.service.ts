@@ -71,6 +71,34 @@ export function positionIdsInDepartment(lookup: MasterLookup, departmentId: stri
     .map((p) => p.id);
 }
 
+/** D-052: jabatan aktif yang boleh dipakai karyawan PT ini (unit milik PT itu atau unit tanpa PT). */
+export function positionAllowedForCompany(
+  lookup: MasterLookup,
+  positionId: string,
+  companyId: string,
+) {
+  const position = lookup.positions.get(positionId);
+  const unit = position && lookup.departments.get(position.departmentId);
+  return Boolean(
+    position &&
+      !position.deleted &&
+      unit &&
+      !unit.deleted &&
+      (!unit.companyId || unit.companyId === companyId),
+  );
+}
+
+export function positionsForCompany(lookup: MasterLookup, companyId: string) {
+  return [...lookup.positions.values()]
+    .flatMap((p) => {
+      const unit = lookup.departments.get(p.departmentId);
+      return unit && positionAllowedForCompany(lookup, p.id, companyId)
+        ? [{ id: p.id, name: p.name, unit: unit.name }]
+        : [];
+    })
+    .sort((a, b) => a.unit.localeCompare(b.unit, "id") || a.name.localeCompare(b.name, "id"));
+}
+
 const active = <T extends { deleted: boolean }>(map: Map<string, T>) =>
   [...map.values()].filter((row) => !row.deleted).map(({ deleted: _deleted, ...rest }) => rest);
 

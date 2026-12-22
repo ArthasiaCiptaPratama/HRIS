@@ -383,12 +383,14 @@ export const ONBOARDING_SECTIONS = [
 ] as const;
 export type OnboardingSection = (typeof ONBOARDING_SECTIONS)[number];
 /** Bagian yang disimpan wizard; `credentials` (SIM & sertifikasi) dinilai HR di bawah "Dokumen". */
-export const WIZARD_SAVE_SECTIONS = [...ONBOARDING_SECTIONS, "credentials"] as const;
+export const WIZARD_SAVE_SECTIONS = [...ONBOARDING_SECTIONS, "employment", "credentials"] as const;
 export type WizardSaveSection = (typeof WIZARD_SAVE_SECTIONS)[number];
 
 // ── Kelengkapan (wajib untuk KIRIM) ────────────────────────────────────────────────────────────
 
 export interface OnboardingSnapshot {
+  viaLink?: boolean;
+  contractEndDate?: string | null;
   personal: {
     fullName?: string | null;
     gender?: string | null;
@@ -444,7 +446,7 @@ export interface OnboardingSnapshot {
 }
 
 export interface MissingItem {
-  section: OnboardingSection | "documents";
+  section: OnboardingSection | "employment" | "documents";
   field: string;
   message: string;
 }
@@ -508,6 +510,8 @@ export interface OnboardingProfile {
   emergencyDetail: boolean;
   /** NPWP & BPJS (nomor dan kartunya). */
   taxIds: boolean;
+  /** Pendaftar link wajib mengisi tanggal berakhir kontrak (ONB-D12). */
+  contractEndDate: boolean;
   personalSubmit: readonly [keyof OnboardingSnapshot["personal"], string][];
   personalApprove: readonly [keyof OnboardingSnapshot["personal"], string][];
   requiredDocuments: readonly DocumentType[];
@@ -520,6 +524,7 @@ const INTERNAL_PROFILE: Omit<OnboardingProfile, "group"> = {
   credentials: true,
   emergencyDetail: true,
   taxIds: true,
+  contractEndDate: false,
   personalSubmit: PERSONAL_SUBMIT_REQUIRED,
   personalApprove: PERSONAL_APPROVE_REQUIRED,
   requiredDocuments: REQUIRED_DOCUMENTS,
@@ -536,6 +541,7 @@ export const ONBOARDING_PROFILES: Record<EmploymentCategoryGroup, OnboardingProf
     credentials: false,
     emergencyDetail: false,
     taxIds: false,
+    contractEndDate: true,
     personalSubmit: EXTERNAL_PERSONAL_SUBMIT,
     personalApprove: EXTERNAL_PERSONAL_APPROVE,
     requiredDocuments: ["KTP"],
@@ -554,9 +560,13 @@ export function onboardingGroupOf(
   return found ?? "INTERNAL";
 }
 
-/** Bagian data + Dokumen yang berlaku untuk profil (langkah wizard, catatan revisi, review). */
-export const profileCovers = (profile: OnboardingProfile, section: string) =>
-  section === "documents" || (profile.sections as readonly string[]).includes(section);
+/**
+ * Bagian data + Dokumen yang berlaku untuk profil (langkah wizard, catatan revisi, review).
+ * Kepegawaian hanya untuk calon yang daftar lewat link (ONB-D12).
+ */
+export const profileCovers = (profile: OnboardingProfile, section: string, viaLink = false) =>
+  section === "documents" ||
+  (section === "employment" ? viaLink : (profile.sections as readonly string[]).includes(section));
 
 /** Field Pribadi yang ditanyakan untuk profil ini. */
 export const profileAsks = (
@@ -578,6 +588,12 @@ export function onboardingCompleteness(
   const empty = (v: unknown) => v === null || v === undefined || v === "";
   const stage = options.stage ?? "submit";
   const profile = ONBOARDING_PROFILES[options.group ?? "INTERNAL"];
+  if (s.viaLink && profile.contractEndDate && !s.contractEndDate)
+    missing.push({
+      section: "employment",
+      field: "contractEndDate",
+      message: "Tanggal berakhir kontrak wajib diisi.",
+    });
   const has = (section: OnboardingSection) => profile.sections.includes(section);
   const requiredPersonal = stage === "approve" ? profile.personalApprove : profile.personalSubmit;
   for (const [field, label] of requiredPersonal) {

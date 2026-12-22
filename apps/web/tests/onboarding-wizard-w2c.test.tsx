@@ -305,6 +305,36 @@ describe("Wizard onboarding W2c — salinan draf di perangkat", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it("W4c: daftar jabatan berubah → draf Kepegawaian tetap dipulihkan", async () => {
+    const user = userEvent.setup();
+    const employment = {
+      companyName: "PT ACP",
+      employmentStatusName: "Kontrak",
+      positionId: "pos-1",
+      positionOptions: [{ id: "pos-1", name: "Operator", unit: "Produksi" }],
+      joinDate: "2026-12-01",
+      contractEndDate: null,
+      contractRequired: true,
+    };
+    mockFetch(candidateMe, mine({ employment }), reject);
+    const first = renderAt("/onboarding");
+    await user.click(await screen.findByRole("button", { name: /Kepegawaian/ }));
+    await user.type(screen.getByLabelText("Tanggal berakhir kontrak"), "2027-12-01");
+    await waitForVault((entries) =>
+      expect(entries.employment).toMatchObject({ contractEndDate: "2027-12-01" }),
+    );
+    first.unmount();
+
+    const positionOptions = [
+      ...employment.positionOptions,
+      { id: "pos-2", name: "Mekanik", unit: "Perawatan" },
+    ];
+    mockFetch(candidateMe, mine({ employment: { ...employment, positionOptions } }), reject);
+    renderAt("/onboarding");
+    await user.click(await screen.findByRole("button", { name: /Kepegawaian/ }));
+    expect(screen.getByLabelText("Tanggal berakhir kontrak")).toHaveValue("2027-12-01");
+  });
+
   it("akun lain di browser yang sama tidak memulihkan draf akun sebelumnya", async () => {
     const user = userEvent.setup();
     mockFetch(candidateMe, mine(), reject);

@@ -35,10 +35,11 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { FormSelect } from "@/components/form-select";
+import { LazySelect } from "@/components/lazy-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,7 @@ import { errorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useDecideOnboarding, useOnboardingReview } from "../api";
+import { companyPositionOptions } from "../position-options";
 import type { OnboardingReview } from "../schemas";
 
 // D-045 c / D-047: halaman review isian onboarding (SA, atau HR dengan grant review di PT calon).
@@ -96,6 +98,7 @@ export function OnboardingReviewPage() {
   }
   const data = review.data;
   const profile = ONBOARDING_PROFILES[data.profile];
+  const viaLink = data.employment !== null;
   // Dokumen yang sudah ada tetap tampil semua; yang wajib mengikuti profil (ONB-D10).
   const docTypes = new Set(data.documents.map((d) => d.type));
   const missingDocs = profile.requiredDocuments.filter((t) => !docTypes.has(t));
@@ -412,7 +415,7 @@ export function OnboardingReviewPage() {
                     </p>
                     {r.sectionNotes
                       ? Object.entries(r.sectionNotes)
-                          .filter(([section]) => profileCovers(profile, section))
+                          .filter(([section]) => profileCovers(profile, section, viaLink))
                           .map(([section, note]) => (
                             <p
                               key={section}
@@ -530,6 +533,9 @@ function ProfileHeader({ data }: { data: OnboardingReview }) {
             <Badge variant="warning">{ONBOARDING_STATUS_LABELS[data.status]}</Badge>
             {data.reviewMode === "completion" ? (
               <Badge variant="secondary">Karyawan terdaftar — lengkapi data</Badge>
+            ) : null}
+            {data.link ? (
+              <Badge variant="secondary">Daftar lewat link: {data.link.name}</Badge>
             ) : null}
             {!data.photoUrl ? <Badge variant="destructive">Belum ada foto</Badge> : null}
           </div>
@@ -772,13 +778,19 @@ function DecisionDialog({
   onClose: () => void;
 }) {
   const profile = ONBOARDING_PROFILES[data.profile];
+  const viaLink = data.employment !== null;
   const navigate = useNavigate();
   const decide = useDecideOnboarding(data.employeeId);
   const master = useMasterData().data;
   const [ptkp, setPtkp] = useState<PtkpStatus | "">(data.ptkpStatus ?? "");
   const [positionId, setPositionId] = useState(data.work.positionId);
+  const positionOptions = useMemo(
+    () => companyPositionOptions(master, data.work.companyId),
+    [master, data.work.companyId],
+  );
   const [statusId, setStatusId] = useState(data.work.employmentStatusId);
   const [joinDate, setJoinDate] = useState(data.work.joinDate);
+  const [contractEndDate, setContractEndDate] = useState(data.work.contractEndDate ?? "");
   // EMP-D6: homebase (POH) awal, opsional; berlaku mulai tanggal masuk.
   const [homebaseId, setHomebaseId] = useState("");
   const [notes, setNotes] = useState<Partial<Record<ReviewSection, string>>>({});
@@ -801,6 +813,9 @@ function DecisionDialog({
       ...(positionId !== data.work.positionId ? { positionId } : {}),
       ...(statusId !== data.work.employmentStatusId ? { employmentStatusId: statusId } : {}),
       ...(joinDate !== data.work.joinDate ? { joinDate } : {}),
+      ...(contractEndDate !== (data.work.contractEndDate ?? "")
+        ? { contractEndDate: contractEndDate || null }
+        : {}),
       ...(homebaseId ? { homebaseId } : {}),
     };
     void submit(
@@ -846,16 +861,27 @@ function DecisionDialog({
                   </p>
                   <div className="space-y-1.5">
                     <Label htmlFor="position">Jabatan</Label>
-                    <FormSelect
+                    <LazySelect
                       id="position"
                       value={positionId}
                       onChange={setPositionId}
-                      options={(master?.positions ?? []).map((p) => ({
-                        value: p.id,
-                        label: p.name,
-                      }))}
+                      options={positionOptions}
                       placeholder="Pilih jabatan"
+                      searchable
                     />
+                    {master && !positionOptions.some((p) => p.value === positionId) ? (
+                      <p className="text-destructive text-xs">
+                        Jabatan calon tidak tersedia lagi (diarsipkan atau milik perusahaan lain).
+                        Pilih jabatan lain.
+                      </p>
+                    ) : null}
+                    {data.link && data.work.positionId !== data.link.positionId ? (
+                      <p className="text-muted-foreground text-xs">
+                        Dipilih calon; jabatan awal link:{" "}
+                        {master?.positions.find((p) => p.id === data.link?.positionId)?.name ?? "-"}
+                        .
+                      </p>
+                    ) : null}
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="status">Status kepegawaian</Label>
@@ -879,6 +905,23 @@ function DecisionDialog({
                       onChange={(e) => setJoinDate(e.target.value)}
                     />
                   </div>
+                  {profile.contractEndDate || data.work.contractEndDate ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="contractEndDate">Tanggal berakhir kontrak</Label>
+                      <Input
+                        id="contractEndDate"
+                        type="date"
+                        min={joinDate}
+                        value={contractEndDate}
+                        onChange={(e) => setContractEndDate(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
+                  {data.employeeNumber ? null : (
+                    <p className="text-muted-foreground text-xs">
+                      NIP diisi otomatis saat disetujui.
+                    </p>
+                  )}
                   <div className="space-y-1.5">
                     <Label htmlFor="homebase">
                       Homebase (POH){" "}
@@ -921,7 +964,7 @@ function DecisionDialog({
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
-              {REVIEW_SECTIONS.filter((section) => profileCovers(profile, section)).map(
+              {REVIEW_SECTIONS.filter((section) => profileCovers(profile, section, viaLink)).map(
                 (section) => (
                   <div key={section} className="space-y-1.5">
                     <Label htmlFor={`note-${section}`}>{REVIEW_SECTION_LABELS[section]}</Label>

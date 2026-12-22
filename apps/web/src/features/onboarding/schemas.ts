@@ -293,6 +293,18 @@ export const myOnboardingSchema = z.object({
     })
     .nullable()
     .default(null),
+  employment: z
+    .object({
+      companyName: z.string(),
+      employmentStatusName: z.string(),
+      positionId: z.string(),
+      positionOptions: z.array(z.object({ id: z.string(), name: z.string(), unit: z.string() })),
+      joinDate: z.string(),
+      contractEndDate: z.string().nullable(),
+      contractRequired: z.boolean(),
+    })
+    .nullable()
+    .default(null),
 });
 export type MyOnboarding = z.infer<typeof myOnboardingSchema>;
 
@@ -309,7 +321,9 @@ export const onboardingReviewSchema = myOnboardingSchema.extend({
     gradeId: ns,
     managerId: ns,
     joinDate: z.string(),
+    contractEndDate: z.string().nullable().default(null),
   }),
+  link: z.object({ name: z.string(), positionId: z.string() }).nullable().default(null),
   ptkpStatus: ptkpStatusSchema.nullable(),
   canDecide: z.boolean(),
   reviews: z.array(

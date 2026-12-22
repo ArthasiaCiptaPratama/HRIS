@@ -13,10 +13,12 @@ import {
   IDENTITY_CHECK_MAX_ATTEMPTS,
   type IdentityCheckState,
   identityCheckInputSchema,
+  linkJoinDateRange,
   type MissingItem,
   ONBOARDING_PROFILES,
   type OnboardingSnapshot,
   onboardingCompleteness,
+  onboardingEmploymentSchema,
   onboardingGroupOf,
   onboardingWorkCheckSchema,
   personalSectionSchema,
@@ -45,6 +47,11 @@ import {
 } from "../../core/storage.ts";
 import { listOnboardingReviewers } from "../iam/index.ts";
 import { notify } from "../notification/index.ts";
+import {
+  getMasterLookup,
+  positionAllowedForCompany,
+  positionsForCompany,
+} from "../organization/index.ts";
 import {
   assertUnusedDocumentPath,
   discardDocumentUpload,
@@ -117,6 +124,10 @@ function auditBase(ctx: WizardContext, employeeId: string) {
     entityId: employeeId,
   };
 }
+
+/** Calon yang daftar lewat link: mengisi langkah Kepegawaian, tanpa kartu "Data kerja" (ONB-D12). */
+export const isLinkCandidate = (row: repo.SelfRow) =>
+  row.onboardingLinkId !== null && modeOf(row).mode === "candidate";
 
 function modeOf(row: repo.SelfRow): { mode: Mode | null; editable: boolean } {
   if (row.onboardingStatus === "APPROVED") {
@@ -299,6 +310,9 @@ export function personalOf(row: repo.SelfRow) {
 
 export function snapshotOf(row: repo.SelfRow): OnboardingSnapshot {
   return {
+    // Kepegawaian hanya selama masih calon; mode lengkapi (karyawan) tidak punya langkah itu.
+    viaLink: isLinkCandidate(row),
+    contractEndDate: iso(row.contractEndDate),
     personal: personalOf(row),
     emergency: {
       name: row.emergencyContactName,
@@ -418,6 +432,8 @@ function redactedOnboarding(
     photoUrl: null,
     missing: [],
     workCheck: null,
+    // Pendaftar link tidak melewati cek identitas (EMP-D11 hanya karyawan existing).
+    employment: null,
     identityCheck: identityStateOf(state.identity),
   };
 }
@@ -560,7 +576,7 @@ const licenseTypeOfDocument = (doc: { note: string | null; documentType: { code:
  * data kerja karyawan terdaftar diubah lewat menu Karyawan).
  */
 function workCheckOf(row: repo.SelfRow, mode: Mode | null) {
-  if (mode !== "candidate") return null;
+  if (mode !== "candidate" || isLinkCandidate(row)) return null;
   return {
     companyName: row.company.name,
     departmentName: row.position.department.name,
@@ -682,11 +698,29 @@ export async function describeOnboarding(
     photoUrl: row.photoPath ? (photoUrls.get(row.photoPath) ?? null) : null,
     missing,
     workCheck: workCheckOf(row, mode),
+    employment: await employmentOf(row, viewerAccountId !== null),
   };
 }
 export type MyOnboarding = Awaited<ReturnType<typeof describeOnboarding>>;
 
-const isUniqueViolation = (error: unknown) =>
+/** W4c: langkah Kepegawaian pendaftar link; calon memilih jabatan dari jabatan PT link (D-052). */
+async function employmentOf(row: repo.SelfRow, forCandidate: boolean) {
+  if (!isLinkCandidate(row)) return null;
+  return {
+    companyName: row.company.name,
+    employmentStatusName: row.employmentStatus.name,
+    positionId: row.positionId,
+    // Hanya tampilan calon yang butuh opsi; review HR (viewer null) memakai master data sendiri.
+    positionOptions: forCandidate
+      ? positionsForCompany(await getMasterLookup(), row.companyId)
+      : [],
+    joinDate: iso(row.joinDate) as string,
+    contractEndDate: iso(row.contractEndDate),
+    contractRequired: ONBOARDING_PROFILES[groupOf(row)].contractEndDate,
+  };
+}
+
+export const isUniqueViolation = (error: unknown) =>
   typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 
 // ── Simpan draf per bagian ──────────────────────────────────────────────────────────────────
@@ -704,6 +738,11 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
     // Dibaca & dikunci di dalam transaksi: dua simpan bersamaan (dua tab) tidak saling menimpa hasil cek
     // mode lengkapi / pencocokan baris.
     const state = await loadMine(ctx, tx);
+    if (section === "employment" && (!isLinkCandidate(state.row) || !state.editable)) {
+      throw new BusinessRuleError("Bagian ini tidak berlaku.", [
+        { path: "section", message: "SECTION_NOT_APPLICABLE" },
+      ]);
+    }
     // SIM & sertifikasi dinilai HR di bawah "Dokumen" (catatan revisi bagian itu membuka langkah ini).
     assertEditable(state, section === "credentials" ? "documents" : section);
     assertSectionApplies(state.row, section);
@@ -721,6 +760,30 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
     ] as const;
     const before = completion ? await fieldSnapshot(tx, row.id, sections) : null;
     switch (section) {
+      case "employment": {
+        const input = parseSection(onboardingEmploymentSchema, body);
+        const range = linkJoinDateRange();
+        if (
+          input.joinDate !== iso(row.joinDate) &&
+          (input.joinDate < range.min || input.joinDate > range.max)
+        )
+          throw new ValidationError([
+            { path: "joinDate", message: "Tanggal masuk di luar rentang yang diizinkan." },
+          ]);
+        if (!positionAllowedForCompany(await getMasterLookup(tx), input.positionId, row.companyId))
+          throw new ValidationError([
+            { path: "positionId", message: "Jabatan tidak tersedia untuk perusahaan ini." },
+          ]);
+        await employeeRepo.updateEmployee(tx, row.id, {
+          positionId: input.positionId,
+          joinDate: new Date(`${input.joinDate}T00:00:00.000Z`),
+          contractEndDate:
+            ONBOARDING_PROFILES[groupOf(row)].contractEndDate && input.contractEndDate
+              ? new Date(`${input.contractEndDate}T00:00:00.000Z`)
+              : null,
+        });
+        break;
+      }
       case "personal": {
         const input = parseSection(personalSectionSchema, body);
         // ONB-D10: profil eksternal hanya menyimpan field yang ditanyakan (klien lama/tab basi dibuang diam-diam).
@@ -1282,6 +1345,8 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
 
 /** ONB-D10: bagian di luar profil isian status calon (mis. Rekening untuk outsourcing) tidak bisa disimpan. */
 function assertSectionApplies(row: repo.SelfRow, section: WizardSaveSection) {
+  // Kepegawaian dicek terpisah (hanya pendaftar link, ONB-D12).
+  if (section === "employment") return;
   const profile = ONBOARDING_PROFILES[groupOf(row)];
   const applies =
     section === "credentials" ? profile.credentials : profile.sections.includes(section);
@@ -1578,7 +1643,11 @@ export async function submitMyOnboarding(ctx: WizardContext, now = new Date()) {
     throw new BusinessRuleError("Data belum lengkap.", missing);
   }
   // ONB W3: calon wajib menjawab kartu "Data kerja" (sudah benar / perlu dikoreksi) sebelum mengirim.
-  if (state.mode === "candidate" && !state.row.onboardingWorkCheckedAt) {
+  if (
+    state.mode === "candidate" &&
+    !isLinkCandidate(state.row) &&
+    !state.row.onboardingWorkCheckedAt
+  ) {
     throw new BusinessRuleError(WORK_CHECK_REQUIRED, [
       { section: "work", field: "workCheck", message: WORK_CHECK_REQUIRED },
     ]);
