@@ -11,6 +11,21 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-22 — W4c: tinjauan, perbaikan NIP serentak, commit lokal (ONB-D12) (Oatse)
+
+- **Dikerjakan:** `/code-review high` + `no-sloppy-code` atas diff W4c (README, sub-item "Perbaikan /code-review high"). Perapian: `isLinkCandidate` jadi satu-satunya aturan "pendaftar link" di API, `OnboardingProfile.contractEndDate` menggantikan perbandingan nama kelompok, `isUniqueViolation` dipakai bersama, pesan bentrok menyebut tombol Setujui.
+- **Tidak diubah (temuan review):** pendaftar link versi W4b tanpa tanggal kontrak atau dengan catatan kartu Data kerja; W4b belum pernah dirilis, datanya hanya mungkin ada di DB lokal.
+- **Verifikasi:** typecheck, biome ci, boundaries (759 modul) ✔ · shared 664 ✔ (satu test waktu < 1 dtk sempat 1,009 dtk saat semua suite jalan bersamaan) · api 2304 ✔, 2 ✘ test cuti lama (`quick-report.test.ts` hari ke-7, `leave.test.ts` keterangan & berkas; bukan W4c) · web 959 ✔ (+1 skip). Test Setujui serentak gagal dulu (200+200), lulus sesudah perbaikan. Gulir daftar jabatan dalam dialog dicek di Chromium: 0 px → 300 px.
+- **Masalah / catatan:** jalur undang lewat email/impor belum memakai kunci nomor urut per PT dan belum menghitung NIP karyawan yang pindah PT (di luar cakupan). `modal` di `LazySelect` berlaku juga di halaman impor, bagan organisasi, audit log, dan wilayah; tidak dicek di browser. E2E penuh tidak diulang.
+- **Berikutnya:** tinjauan supervisor (NIP & login NIK) → push. Rilis staging W4b + W4c bersama, butuh kata pengguna.
+
+### 2026-12-21 — W4c Kepegawaian pendaftar link, NIP otomatis, jabatan dipilih calon (ONB-D12, ONB-OD1) (Oatse)
+- **Dikerjakan:** item W4c + sub-item "Jabatan dipilih calon" (README). Inti W4c lewat Codex luna-high (status `partial`, diff diterapkan `--force` karena verifikasi cw gagal di artefak symlink `packages/shared`; seluruh diff dibaca, 3 perbaikan + test HTTP ditulis Claude). Jabatan dipilih calon (Claude): organization `positionAllowedForCompany`/`positionsForCompany` (satu aturan D-052 untuk opsi wizard, simpan Kepegawaian, buat link, koreksi Setujui), `MyOnboarding.employment.positionId/positionOptions` (opsi hanya untuk tampilan calon), web `position-options.ts` + `LazySelect` pencarian di Kepegawaian/Buat link/Setujui, catatan "Dipilih calon" di Setujui. Perapian UI dialog link & Setujui (README).
+- **Keputusan:** ONB-OD1 ditutup (kata pengguna 2026-12-21): calon memilih jabatan, jabatan link = isian awal wajib (karena `position_id` NOT NULL), HR mengoreksi saat Setujui. URL link tetap sekali tampil (kata pengguna: "Tetap sekali tampil"). ONB-OD3 ditutup sebelumnya.
+- **Verifikasi:** typecheck ✔ · biome ci ✔ · boundaries ✔ (759 modul) · shared 664 · api 2298/2300 sebelum perapian (2 gagal = test cuti lama `leave-daily` hari ke-7 & keterangan/berkas izin, bukan W4c), employee 498 ✔ setelah perapian · web 957 (+1 skip). Test baru: api `onboarding-employment` 6 (simpan/400/422, jabatan PT lain 400, eksternal wajib kontrak, NIP otomatis + login NIK + audit, Setujui jabatan PT lain 422, NIP manual tetap, coba ulang sekali), web wizard (cari & ganti jabatan) / review / link (pemilih jabatan awal). E2E lokal sesi palsu (tanpa Supabase): screenshot `QA/2026-12-21-w4c-kepegawaian/` 01–12.
+- **Masalah / catatan:** penghentian server E2E pertama dengan SIGTERM ke pembungkus tidak menjalankan pembersihan → data uji lokal dihapus manual dengan langkah yang sama (link, calon, akun, audit, notifikasi, akun HR fixture). Animasi popover tertahan di tab Zen latar (kendala browser uji). Belum: screenshot 390 px Kepegawaian tanpa lembar langkah; HP fisik. Temuan di luar cakupan: `assertPositionCompany` (org-post-assignment) tidak menolak jabatan/unit diarsipkan; aturan "bagian employment hanya pendaftar link" tersebar di beberapa titik (bisa disatukan lewat `profileCovers`).
+- **Berikutnya:** /code-review high → commit lokal; push menunggu tinjauan supervisor (NIP & login NIK).
+
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
 ### 2026-12-21 — W4b link pendaftaran publik (Oatse)
