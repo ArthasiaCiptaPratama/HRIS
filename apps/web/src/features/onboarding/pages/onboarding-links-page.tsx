@@ -30,7 +30,7 @@ import { FormField } from "@/features/employee/components/employee-work-fields";
 import { errorMessage, fieldErrors } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { useCloseOnboardingLink, useCreateOnboardingLink, useOnboardingLinks } from "../api";
-import { companyPositionOptions } from "../position-options";
+import { companyPositionOptions, onboardingStatusOptions } from "../master-options";
 
 type Form = {
   name: string;
@@ -260,10 +260,7 @@ export function OnboardingLinksPage() {
                   value={form.employmentStatusId}
                   onChange={(v) => set("employmentStatusId", v)}
                   placeholder="Pilih status"
-                  options={(master.data?.employmentStatuses ?? []).map((s) => ({
-                    value: s.id,
-                    label: s.name,
-                  }))}
+                  options={onboardingStatusOptions(master.data)}
                 />
               </FormField>
               <FormField

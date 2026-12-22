@@ -40,6 +40,7 @@ import {
   usePreviewOnboarding,
   useProcessInvitations,
 } from "../api";
+import { onboardingStatusOptions } from "../master-options";
 import type { OnboardingPreview } from "../schemas";
 
 // D-045 bagian a: impor calon dari file portal. File diurai DI BROWSER dan tidak disimpan (UU PDP);
@@ -595,10 +596,7 @@ export function OnboardingImportPage() {
               label="Status kepegawaian"
               value={work.employmentStatusId}
               onChange={(v) => changeWork({ employmentStatusId: v })}
-              options={(master.data?.employmentStatuses ?? []).map((s) => ({
-                value: s.id,
-                label: s.name,
-              }))}
+              options={onboardingStatusOptions(master.data)}
             />
             <div className="space-y-2">
               <Label htmlFor="w-join">Tanggal masuk</Label>

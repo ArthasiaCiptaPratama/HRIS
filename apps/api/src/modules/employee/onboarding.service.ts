@@ -1,4 +1,6 @@
 import {
+  canOnboardCategory,
+  EXTERNAL_ONBOARDING_MESSAGE,
   ONBOARDING_STATUSES,
   type OnboardingBatchInput,
   type OnboardingCandidate,
@@ -76,6 +78,7 @@ const ISSUE_MESSAGES: Record<string, string> = {
   COMPANY_OUT_OF_SCOPE: "Perusahaan di luar cakupan akun Anda.",
   COMPANY_INVALID: "Perusahaan tidak ditemukan atau diarsipkan.",
   STATUS_INVALID: "Status kepegawaian tidak ditemukan atau diarsipkan.",
+  STATUS_EXTERNAL: EXTERNAL_ONBOARDING_MESSAGE,
   POSITION_INVALID: "Jabatan tidak ditemukan atau diarsipkan.",
   LOCATION_OUT_OF_SCOPE: "Lokasi kerja ini di luar cakupan Anda.",
   LOCATION_INVALID: "Lokasi kerja tidak ditemukan atau diarsipkan.",
@@ -172,6 +175,8 @@ async function analyze(
       push(row, "companyId", "COMPANY_OUT_OF_SCOPE");
     if (!live(lookup.statuses, c.employmentStatusId))
       push(row, "employmentStatusId", "STATUS_INVALID");
+    else if (!canOnboardCategory(lookup.statuses.get(c.employmentStatusId)?.category))
+      push(row, "employmentStatusId", "STATUS_EXTERNAL");
     if (!live(lookup.positions, c.positionId)) push(row, "positionId", "POSITION_INVALID");
     if (!live(lookup.locations, c.workLocationId)) push(row, "workLocationId", "LOCATION_INVALID");
     if (
@@ -938,6 +943,12 @@ export async function inviteExisting(ctx: OnboardingContext, body: InviteExistin
       skip(employeeId, "NOT_FOUND", "Karyawan tidak ditemukan.");
     } else if (row.onboardingStatus !== "APPROVED" || !row.isActive) {
       skip(employeeId, "NOT_ELIGIBLE", "Hanya karyawan aktif yang sudah terdaftar.");
+    } else if (!canOnboardCategory(row.employmentStatus.category)) {
+      skip(
+        employeeId,
+        "STATUS_EXTERNAL",
+        "Karyawan Outsourcing/Vendor tidak bisa diundang melengkapi data: onboarding hanya untuk Internal & Magang.",
+      );
     } else if (hasAccount.has(employeeId)) {
       skip(employeeId, "HAS_ACCOUNT", "Karyawan ini sudah punya akun login.");
     } else if (seen.has(email)) {

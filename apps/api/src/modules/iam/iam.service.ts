@@ -487,10 +487,11 @@ async function assertLinkableEmployee(ctx: RequestContext, employeeId: string) {
   return candidate;
 }
 
-const INVITE_EXISTING_ERRORS: Record<string, () => Error> = {
+const INVITE_EXISTING_ERRORS: Record<string, (message: string) => Error> = {
   NOT_FOUND: () => new NotFoundError("Karyawan tidak ditemukan."),
   NOT_ELIGIBLE: () =>
     new BusinessRuleError("Hanya karyawan aktif yang sudah terdaftar yang bisa diundang."),
+  STATUS_EXTERNAL: (message) => new BusinessRuleError(message),
   HAS_ACCOUNT: () => new ConflictError("Karyawan ini sudah punya akun login."),
   EMAIL_TAKEN: () => new ConflictError("Email sudah dipakai karyawan atau akun lain."),
   QUEUED: () => new ConflictError("Undangan untuk karyawan ini masih dalam antrean."),
@@ -520,9 +521,9 @@ export async function inviteAccount(
     const result = await scopeSource().inviteExisting(ctx, input.employeeId, email);
     const skipped = result.skipped[0];
     if (result.queued !== 1) {
-      throw (
-        INVITE_EXISTING_ERRORS[skipped?.code ?? ""] ?? INVITE_EXISTING_ERRORS.NOT_FOUND
-      )?.() as Error;
+      throw (INVITE_EXISTING_ERRORS[skipped?.code ?? ""] ?? INVITE_EXISTING_ERRORS.NOT_FOUND)?.(
+        skipped?.message ?? "",
+      ) as Error;
     }
     return { kind: "queued", employeeId: input.employeeId };
   }

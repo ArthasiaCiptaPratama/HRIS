@@ -1,3 +1,4 @@
+import { canOnboardCategory, type EmploymentCategory } from "@hris/shared";
 import type { SelectOption } from "@/components/form-select";
 
 interface PositionMaster {
@@ -27,3 +28,13 @@ export function companyPositionOptions(
     .sort((a, b) => a.unit.localeCompare(b.unit, "id") || a.name.localeCompare(b.name, "id"))
     .map(positionOption);
 }
+
+/** ONB-D13: status yang boleh lewat onboarding (Internal & Magang). */
+export const onboardingStatusOptions = (
+  master:
+    | { employmentStatuses: { id: string; name: string; category: EmploymentCategory | null }[] }
+    | undefined,
+): SelectOption[] =>
+  (master?.employmentStatuses ?? [])
+    .filter((s) => canOnboardCategory(s.category))
+    .map((s) => ({ value: s.id, label: s.name }));

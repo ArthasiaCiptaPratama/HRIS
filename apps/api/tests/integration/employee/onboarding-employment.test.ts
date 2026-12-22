@@ -42,9 +42,7 @@ const ids = {
   otherDepartment: "",
   otherPosition: "",
   status: "",
-  extStatus: "",
   link: "",
-  extLink: "",
 };
 let companyCode = "";
 let hr: Login;
@@ -54,19 +52,18 @@ async function candidate(opts: {
   status: "FILLING" | "SUBMITTED";
   viaLink: boolean;
   employeeNumber?: string;
-  external?: boolean;
 }) {
   const row = await prisma.employee.create({
     data: {
       companyId: ids.company,
       joinDate: new Date(`${today}T00:00:00.000Z`),
-      employmentStatusId: opts.external ? ids.extStatus : ids.status,
+      employmentStatusId: ids.status,
       positionId: ids.position,
       employeeNumber: opts.employeeNumber ?? null,
       fullName: `Calon EM ${RUN} ${made.length}`,
       personalEmail: `em-${RUN.toLowerCase()}-${made.length}@example.test`,
       onboardingStatus: opts.status,
-      onboardingLinkId: opts.viaLink ? (opts.external ? ids.extLink : ids.link) : null,
+      onboardingLinkId: opts.viaLink ? ids.link : null,
       ...(opts.viaLink ? {} : { onboardingWorkCheckedAt: new Date() }),
     },
   });
@@ -111,10 +108,6 @@ beforeAll(async () => {
     })
   ).id;
   ids.status = (await prisma.employmentStatus.create({ data: { name: `Status EM ${RUN}` } })).id;
-  // Kategori unik (satu status per kategori): pakai status Outsourcing yang sudah ada.
-  ids.extStatus = (
-    await prisma.employmentStatus.findFirstOrThrow({ where: { category: "OUTSOURCING" } })
-  ).id;
   hr = await auth.loginAs("HR_ADMIN", { grants: [{ permission: "EMPLOYEE_ONBOARDING_REVIEW" }] });
   ids.link = (
     await prisma.onboardingLink.create({
@@ -130,20 +123,6 @@ beforeAll(async () => {
       },
     })
   ).id;
-  ids.extLink = (
-    await prisma.onboardingLink.create({
-      data: {
-        name: `Link EM ext ${RUN}`,
-        companyId: ids.company,
-        employmentStatusId: ids.extStatus,
-        positionId: ids.position,
-        maxRegistrations: 10,
-        expiresAt: new Date(Date.now() + 86_400_000),
-        tokenHash: `em-ext-${RUN}`,
-        createdBy: hr.account.id,
-      },
-    })
-  ).id;
 });
 
 afterAll(async () => {
@@ -151,7 +130,7 @@ afterAll(async () => {
   await prisma.notification.deleteMany({ where: { body: { contains: RUN } } });
   await prisma.auditLog.deleteMany({ where: { entityId: { in: made } } });
   await prisma.employee.deleteMany({ where: { id: { in: made } } });
-  await prisma.onboardingLink.deleteMany({ where: { id: { in: [ids.link, ids.extLink] } } });
+  await prisma.onboardingLink.deleteMany({ where: { id: ids.link } });
   await prisma.position.deleteMany({
     where: { departmentId: { in: [ids.department, ids.otherDepartment] } },
   });
@@ -163,33 +142,23 @@ afterAll(async () => {
 });
 
 describe("ONB-D12 langkah Kepegawaian", () => {
-  test("pendaftar link menyimpan tanggal masuk; non-link 422; kontrak < masuk & di luar rentang 400", async () => {
+  test("pendaftar link menyimpan tanggal masuk; non-link 422; di luar rentang 400", async () => {
     const link = await candidate({ status: "FILLING", viaLink: true });
     const joinDate = shiftIsoDate(today, 10);
     const ok = await call("PUT", "/onboarding/me/employment", link.owner.headers, {
       positionId: ids.position,
       joinDate,
-      contractEndDate: shiftIsoDate(today, 100),
     });
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as { data: { employment: unknown; workCheck: unknown } };
     expect(body.data.workCheck).toBeNull();
-    expect(body.data.employment).toMatchObject({ joinDate, contractRequired: false });
+    expect(body.data.employment).toMatchObject({ joinDate });
     const row = await prisma.employee.findUniqueOrThrow({ where: { id: link.id } });
     expect(row.joinDate.toISOString().slice(0, 10)).toBe(joinDate);
-    // Status internal: kontrak tidak disimpan.
-    expect(row.contractEndDate).toBeNull();
 
-    const before = await call("PUT", "/onboarding/me/employment", link.owner.headers, {
-      positionId: ids.position,
-      joinDate,
-      contractEndDate: shiftIsoDate(today, 1),
-    });
-    expect(before.status).toBe(400);
     const far = await call("PUT", "/onboarding/me/employment", link.owner.headers, {
       positionId: ids.position,
       joinDate: shiftIsoDate(today, 181),
-      contractEndDate: null,
     });
     expect(far.status).toBe(400);
 
@@ -197,7 +166,6 @@ describe("ONB-D12 langkah Kepegawaian", () => {
     const denied = await call("PUT", "/onboarding/me/employment", plain.owner.headers, {
       positionId: ids.position,
       joinDate,
-      contractEndDate: null,
     });
     expect(denied.status).toBe(422);
   });
@@ -212,13 +180,11 @@ describe("ONB-D12 langkah Kepegawaian", () => {
     const kept = await call("PUT", "/onboarding/me/employment", c.owner.headers, {
       positionId: ids.position2,
       joinDate: old,
-      contractEndDate: null,
     });
     expect(kept.status).toBe(200);
     const impossible = await call("PUT", "/onboarding/me/employment", c.owner.headers, {
       positionId: ids.position,
       joinDate: `${today.slice(0, 5)}13-45`,
-      contractEndDate: null,
     });
     expect(impossible.status).toBe(400);
   });
@@ -232,7 +198,7 @@ describe("ONB-D12 langkah Kepegawaian", () => {
     expect(options).toEqual(expect.arrayContaining([ids.position, ids.position2]));
     expect(options).not.toContain(ids.otherPosition);
 
-    const body = { joinDate: today, contractEndDate: null };
+    const body = { joinDate: today };
     const ok = await call("PUT", "/onboarding/me/employment", c.owner.headers, {
       ...body,
       positionId: ids.position2,
@@ -250,23 +216,6 @@ describe("ONB-D12 langkah Kepegawaian", () => {
       ids.position2,
     );
   });
-
-  test("eksternal link: kirim tanpa tanggal akhir kontrak 422; setelah diisi terkirim tanpa kartu Data kerja", async () => {
-    const c = await candidate({ status: "FILLING", viaLink: true, external: true });
-    const missing = await call("POST", "/onboarding/me/submit", c.owner.headers);
-    expect(missing.status).toBe(422);
-    const details = ((await missing.json()) as { error: { details: { section: string }[] } }).error
-      .details;
-    expect(details.map((d) => d.section)).toContain("employment");
-    const saved = await call("PUT", "/onboarding/me/employment", c.owner.headers, {
-      positionId: ids.position,
-      joinDate: today,
-      contractEndDate: shiftIsoDate(today, 180),
-    });
-    expect(saved.status).toBe(200);
-    const res = await call("POST", "/onboarding/me/submit", c.owner.headers);
-    expect(res.status).toBe(200);
-  });
 });
 
 describe("ONB-D12 NIP otomatis saat Setujui", () => {
@@ -280,25 +229,6 @@ describe("ONB-D12 NIP otomatis saat Setujui", () => {
     });
 
     const finalJoin = shiftIsoDate(today, 3);
-    const badContract = await call("POST", `/onboarding/${c.id}/decision`, hr.headers, {
-      decision: "APPROVED",
-      ptkpStatus: "TK0",
-      work: { joinDate: finalJoin, contractEndDate: shiftIsoDate(today, 1) },
-    });
-    expect(badContract.status).toBe(400);
-    // Kontrak wajib EXTERNAL link tidak bisa dikosongkan HR saat Setujui.
-    const ext = await candidate({ status: "SUBMITTED", viaLink: true, external: true });
-    await prisma.employee.update({
-      where: { id: ext.id },
-      data: { contractEndDate: new Date(`${shiftIsoDate(today, 90)}T00:00:00.000Z`) },
-    });
-    const cleared = await call("POST", `/onboarding/${ext.id}/decision`, hr.headers, {
-      decision: "APPROVED",
-      ptkpStatus: "TK0",
-      work: { contractEndDate: null },
-    });
-    expect(cleared.status).toBe(422);
-
     // D-052 di server: jabatan unit PT lain ditolak walau dialog hanya menawarkan jabatan PT calon.
     const otherPosition = await call("POST", `/onboarding/${c.id}/decision`, hr.headers, {
       decision: "APPROVED",
@@ -383,28 +313,6 @@ describe("ONB-D12 NIP otomatis saat Setujui", () => {
       },
     });
     made.push(moved.id);
-    const res = await call("POST", `/onboarding/${c.id}/decision`, hr.headers, {
-      decision: "APPROVED",
-      ptkpStatus: "TK0",
-    });
-    expect(res.status).toBe(200);
-  });
-
-  test("mode lengkapi: kontrak lama < tanggal masuk tidak menahan Setujui", async () => {
-    const c = await candidate({
-      status: "SUBMITTED",
-      viaLink: false,
-      employeeNumber: `EM-${RUN}-LKP`,
-    });
-    await prisma.employee.update({
-      where: { id: c.id },
-      data: {
-        onboardingStatus: "APPROVED",
-        completionRequired: true,
-        completionSubmittedAt: new Date(),
-        contractEndDate: new Date(`${shiftIsoDate(today, -10)}T00:00:00.000Z`),
-      },
-    });
     const res = await call("POST", `/onboarding/${c.id}/decision`, hr.headers, {
       decision: "APPROVED",
       ptkpStatus: "TK0",

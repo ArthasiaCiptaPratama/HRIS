@@ -375,6 +375,7 @@ export async function findEmployeesForInvite(ids: string[]) {
       personalEmail: true,
       workEmail: true,
       companyId: true,
+      employmentStatus: { select: { category: true } },
       isActive: true,
       onboardingStatus: true,
     },

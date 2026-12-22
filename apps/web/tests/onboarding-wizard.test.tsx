@@ -16,7 +16,6 @@ const EMP = "00000000-0000-4000-8000-000000000201";
 
 const mine = (over: Record<string, unknown> = {}) => ({
   employeeId: EMP,
-  profile: "INTERNAL",
   status: "FILLING",
   mode: "candidate",
   editable: true,
@@ -154,8 +153,6 @@ describe("Wizard onboarding (D-045 b)", () => {
             { id: "pos-2", name: "Mekanik", unit: "Perawatan" },
           ],
           joinDate: "2026-12-01",
-          contractEndDate: null,
-          contractRequired: true,
         },
       }),
     );
@@ -165,13 +162,11 @@ describe("Wizard onboarding (D-045 b)", () => {
     expect(screen.getByRole("button", { name: "Jabatan" })).toHaveTextContent("Operator");
     await user.click(screen.getByRole("button", { name: "Jabatan" }));
     await user.keyboard("mekan{Enter}");
-    await user.type(screen.getByLabelText("Tanggal berakhir kontrak"), "2027-12-01");
     await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
     await waitFor(() =>
       expect(calls.find((call) => call.path === "/onboarding/me/employment")?.body).toEqual({
         positionId: "pos-2",
         joinDate: "2026-12-01",
-        contractEndDate: "2027-12-01",
       }),
     );
   });

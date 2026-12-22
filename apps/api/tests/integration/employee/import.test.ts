@@ -54,7 +54,9 @@ const DEPT = `Dept Imp ${RUN}`;
 const POS = `Jab Imp ${RUN}`;
 const SHA = "a".repeat(64);
 
-async function categoryStatus(category: "PERMANENT" | "PKWT" | "INTERNSHIP") {
+async function categoryStatus(
+  category: "PERMANENT" | "PKWT" | "INTERNSHIP" | "OUTSOURCING" | "VENDOR",
+) {
   const existing = await prisma.employmentStatus.findUnique({ where: { category } });
   if (existing) return existing.id;
   const created = await prisma.employmentStatus.create({
@@ -524,6 +526,27 @@ describe("POST /employee-imports (simpan)", () => {
       editedCells: [{ sourceRow: 6, field: "gajiPokok" }],
     });
     expect(res.status).toBe(400);
+  });
+
+  test("ONB-D13: impor data karyawan tetap menerima Outsourcing & Vendor, langsung aktif tanpa onboarding", async () => {
+    const statuses = [await categoryStatus("OUTSOURCING"), await categoryStatus("VENDOR")];
+    const payload = body([
+      row(2, baseRow("EXO", { employmentStatusText: "Outsourcing" })),
+      row(3, baseRow("EXV", { employmentStatusText: "Vendor" })),
+    ]);
+    const p = await data(await call("POST", "/employee-imports/preview", sa.headers, payload));
+    const res = await call("POST", "/employee-imports", sa.headers, {
+      ...payload,
+      previewHash: p.previewHash,
+    });
+    expect(res.status).toBeLessThan(300);
+    const rows = await prisma.employee.findMany({
+      where: { employeeNumber: { in: [NUM("EXO"), NUM("EXV")] } },
+      orderBy: { employeeNumber: "asc" },
+    });
+    expect(
+      rows.map((r) => [r.employmentStatusId, r.onboardingStatus, r.completionRequired]),
+    ).toEqual(statuses.map((id) => [id, "APPROVED", false]));
   });
 
   test("UPSERT: sel kosong tidak menimpa; CREATE_ONLY melewati yang sudah ada", async () => {

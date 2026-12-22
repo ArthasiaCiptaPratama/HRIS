@@ -1,5 +1,4 @@
 import {
-  employmentCategoryGroupSchema,
   identityCheckStateSchema,
   ONBOARDING_DECISIONS,
   ONBOARDING_LINK_STATES,
@@ -150,7 +149,6 @@ export const one = <T extends z.ZodType>(item: T) => z.object({ data: item });
 const ns = z.string().nullable();
 export const myOnboardingSchema = z.object({
   employeeId: z.string(),
-  profile: employmentCategoryGroupSchema,
   status: onboardingStatusSchema,
   mode: z.enum(["candidate", "completion"]).nullable(),
   editable: z.boolean(),
@@ -300,8 +298,6 @@ export const myOnboardingSchema = z.object({
       positionId: z.string(),
       positionOptions: z.array(z.object({ id: z.string(), name: z.string(), unit: z.string() })),
       joinDate: z.string(),
-      contractEndDate: z.string().nullable(),
-      contractRequired: z.boolean(),
     })
     .nullable()
     .default(null),
@@ -321,7 +317,6 @@ export const onboardingReviewSchema = myOnboardingSchema.extend({
     gradeId: ns,
     managerId: ns,
     joinDate: z.string(),
-    contractEndDate: z.string().nullable().default(null),
   }),
   link: z.object({ name: z.string(), positionId: z.string() }).nullable().default(null),
   ptkpStatus: ptkpStatusSchema.nullable(),

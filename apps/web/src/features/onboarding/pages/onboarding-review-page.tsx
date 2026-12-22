@@ -6,15 +6,13 @@ import {
   type DrivingLicenseType,
   FAMILY_RELATIONSHIP_LABELS,
   MARITAL_STATUS_LABELS,
-  ONBOARDING_PROFILES,
   ONBOARDING_STATUS_LABELS,
   type OnboardingDecisionInput,
   PTKP_LABELS,
   PTKP_STATUSES,
   type PtkpStatus,
-  profileAsks,
-  profileCovers,
   RELIGION_LABELS,
+  REQUIRED_DOCUMENTS,
   REVIEW_SECTION_LABELS,
   REVIEW_SECTIONS,
   type ReviewSection,
@@ -60,7 +58,7 @@ import { errorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useDecideOnboarding, useOnboardingReview } from "../api";
-import { companyPositionOptions } from "../position-options";
+import { companyPositionOptions, onboardingStatusOptions } from "../master-options";
 import type { OnboardingReview } from "../schemas";
 
 // D-045 c / D-047: halaman review isian onboarding (SA, atau HR dengan grant review di PT calon).
@@ -97,11 +95,8 @@ export function OnboardingReviewPage() {
     );
   }
   const data = review.data;
-  const profile = ONBOARDING_PROFILES[data.profile];
-  const viaLink = data.employment !== null;
-  // Dokumen yang sudah ada tetap tampil semua; yang wajib mengikuti profil (ONB-D10).
   const docTypes = new Set(data.documents.map((d) => d.type));
-  const missingDocs = profile.requiredDocuments.filter((t) => !docTypes.has(t));
+  const missingDocs = REQUIRED_DOCUMENTS.filter((t) => !docTypes.has(t));
 
   return (
     <div className="space-y-5">
@@ -147,16 +142,13 @@ export function OnboardingReviewPage() {
                   ["Nama", data.emergency.name],
                   ["Hubungan", data.emergency.relationship],
                   ["Telepon", data.emergency.phone],
-                  ...(profile.emergencyDetail
-                    ? [["Alamat", data.emergency.address] as [string, ReactNode]]
-                    : []),
+                  ["Alamat", data.emergency.address],
                 ]}
               />
-              {profile.emergencyDetail &&
-              (data.emergency.contact2Name ||
-                data.emergency.contact2Relationship ||
-                data.emergency.contact2Phone ||
-                data.emergency.contact2Address) ? (
+              {data.emergency.contact2Name ||
+              data.emergency.contact2Relationship ||
+              data.emergency.contact2Phone ||
+              data.emergency.contact2Address ? (
                 <div className="mt-3 border-t pt-3">
                   <p className="text-muted-foreground mb-1 text-xs font-medium">Kontak 2</p>
                   <Facts
@@ -170,114 +162,101 @@ export function OnboardingReviewPage() {
                 </div>
               ) : null}
             </SectionCard>
-            {profile.sections.includes("bank") ? (
-              <SectionCard title="Rekening" icon={Banknote}>
-                <Facts
-                  items={[
-                    ["Bank", data.bank.bankName],
-                    ["Nomor rekening", data.bank.accountNumber],
-                    ["Atas nama", data.bank.accountHolder],
-                  ]}
-                />
-              </SectionCard>
-            ) : null}
+            <SectionCard title="Rekening" icon={Banknote}>
+              <Facts
+                items={[
+                  ["Bank", data.bank.bankName],
+                  ["Nomor rekening", data.bank.accountNumber],
+                  ["Atas nama", data.bank.accountHolder],
+                ]}
+              />
+            </SectionCard>
           </div>
           <div className="grid gap-5 md:grid-cols-2">
-            {profile.sections.includes("family") ? (
-              <SectionCard title="Keluarga" icon={Users}>
-                {data.family.length === 0 ? (
-                  <Empty>Tidak ada anggota keluarga.</Empty>
-                ) : (
-                  <ul className="divide-y">
-                    {data.family.map((m) => (
-                      <li
-                        key={`${m.name}-${m.relationship}`}
-                        className="py-2.5 first:pt-0 last:pb-0"
-                      >
-                        <p className="text-sm font-medium">{m.name}</p>
-                        <p className="text-muted-foreground text-xs">
-                          {[
-                            (FAMILY_RELATIONSHIP_LABELS[
-                              m.relationship as keyof typeof FAMILY_RELATIONSHIP_LABELS
-                            ] ?? m.relationship) +
-                              (m.relationDetail ? ` (${m.relationDetail})` : ""),
-                            m.isDeceased ? "sudah meninggal" : null,
-                            m.gender === "MALE"
-                              ? "Laki-laki"
-                              : m.gender === "FEMALE"
-                                ? "Perempuan"
-                                : null,
-                            m.birthPlace || m.birthDate
-                              ? `lahir ${[
-                                  m.birthPlace,
-                                  m.birthDate ? formatDate(m.birthDate) : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(", ")}`
-                              : null,
-                            m.ageAtEntry != null ? `${m.ageAtEntry} th` : null,
-                            m.education,
-                            m.occupation,
-                            m.workAddress ? `kerja: ${m.workAddress}` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {/* B1: "punya anak/saudara?" tidak disimpan — tidak ada baris = ditulis jelas, bukan kosong. */}
-                <div className="text-muted-foreground mt-2 space-y-0.5 text-xs">
-                  {data.family.some((m) => m.relationship === "CHILD") ? null : (
-                    <p>Tidak ada data anak.</p>
-                  )}
-                  {data.family.some((m) => m.relationship === "SIBLING") ? null : (
-                    <p>Tidak ada data saudara kandung.</p>
-                  )}
-                </div>
-              </SectionCard>
-            ) : null}
-            {profile.sections.includes("professional") ? (
-              <SectionCard title="Pendidikan & pengalaman" icon={GraduationCap}>
-                {data.educations.length + data.workExperiences.length === 0 ? (
-                  <Empty>Belum diisi.</Empty>
-                ) : null}
+            <SectionCard title="Keluarga" icon={Users}>
+              {data.family.length === 0 ? (
+                <Empty>Tidak ada anggota keluarga.</Empty>
+              ) : (
                 <ul className="divide-y">
-                  {data.educations.map((e, i) => (
-                    <li key={`${e.level}-${e.schoolName}`} className="py-2.5 first:pt-0 last:pb-0">
-                      <p className="text-sm font-medium">
-                        {e.schoolName}
-                        {i === 0 ? (
-                          <span className="text-muted-foreground ml-1.5 text-xs font-normal">
-                            (terakhir)
-                          </span>
-                        ) : null}
-                      </p>
+                  {data.family.map((m) => (
+                    <li key={`${m.name}-${m.relationship}`} className="py-2.5 first:pt-0 last:pb-0">
+                      <p className="text-sm font-medium">{m.name}</p>
                       <p className="text-muted-foreground text-xs">
-                        {e.level ?? "—"}
-                        {e.major ? ` · ${e.major}` : ""}
-                        {e.entryYear ? ` · masuk ${e.entryYear}` : ""}
-                        {e.graduationYear ? ` · lulus ${e.graduationYear}` : ""}
-                      </p>
-                    </li>
-                  ))}
-                  {data.workExperiences.map((w) => (
-                    <li
-                      key={`${w.companyName}-${w.startYear}`}
-                      className="py-2.5 first:pt-0 last:pb-0"
-                    >
-                      <p className="text-sm font-medium">
-                        {w.position} · {w.companyName}
-                      </p>
-                      <p className="text-muted-foreground text-xs">
-                        Riwayat kerja · {w.startYear}–{w.endYear ?? "sekarang"}
+                        {[
+                          (FAMILY_RELATIONSHIP_LABELS[
+                            m.relationship as keyof typeof FAMILY_RELATIONSHIP_LABELS
+                          ] ?? m.relationship) + (m.relationDetail ? ` (${m.relationDetail})` : ""),
+                          m.isDeceased ? "sudah meninggal" : null,
+                          m.gender === "MALE"
+                            ? "Laki-laki"
+                            : m.gender === "FEMALE"
+                              ? "Perempuan"
+                              : null,
+                          m.birthPlace || m.birthDate
+                            ? `lahir ${[m.birthPlace, m.birthDate ? formatDate(m.birthDate) : null]
+                                .filter(Boolean)
+                                .join(", ")}`
+                            : null,
+                          m.ageAtEntry != null ? `${m.ageAtEntry} th` : null,
+                          m.education,
+                          m.occupation,
+                          m.workAddress ? `kerja: ${m.workAddress}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </p>
                     </li>
                   ))}
                 </ul>
-              </SectionCard>
-            ) : null}
+              )}
+              {/* B1: "punya anak/saudara?" tidak disimpan — tidak ada baris = ditulis jelas, bukan kosong. */}
+              <div className="text-muted-foreground mt-2 space-y-0.5 text-xs">
+                {data.family.some((m) => m.relationship === "CHILD") ? null : (
+                  <p>Tidak ada data anak.</p>
+                )}
+                {data.family.some((m) => m.relationship === "SIBLING") ? null : (
+                  <p>Tidak ada data saudara kandung.</p>
+                )}
+              </div>
+            </SectionCard>
+            <SectionCard title="Pendidikan & pengalaman" icon={GraduationCap}>
+              {data.educations.length + data.workExperiences.length === 0 ? (
+                <Empty>Belum diisi.</Empty>
+              ) : null}
+              <ul className="divide-y">
+                {data.educations.map((e, i) => (
+                  <li key={`${e.level}-${e.schoolName}`} className="py-2.5 first:pt-0 last:pb-0">
+                    <p className="text-sm font-medium">
+                      {e.schoolName}
+                      {i === 0 ? (
+                        <span className="text-muted-foreground ml-1.5 text-xs font-normal">
+                          (terakhir)
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="text-muted-foreground text-xs">
+                      {e.level ?? "—"}
+                      {e.major ? ` · ${e.major}` : ""}
+                      {e.entryYear ? ` · masuk ${e.entryYear}` : ""}
+                      {e.graduationYear ? ` · lulus ${e.graduationYear}` : ""}
+                    </p>
+                  </li>
+                ))}
+                {data.workExperiences.map((w) => (
+                  <li
+                    key={`${w.companyName}-${w.startYear}`}
+                    className="py-2.5 first:pt-0 last:pb-0"
+                  >
+                    <p className="text-sm font-medium">
+                      {w.position} · {w.companyName}
+                    </p>
+                    <p className="text-muted-foreground text-xs">
+                      Riwayat kerja · {w.startYear}–{w.endYear ?? "sekarang"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </SectionCard>
           </div>
         </div>
 
@@ -288,43 +267,40 @@ export function OnboardingReviewPage() {
             icon={FileText}
             aside={
               <span className="text-muted-foreground text-xs">
-                {profile.requiredDocuments.length - missingDocs.length}/
-                {profile.requiredDocuments.length} wajib
+                {REQUIRED_DOCUMENTS.length - missingDocs.length}/{REQUIRED_DOCUMENTS.length} wajib
               </span>
             }
           >
             {/* ONB-D7 W2b: SIM & sertifikasi dinilai bersama dokumen (catatan revisi "Dokumen"). */}
-            {profile.credentials ? (
-              <dl className="mb-3 space-y-2 text-sm">
-                <div>
-                  <dt className="text-muted-foreground text-xs">SIM</dt>
-                  <dd>
-                    {data.drivingLicenses.length === 0
-                      ? "Tidak ada"
-                      : data.drivingLicenses
-                          .map((l) => `${simLabel(l.type)}${l.number ? ` · ${l.number}` : ""}`)
-                          .join("; ")}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground text-xs">Sertifikasi</dt>
-                  {data.trainings.length === 0 ? (
-                    <dd>Tidak ada</dd>
-                  ) : (
-                    data.trainings.map((t) => (
-                      <dd key={t.id ?? t.trainingField}>
-                        {t.trainingField}
-                        <span className="text-muted-foreground text-xs">
-                          {t.certificateNumber ? ` · No. ${t.certificateNumber}` : ""}
-                          {t.trainingYear ? ` · ${t.trainingYear}` : ""}
-                          {t.organizer ? ` · ${t.organizer}` : ""}
-                        </span>
-                      </dd>
-                    ))
-                  )}
-                </div>
-              </dl>
-            ) : null}
+            <dl className="mb-3 space-y-2 text-sm">
+              <div>
+                <dt className="text-muted-foreground text-xs">SIM</dt>
+                <dd>
+                  {data.drivingLicenses.length === 0
+                    ? "Tidak ada"
+                    : data.drivingLicenses
+                        .map((l) => `${simLabel(l.type)}${l.number ? ` · ${l.number}` : ""}`)
+                        .join("; ")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground text-xs">Sertifikasi</dt>
+                {data.trainings.length === 0 ? (
+                  <dd>Tidak ada</dd>
+                ) : (
+                  data.trainings.map((t) => (
+                    <dd key={t.id ?? t.trainingField}>
+                      {t.trainingField}
+                      <span className="text-muted-foreground text-xs">
+                        {t.certificateNumber ? ` · No. ${t.certificateNumber}` : ""}
+                        {t.trainingYear ? ` · ${t.trainingYear}` : ""}
+                        {t.organizer ? ` · ${t.organizer}` : ""}
+                      </span>
+                    </dd>
+                  ))
+                )}
+              </div>
+            </dl>
             <ul className="space-y-1.5">
               {data.documents.map((d) => {
                 const training = d.trainingId
@@ -335,7 +311,7 @@ export function OnboardingReviewPage() {
                   : training
                     ? `Sertifikat ${training.trainingField}`
                     : (DOCUMENT_TYPE_LABELS[d.type as DocumentType] ?? d.type);
-                const required = profile.requiredDocuments.includes(d.type as DocumentType);
+                const required = REQUIRED_DOCUMENTS.includes(d.type as DocumentType);
                 const body = (
                   <>
                     <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-md">
@@ -414,19 +390,17 @@ export function OnboardingReviewPage() {
                       {r.reviewerEmail ? ` · ${r.reviewerEmail}` : ""}
                     </p>
                     {r.sectionNotes
-                      ? Object.entries(r.sectionNotes)
-                          .filter(([section]) => profileCovers(profile, section, viaLink))
-                          .map(([section, note]) => (
-                            <p
-                              key={section}
-                              className="bg-muted/50 mt-1.5 rounded-md px-2.5 py-1.5 text-xs"
-                            >
-                              <span className="font-medium">
-                                {REVIEW_SECTION_LABELS[section as ReviewSection]}:
-                              </span>{" "}
-                              {note}
-                            </p>
-                          ))
+                      ? Object.entries(r.sectionNotes).map(([section, note]) => (
+                          <p
+                            key={section}
+                            className="bg-muted/50 mt-1.5 rounded-md px-2.5 py-1.5 text-xs"
+                          >
+                            <span className="font-medium">
+                              {REVIEW_SECTION_LABELS[section as ReviewSection]}:
+                            </span>{" "}
+                            {note}
+                          </p>
+                        ))
                       : null}
                     {r.reason ? (
                       <p className="text-muted-foreground mt-1 text-xs">Alasan: {r.reason}</p>
@@ -615,10 +589,6 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 function PersonalCard({ data }: { data: OnboardingReview }) {
   const p = data.personal;
-  const profile = ONBOARDING_PROFILES[data.profile];
-  const includes = (field: keyof typeof p) => profileAsks(profile, field);
-  // No. KK & kota asal tidak lagi wajib (W1a) tetapi tetap ditampilkan untuk profil selain eksternal.
-  const legacy = profile.group !== "EXTERNAL";
   const label = <T extends string>(map: Record<T, string>, v: string | null) =>
     v ? (map[v as T] ?? v) : null;
   /** Jalan/RT/RW + kel/desa, kecamatan, kab/kota, provinsi (W1a) dalam satu baris. */
@@ -641,18 +611,14 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
                   </span>
                 ) : null,
               ],
-              ...(legacy
-                ? [
-                    [
-                      "Nomor KK",
-                      p.kkNumber ? (
-                        <span key="kk" className="font-mono">
-                          {p.kkNumber}
-                        </span>
-                      ) : null,
-                    ] as [string, ReactNode],
-                  ]
-                : []),
+              [
+                "Nomor KK",
+                p.kkNumber ? (
+                  <span key="kk" className="font-mono">
+                    {p.kkNumber}
+                  </span>
+                ) : null,
+              ],
               [
                 "Tempat, tgl lahir",
                 [p.birthPlace, p.birthDate ? formatDate(p.birthDate) : null]
@@ -660,22 +626,11 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
                   .join(", "),
               ],
               ["Jenis kelamin", label(GENDER_LABELS, p.gender)],
-              ...(includes("religion")
-                ? [["Agama", label(RELIGION_LABELS, p.religion)] as [string, ReactNode]]
-                : []),
-              ...(includes("maritalStatus")
-                ? [
-                    ["Status nikah", label(MARITAL_STATUS_LABELS, p.maritalStatus)] as [
-                      string,
-                      ReactNode,
-                    ],
-                  ]
-                : []),
+              ["Agama", label(RELIGION_LABELS, p.religion)],
+              ["Status nikah", label(MARITAL_STATUS_LABELS, p.maritalStatus)],
               // W1a (G1): data sensitif, tampil hanya bagi reviewer (grant review onboarding, sama dengan NIK).
-              ...(includes("ethnicity") ? [["Suku", p.ethnicity] as [string, ReactNode]] : []),
-              ...(includes("bloodType")
-                ? [["Golongan darah", bloodTypeLabel(p.bloodType)] as [string, ReactNode]]
-                : []),
+              ["Suku", p.ethnicity],
+              ["Golongan darah", bloodTypeLabel(p.bloodType)],
             ]}
           />
         </Group>
@@ -684,7 +639,7 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
             columns={2}
             items={[
               ["Telepon", p.phoneNumber],
-              ...(legacy ? [["Kota asal", p.originCity] as [string, ReactNode]] : []),
+              ["Kota asal", p.originCity],
               [
                 "Alamat KTP",
                 address(p.ktpAddress, [p.ktpVillage, p.ktpDistrict, p.ktpCity, p.ktpProvince]),
@@ -701,18 +656,16 @@ function PersonalCard({ data }: { data: OnboardingReview }) {
             ]}
           />
         </Group>
-        {profile.taxIds ? (
-          <Group title="Kepesertaan">
-            <Facts
-              columns={2}
-              items={[
-                ["NPWP", absent(p.npwpNumber, p.npwpAbsent)],
-                ["BPJS Ketenagakerjaan", absent(p.bpjsEmploymentNumber, p.bpjsEmploymentAbsent)],
-                ["BPJS Kesehatan", absent(p.bpjsHealthNumber, p.bpjsHealthAbsent)],
-              ]}
-            />
-          </Group>
-        ) : null}
+        <Group title="Kepesertaan">
+          <Facts
+            columns={2}
+            items={[
+              ["NPWP", absent(p.npwpNumber, p.npwpAbsent)],
+              ["BPJS Ketenagakerjaan", absent(p.bpjsEmploymentNumber, p.bpjsEmploymentAbsent)],
+              ["BPJS Kesehatan", absent(p.bpjsHealthNumber, p.bpjsHealthAbsent)],
+            ]}
+          />
+        </Group>
       </div>
     </SectionCard>
   );
@@ -777,7 +730,6 @@ function DecisionDialog({
   kind: DialogKind;
   onClose: () => void;
 }) {
-  const profile = ONBOARDING_PROFILES[data.profile];
   const viaLink = data.employment !== null;
   const navigate = useNavigate();
   const decide = useDecideOnboarding(data.employeeId);
@@ -790,7 +742,6 @@ function DecisionDialog({
   );
   const [statusId, setStatusId] = useState(data.work.employmentStatusId);
   const [joinDate, setJoinDate] = useState(data.work.joinDate);
-  const [contractEndDate, setContractEndDate] = useState(data.work.contractEndDate ?? "");
   // EMP-D6: homebase (POH) awal, opsional; berlaku mulai tanggal masuk.
   const [homebaseId, setHomebaseId] = useState("");
   const [notes, setNotes] = useState<Partial<Record<ReviewSection, string>>>({});
@@ -813,9 +764,6 @@ function DecisionDialog({
       ...(positionId !== data.work.positionId ? { positionId } : {}),
       ...(statusId !== data.work.employmentStatusId ? { employmentStatusId: statusId } : {}),
       ...(joinDate !== data.work.joinDate ? { joinDate } : {}),
-      ...(contractEndDate !== (data.work.contractEndDate ?? "")
-        ? { contractEndDate: contractEndDate || null }
-        : {}),
       ...(homebaseId ? { homebaseId } : {}),
     };
     void submit(
@@ -889,10 +837,7 @@ function DecisionDialog({
                       id="status"
                       value={statusId}
                       onChange={setStatusId}
-                      options={(master?.employmentStatuses ?? []).map((s) => ({
-                        value: s.id,
-                        label: s.name,
-                      }))}
+                      options={onboardingStatusOptions(master)}
                       placeholder="Pilih status"
                     />
                   </div>
@@ -905,18 +850,6 @@ function DecisionDialog({
                       onChange={(e) => setJoinDate(e.target.value)}
                     />
                   </div>
-                  {profile.contractEndDate || data.work.contractEndDate ? (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="contractEndDate">Tanggal berakhir kontrak</Label>
-                      <Input
-                        id="contractEndDate"
-                        type="date"
-                        min={joinDate}
-                        value={contractEndDate}
-                        onChange={(e) => setContractEndDate(e.target.value)}
-                      />
-                    </div>
-                  ) : null}
                   {data.employeeNumber ? null : (
                     <p className="text-muted-foreground text-xs">
                       NIP diisi otomatis saat disetujui.
@@ -964,7 +897,7 @@ function DecisionDialog({
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
-              {REVIEW_SECTIONS.filter((section) => profileCovers(profile, section, viaLink)).map(
+              {REVIEW_SECTIONS.filter((section) => section !== "employment" || viaLink).map(
                 (section) => (
                   <div key={section} className="space-y-1.5">
                     <Label htmlFor={`note-${section}`}>{REVIEW_SECTION_LABELS[section]}</Label>

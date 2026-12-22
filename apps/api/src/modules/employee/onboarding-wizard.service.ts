@@ -15,11 +15,9 @@ import {
   identityCheckInputSchema,
   linkJoinDateRange,
   type MissingItem,
-  ONBOARDING_PROFILES,
   type OnboardingSnapshot,
   onboardingCompleteness,
   onboardingEmploymentSchema,
-  onboardingGroupOf,
   onboardingWorkCheckSchema,
   personalSectionSchema,
   professionalSectionSchema,
@@ -164,18 +162,14 @@ export function activeRevision(
  * setuju (tidak pernah lebih ketat dari aturan saat data dikirim), supaya kiriman lama tidak terkunci oleh kolom
  * wajib baru di bagian yang tidak bisa diubah.
  */
-/** ONB-D10: kelompok profil isian dari kategori status kepegawaian karyawan. */
-export const groupOf = (row: repo.SelfRow) => onboardingGroupOf(row.employmentStatus.category);
-
 function wizardMissing(row: repo.SelfRow): MissingItem[] {
   const snapshot = snapshotOf(row);
   const candidate = modeOf(row).mode === "candidate";
-  const group = groupOf(row);
-  const submit = onboardingCompleteness(snapshot, { stage: "submit", candidate, group });
+  const submit = onboardingCompleteness(snapshot, { stage: "submit", candidate });
   const revision = activeRevision(row);
   if (!revision) return submit;
   const open = (section: string) => Boolean(revision.notes[section as ReviewSection]);
-  const approve = onboardingCompleteness(snapshot, { stage: "approve", group });
+  const approve = onboardingCompleteness(snapshot, { stage: "approve" });
   return [...submit.filter((i) => open(i.section)), ...approve.filter((i) => !open(i.section))];
 }
 
@@ -310,9 +304,6 @@ export function personalOf(row: repo.SelfRow) {
 
 export function snapshotOf(row: repo.SelfRow): OnboardingSnapshot {
   return {
-    // Kepegawaian hanya selama masih calon; mode lengkapi (karyawan) tidak punya langkah itu.
-    viaLink: isLinkCandidate(row),
-    contractEndDate: iso(row.contractEndDate),
     personal: personalOf(row),
     emergency: {
       name: row.emergencyContactName,
@@ -405,7 +396,6 @@ function redactedOnboarding(
   };
   return {
     employeeId: row.id,
-    profile: groupOf(row),
     status: row.onboardingStatus,
     mode: state.mode,
     editable: false,
@@ -614,12 +604,10 @@ export async function describeOnboarding(
   const missing: MissingItem[] = !mode
     ? []
     : options.stage === "approve"
-      ? onboardingCompleteness(snapshotOf(row), { stage: "approve", group: groupOf(row) })
+      ? onboardingCompleteness(snapshotOf(row), { stage: "approve" })
       : wizardMissing(row);
   return {
     employeeId: row.id,
-    /** ONB-D10: profil isian (langkah, field & dokumen wajib) = `ONBOARDING_PROFILES[profile]`. */
-    profile: groupOf(row),
     status: row.onboardingStatus,
     mode,
     editable,
@@ -715,8 +703,6 @@ async function employmentOf(row: repo.SelfRow, forCandidate: boolean) {
       ? positionsForCompany(await getMasterLookup(), row.companyId)
       : [],
     joinDate: iso(row.joinDate) as string,
-    contractEndDate: iso(row.contractEndDate),
-    contractRequired: ONBOARDING_PROFILES[groupOf(row)].contractEndDate,
   };
 }
 
@@ -745,7 +731,6 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
     }
     // SIM & sertifikasi dinilai HR di bawah "Dokumen" (catatan revisi bagian itu membuka langkah ini).
     assertEditable(state, section === "credentials" ? "documents" : section);
-    assertSectionApplies(state.row, section);
     const { row, mode } = state;
     const completion = mode === "completion";
     const sections = [
@@ -777,25 +762,11 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
         await employeeRepo.updateEmployee(tx, row.id, {
           positionId: input.positionId,
           joinDate: new Date(`${input.joinDate}T00:00:00.000Z`),
-          contractEndDate:
-            ONBOARDING_PROFILES[groupOf(row)].contractEndDate && input.contractEndDate
-              ? new Date(`${input.contractEndDate}T00:00:00.000Z`)
-              : null,
         });
         break;
       }
       case "personal": {
         const input = parseSection(personalSectionSchema, body);
-        // ONB-D10: profil eksternal hanya menyimpan field yang ditanyakan (klien lama/tab basi dibuang diam-diam).
-        const profile = ONBOARDING_PROFILES[groupOf(row)];
-        if (!profile.taxIds) {
-          const asked = new Set<string>([
-            "fullName",
-            ...profile.personalSubmit.map(([key]) => key),
-          ]);
-          for (const key of Object.keys(input))
-            if (!asked.has(key)) delete (input as Record<string, unknown>)[key];
-        }
         if (completion) assertOnlyEmpty(personalOf(row), input);
         await repo.updateEmployeeBasics(tx, row.id, {
           ...(input.fullName ? { fullName: input.fullName } : {}),
@@ -824,14 +795,6 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
       }
       case "emergency": {
         const input = parseSection(emergencySectionSchema, body);
-        if (!ONBOARDING_PROFILES[groupOf(row)].emergencyDetail) {
-          // ONB-D10: eksternal tanpa alamat & kontak darurat 2.
-          input.address = undefined;
-          input.contact2Name = undefined;
-          input.contact2Relationship = undefined;
-          input.contact2Phone = undefined;
-          input.contact2Address = undefined;
-        }
         // KD2 dinilai atas nilai tersimpan + kiriman (bukan body saja): ada yang terisi → nama & HP wajib.
         const stored = row.personal;
         const second = {
@@ -1343,38 +1306,12 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
 
 // ── Dokumen ──────────────────────────────────────────────────────────────────────────────────
 
-/** ONB-D10: bagian di luar profil isian status calon (mis. Rekening untuk outsourcing) tidak bisa disimpan. */
-function assertSectionApplies(row: repo.SelfRow, section: WizardSaveSection) {
-  // Kepegawaian dicek terpisah (hanya pendaftar link, ONB-D12).
-  if (section === "employment") return;
-  const profile = ONBOARDING_PROFILES[groupOf(row)];
-  const applies =
-    section === "credentials" ? profile.credentials : profile.sections.includes(section);
-  if (!applies)
-    throw new BusinessRuleError("Bagian ini tidak diisi untuk status kepegawaian Anda.", [
-      { path: "section", message: "SECTION_NOT_APPLICABLE" },
-    ]);
-}
-
-/** ONB-D10: jenis dokumen di luar profil (mis. KK untuk outsourcing) ditolak sebelum unggah/konfirmasi. */
-function assertDocumentApplies(row: repo.SelfRow, type: DocumentType, credential: boolean) {
-  const profile = ONBOARDING_PROFILES[groupOf(row)];
-  const allowed = credential
-    ? profile.credentials
-    : !profile.allowedDocuments || profile.allowedDocuments.includes(type);
-  if (!allowed)
-    throw new BusinessRuleError("Dokumen ini tidak diminta untuk status kepegawaian Anda.", [
-      { path: "type", message: "DOCUMENT_NOT_APPLICABLE" },
-    ]);
-}
-
 export async function createDocumentUploadUrl(
   ctx: WizardContext,
   input: { type: DocumentType; contentType: (typeof EMPLOYEE_DOCUMENT_MIME_TYPES)[number] },
 ) {
   const state = await loadMine(ctx);
   assertEditable(state, "documents");
-  assertDocumentApplies(state.row, input.type, false);
   await assertAuditRate(ctx.actor.accountId, [UPLOAD_URL_ACTION], UPLOADS_PER_HOUR, HOUR_MS);
   const path = `${documentDir(ctx, state.row.id)}${crypto.randomUUID()}.${EXTENSION[input.contentType]}`;
   const upload = await storageOf(ctx).createSignedUploadUrl(EMPLOYEE_DOCUMENT_BUCKET, path);
@@ -1407,11 +1344,6 @@ export async function confirmDocument(
 ) {
   const state = await loadMine(ctx);
   assertEditable(state, "documents");
-  assertDocumentApplies(
-    state.row,
-    input.type,
-    input.licenseType !== undefined || input.trainingId !== undefined,
-  );
   const { row } = state;
   // Jenis katalog, catatan, tautan & label untuk SIM/sertifikat; dokumen lain memakai enum lama.
   let target: {

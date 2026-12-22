@@ -18,7 +18,7 @@ const linkSelect = {
   createdBy: true,
   createdAt: true,
   company: { select: { name: true } },
-  employmentStatus: { select: { name: true } },
+  employmentStatus: { select: { name: true, category: true } },
   position: { select: { name: true } },
 } satisfies Prisma.OnboardingLinkSelect;
 export type LinkRow = Prisma.OnboardingLinkGetPayload<{ select: typeof linkSelect }>;

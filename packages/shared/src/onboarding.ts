@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { genderSchema, ptkpStatusSchema } from "./employee.ts";
+import {
+  CATEGORIES_BY_GROUP,
+  type EmploymentCategory,
+  genderSchema,
+  ptkpStatusSchema,
+} from "./employee.ts";
 import { ONBOARDING_SECTIONS } from "./onboarding-form.ts";
 
 // D-045: onboarding karyawan baru — status, nomor induk otomatis, input penerimaan (API & web).
@@ -114,6 +119,12 @@ export function suggestEmployeeNumbers(input: {
 const isoDate = z.iso.date("Tanggal tidak valid (YYYY-MM-DD).");
 const optionalUuid = z.uuid().nullable().optional();
 
+/** ONB-D13: onboarding hanya untuk Internal & Magang; status tanpa kategori dianggap internal. */
+export const canOnboardCategory = (category: EmploymentCategory | null | undefined) =>
+  !category || !CATEGORIES_BY_GROUP.EXTERNAL.includes(category);
+export const EXTERNAL_ONBOARDING_MESSAGE =
+  "Tenaga eksternal tidak lewat onboarding. Tambahkan lewat Tambah karyawan atau Impor data karyawan.";
+
 /** Satu calon yang lolos, lengkap dengan data kerja (D-045 poin 1–3). */
 export const onboardingCandidateSchema = z.object({
   sourceRow: z.number().int().min(1),
@@ -200,7 +211,6 @@ export const onboardingDecisionSchema = z.discriminatedUnion("decision", [
         managerId: optionalUuid,
         /** EMP-D6: homebase (POH) awal; berlaku mulai tanggal masuk. */
         homebaseId: optionalUuid,
-        contractEndDate: isoDate.nullable().optional(),
       })
       .optional(),
   }),
@@ -270,18 +280,12 @@ export function linkJoinDateRange(now = new Date()) {
     max: shiftIsoDate(today, ONBOARDING_LINK_JOIN_WINDOW.futureDays),
   };
 }
-export const onboardingEmploymentSchema = z
-  .object({
-    positionId: z.uuid("Pilih jabatan."),
-    // Rentang linkJoinDateRange dicek service hanya bila tanggal diubah: tanggal tersimpan yang sudah
-    // lewat rentang tidak boleh mengunci simpan jabatan/kontrak.
-    joinDate: isoDate,
-    contractEndDate: isoDate.nullable(),
-  })
-  .refine((value) => !value.contractEndDate || value.contractEndDate >= value.joinDate, {
-    path: ["contractEndDate"],
-    message: "Tanggal berakhir kontrak tidak boleh sebelum tanggal masuk.",
-  });
+export const onboardingEmploymentSchema = z.object({
+  positionId: z.uuid("Pilih jabatan."),
+  // Rentang linkJoinDateRange dicek service hanya bila tanggal diubah: tanggal tersimpan yang sudah
+  // lewat rentang tidak boleh mengunci simpan jabatan.
+  joinDate: isoDate,
+});
 export const ONBOARDING_LINK_MAX_DAYS = 90;
 
 /** HR membuat link: 1 PT + 1 status + jabatan bawaan (ONB-OD1). `expiresOn` = berlaku s.d. akhir hari itu (WIB). */

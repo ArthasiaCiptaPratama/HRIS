@@ -52,7 +52,10 @@ const masterData = {
     { id: "dept-1", name: "Produksi", parentId: null, unitType: "DEPARTMENT", companyId: null },
   ],
   positions: [{ id: POSITION, name: "Operator", departmentId: "dept-1", level: "L1A" }],
-  employmentStatuses: [{ id: STATUS, name: "Tetap", category: "INTERNAL" }],
+  employmentStatuses: [
+    { id: STATUS, name: "Tetap", category: "PERMANENT" },
+    { id: "status-ext", name: "Outsourcing", category: "OUTSOURCING" },
+  ],
   grades: [],
   workLocations: [],
 };
@@ -150,6 +153,9 @@ describe("ONB-D11 link pendaftaran", () => {
     await user.click(within(dialog).getByRole("combobox", { name: "Perusahaan" }));
     await user.keyboard("{ArrowDown}{Enter}");
     await user.click(within(dialog).getByRole("combobox", { name: "Status kepegawaian" }));
+    // ONB-D13: status eksternal tidak ditawarkan.
+    expect(await screen.findByRole("option", { name: "Tetap" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Outsourcing" })).toBeNull();
     await user.keyboard("{ArrowDown}{Enter}");
     await user.click(within(dialog).getByRole("button", { name: "Jabatan awal" }));
     await user.keyboard("Opera{Enter}");

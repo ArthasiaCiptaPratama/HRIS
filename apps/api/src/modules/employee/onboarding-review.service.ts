@@ -1,8 +1,9 @@
 import {
+  canOnboardCategory,
+  EXTERNAL_ONBOARDING_MESSAGE,
   type OnboardingDecisionBody,
   onboardingCompleteness,
   onboardingDecisionSchema,
-  onboardingGroupOf,
   REVIEW_SECTION_LABELS,
   type ReviewSection,
   suggestEmployeeNumbers,
@@ -39,7 +40,6 @@ import { saveWithFreshNumber } from "./onboarding-invite-retry.ts";
 import * as wizardRepo from "./onboarding-wizard.repository.ts";
 import {
   describeOnboarding,
-  groupOf,
   isLinkCandidate,
   isUniqueViolation,
   snapshotOf,
@@ -123,7 +123,6 @@ export async function getReview(ctx: OnboardingContext, employeeId: string, deps
       gradeId: row.gradeId,
       managerId: row.managerId,
       joinDate: row.joinDate.toISOString().slice(0, 10),
-      contractEndDate: row.contractEndDate?.toISOString().slice(0, 10) ?? null,
     },
     link: row.onboardingLink,
     ptkpStatus: row.personal?.ptkpStatus ?? null,
@@ -211,10 +210,6 @@ export async function decide(
   // Nilai akhir bila disetujui: koreksi HR, selain itu data calon.
   const correction = input.decision === "APPROVED" ? input.work : undefined;
   const finalJoin = correction?.joinDate ?? row.joinDate.toISOString().slice(0, 10);
-  const finalContractEnd =
-    correction?.contractEndDate === undefined
-      ? (row.contractEndDate?.toISOString().slice(0, 10) ?? null)
-      : correction.contractEndDate;
   if (input.decision === "CANCELLED" && completion) {
     throw new BusinessRuleError(
       "Karyawan terdaftar tidak bisa dibatalkan dari sini; gunakan Nonaktifkan karyawan.",
@@ -226,44 +221,22 @@ export async function decide(
         "Data kerja karyawan terdaftar diubah lewat menu Karyawan (tercatat di riwayat).",
       );
     }
-    // Status baru divalidasi dulu: profil di bawah dibaca dari status itu (ONB-D10).
     // Jabatan pendaftar link dinilai walau tidak dikoreksi: bisa diarsipkan setelah calon mengirim.
     const work = isLinkCandidate(row)
       ? { ...input.work, positionId: input.work?.positionId ?? row.positionId }
       : input.work;
     if (work) await assertWorkRefs(ctx.actor, work, row);
-    // ONB-D10: ganti status hanya dalam kelompok yang sama — isian profil kelompok lain (mis. rekening untuk
-    // internal) tidak pernah diminta wizard dan tidak bisa dibuka lewat revisi.
-    const group = groupOf(row);
-    const statusId = input.work?.employmentStatusId;
-    if (statusId && statusId !== row.employmentStatusId) {
-      const next = (await getMasterLookup()).statuses.get(statusId)?.category;
-      if (onboardingGroupOf(next) !== group)
-        throw new BusinessRuleError(
-          "Status kepegawaian baru berbeda kelompok dengan isian calon.",
-          [
-            {
-              path: "work.employmentStatusId",
-              message:
-                "Pilih status dalam kelompok yang sama; untuk kelompok lain batalkan lalu undang ulang dengan status yang benar.",
-            },
-          ],
-        );
-    }
-    // Dinilai atas nilai akhir: HR tidak bisa mengosongkan kontrak wajib (EXTERNAL link) lewat koreksi.
-    const missing = onboardingCompleteness(
-      { ...snapshotOf(row), contractEndDate: finalContractEnd },
-      { stage: "approve", group },
-    );
-    if (missing.length > 0) throw new BusinessRuleError("Data belum lengkap.", missing);
-    // Mode lengkapi tidak punya koreksi data kerja: HR tidak bisa memperbaikinya di sini.
-    if (!completion && finalContractEnd && finalContractEnd < finalJoin)
-      throw new ValidationError([
-        {
-          path: "work.contractEndDate",
-          message: "Tanggal berakhir kontrak tidak boleh sebelum tanggal masuk.",
-        },
+    // ONB-D13: Internal ↔ Magang boleh; eksternal (hasil koreksi maupun calon lama) tidak.
+    const newStatusId = input.work?.employmentStatusId;
+    const category = newStatusId
+      ? (await getMasterLookup()).statuses.get(newStatusId)?.category
+      : row.employmentStatus.category;
+    if (!completion && !canOnboardCategory(category))
+      throw new BusinessRuleError(EXTERNAL_ONBOARDING_MESSAGE, [
+        { path: "work.employmentStatusId", message: EXTERNAL_ONBOARDING_MESSAGE },
       ]);
+    const missing = onboardingCompleteness(snapshotOf(row), { stage: "approve" });
+    if (missing.length > 0) throw new BusinessRuleError("Data belum lengkap.", missing);
     if (!row.employeeNumber && completion)
       throw new BusinessRuleError("Isi NIP sebelum menyetujui.");
   }
@@ -331,7 +304,6 @@ export async function decide(
           employmentStatusId,
           positionId,
           employeeNumber: finalEmployeeNumber,
-          contractEndDate: finalContractEnd ? toDate(finalContractEnd) : null,
           ...(work.workLocationId !== undefined ? { workLocationId: work.workLocationId } : {}),
           ...(work.gradeId !== undefined ? { gradeId: work.gradeId } : {}),
           ...(work.managerId !== undefined ? { managerId: work.managerId } : {}),

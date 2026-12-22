@@ -1,14 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { canOnboardCategory } from "../src/onboarding.ts";
 import {
   emergencySectionSchema,
   familySectionSchema,
-  ONBOARDING_PROFILES,
   type OnboardingSnapshot,
   onboardingCompleteness,
-  onboardingGroupOf,
   personalSectionSchema,
-  profileAsks,
-  profileCovers,
 } from "../src/onboarding-form.ts";
 
 // D-045 b: aturan wajib wizard onboarding (design §7) — dipakai API (kirim) & web (penanda kurang).
@@ -299,125 +296,18 @@ describe("personalSectionSchema", () => {
   });
 });
 
-// ONB-D10: profil isian per kelompok status kepegawaian (design §17.2).
-describe("profil isian (ONB-D10)", () => {
-  test("profileCovers & profileAsks", () => {
-    const external = ONBOARDING_PROFILES.EXTERNAL;
-    expect(
-      ["personal", "emergency", "documents", "bank", "family"].map((s) =>
-        profileCovers(external, s),
-      ),
-    ).toEqual([true, true, true, false, false]);
-    expect(profileAsks(external, "religion")).toBe(false);
-    expect(profileAsks(external, "ktpNumber")).toBe(true);
-    expect(profileAsks(ONBOARDING_PROFILES.INTERNAL, "religion")).toBe(true);
-  });
-
+// ONB-D13: onboarding hanya untuk Internal & Magang.
+describe("canOnboardCategory (ONB-D13)", () => {
   test.each([
-    ["PERMANENT", "INTERNAL"],
-    ["PROBATION", "INTERNAL"],
-    ["PKWT", "INTERNAL"],
-    ["DAILY_WORKER", "INTERNAL"],
-    ["INTERNSHIP", "INTERNSHIP"],
-    ["OUTSOURCING", "EXTERNAL"],
-    ["VENDOR", "EXTERNAL"],
-    [null, "INTERNAL"],
-    [undefined, "INTERNAL"],
-  ] as const)("kategori %p → %s", (category, group) => {
-    expect(onboardingGroupOf(category)).toBe(group);
+    ["PERMANENT", true],
+    ["PROBATION", true],
+    ["PKWT", true],
+    ["DAILY_WORKER", true],
+    ["INTERNSHIP", true],
+    [null, true],
+    ["OUTSOURCING", false],
+    ["VENDOR", false],
+  ] as const)("kategori %p → %p", (category, allowed) => {
+    expect(canOnboardCategory(category)).toBe(allowed);
   });
-
-  // Eksternal: hanya Pribadi minimal, kontak darurat inti, foto, dan KTP.
-  const external: OnboardingSnapshot = {
-    personal: {
-      fullName: "Eko Contoh",
-      gender: "MALE",
-      birthPlace: "Sampit",
-      birthDate: "1995-03-04",
-      ktpNumber: "6202010101950001",
-      ktpAddress: "Jl. Contoh 2",
-      ktpVillage: "Baamang",
-      ktpDistrict: "Baamang",
-      ktpCity: "Kotawaringin Timur",
-      ktpProvince: "Kalimantan Tengah",
-      domicileAddress: "Jl. Contoh 2",
-      domicileVillage: "Baamang",
-      domicileDistrict: "Baamang",
-      domicileCity: "Kotawaringin Timur",
-      domicileProvince: "Kalimantan Tengah",
-      phoneNumber: "081234567891",
-    },
-    emergency: { name: "Sari", relationship: "Istri", phone: "081298765433" },
-    family: [],
-    bank: {},
-    educations: [],
-    documents: ["KTP"],
-    hasPhoto: true,
-  };
-
-  test.each(["submit", "approve"] as const)(
-    "EXTERNAL lengkap tanpa agama/status nikah/keluarga/rekening/pendidikan/NPWP (%s)",
-    (stage) => {
-      expect(onboardingCompleteness(external, { stage, group: "EXTERNAL" })).toEqual([]);
-    },
-  );
-
-  test("EXTERNAL: nomor BPJS/NPWP lama tidak mewajibkan kartunya", () => {
-    const withIds = {
-      ...external,
-      personal: { ...external.personal, npwpNumber: "123456789012345", bpjsHealthNumber: "1" },
-    };
-    expect(onboardingCompleteness(withIds, { stage: "approve", group: "EXTERNAL" })).toEqual([]);
-  });
-
-  test("EXTERNAL: field inti, foto, kontak darurat, dan KTP tetap wajib", () => {
-    const codes = onboardingCompleteness(
-      {
-        ...external,
-        personal: { ...external.personal, ktpNumber: null, ktpCity: null },
-        emergency: { name: "Sari" },
-        documents: [],
-        hasPhoto: false,
-      },
-      { group: "EXTERNAL" },
-    ).map((m) => `${m.section}.${m.field}`);
-    expect(codes).toEqual([
-      "personal.ktpNumber",
-      "personal.ktpCity",
-      "personal.photo",
-      "emergency.relationship",
-      "emergency.phone",
-      "documents.KTP",
-    ]);
-  });
-
-  test("data eksternal dinilai sebagai INTERNAL → kekurangan profil internal muncul", () => {
-    const codes = onboardingCompleteness(external, { stage: "approve", group: "INTERNAL" }).map(
-      (m) => `${m.section}.${m.field}`,
-    );
-    expect(codes).toEqual(
-      expect.arrayContaining([
-        "personal.religion",
-        "bank.bankName",
-        "professional.education",
-        "documents.KK",
-      ]),
-    );
-  });
-
-  // Regresi: INTERNAL & INTERNSHIP = aturan sebelum W4a (default tanpa group).
-  test.each(["submit", "approve"] as const)(
-    "INTERNAL/INTERNSHIP sama dengan default (%s)",
-    (stage) => {
-      const broken = { ...complete, bank: {}, documents: [] as OnboardingSnapshot["documents"] };
-      for (const snapshot of [complete, broken]) {
-        const base = onboardingCompleteness(snapshot, { stage });
-        expect(onboardingCompleteness(snapshot, { stage, group: "INTERNAL" })).toEqual(base);
-        expect(onboardingCompleteness(snapshot, { stage, group: "INTERNSHIP" })).toEqual(base);
-      }
-      expect(ONBOARDING_PROFILES.INTERNSHIP.sections).toEqual(
-        ONBOARDING_PROFILES.INTERNAL.sections,
-      );
-    },
-  );
 });

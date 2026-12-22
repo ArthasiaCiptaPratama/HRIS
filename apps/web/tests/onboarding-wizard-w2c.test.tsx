@@ -25,7 +25,6 @@ const ACCOUNT = "u";
 
 const mine = (over: Record<string, unknown> = {}, personal: Record<string, unknown> = {}) => ({
   employeeId: EMP,
-  profile: "INTERNAL",
   status: "FILLING",
   mode: "candidate",
   editable: true,
@@ -313,15 +312,14 @@ describe("Wizard onboarding W2c — salinan draf di perangkat", () => {
       positionId: "pos-1",
       positionOptions: [{ id: "pos-1", name: "Operator", unit: "Produksi" }],
       joinDate: "2026-12-01",
-      contractEndDate: null,
-      contractRequired: true,
     };
     mockFetch(candidateMe, mine({ employment }), reject);
     const first = renderAt("/onboarding");
     await user.click(await screen.findByRole("button", { name: /Kepegawaian/ }));
-    await user.type(screen.getByLabelText("Tanggal berakhir kontrak"), "2027-12-01");
+    await user.clear(screen.getByLabelText("Tanggal masuk"));
+    await user.type(screen.getByLabelText("Tanggal masuk"), "2026-12-15");
     await waitForVault((entries) =>
-      expect(entries.employment).toMatchObject({ contractEndDate: "2027-12-01" }),
+      expect(entries.employment).toMatchObject({ joinDate: "2026-12-15" }),
     );
     first.unmount();
 
@@ -332,7 +330,7 @@ describe("Wizard onboarding W2c — salinan draf di perangkat", () => {
     mockFetch(candidateMe, mine({ employment: { ...employment, positionOptions } }), reject);
     renderAt("/onboarding");
     await user.click(await screen.findByRole("button", { name: /Kepegawaian/ }));
-    expect(screen.getByLabelText("Tanggal berakhir kontrak")).toHaveValue("2027-12-01");
+    expect(screen.getByLabelText("Tanggal masuk")).toHaveValue("2026-12-15");
   });
 
   it("akun lain di browser yang sama tidak memulihkan draf akun sebelumnya", async () => {
@@ -510,32 +508,6 @@ describe("Wizard onboarding W2c — temuan review", () => {
     await waitFor(() => expect(error).toHaveBeenCalled());
     expect(error.mock.calls.at(-1)?.[0]).toMatch(/Data pribadi/);
     expect(calls.some((c) => c.path === "/onboarding/me/submit")).toBe(false);
-  });
-
-  it("ONB-D10: draf perangkat untuk bagian di luar profil (Rekening) dibuang → Kirim tidak tertahan", async () => {
-    const user = userEvent.setup();
-    // Draf Rekening ditulis saat profil masih INTERNAL (sidik data server benar).
-    mockFetch(candidateMe, mine(), reject);
-    const first = renderAt("/onboarding");
-    await openStep(user, /Rekening/);
-    const holder = await screen.findByLabelText("Nama pemilik rekening");
-    await user.clear(holder);
-    await user.type(holder, "Budi");
-    await waitForVault((entries) => expect(entries.bank).toMatchObject({ accountHolder: "Budi" }));
-    first.unmount();
-
-    // Status calon kini Outsourcing: Rekening tidak tampil, draf-nya tidak boleh menahan Kirim.
-    const error = vi.spyOn(toast, "error");
-    const calls = mockFetch(candidateMe, mine({ profile: "EXTERNAL" }), reject);
-    renderAt("/onboarding");
-    await screen.findByLabelText("Tempat lahir");
-    expect(screen.queryByRole("button", { name: /Rekening/ })).toBeNull();
-    await openStep(user, /Ringkasan/);
-    await user.click(await screen.findByRole("checkbox", { name: /Saya menyatakan/ }));
-    await user.click(screen.getByRole("button", { name: "Kirim untuk diperiksa HR" }));
-    await waitFor(() => expect(calls.some((c) => c.path === "/onboarding/me/submit")).toBe(true));
-    expect(error.mock.calls.some(([m]) => /belum tersimpan/.test(String(m)))).toBe(false);
-    await waitForVault((entries) => expect(entries).not.toHaveProperty("bank"));
   });
 
   it("centang Sama dengan alamat KTP & blok Kontak darurat 2 tetap setelah simpan otomatis", async () => {
