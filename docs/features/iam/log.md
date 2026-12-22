@@ -15,7 +15,8 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Dikerjakan:** `scopeRequestActor` menolak akun karyawan eksternal di setiap permintaan (kecuali SUPER_ADMIN); `assertLinkableEmployee`, aktifkan kembali akun, dan naik ke SUPER_ADMIN → 422; `changeStatus` ke eksternal menonaktifkan akun + melepas persetujuan yang menunggu; peringatan di halaman Ubah Status.
 - **Keputusan:** IAM-D6.
 - **Verifikasi:** test `external-no-access.test.ts` (gagal dulu, lalu lulus) + 1 test web. shared 655 ✔, web 956 ✔, api 2313 ✔ / 2 ✘ (test cuti lama yang hanya gagal di lokal). Data uji `employees.test.ts` dibetulkan: karyawan Outsourcing yang dipakai login diberi status internal. Gerbang tidak menambah query: `findActorEmployee` 2 query sebelum dan sesudah (kategori disaring di `where`; lewat `select` relasi menjadi 3). Staging (SELECT): 0 karyawan eksternal, 0 akun mereka.
-- **Masalah / catatan:** karyawan yang menjadi eksternal lewat impor atau Master Data: akunnya masih tertulis "Aktif", masih bisa menerima email reset password, dan persetujuan yang menunggunya tidak dilepas otomatis; aksesnya tetap ditolak API. Saran karyawan dengan email sama di menu Akun masih bisa menampilkan karyawan eksternal; menautkannya ditolak 422. Belum dicek di browser.
+- **Masalah / catatan:** karyawan yang menjadi eksternal lewat impor atau Master Data: akunnya masih tertulis "Aktif", masih bisa menerima email reset password, dan persetujuan yang menunggunya tidak dilepas otomatis; aksesnya tetap ditolak API. Saran karyawan dengan email sama di menu Akun masih bisa menampilkan karyawan eksternal; menautkannya ditolak 422.
+- **Browser (lokal, 1366 & 390 px):** peringatan muncul untuk Outsourcing/Vendor saja, simpan berhasil, sesi karyawan itu lalu dikeluarkan ke halaman login; bukti di `QA/2026-12-22-iam-d6/`.
 - **Berikutnya:** ikut paket rilis #163.
 
 ### 2026-12-14 — Tabel Administrasi: filter per kolom, Grant per akun, aksi "Kelola" (Oatse)

@@ -201,7 +201,7 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
 
-- **2026-12-22** — Karyawan Outsourcing/Vendor tanpa akses aplikasi (IAM-D6): ditolak di setiap permintaan, menu Akun, dan Ubah Status menonaktifkan akunnya; lokal `ea16830e`, belum di-push. (Oatse) → [iam/log](features/iam/log.md)
+- **2026-12-22** — Karyawan Outsourcing/Vendor tanpa akses aplikasi (IAM-D6): ditolak di setiap permintaan, menu Akun, dan Ubah Status menonaktifkan akunnya; ✔ develop `ea16830e`. (Oatse) → [iam/log](features/iam/log.md)
 - **2026-12-22** — Onboarding hanya untuk Internal & Magang (ONB-D13): eksternal ditolak di semua pintu, profil isian & akhir kontrak calon dihapus; ✔ develop `39873d1d`. (Oatse) → [onboarding/log](features/onboarding/log.md)
 - **2026-12-22** — TM-D110: perubahan crew oleh Super Admin langsung berlaku, HR tetap mengajukan; ✔ develop `8c9bf6d4`, CI 50961267028. (Oatse) → [time-management/log](features/time-management/log.md)
 - **2026-12-22** — W4c onboarding: Kepegawaian pendaftar link, NIP otomatis saat Setujui (aman dari Setujui bersamaan); ✔ develop `4466d40d`, CI 50953885558. (Oatse) → [onboarding/log](features/onboarding/log.md)
