@@ -11,6 +11,17 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-22 — Onboarding hanya untuk Internal & Magang (ONB-D13) (Oatse)
+
+- **Dikerjakan:** item ONB-D13 (README): eksternal ditolak di undang email, impor calon, undang karyawan terdaftar (juga lewat Akun › Undang akun), buat link, link lama, dan Setujui; pilihan status web disaring. Dihapus: profil isian W4a (`ONBOARDING_PROFILES` dkk.) dan tanggal akhir kontrak calon W4c. Wizard kembali sama dengan sebelum W4a + langkah Kepegawaian (dicek lewat diff ke `6d3b4dcf~1`).
+- **Keputusan:** ONB-D13 baru; ONB-D10 diganti; ONB-D12 tanpa tanggal kontrak.
+- **Verifikasi:** test penolakan gagal dulu (5 gagal), lulus sesudahnya · typecheck, biome ci, boundaries (759 modul) ✔ · shared 655 ✔ · api 2301 ✔, 2 ✘ test cuti lama (hari ke-7; keterangan & berkas) · web 955 ✔ (+1 skip). Impor data karyawan Outsourcing/Vendor: test `import.test.ts` "ONB-D13…" ✔, `employee-import*` tidak berubah. E2E lokal sesi palsu 10/10 (`QA/2026-12-22-onb-d13/`, desktop + 390 px).
+- **/code-review high (5 temuan):** 1 diperbaiki (Akun › Undang akun untuk Vendor menjawab 404 "tidak ditemukan" → 422 berpesan jelas, + test). 4 tidak diubah karena hanya menyangkut data eksternal lama yang tidak ada di staging: mode lengkapi eksternal lama kini dinilai dengan syarat internal; akhir kontrak yang terlanjur diisi calon eksternal lokal tetap tersimpan bila disetujui sebagai internal; kirim ulang undangan calon eksternal lama masih bisa (Setujui tetap menolak); link eksternal lama aktif lagi bila kategori statusnya dikosongkan.
+- **Masalah / catatan:** akibat aturan ini, karyawan Outsourcing/Vendor terdaftar tidak punya jalur untuk mendapat akun login role Karyawan (satu-satunya jalur = Undang Karyawan Terdaftar, ONB-D2); perlu keputusan bila mereka harus bisa login. Dialog Setujui untuk calon eksternal tidak dicek di browser (tombol nonaktif karena data uji belum lengkap; aturan 422 dicek test api). Data uji E2E sempat tertinggal karena salah nama kolom di skrip pembersih; sudah dihapus.
+- **Perapian (no-sloppy-code):** kategori status dibaca lewat relasi (bukan memuat seluruh master data), tiga saringan web yang mengulang aturan API dihapus.
+- **Commit:** `39873d1d` (lokal).
+- **Berikutnya:** tinjauan supervisor → push. Rilis W4a–W4c + ONB-D13 satu paket, butuh kata pengguna.
+
 ### 2026-12-22 — W4c: tinjauan, perbaikan NIP serentak, commit lokal (ONB-D12) (Oatse)
 
 - **Dikerjakan:** `/code-review high` + `no-sloppy-code` atas diff W4c (README, sub-item "Perbaikan /code-review high"). Perapian: `isLinkCandidate` jadi satu-satunya aturan "pendaftar link" di API, `OnboardingProfile.contractEndDate` menggantikan perbandingan nama kelompok, `isUniqueViolation` dipakai bersama, pesan bentrok menyebut tombol Setujui.
