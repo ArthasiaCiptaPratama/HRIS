@@ -92,7 +92,8 @@ export const openMemberships = (tx: AttendanceTx, employeeIds: string[], onDate:
       OR: [{ endDate: null }, { endDate: { gte: onDate } }],
     },
   });
-export const endMembership = (tx: AttendanceTx, id: string, endDate: Date) =>
+/** `null` = berjalan lagi tanpa tanggal akhir. */
+export const endMembership = (tx: AttendanceTx, id: string, endDate: Date | null) =>
   tx.crewMember.update({ where: { id }, data: { endDate } });
 export const deleteMembership = (tx: AttendanceTx, id: string) =>
   tx.crewMember.delete({ where: { id } });

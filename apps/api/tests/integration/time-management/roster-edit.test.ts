@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
@@ -765,6 +765,68 @@ describe("atur anggota crew oleh SUPER_ADMIN langsung berlaku (TM-D110)", () => 
     expect(log?.after).toMatchObject({
       effectiveDate: plusDays(today, -1),
       appliedFrom: today,
+    });
+  });
+
+  describe("tanggal mundur melewati tanggal keluar anggota lama", () => {
+    let back = "";
+    const rows = (employeeId: string) =>
+      prisma.crewMember.findMany({ where: { employeeId }, orderBy: { startDate: "asc" } });
+    // Budi keluar dari crew tujuan 3 hari lalu.
+    beforeEach(async () => {
+      back = plusDays(today, -5);
+      const { budi } = ids.emp;
+      await prisma.rosterDay.deleteMany({ where: { employeeId: budi } });
+      await prisma.crewMember.deleteMany({ where: { employeeId: budi } });
+      await prisma.crewMember.create({
+        data: {
+          crewId: crews.tujuan,
+          employeeId: budi,
+          startDate: D(plusDays(today, -10)),
+          endDate: D(plusDays(today, -3)),
+        },
+      });
+    });
+    const others = async () => (await openIn(crews.tujuan)).filter((id) => id !== ids.emp.budi);
+
+    test("tidak dipilih → tidak dihitung keluar lagi (SA tidak ditolak, HR tidak mengajukan)", async () => {
+      const before = await rows(ids.emp.budi);
+      for (const headers of [h.sa, h.hr1]) {
+        const res = await setMembers(crews.tujuan, headers, await others(), back);
+        expect(res.status).toBe(200);
+        expect((await data<{ submitted: number }>(res)).submitted).toBe(0);
+      }
+      expect(await rows(ids.emp.budi)).toEqual(before);
+    });
+
+    test("dimasukkan lagi (SA & HR) → keanggotaan lama disambung, tidak bertumpuk", async () => {
+      const { budi } = ids.emp;
+      for (const headers of [h.sa, h.hr1]) {
+        await prisma.crewMember.updateMany({
+          where: { employeeId: budi },
+          data: { endDate: D(plusDays(today, -3)) },
+        });
+        const res = await setMembers(crews.tujuan, headers, [...(await others()), budi], back);
+        expect(res.status).toBe(200);
+        const now = await rows(budi);
+        expect(now).toHaveLength(1);
+        expect(now[0]).toMatchObject({
+          crewId: crews.tujuan,
+          startDate: D(plusDays(today, -10)),
+          endDate: null,
+        });
+        expect(await dayCode(budi, H)).toBe(code("N"));
+      }
+    });
+
+    test("sudah di crew lain → pindah kembali: hanya satu keanggotaan berjalan", async () => {
+      const { budi } = ids.emp;
+      await prisma.crewMember.create({
+        data: { crewId: crews.asal, employeeId: budi, startDate: D(plusDays(today, -2)) },
+      });
+      const res = await setMembers(crews.tujuan, h.sa, [...(await others()), budi], back);
+      expect(res.status).toBe(200);
+      expect((await rows(budi)).map((m) => [m.crewId, m.endDate])).toEqual([[crews.tujuan, null]]);
     });
   });
 
