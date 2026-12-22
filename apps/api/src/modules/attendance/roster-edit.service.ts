@@ -20,6 +20,7 @@ import {
   toIso,
 } from "./calendar.service.ts";
 import * as directory from "./directory.ts";
+import { assertPeriodsOpen } from "./period.service.ts";
 import * as repository from "./roster.repository.ts";
 import {
   assertCrewEmployees,
@@ -150,6 +151,11 @@ async function insertEdits(
 ): Promise<string[]> {
   if (edits.some((e) => isHiddenEmployee(ctx.actor, e.employeeId)))
     throw new NotFoundError("Karyawan tidak ditemukan.");
+  if (edits.length > 0)
+    await repository.lockRosterEdits(
+      tx,
+      edits.map((e) => e.employeeId),
+    );
   const created: string[] = [];
   for (const e of edits) {
     const managerEmployeeId = people.get(e.employeeId)?.managerId ?? null;
@@ -362,13 +368,30 @@ async function applyTemplateEdit(
   row: repository.RosterEditRow,
   afterCommit: AfterCommit,
 ): Promise<string> {
-  return moveToCrew(tx, row, row.payload as unknown as TemplateEditPayload, true, afterCommit);
+  return moveToCrew(
+    tx,
+    moveOf(row),
+    row.payload as unknown as TemplateEditPayload,
+    true,
+    afterCommit,
+  );
 }
+
+/** Karyawan yang pindah / keluar crew bersama: satu pengajuan (approval) atau perubahan langsung SA. */
+interface CrewMove {
+  employeeIds: string[];
+  effectiveDate: Date;
+}
+
+const moveOf = (row: repository.RosterEditRow): CrewMove => ({
+  employeeIds: [row.employeeId],
+  effectiveDate: row.effectiveDate,
+});
 
 /** Pindahkan karyawan ke crew mulai tanggal efektif (atau hari ini bila sudah lewat). */
 async function moveToCrew(
   tx: repository.AttendanceTx,
-  row: repository.RosterEditRow,
+  move: CrewMove,
   payload: { crewId: string; crewName: string },
   replaceNonPattern: boolean,
   afterCommit: AfterCommit,
@@ -382,13 +405,13 @@ async function moveToCrew(
   const today = await settingsToday(undefined, tx);
   // TM-D24 (mundur): tanggal berlaku apa adanya (periode terbuka dicek saat diajukan); hari ber-absen &
   // terkunci tidak diubah.
-  const from = toIso(row.effectiveDate);
+  const from = toIso(move.effectiveDate);
   const horizon = isoAddDays(today, (await readTimeSettings(tx)).rosterHorizonDays);
-  const keep = await keepDayKeys([row.employeeId], from, horizon, tx);
+  const keep = await keepDayKeys(move.employeeIds, from, horizon, tx);
   if (replaceNonPattern) {
     const locked = keep;
     const old = await repository.nonPatternDaysBetween(
-      [row.employeeId],
+      move.employeeIds,
       toDate(from),
       toDate(horizon),
       tx,
@@ -404,23 +427,24 @@ async function moveToCrew(
 
   const fromDate = toDate(from);
   const touched = new Set<string>();
-  let member = false;
-  for (const m of await repository.openMemberships(tx, [row.employeeId], fromDate)) {
+  const members = new Set<string>();
+  for (const m of await repository.openMemberships(tx, move.employeeIds, fromDate)) {
     if (m.crewId === payload.crewId) {
-      member = true;
+      members.add(m.employeeId);
       continue;
     }
     touched.add(m.crewId);
     if (m.startDate >= fromDate) await repository.deleteMembership(tx, m.id);
     else await repository.endMembership(tx, m.id, toDate(isoAddDays(from, -1)));
   }
-  if (!member) {
-    await repository.addMembers(tx, [
-      { crewId: payload.crewId, employeeId: row.employeeId, startDate: fromDate },
-    ]);
-  }
+  await repository.addMembers(
+    tx,
+    move.employeeIds
+      .filter((id) => !members.has(id))
+      .map((employeeId) => ({ crewId: payload.crewId, employeeId, startDate: fromDate })),
+  );
   // Crew asal dulu, crew tujuan terakhir (lihat setCrewMembers).
-  const past = from < today ? { employeeIds: [row.employeeId], from, keep } : undefined;
+  const past = from < today ? { employeeIds: move.employeeIds, from, keep } : undefined;
   for (const id of touched) await regenerateCrew(id, from, true, tx, past, afterCommit);
   await regenerateCrew(payload.crewId, from, true, tx, past, afterCommit);
   return from;
@@ -436,20 +460,20 @@ export interface CrewEditPayload {
 /** Keluarkan karyawan dari crew mulai tanggal efektif (hari pola crew itu dihapus; sel manual tetap). */
 async function leaveCrew(
   tx: repository.AttendanceTx,
-  row: repository.RosterEditRow,
-  payload: CrewEditPayload,
+  move: CrewMove,
+  crewId: string,
   afterCommit: AfterCommit,
 ): Promise<string> {
   const today = await settingsToday(undefined, tx);
-  const effective = toIso(row.effectiveDate);
+  const effective = toIso(move.effectiveDate);
   const from = effective < today ? today : effective;
   const fromDate = toDate(from);
-  for (const m of await repository.openMemberships(tx, [row.employeeId], fromDate)) {
-    if (m.crewId !== payload.crewId) continue;
+  for (const m of await repository.openMemberships(tx, move.employeeIds, fromDate)) {
+    if (m.crewId !== crewId) continue;
     if (m.startDate >= fromDate) await repository.deleteMembership(tx, m.id);
     else await repository.endMembership(tx, m.id, toDate(isoAddDays(from, -1)));
   }
-  await regenerateCrew(payload.crewId, from, true, tx, undefined, afterCommit);
+  await regenerateCrew(crewId, from, true, tx, undefined, afterCommit);
   return from;
 }
 
@@ -460,8 +484,8 @@ async function applyCrewEdit(
 ): Promise<string> {
   const payload = row.payload as unknown as CrewEditPayload;
   return payload.action === "join"
-    ? moveToCrew(tx, row, payload, false, afterCommit)
-    : leaveCrew(tx, row, payload, afterCommit);
+    ? moveToCrew(tx, moveOf(row), payload, false, afterCommit)
+    : leaveCrew(tx, moveOf(row), payload.crewId, afterCommit);
 }
 
 /** Ringkasan 14 hari bila karyawan dikeluarkan dari crew: hari pola crew itu menjadi kosong. */
@@ -489,7 +513,8 @@ export interface CrewMembersResult extends CrewDto {
 
 /**
  * TM-D24 tahap 4 (Crew › atur anggota): anggota baru tanpa crew → langsung; anggota yang pindah dari crew lain
- * atau dikeluarkan → pengajuan CREW per karyawan. Karyawan dengan pengajuan menunggu → ditolak.
+ * atau dikeluarkan → pengajuan CREW per karyawan (SUPER_ADMIN: langsung berlaku, TM-D110). Karyawan dengan
+ * pengajuan menunggu → ditolak.
  * Satu transaksi (review 2026-10-28): anggota langsung + pengajuan berlaku bersama atau tidak sama sekali;
  * notifikasi & audit setelah commit.
  */
@@ -520,42 +545,48 @@ export async function requestCrewMembers(
   const fresh = joiners.filter((id) => !elsewhere.has(id));
   const leaving = [...current].filter((id) => !wanted.has(id));
   const affected = [...moving, ...leaving];
-  const pending = await repository.pendingRosterEditEmployees(affected);
-  if (pending.size > 0) {
-    const people = await directory.employeesByIds([...pending]);
-    throw new BusinessRuleError(
-      `Masih ada perubahan jadwal yang menunggu persetujuan: ${[...pending]
-        .map((id) => people.get(id)?.fullName ?? id)
-        .join(", ")}.`,
-    );
-  }
+  await assertNoPendingEdit(affected);
+  const direct = policy.canMoveCrewDirectly(ctx.actor);
+  if (direct) await assertNoUnseenSchedule(crew, moving, leaving);
   const edits: NewEdit[] = [];
-  for (const employeeId of moving) {
-    edits.push({
-      employeeId,
-      effectiveDate: input.effectiveDate,
-      payload: { crewId, crewName: crew.name, action: "join" },
-      preview: await templateEditPreview(employeeId, crewId, input.effectiveDate),
-    });
-  }
-  for (const employeeId of leaving) {
-    edits.push({
-      employeeId,
-      effectiveDate: input.effectiveDate,
-      payload: { crewId, crewName: crew.name, action: "leave" },
-      preview: await leavePreview(employeeId, crewId, input.effectiveDate),
-    });
+  if (!direct) {
+    for (const employeeId of moving) {
+      edits.push({
+        employeeId,
+        effectiveDate: input.effectiveDate,
+        payload: { crewId, crewName: crew.name, action: "join" },
+        preview: await templateEditPreview(employeeId, crewId, input.effectiveDate),
+      });
+    }
+    for (const employeeId of leaving) {
+      edits.push({
+        employeeId,
+        effectiveDate: input.effectiveDate,
+        payload: { crewId, crewName: crew.name, action: "leave" },
+        preview: await leavePreview(employeeId, crewId, input.effectiveDate),
+      });
+    }
   }
   const people = await directory.employeesByIds(edits.map((e) => e.employeeId));
   const tasks: (() => Promise<unknown>)[] = [];
+  const applyNow = direct && affected.length > 0;
   const ids = await repository.withTransaction(async (tx) => {
+    // Kunci karyawan dulu, baru hari roster crew: urutan sama di semua jalur (tanpa deadlock).
+    await repository.lockRosterEdits(tx, affected);
     // Langsung: anggota baru tanpa crew (anggota yang keluar tetap sampai disetujui).
     if (fresh.length > 0) {
       await repository.addMembers(
         tx,
         fresh.map((employeeId) => ({ crewId, employeeId, startDate: effective })),
       );
-      await regenerateCrew(crewId, input.effectiveDate, true, tx, undefined, (task) =>
+      // applyCrewDirectly membangkitkan crew ini juga: cukup sekali.
+      if (!applyNow)
+        await regenerateCrew(crewId, input.effectiveDate, true, tx, undefined, (task) =>
+          tasks.push(task),
+        );
+    }
+    if (applyNow) {
+      await applyCrewDirectly(tx, ctx, crew, { moving, leaving, effective }, (task) =>
         tasks.push(task),
       );
     }
@@ -574,6 +605,102 @@ export async function requestCrewMembers(
   }
   await announceEdits(ctx, crew.companyId, "CREW", edits, ids, people);
   return { ...(await crewDtoById(crewId, input.effectiveDate, ctx.actor)), submitted: ids.length };
+}
+
+async function namesOf(employeeIds: string[]) {
+  const people = await directory.employeesByIds(employeeIds);
+  return employeeIds.map((id) => people.get(id)?.fullName ?? id).join(", ");
+}
+
+async function assertNoPendingEdit(employeeIds: string[], tx?: repository.AttendanceTx) {
+  const pending = await repository.pendingRosterEditEmployees(employeeIds, tx);
+  if (pending.size === 0) return;
+  throw new BusinessRuleError(
+    `Masih ada perubahan jadwal yang menunggu persetujuan: ${await namesOf([...pending])}.`,
+  );
+}
+
+/**
+ * TM-D110: dialog memuat anggota crew HARI INI. Perubahan terjadwal crew ini (mulai / berakhir nanti) tidak terlihat di
+ * sana, jadi tidak boleh dibatalkan diam-diam: yang belum mulai ikut "keluar", yang akan pindah ikut "masuk lagi".
+ */
+async function assertNoUnseenSchedule(
+  crew: { members: { employeeId: string; startDate: Date; endDate: Date | null }[] },
+  moving: string[],
+  leaving: string[],
+) {
+  const today = toDate(await settingsToday());
+  const shown = new Set(
+    crew.members
+      .filter((m) => m.startDate <= today && (!m.endDate || m.endDate >= today))
+      .map((m) => m.employeeId),
+  );
+  const unseen = [
+    ...leaving.filter((id) => !shown.has(id)),
+    ...moving.filter((id) => shown.has(id)),
+  ];
+  if (unseen.length === 0) return;
+  throw new BusinessRuleError(
+    `Sudah ada perubahan crew terjadwal: ${await namesOf(unseen)}. Pilih tanggal efektif lain atau ajukan lewat akun HR.`,
+  );
+}
+
+/** TM-D110: pindah / keluar crew oleh SA berlaku di transaksi pemanggil, tanpa pengajuan; audit per karyawan. */
+async function applyCrewDirectly(
+  tx: repository.AttendanceTx,
+  ctx: RequestContext,
+  crew: { id: string; name: string; companyId: string },
+  change: { moving: string[]; leaving: string[]; effective: Date },
+  afterCommit: AfterCommit,
+) {
+  const { moving, leaving, effective } = change;
+  // Dicek ulang di bawah kunci (requestCrewMembers): pengajuan HR bisa masuk setelah pengecekan awal.
+  await assertNoPendingEdit([...moving, ...leaving], tx);
+  // Tanpa pemutus kedua, tanggal mundur ke periode tertutup ditolak di sini (aturan isi template).
+  await assertPeriodsOpen(crew.companyId, toIso(effective), await settingsToday(undefined, tx), tx);
+  const origins = await repository.openMemberships(tx, moving, effective);
+  const auditMember = (employeeId: string, change: Record<string, unknown>) =>
+    audit(
+      ctx,
+      "attendance.crew.member_direct",
+      "employee.employee",
+      employeeId,
+      null,
+      { ...change, effectiveDate: toIso(effective), approval: false },
+      tx,
+    );
+  if (leaving.length > 0) {
+    // Keluar bertanggal mundur berlaku mulai hari ini; tanggal nyatanya ikut dicatat.
+    const appliedFrom = await leaveCrew(
+      tx,
+      { employeeIds: leaving, effectiveDate: effective },
+      crew.id,
+      afterCommit,
+    );
+    for (const id of leaving)
+      await auditMember(id, {
+        action: "leave",
+        fromCrewIds: [crew.id],
+        toCrewId: null,
+        appliedFrom,
+      });
+  }
+  if (moving.length > 0) {
+    const appliedFrom = await moveToCrew(
+      tx,
+      { employeeIds: moving, effectiveDate: effective },
+      { crewId: crew.id, crewName: crew.name },
+      false,
+      afterCommit,
+    );
+    for (const id of moving)
+      await auditMember(id, {
+        action: "join",
+        fromCrewIds: origins.filter((m) => m.employeeId === id).map((m) => m.crewId),
+        toCrewId: crew.id,
+        appliedFrom,
+      });
+  }
 }
 
 /** Status final approval `ROSTER_EDIT` → terapkan / tandai ditolak / dibatalkan. */

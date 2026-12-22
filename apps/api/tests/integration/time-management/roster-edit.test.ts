@@ -54,7 +54,8 @@ let companyId = "";
 let today = "";
 let E = "";
 let t2 = "";
-let h: Record<"hr1" | "hr2" | "mgr" | "emp", Record<string, string>>;
+let h: Record<"hr1" | "hr2" | "mgr" | "emp" | "sa", Record<string, string>>;
+let budiAccountId = "";
 
 const assign = (templateId: string, employeeIds: string[], effectiveDate = E) =>
   call("POST", `/roster-custom-templates/${templateId}/assign`, h.hr1, {
@@ -127,13 +128,18 @@ beforeAll(async () => {
   for (const n of ["ani", "budi", "cici", "dodi", "eko", "fani", "gita", "hani"] as const) {
     ids.emp[n] = await mk(n, ids.emp.mgr);
   }
+  const budi = await auth.loginAs("EMPLOYEE", {
+    employeeId: ids.emp.budi,
+    companies: [companyId],
+  });
+  budiAccountId = budi.account.id;
   h = {
     hr1: (await auth.loginAs("HR_ADMIN", { companies: [companyId] })).headers,
     hr2: (await auth.loginAs("HR_ADMIN", { companies: [companyId] })).headers,
     mgr: (await auth.loginAs("MANAGER", { employeeId: ids.emp.mgr, companies: [companyId] }))
       .headers,
-    emp: (await auth.loginAs("EMPLOYEE", { employeeId: ids.emp.budi, companies: [companyId] }))
-      .headers,
+    emp: budi.headers,
+    sa: (await auth.loginAs("SUPER_ADMIN")).headers,
   };
   const mkTemplate = async (name: string, steps: string[]) =>
     (
@@ -570,5 +576,211 @@ describe("perubahan roster karyawan ber-crew wajib disetujui (TM-D24)", () => {
       expect(detail.status).toBe(200);
       expect((await data<Edit>(detail)).status).toBe(status);
     }
+  });
+});
+
+describe("atur anggota crew oleh SUPER_ADMIN langsung berlaku (TM-D110)", () => {
+  const crews = { asal: "", tujuan: "" };
+  let H = "";
+  const setMembers = (
+    crewId: string,
+    headers: Record<string, string>,
+    employeeIds: string[],
+    effectiveDate = H,
+  ) => call("PUT", `/crews/${crewId}/members`, headers, { employeeIds, effectiveDate });
+  const mkCrew = async (name: string, patternId: string) =>
+    (
+      await prisma.crew.create({
+        data: {
+          companyId,
+          workLocationId: ids.location,
+          name: `SA ${name} ${RUN}`,
+          patternId,
+          cycleStartDate: D(H),
+        },
+      })
+    ).id;
+  const openIn = async (crewId: string) =>
+    (await prisma.crewMember.findMany({ where: { crewId, endDate: null } }))
+      .map((m) => m.employeeId)
+      .sort();
+  const editCount = () =>
+    prisma.rosterEditRequest.count({ where: { employeeId: { in: Object.values(ids.emp) } } });
+
+  beforeAll(async () => {
+    H = plusDays(today, 10);
+    const employees = Object.values(ids.emp);
+    await prisma.rosterEditRequest.updateMany({
+      where: { employeeId: { in: employees }, status: "PENDING" },
+      data: { status: "CANCELLED" },
+    });
+    await prisma.rosterDay.deleteMany({ where: { employeeId: { in: employees } } });
+    await prisma.crewMember.deleteMany({ where: { employeeId: { in: employees } } });
+    for (const [key, template] of [
+      ["asal", "Siang"],
+      ["tujuan", "Malam"],
+    ] as const) {
+      const pattern = await prisma.rosterPattern.findFirstOrThrow({
+        where: { crews: { some: { name: { contains: `${template} ${RUN}` } } } },
+      });
+      crews[key] = await mkCrew(key, pattern.id);
+    }
+    const { budi, gita, eko } = ids.emp;
+    expect((await setMembers(crews.asal, h.sa, [budi, gita], today)).status).toBe(200);
+    expect((await setMembers(crews.tujuan, h.sa, [eko], today)).status).toBe(200);
+  });
+
+  test("gagal di tengah → tidak ada yang berlaku", async () => {
+    const { budi, gita, eko, fani } = ids.emp;
+    const spy = spyOn(rosterRepository, "endMembership").mockImplementationOnce(() => {
+      throw new Error("gagal uji");
+    });
+    const res = await setMembers(crews.tujuan, h.sa, [budi, fani]);
+    spy.mockRestore();
+    expect(res.status).toBe(500);
+    expect(await openIn(crews.asal)).toEqual([budi, gita].sort());
+    expect(await openIn(crews.tujuan)).toEqual([eko]);
+    expect(await prisma.rosterDay.count({ where: { employeeId: fani } })).toBe(0);
+  });
+
+  test("pindah + keluar + anggota baru: keanggotaan, jadwal, audit, notifikasi; tanpa pengajuan", async () => {
+    const { budi, gita, eko, fani } = ids.emp;
+    const editsBefore = await editCount();
+    const startedAt = new Date();
+    const res = await setMembers(crews.tujuan, h.sa, [budi, fani]);
+    expect(res.status).toBe(200);
+    expect((await data<{ submitted: number }>(res)).submitted).toBe(0);
+
+    expect(await openIn(crews.asal)).toEqual([gita]);
+    expect(await openIn(crews.tujuan)).toEqual([budi, fani].sort());
+    const left = await prisma.crewMember.findFirstOrThrow({
+      where: { employeeId: eko, crewId: crews.tujuan },
+    });
+    expect(left.endDate).toEqual(D(plusDays(H, -1)));
+    expect(await dayCode(budi, H)).toBe(code("N"));
+    expect(await dayCode(fani, H)).toBe(code("N"));
+    expect(await dayCode(gita, H)).toBe(code("D")); // anggota lain crew asal tidak tersentuh
+    expect(await prisma.rosterDay.count({ where: { employeeId: eko, workDate: D(H) } })).toBe(0);
+
+    expect(await editCount()).toBe(editsBefore);
+    expect(
+      await prisma.approvalRequest.count({
+        where: {
+          subjectType: "ROSTER_EDIT",
+          requesterEmployeeId: { in: [budi, eko] },
+          createdAt: { gte: startedAt },
+        },
+      }),
+    ).toBe(0);
+    const audits = await prisma.auditLog.findMany({
+      where: { action: "attendance.crew.member_direct", occurredAt: { gte: startedAt } },
+    });
+    const byEmployee = new Map(audits.map((a) => [a.entityId, a.after]));
+    expect(byEmployee.get(budi)).toMatchObject({
+      action: "join",
+      fromCrewIds: [crews.asal],
+      toCrewId: crews.tujuan,
+      effectiveDate: H,
+      approval: false,
+    });
+    expect(byEmployee.get(eko)).toMatchObject({
+      action: "leave",
+      fromCrewIds: [crews.tujuan],
+      toCrewId: null,
+    });
+    expect(byEmployee.has(fani)).toBe(false);
+    expect(
+      await prisma.notification.count({
+        where: {
+          recipientAccountId: budiAccountId,
+          type: "attendance.roster_changed",
+          createdAt: { gte: startedAt },
+        },
+      }),
+    ).toBeGreaterThan(0);
+  });
+
+  test("HR_ADMIN tetap mengajukan; selama menunggu, SA ditolak (juga bila pengajuan masuk bersamaan)", async () => {
+    const { budi, gita, fani } = ids.emp;
+    const all = [budi, fani, gita];
+    const submitted = await setMembers(crews.tujuan, h.hr1, all);
+    expect((await data<{ submitted: number }>(submitted)).submitted).toBe(1);
+    expect(await openIn(crews.asal)).toEqual([gita]);
+
+    const blocked = await setMembers(crews.tujuan, h.sa, all);
+    expect(blocked.status).toBe(422);
+    const pending = { employeeId: gita, status: "PENDING" } as const;
+    await prisma.rosterEditRequest.updateMany({ where: pending, data: { status: "CANCELLED" } });
+
+    // Pengajuan HR belum commit saat SA menyimpan → SA menunggu kuncinya lalu ditolak.
+    const { promise: inserted, resolve: markInserted } = Promise.withResolvers<void>();
+    const hrRequest = rosterRepository.withTransaction(async (tx) => {
+      await rosterRepository.lockRosterEdits(tx, [gita]);
+      await tx.rosterEditRequest.updateMany({
+        where: { employeeId: gita },
+        data: { status: "PENDING" },
+      });
+      markInserted();
+      await Bun.sleep(500);
+    });
+    await inserted;
+    const raced = await setMembers(crews.tujuan, h.sa, all);
+    await hrRequest;
+    expect(raced.status).toBe(422);
+    expect(await openIn(crews.asal)).toEqual([gita]);
+    await prisma.rosterEditRequest.updateMany({ where: pending, data: { status: "CANCELLED" } });
+  });
+
+  test("perubahan crew terjadwal yang tidak terlihat di dialog tidak dibatalkan diam-diam", async () => {
+    const { budi, gita, fani } = ids.emp;
+    // Budi masih anggota Asal hari ini dan masuk Tujuan mulai H. Dialog Tujuan (hari ini) tidak memuat Budi & Fani.
+    const unseenLeave = await setMembers(crews.tujuan, h.sa, [ids.emp.hani], today);
+    expect(unseenLeave.status).toBe(422);
+    // Dialog Asal masih memuat Budi → simpan mulai H akan menariknya kembali.
+    const unseenReturn = await setMembers(crews.asal, h.sa, [budi, gita], H);
+    expect(unseenReturn.status).toBe(422);
+    expect(await openIn(crews.tujuan)).toEqual([budi, fani].sort());
+  });
+
+  test("dikeluarkan di hari pertama: jadwal hilang tetap diberitahukan; tanggal mundur tercatat mulai hari ini", async () => {
+    const asal = await prisma.crew.findUniqueOrThrow({ where: { id: crews.asal } });
+    const crew = await mkCrew("baru", asal.patternId);
+    const account = await auth.loginAs("EMPLOYEE", { employeeId: ids.emp.cici });
+    expect((await setMembers(crew, h.sa, [ids.emp.cici], today)).status).toBe(200);
+    const startedAt = new Date();
+    expect((await setMembers(crew, h.sa, [], plusDays(today, -1))).status).toBe(200);
+    expect(await openIn(crew)).toEqual([]);
+    expect(
+      await prisma.notification.count({
+        where: {
+          recipientAccountId: account.account.id,
+          type: "attendance.roster_changed",
+          createdAt: { gte: startedAt },
+        },
+      }),
+    ).toBe(1);
+    const log = await prisma.auditLog.findFirst({
+      where: { action: "attendance.crew.member_direct", entityId: ids.emp.cici },
+    });
+    expect(log?.after).toMatchObject({
+      effectiveDate: plusDays(today, -1),
+      appliedFrom: today,
+    });
+  });
+
+  test("tanggal efektif mundur ke periode tertutup: pindah ditolak 422, anggota baru saja tetap boleh", async () => {
+    const { budi, gita, fani, hani } = ids.emp;
+    await prisma.attendancePeriod.upsert({
+      where: { companyId_month: { companyId, month: "2025-01" } },
+      create: { companyId, month: "2025-01", status: "CLOSED", closedAt: new Date() },
+      update: { status: "CLOSED" },
+    });
+    const moved = await setMembers(crews.tujuan, h.sa, [budi, fani, gita], "2025-01-15");
+    expect(moved.status).toBe(422);
+    expect(await openIn(crews.asal)).toEqual([gita]);
+    const asal = await prisma.crew.findUniqueOrThrow({ where: { id: crews.asal } });
+    const kosong = await mkCrew("kosong", asal.patternId);
+    expect((await setMembers(kosong, h.sa, [hani], "2025-01-15")).status).toBe(200);
+    expect(await openIn(kosong)).toEqual([hani]);
   });
 });
