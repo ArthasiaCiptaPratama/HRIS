@@ -92,7 +92,8 @@ export const openMemberships = (tx: AttendanceTx, employeeIds: string[], onDate:
       OR: [{ endDate: null }, { endDate: { gte: onDate } }],
     },
   });
-export const endMembership = (tx: AttendanceTx, id: string, endDate: Date) =>
+/** `null` = berjalan lagi tanpa tanggal akhir. */
+export const endMembership = (tx: AttendanceTx, id: string, endDate: Date | null) =>
   tx.crewMember.update({ where: { id }, data: { endDate } });
 export const deleteMembership = (tx: AttendanceTx, id: string) =>
   tx.crewMember.delete({ where: { id } });
@@ -208,15 +209,18 @@ export const membershipsBetween = (employeeIds: string[], from: Date, to: Date) 
     },
     select: { employeeId: true, startDate: true, endDate: true },
   });
-export const pendingRosterEditEmployees = async (employeeIds: string[]) =>
+export const pendingRosterEditEmployees = async (employeeIds: string[], tx?: AttendanceTx) =>
   new Set(
     (
-      await getPrisma().rosterEditRequest.findMany({
+      await db(tx).rosterEditRequest.findMany({
         where: { employeeId: { in: employeeIds }, status: "PENDING" },
         select: { employeeId: true },
       })
     ).map((r) => r.employeeId),
   );
+/** Kunci per karyawan: pengajuan baru & perubahan langsung (TM-D110) tidak saling melewati. */
+export const lockRosterEdits = (tx: AttendanceTx, employeeIds: string[]) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('roster-edit:' || id)) FROM (SELECT unnest(${employeeIds}::text[]) AS id ORDER BY 1) AS locked`;
 /** TM-D24: karyawan yang punya keanggotaan crew lain (aktif) yang masih berjalan pada/setelah tanggal. */
 export const employeesInOtherCrewsFrom = async (
   employeeIds: string[],
@@ -269,6 +273,27 @@ export const deletePatternDays = (
       ...(actor ? hiddenFilter(actor, "employeeId") : {}),
     },
   });
+
+/** Karyawan yang masih memegang hari pola crew pada rentang, termasuk yang keanggotaannya sudah dihapus. */
+export const patternDayHolders = async (
+  crewId: string,
+  from: Date,
+  to: Date,
+  tx?: AttendanceTx,
+  actor?: Actor,
+) =>
+  (
+    await db(tx).rosterDay.findMany({
+      where: {
+        crewId,
+        source: "PATTERN",
+        workDate: { gte: from, lte: to },
+        ...(actor ? hiddenFilter(actor, "employeeId") : {}),
+      },
+      distinct: ["employeeId"],
+      select: { employeeId: true },
+    })
+  ).map((r) => r.employeeId);
 
 /** Tambah hari dari pola; hari yang sudah ada (manual/import/perubahan/crew lain) dilewati. */
 export const insertDays = (tx: AttendanceTx, rows: Prisma.RosterDayCreateManyInput[]) =>
