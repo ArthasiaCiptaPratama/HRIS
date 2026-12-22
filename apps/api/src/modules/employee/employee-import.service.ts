@@ -9,6 +9,7 @@ import {
   type ImportFamilyMember,
   type ImportFieldKey,
   isBlankImportRow,
+  isExternalCategory,
   maritalFromPtkp,
   type NormalizedImportRow,
   normalizeImportRow,
@@ -300,6 +301,14 @@ function issue(
 
 function statusIdFor(lookup: MasterLookup, category: string): string | undefined {
   return [...lookup.statuses.values()].find((s) => !s.deleted && s.category === category)?.id;
+}
+
+/** IAM-D6: baris ini mengubah status karyawan yang sudah ada menjadi Outsourcing/Vendor. */
+function becomesExternal(plan: RowPlan, lookup: MasterLookup): boolean {
+  return (
+    plan.changes.includes("employmentStatusText") &&
+    isExternalCategory(lookup.statuses.get(plan.statusId as string)?.category)
+  );
 }
 
 function activeStatus(lookup: MasterLookup, id: string): boolean {
@@ -650,6 +659,19 @@ export async function analyze(
           (row.positionName ? departmentNameOf(lookup, existing.positionId) : undefined);
         plan.repeated = missingRepeated(row, existing);
         plan.changes = diff(row, existing, lookup, plan, map);
+        // IAM-D6: pindah ke eksternal menonaktifkan akun. Akun Super Admin / akun yang tidak boleh dinonaktifkan
+        // pengimpor → baris ini saja yang gagal, bukan seluruh impor.
+        const account = accountLinks.get(existing.id);
+        if (account?.isActive && becomesExternal(plan, lookup)) {
+          const locked =
+            account.role === "SUPER_ADMIN" ||
+            !policy.canChangeLoginContact(ctx.actor, account.role);
+          plan.issues.push(
+            locked
+              ? issue("employmentStatusText", "STATUS_EXTERNAL_PROTECTED_ACCOUNT")
+              : issue("employmentStatusText", "STATUS_EXTERNAL_ACCOUNT_DISABLED", "WARNING"),
+          );
+        }
         // IMP-D1: pemegang bagan → jabatan pos dipertahankan (pos menentukan jabatan).
         if (
           plan.mergeChartHolder &&
@@ -1497,6 +1519,16 @@ export async function commit(
             },
             tx,
           );
+        } else if (becomesExternal(plan, lookup)) {
+          await releasePendingManagerSteps(tx, e.id);
+          if (ctx.nikLogin)
+            await deactivateAccountOfEmployee(
+              ctx,
+              e.id,
+              { authAdmin: ctx.nikLogin.authAdmin },
+              tx,
+              "employee.import",
+            );
         }
         await writeAudit(
           {

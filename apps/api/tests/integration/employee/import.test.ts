@@ -13,10 +13,11 @@ const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
 const NUM = (n: string) => `IMP-${RUN}-${n}`;
 const auth = createAuthFixture(RUN.toLowerCase());
 const prisma = getPrisma();
+const fakeAuth = createFakeAuthAdmin();
 const app = createApp({
   logger: createLogger("error", () => {}),
   tokenVerifier: testVerifier,
-  authAdmin: createFakeAuthAdmin().admin,
+  authAdmin: fakeAuth.admin,
   appUrl: "http://localhost:5173",
 });
 
@@ -1814,6 +1815,112 @@ describe("IMP-D3 status keluar di file untuk karyawan yang sudah ada", () => {
 
 // ORG-D8 (Grade = Level, langkah cepat): kolom Level/Grade = kode level HR — penanda per karyawan,
 // level jabatan yang masih kosong diisi bila tidak bentrok; level karyawan tetap ikut jabatan.
+describe("IAM-D6 impor yang mengubah status menjadi Outsourcing/Vendor", () => {
+  const makeEmployee = (n: string) =>
+    prisma.employee.create({
+      data: {
+        companyId: ids.acp,
+        employeeNumber: NUM(n),
+        fullName: `Impor ${RUN} Eksternal ${n}`,
+        joinDate: new Date("2024-01-02T00:00:00.000Z"),
+        employmentStatusId: ids.permanent,
+        positionId: ids.position,
+      },
+    });
+  const importAs = async (who: Login, rows: Record<string, unknown>[]) => {
+    const payload = body(
+      rows.map(({ n, ...raw }, i) => row(i + 6, { employeeNumber: NUM(n as string), ...raw })),
+    );
+    const preview = await data(
+      await call("POST", "/employee-imports/preview", who.headers, payload),
+    );
+    const res = await call("POST", "/employee-imports", who.headers, {
+      ...payload,
+      previewHash: preview.previewHash,
+    });
+    expect(res.status).toBe(201);
+    return { rows: preview.rows, counts: (await data(res)).counts };
+  };
+  const state = async (login: Login) => {
+    const account = await prisma.account.findUniqueOrThrow({
+      where: { id: login.account.id },
+      include: { employee: true },
+    });
+    return { active: account.isActive, statusId: account.employee?.employmentStatusId };
+  };
+
+  test("akun dinonaktifkan + diblokir + audit, persetujuan yang menunggunya dilepas; status internal tidak", async () => {
+    const vendor = await categoryStatus("VENDOR");
+    const [out, stay] = [await makeEmployee("EX1"), await makeEmployee("EX2")];
+    const outLogin = await auth.loginAs("MANAGER", { employeeId: out.id });
+    const stayLogin = await auth.loginAs("EMPLOYEE", { employeeId: stay.id });
+    const request = await prisma.approvalRequest.create({
+      data: {
+        subjectType: "LEAVE",
+        subjectId: crypto.randomUUID(),
+        requesterEmployeeId: stay.id,
+        companyId: ids.acp,
+        managerEmployeeId: out.id,
+        mode: "PARALLEL",
+        steps: { create: [{ kind: "MANAGER" }, { kind: "HR" }] },
+      },
+    });
+    try {
+      const { rows } = await importAs(hr, [
+        { n: "EX1", employmentStatusText: "Vendor" },
+        { n: "EX2", phoneNumber: "081200009999" },
+      ]);
+      expect(rows[0].action).toBe("UPDATE");
+      expect(rows[0].issues).toEqual([
+        {
+          field: "employmentStatusText",
+          code: "STATUS_EXTERNAL_ACCOUNT_DISABLED",
+          severity: "WARNING",
+        },
+      ]);
+      expect(rows[1].issues).toEqual([]);
+      expect(await state(outLogin)).toEqual({ active: false, statusId: vendor });
+      expect(fakeAuth.banned.get(outLogin.account.authUserId)).toBe(true);
+      expect(await state(stayLogin)).toEqual({ active: true, statusId: ids.permanent });
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { action: "iam.account.deactivate", entityId: outLogin.account.id },
+      });
+      expect(audit.after).toMatchObject({ cause: "employee.import" });
+      expect(
+        (await prisma.approvalRequest.findUniqueOrThrow({ where: { id: request.id } }))
+          .managerEmployeeId,
+      ).toBeNull();
+    } finally {
+      await prisma.approvalRequest.delete({ where: { id: request.id } });
+    }
+  });
+
+  test("akun Super Admin (dan akun HR bila pengimpor HR): barisnya gagal, baris lain tetap tersimpan", async () => {
+    const vendor = await categoryStatus("VENDOR");
+    for (const [who, role, tag] of [
+      [sa, "SUPER_ADMIN", "S"],
+      [hr, "HR_ADMIN", "H"],
+    ] as const) {
+      const [locked, free] = [await makeEmployee(`EL${tag}`), await makeEmployee(`EF${tag}`)];
+      const login = await auth.loginAs(role, { employeeId: locked.id });
+      const { rows, counts } = await importAs(who, [
+        { n: `EL${tag}`, employmentStatusText: "Vendor", phoneNumber: "081200008888" },
+        { n: `EF${tag}`, employmentStatusText: "Vendor" },
+      ]);
+      expect(rows[0].action).toBe("ERROR");
+      expect(rows[0].issues).toContainEqual({
+        field: "employmentStatusText",
+        code: "STATUS_EXTERNAL_PROTECTED_ACCOUNT",
+        severity: "ERROR",
+      });
+      expect(counts).toMatchObject({ update: 1, error: 1 });
+      expect(await state(login)).toEqual({ active: true, statusId: ids.permanent });
+      const after = await prisma.employee.findUniqueOrThrow({ where: { id: free.id } });
+      expect(after.employmentStatusId).toBe(vendor);
+    }
+  });
+});
+
 describe("ORG-D8 kode level HR di import", () => {
   test("peringatan per kode, penanda tersimpan, level jabatan kosong diisi, yang ber-level tidak diubah", async () => {
     const empty = (

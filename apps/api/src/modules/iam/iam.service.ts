@@ -1449,7 +1449,10 @@ export async function deactivateAccountOfEmployee(
   employeeId: string,
   deps: { authAdmin: AuthAdmin },
   tx: repository.IamTx,
-  cause: "employee.deactivate" | "employee.change_status" = "employee.deactivate",
+  cause:
+    | "employee.deactivate"
+    | "employee.change_status"
+    | "employee.import" = "employee.deactivate",
 ): Promise<AccountDeactivationOutcome> {
   const account = await repository.findAccountByEmployeeId(tx, employeeId);
   if (!account) return "none";

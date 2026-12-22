@@ -706,6 +706,11 @@ export const IMPORT_ISSUE_MESSAGES: Record<string, string> = {
   EXIT_ALREADY_INACTIVE: "Karyawan sudah nonaktif; status keluar tidak diubah",
   EXIT_OWN_ACCOUNT: "Tidak bisa menonaktifkan akun sendiri lewat import",
   EXIT_FORBIDDEN: "Anda tidak berwenang menonaktifkan karyawan ini",
+  // IAM-D6: karyawan yang menjadi Outsourcing/Vendor tidak punya akses aplikasi.
+  STATUS_EXTERNAL_ACCOUNT_DISABLED:
+    "Menjadi Outsourcing/Vendor: akun login karyawan ini akan dinonaktifkan",
+  STATUS_EXTERNAL_PROTECTED_ACCOUNT:
+    "Tidak bisa diubah ke Outsourcing/Vendor: karyawan ini punya akun Super Admin/HR yang tidak boleh dinonaktifkan lewat import. Nonaktifkan akunnya di menu Akun dulu",
   // IMP-D1: melengkapi pemegang bagan bernomor sementara ASLI-.
   CHART_HOLDER_CHOICE_REQUIRED:
     "Namanya mirip orang di Struktur Organisasi yang belum lengkap datanya — pilih: orang yang sama, atau karyawan baru",
