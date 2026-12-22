@@ -46,17 +46,21 @@ export async function audit(
   entityId: string | null,
   before: Snapshot,
   after: Snapshot,
+  tx?: repository.AttendanceTx,
 ) {
-  await writeAudit({
-    actorAccountId: ctx.actor.accountId,
-    action,
-    entityType,
-    entityId,
-    before,
-    after,
-    requestId: ctx.requestId ?? null,
-    ip: ctx.ip ?? null,
-  });
+  await writeAudit(
+    {
+      actorAccountId: ctx.actor.accountId,
+      action,
+      entityType,
+      entityId,
+      before,
+      after,
+      requestId: ctx.requestId ?? null,
+      ip: ctx.ip ?? null,
+    },
+    tx,
+  );
 }
 
 function assertManage(actor: Actor, companyId: string) {
@@ -631,7 +635,11 @@ export async function regenerateCrew(
   const today = await settingsToday(undefined, outerTx);
   const start = !from || from < today ? today : from;
   const end = isoAddDays(today, settings.rosterHorizonDays);
-  const memberIds = [...new Set(crew.members.map((m) => m.employeeId))];
+  // Yang keanggotaannya baru dihapus tidak ada lagi di crew, tetapi hari polanya ikut hilang → ikut dibandingkan.
+  const holders = notify
+    ? await repository.patternDayHolders(crewId, toDate(start), toDate(end), outerTx, actor)
+    : [];
+  const memberIds = [...new Set([...crew.members.map((m) => m.employeeId), ...holders])];
   const snapshot = async () =>
     new Map(
       (await repository.rosterDaysBetween(memberIds, toDate(start), toDate(end), outerTx)).map(
