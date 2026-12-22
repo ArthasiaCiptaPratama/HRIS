@@ -1,3 +1,4 @@
+import { CATEGORIES_BY_GROUP } from "@hris/shared";
 import { type Actor, hiddenFilter } from "../../core/access/index.ts";
 import { getPrisma } from "../../core/db.ts";
 import { Prisma } from "../../generated/prisma/client.ts";
@@ -320,10 +321,22 @@ export async function findCompanyId(id: string) {
   return row?.companyId ?? null;
 }
 
-/** PT + status onboarding karyawan milik aktor (dimuat setiap request). */
-export async function findActorEmployee(id: string) {
+/**
+ * PT + status onboarding karyawan milik aktor (dimuat setiap request). `internalOnly` (IAM-D6): `null` untuk
+ * karyawan eksternal; disaring di `where` karena `select` relasi menambah satu query per request.
+ */
+export async function findActorEmployee(id: string, internalOnly = false) {
   return getPrisma().employee.findUnique({
-    where: { id },
+    where: {
+      id,
+      ...(internalOnly
+        ? {
+            employmentStatus: {
+              OR: [{ category: null }, { category: { notIn: [...CATEGORIES_BY_GROUP.EXTERNAL] } }],
+            },
+          }
+        : {}),
+    },
     select: {
       companyId: true,
       isActive: true,

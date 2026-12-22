@@ -12,6 +12,7 @@ import {
   type ExitReason,
   employmentStatusDisplay,
   employmentTier,
+  isExternalCategory,
 } from "@hris/shared";
 import { ArrowLeft, ArrowRight, Power, TriangleAlert, UserRoundSearch } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -613,6 +614,15 @@ export function ChangeCategoryForm({
             </p>
           ))}
         </section>
+      ) : null}
+      {employee.account?.isActive && isExternalCategory(target?.category) ? (
+        <Alert variant="destructive">
+          <TriangleAlert />
+          <AlertTitle>Akun loginnya akan dinonaktifkan</AlertTitle>
+          <AlertDescription>
+            Karyawan Outsourcing/Vendor tidak punya akses aplikasi, termasuk absen dari HP.
+          </AlertDescription>
+        </Alert>
       ) : null}
       <div className="bg-muted/40 flex flex-col gap-4 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2 text-sm">

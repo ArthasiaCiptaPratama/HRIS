@@ -12,9 +12,11 @@ import {
   EMPLOYMENT_CATEGORY_LABELS,
   type EmployeeProfile,
   type EmploymentCategory,
+  EXTERNAL_NO_ACCESS_MESSAGE,
   employeeProfileInputSchema,
   employeeProfileUpdateSchema,
   type evaluateThlAttendance,
+  isExternalCategory,
   POSITION_LEVELS,
   thlStreak,
   usesAssignedCompanies,
@@ -27,6 +29,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  UnauthenticatedError,
   ValidationError,
 } from "../../core/errors.ts";
 import type { GoogleDriveReader } from "../../core/google-drive.ts";
@@ -257,6 +260,7 @@ export const employeeScopeForIam = {
           companyId: row.companyId,
           isActive: row.isActive,
           approved: row.onboardingStatus === "APPROVED",
+          external: isExternalCategory(row.employmentStatus.category),
           personalEmail: row.personalEmail,
           workEmail: row.workEmail,
         },
@@ -300,7 +304,12 @@ export const employeeLoginDirectory = {
  */
 export async function scopeRequestActor(actor: Actor): Promise<Actor | null> {
   if (!actor.employeeId) return actor;
-  const employee = await repository.findActorEmployee(actor.employeeId);
+  // IAM-D6: SUPER_ADMIN dikecualikan supaya salah impor/salah kategori tidak mengunci jalur pemulihan.
+  const internalOnly = actor.role !== "SUPER_ADMIN";
+  const employee = await repository.findActorEmployee(actor.employeeId, internalOnly);
+  // Akun selalu menunjuk karyawan yang ada (FK), jadi kosong = eksternal. 401 → klien keluar dari sesi.
+  if (!employee && internalOnly)
+    throw new UnauthenticatedError(`${EXTERNAL_NO_ACCESS_MESSAGE} Hubungi HR.`);
   if (employee && !employee.isActive) return null;
   return scopeWithEmployee(actor, employee);
 }
@@ -1740,7 +1749,12 @@ export async function updateEmployee(
   return loadListItem(id, ctx);
 }
 
-export async function changeStatus(ctx: RequestContext, id: string, input: ChangeStatusInput) {
+export async function changeStatus(
+  ctx: RequestContext,
+  id: string,
+  input: ChangeStatusInput,
+  deps: { authAdmin: AuthAdmin },
+) {
   assertCanManage(ctx.actor);
   const lookup = await getMasterLookup();
   assertRefs(lookup, input);
@@ -1822,6 +1836,11 @@ export async function changeStatus(ctx: RequestContext, id: string, input: Chang
       },
       tx,
     );
+    // IAM-D6: eksternal tanpa akses → akun dinonaktifkan, persetujuan yang menunggunya dialihkan ke SA/HR.
+    if (isExternalCategory(to)) {
+      await releasePendingManagerSteps(tx, id);
+      await deactivateAccountOfEmployee(ctx, id, deps, tx, "employee.change_status");
+    }
     return warnings;
   });
   return { ...(await loadListItem(id, ctx)), warnings };

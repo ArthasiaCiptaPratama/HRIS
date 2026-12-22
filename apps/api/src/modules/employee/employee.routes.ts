@@ -434,7 +434,7 @@ const routes = {
   }),
   changeStatus: mutation(
     `${P}/employees/{id}/status-change`,
-    "Ubah status kepegawaian; PKWT/percobaan melalui tab Kepegawaian",
+    "Ubah status kepegawaian; PKWT/percobaan melalui tab Kepegawaian; ke Outsourcing/Vendor menonaktifkan akun login",
     changeStatusBodySchema,
     employeeStatusChangeResultSchema,
   ),
@@ -637,7 +637,7 @@ export function registerEmployeeRoutes(app: OpenAPIHono, deps: EmployeeRouteDeps
   );
   app.openapi(guard(routes.changeStatus), async (c) =>
     c.json(
-      ok(await service.changeStatus(ctx(c), c.req.valid("param").id, c.req.valid("json"))),
+      ok(await service.changeStatus(ctx(c), c.req.valid("param").id, c.req.valid("json"), deps)),
       200,
     ),
   );

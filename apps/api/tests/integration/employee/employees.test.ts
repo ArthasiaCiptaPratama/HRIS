@@ -38,7 +38,6 @@ const ids = {
   position2: "",
   status: "",
   status2: "",
-  categoryStatus: "",
   createdStatuses: [] as string[],
   managerEmp: "",
   teamEmp: "",
@@ -114,7 +113,6 @@ beforeAll(async () => {
   ).id;
   ids.status = (await prisma.employmentStatus.create({ data: { name: `St ${RUN}` } })).id;
   ids.status2 = (await prisma.employmentStatus.create({ data: { name: `St2 ${RUN}` } })).id;
-  ids.categoryStatus = await categoryStatus("OUTSOURCING");
 
   ids.location = (await prisma.workLocation.create({ data: { name: `Lok ${RUN}` } })).id;
 
@@ -122,7 +120,7 @@ beforeAll(async () => {
   ids.otherCompany = await createTestCompany(`T${RUN.slice(0, 6)}`, `PT Uji ${RUN}`);
   ids.managerEmp = await makeEmployee("M1");
   ids.teamEmp = await makeEmployee("T1", { managerId: ids.managerEmp });
-  ids.otherEmp = await makeEmployee("O1", { statusId: ids.categoryStatus });
+  ids.otherEmp = await makeEmployee("O1");
   ids.hrEmp = await makeEmployee("H1", { workLocationId: ids.location });
   ids.otherCompanyEmp = await makeEmployee("C1", { companyId: ids.otherCompany });
 
@@ -189,10 +187,12 @@ describe("GET /employees (daftar)", () => {
   });
 
   test("filter kategori & departemen; urutan & paginasi", async () => {
+    const outsourced = await makeEmployee("OS", { statusId: await categoryStatus("OUTSOURCING") });
     const byCategory = await body(
       await call("GET", `/employees?q=${RUN}&category=OUTSOURCING`, hr.headers),
     );
-    expect(byCategory.data.map((r: { id: string }) => r.id)).toEqual([ids.otherEmp]);
+    expect(byCategory.data.map((r: { id: string }) => r.id)).toEqual([outsourced]);
+    await prisma.employee.delete({ where: { id: outsourced } });
     const byDept = await body(
       await call("GET", `/employees?departmentId=${ids.department}&pageSize=2&page=2`, hr.headers),
     );
@@ -226,11 +226,12 @@ describe("GET /employees (daftar)", () => {
   });
 
   test("D-038 filter grup: EXTERNAL = Outsourcing + Vendor; INTERNAL tanpa keduanya; MANAGER tetap tim", async () => {
+    const outsourced = await makeEmployee("OS", { statusId: await categoryStatus("OUTSOURCING") });
     const vendorEmp = await makeEmployee("V1", { statusId: await categoryStatus("VENDOR") });
     const external = await body(
       await call("GET", `/employees?q=${RUN}&group=EXTERNAL`, hr.headers),
     );
-    expect(external.data.map((r: { id: string }) => r.id)).toEqual([ids.otherEmp, vendorEmp]);
+    expect(external.data.map((r: { id: string }) => r.id)).toEqual([outsourced, vendorEmp]);
     expect(external.meta.total).toBe(2);
     const internal = await body(
       await call("GET", `/employees?q=${RUN}&group=INTERNAL`, hr.headers),
@@ -245,7 +246,7 @@ describe("GET /employees (daftar)", () => {
     expect(await code(await call("GET", "/employees?group=PUSAT", sa.headers))).toBe(
       "VALIDATION_ERROR",
     );
-    await prisma.employee.delete({ where: { id: vendorEmp } });
+    await prisma.employee.deleteMany({ where: { id: { in: [outsourced, vendorEmp] } } });
   });
 
   test("MANAGER hanya tim; EMPLOYEE 403; tanpa token 401; query tidak valid 400", async () => {

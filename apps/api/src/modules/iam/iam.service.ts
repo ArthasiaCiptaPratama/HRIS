@@ -1,6 +1,7 @@
 import {
   type DashboardLayout,
   dashboardLayoutSchema,
+  EXTERNAL_NO_ACCESS_MESSAGE,
   fitWidgetToSize,
   isPermissionGrantableTo,
   orderBySection,
@@ -103,6 +104,8 @@ export interface EmployeeLinkCandidate {
   companyId: string;
   isActive: boolean;
   approved: boolean;
+  /** IAM-D6: Outsourcing/Vendor, tidak boleh punya akses. */
+  external: boolean;
   personalEmail: string | null;
   workEmail: string | null;
 }
@@ -481,6 +484,7 @@ async function assertLinkableEmployee(ctx: RequestContext, employeeId: string) {
   if (!candidate.isActive || !candidate.approved) {
     throw new BusinessRuleError("Hanya karyawan aktif yang sudah terdaftar yang bisa ditautkan.");
   }
+  if (candidate.external) throw new BusinessRuleError(EXTERNAL_NO_ACCESS_MESSAGE);
   if ((await repository.findAccountsForEmployees([employeeId])).length > 0) {
     throw new ConflictError("Karyawan ini sudah punya akun login.");
   }
@@ -647,6 +651,12 @@ export async function changeRole(ctx: RequestContext, id: string, newRole: Role,
         `Tautkan akun ke data karyawan dulu sebelum menjadikannya ${ROLE_LABELS[newRole]}.`,
       );
     }
+    // IAM-D6: SUPER_ADMIN lolos gerbang akses, jadi pemilik akun eksternal tidak boleh dinaikkan ke sana.
+    if (newRole === ROLE.SUPER_ADMIN && target.employeeId) {
+      const linked = await scopeSource().linkCandidates([target.employeeId]);
+      if (linked.get(target.employeeId)?.external)
+        throw new BusinessRuleError(EXTERNAL_NO_ACCESS_MESSAGE);
+    }
     if (target.role === ROLE.SUPER_ADMIN && target.isActive) {
       await assertAnotherActiveSuperAdmin(tx, target.id);
     }
@@ -726,6 +736,7 @@ export async function setAccountActive(
           "Data karyawan pemilik akun ini nonaktif. Aktifkan kembali data karyawannya dulu.",
         );
       }
+      if (employee?.external) throw new BusinessRuleError(EXTERNAL_NO_ACCESS_MESSAGE);
     }
     const updated = await repository.setAccountActive(tx, target.id, isActive);
     if (!isActive) await forgetPushDevices(target.id, tx);
@@ -1438,6 +1449,7 @@ export async function deactivateAccountOfEmployee(
   employeeId: string,
   deps: { authAdmin: AuthAdmin },
   tx: repository.IamTx,
+  cause: "employee.deactivate" | "employee.change_status" = "employee.deactivate",
 ): Promise<AccountDeactivationOutcome> {
   const account = await repository.findAccountByEmployeeId(tx, employeeId);
   if (!account) return "none";
@@ -1458,7 +1470,7 @@ export async function deactivateAccountOfEmployee(
       entityType: "iam.account",
       entityId: account.id,
       before: { isActive: true },
-      after: { isActive: false, cause: "employee.deactivate" },
+      after: { isActive: false, cause },
     },
     tx,
   );

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
-  CATEGORIES_BY_GROUP,
   type EmploymentCategory,
   genderSchema,
+  isExternalCategory,
   ptkpStatusSchema,
 } from "./employee.ts";
 import { ONBOARDING_SECTIONS } from "./onboarding-form.ts";
@@ -121,7 +121,7 @@ const optionalUuid = z.uuid().nullable().optional();
 
 /** ONB-D13: onboarding hanya untuk Internal & Magang; status tanpa kategori dianggap internal. */
 export const canOnboardCategory = (category: EmploymentCategory | null | undefined) =>
-  !category || !CATEGORIES_BY_GROUP.EXTERNAL.includes(category);
+  !isExternalCategory(category);
 export const EXTERNAL_ONBOARDING_MESSAGE =
   "Tenaga eksternal tidak lewat onboarding. Tambahkan lewat Tambah karyawan atau Impor data karyawan.";
 

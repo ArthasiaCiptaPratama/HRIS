@@ -33,6 +33,11 @@ export const CATEGORIES_BY_GROUP: Record<EmploymentCategoryGroup, readonly Emplo
   INTERNSHIP: ["INTERNSHIP"],
   EXTERNAL: ["OUTSOURCING", "VENDOR"],
 };
+/** Tenaga eksternal (Outsourcing/Vendor) hanya data: tanpa onboarding (ONB-D13) & tanpa akses aplikasi (IAM-D6). */
+export const isExternalCategory = (category: EmploymentCategory | null | undefined) =>
+  Boolean(category) && CATEGORIES_BY_GROUP.EXTERNAL.includes(category as EmploymentCategory);
+export const EXTERNAL_NO_ACCESS_MESSAGE =
+  "Karyawan Outsourcing/Vendor hanya berupa data dan tidak punya akses aplikasi.";
 
 // EMP-D13: populasi ekspor/impor — karyawan aktif (tanpa magang) atau peserta magang saja.
 export const EMPLOYEE_POPULATIONS = ["EMPLOYEE", "INTERNSHIP"] as const;
