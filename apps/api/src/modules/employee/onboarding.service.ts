@@ -1,6 +1,6 @@
 import {
   canOnboardCategory,
-  EXTERNAL_ONBOARDING_MESSAGE,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   ONBOARDING_STATUSES,
   type OnboardingBatchInput,
   type OnboardingCandidate,
@@ -78,7 +78,7 @@ const ISSUE_MESSAGES: Record<string, string> = {
   COMPANY_OUT_OF_SCOPE: "Perusahaan di luar cakupan akun Anda.",
   COMPANY_INVALID: "Perusahaan tidak ditemukan atau diarsipkan.",
   STATUS_INVALID: "Status kepegawaian tidak ditemukan atau diarsipkan.",
-  STATUS_EXTERNAL: EXTERNAL_ONBOARDING_MESSAGE,
+  STATUS_EXTERNAL: EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   POSITION_INVALID: "Jabatan tidak ditemukan atau diarsipkan.",
   LOCATION_OUT_OF_SCOPE: "Lokasi kerja ini di luar cakupan Anda.",
   LOCATION_INVALID: "Lokasi kerja tidak ditemukan atau diarsipkan.",

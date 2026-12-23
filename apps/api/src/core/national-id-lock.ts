@@ -6,7 +6,8 @@ import type { Prisma } from "../generated/prisma/client.ts";
  * terkunci, baca ulang kedua tabel dengan `tx` yang sama.
  */
 export async function lockNationalIds(tx: Prisma.TransactionClient, ids: Iterable<string>) {
-  for (const id of [...new Set(ids)].sort()) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`national-id:${id}`}, 0))`;
-  }
+  const sorted = [...new Set(ids)].sort();
+  if (sorted.length === 0) return;
+  // unnest mengeluarkan baris sesuai urutan array, jadi kunci tetap diambil berurutan.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('national-id:' || id, 0)) FROM unnest(${sorted}::text[]) AS id`;
 }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   canOnboardCategory,
-  EXTERNAL_ONBOARDING_MESSAGE,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   jakartaToday,
   linkJoinDateRange,
   ONBOARDING_LINK_MAX_DAYS,
@@ -116,7 +116,7 @@ export async function createLink(
       message: "Status kepegawaian tidak ditemukan atau diarsipkan.",
     });
   else if (!canOnboardCategory(lookup.statuses.get(input.employmentStatusId)?.category))
-    issues.push({ path: "employmentStatusId", message: EXTERNAL_ONBOARDING_MESSAGE });
+    issues.push({ path: "employmentStatusId", message: EXTERNAL_NOT_EMPLOYEE_MESSAGE });
   if (!live(lookup.positions, input.positionId))
     issues.push({ path: "positionId", message: "Jabatan tidak ditemukan atau diarsipkan." });
   // D-052: jabatan unit PT lain tidak boleh jadi jabatan awal (pendaftar mewarisinya).

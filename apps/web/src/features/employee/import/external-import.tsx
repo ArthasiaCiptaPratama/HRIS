@@ -75,7 +75,6 @@ const STEPS: { key: Step; label: string }[] = [
   { key: "done", label: "Selesai" },
 ];
 
-const NO_COLUMNS: ReadonlySet<number> = new Set();
 const NO_EDITS: ImportCellEdits = {};
 
 type Mapping = (ImportFieldKey | null)[];
@@ -337,9 +336,10 @@ export function ExternalImport({
 
   const questions = preview?.vendors.filter((v) => v.similar) ?? [];
   const company = scope.companies.find((c) => c.id === companyId);
-  const gridFields = [
-    ...new Set([...EXTERNAL_REQUIRED_FIELDS, ...mapping.filter((f) => f !== null)]),
-  ];
+  const gridFields = useMemo(
+    () => [...new Set([...EXTERNAL_REQUIRED_FIELDS, ...mapping.filter((f) => f !== null)])],
+    [mapping],
+  );
   const busy = previewMutation.isPending || commitMutation.isPending;
 
   return (
@@ -431,7 +431,6 @@ export function ExternalImport({
           onHeaderRowChange={(row) => void analyze(sheet.book, sheet.index, row)}
           rows={sheet.detected.rows}
           suggestions={sheet.suggestions}
-          profileColumns={NO_COLUMNS}
           mapping={mapping}
           onMappingChange={setMapping}
           onBack={() => (preview ? setConfirm("file") : reset())}

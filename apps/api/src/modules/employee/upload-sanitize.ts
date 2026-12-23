@@ -43,7 +43,7 @@ export interface SanitizedUpload {
   rollback(): Promise<void>;
 }
 
-const EXTENSION: Record<string, string> = {
+export const UPLOAD_EXTENSION: Record<string, string> = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -53,7 +53,7 @@ const EXTENSION: Record<string, string> = {
 export const DOCUMENT_MAX_PIXELS = 25_000_000;
 export const PHOTO_MAX_PIXELS = 16_000_000;
 
-async function removeQuietly(storage: StorageAdmin, bucket: string, path: string) {
+export async function removeQuietly(storage: StorageAdmin, bucket: string, path: string) {
   await storage.removeObjects(bucket, [path]).catch(() => undefined);
 }
 
@@ -66,7 +66,7 @@ export function derivedPath(path: string, contentType: string): string {
   const dir = path.slice(0, path.lastIndexOf("/") + 1);
   const h = createHash("sha256").update(`onb-d7:${path}`).digest("hex");
   const uuid = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
-  return `${dir}${uuid}.${EXTENSION[contentType]}`;
+  return `${dir}${uuid}.${UPLOAD_EXTENSION[contentType]}`;
 }
 
 /**
@@ -184,7 +184,9 @@ export async function sanitizeUpload(
   // Unggahan yang sama sudah tersimpan (konfirmasi ulang/token dipakai ulang) → 409 tanpa unduh/dekode.
   if (rules.isClaimed) {
     const isClaimed = rules.isClaimed;
-    const candidates = rules.allowed.filter((t) => EXTENSION[t]).map((t) => derivedPath(path, t));
+    const candidates = rules.allowed
+      .filter((t) => UPLOAD_EXTENSION[t])
+      .map((t) => derivedPath(path, t));
     const claimed = await Promise.all(candidates.map((c) => isClaimed(c)));
     if (claimed.some(Boolean)) {
       await discardRaw();
@@ -201,7 +203,7 @@ export async function sanitizeUpload(
   // Dipakai apa adanya hanya bila tipe tersimpan & ekstensi path cocok dengan isi; selain itu isinya
   // disalin ke path turunan dengan tipe yang benar (Storage tidak menyajikan PDF sebagai image/jpeg).
   const keep = (contentType: string): SanitizedUpload | null =>
-    info.contentType === contentType && path.endsWith(`.${EXTENSION[contentType]}`)
+    info.contentType === contentType && path.endsWith(`.${UPLOAD_EXTENSION[contentType]}`)
       ? {
           path,
           contentType,

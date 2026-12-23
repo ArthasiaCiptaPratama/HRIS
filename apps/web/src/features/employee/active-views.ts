@@ -5,6 +5,7 @@ import {
   EMPLOYMENT_CATEGORY_LABELS,
   type EmploymentCategory,
   type EmploymentCategoryGroup,
+  isExternalCategory,
 } from "@hris/shared";
 import type { ExternalCounts } from "./external/api";
 import type { EmployeeSummary } from "./schemas";
@@ -145,7 +146,7 @@ export function siblingViews(view: ActiveView): ActiveView[] {
 
 /** EXT-D1: tampilan eksternal membaca registri tenaga Vendor/Outsourcing, bukan data karyawan. */
 export const isExternalFilter = (filter: ActiveFilter) =>
-  filter.group === "EXTERNAL" || filter.category === "VENDOR" || filter.category === "OUTSOURCING";
+  filter.group === "EXTERNAL" || isExternalCategory(filter.category);
 
 /** Jumlah aktif untuk satu tampilan: GET /employees/summary, atau /external-workers/counts. */
 export function activeCount(

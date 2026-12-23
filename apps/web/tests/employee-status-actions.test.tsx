@@ -15,7 +15,6 @@ vi.mock("@/lib/supabase", async () => ({
 const STATUSES = [
   { id: "s-tetap", name: "Karyawan Tetap", category: "PERMANENT" },
   { id: "s-coba", name: "Karyawan Percobaan", category: "PROBATION" },
-  { id: "s-vendor", name: "Vendor", category: "VENDOR" },
 ];
 
 const base = {
@@ -193,20 +192,6 @@ describe("Ubah Status Karyawan (menu b)", () => {
     expect(posts[0]?.body).not.toHaveProperty("contract");
   });
 
-  it("IAM-D6: pindah ke Vendor memperingatkan akun login dinonaktifkan; status internal tidak", async () => {
-    mockBackend({
-      ...detail({ employmentStatus: thl }),
-      account: { id: "a1", email: "nadia@arthasia.test", role: "EMPLOYEE", isActive: true },
-    } as unknown as ReturnType<typeof detail>);
-    renderAt("/personal/ubah-status?pegawai=e1&aksi=kategori");
-    const { panel } = await actions();
-    const choices = await within(panel).findByRole("radiogroup", { name: "Status baru" });
-    await userEvent.click(within(choices).getByRole("radio", { name: /Karyawan Tetap/ }));
-    expect(within(panel).queryByText("Akun loginnya akan dinonaktifkan")).toBeNull();
-    await userEvent.click(within(choices).getByRole("radio", { name: /Vendor/ }));
-    expect(within(panel).getByText("Akun loginnya akan dinonaktifkan")).toBeInTheDocument();
-  });
-
   it("KTR-D14: hanya aksi yang sah untuk status sekarang yang ditawarkan", async () => {
     mockBackend(detail({ employmentStatus: thl }));
     const first = renderAt("/personal/ubah-status?pegawai=e1");
@@ -336,6 +321,24 @@ describe.skipIf(!FEATURES.activation)("Pengaktifan Karyawan (menu c)", () => {
     expect(posts[0]?.body.effectiveDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // Status tidak diubah bila tidak dipilih yang berbeda.
     expect(posts[0]?.body).not.toHaveProperty("employmentStatusId");
+  });
+  it("EXT-D7: karyawan Vendor lama harus memilih status internal dulu", async () => {
+    const posts = mockBackend(
+      detail({
+        isActive: false,
+        exitReason: "RESIGNATION" as never,
+        employmentStatus: { id: "s-vendor", name: "Vendor", category: "VENDOR" },
+      }),
+    );
+    renderAt("/personal/pengaktifan?pegawai=e1");
+    const dialog = await screen.findByRole("dialog");
+    const submit = within(dialog).getByRole("button", { name: /Aktifkan kembali/ });
+    expect(submit).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Status kepegawaian" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Karyawan Tetap" }));
+    await userEvent.click(submit);
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.body).toMatchObject({ employmentStatusId: "s-tetap" });
   });
   it("KTR-D4: karyawan Percobaan/PKWT nonaktif hanya bisa diaktifkan dengan status semula", async () => {
     mockBackend(detail({ isActive: false, exitReason: "RESIGNATION" as never }));

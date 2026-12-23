@@ -26,6 +26,11 @@ const RESULT = {
 const LIST_MAX = 5;
 const REQUIRED: readonly ImportFieldKey[] = EXTERNAL_REQUIRED_FIELDS;
 
+const messages = (row: Row, field: ImportFieldKey | null, severity: Severity) =>
+  row.issues
+    .filter((i) => i.field === field && i.severity === severity)
+    .map((i) => i.message)
+    .join("\n") || undefined;
 export function ExternalPreviewGrid({
   preview,
   rows,
@@ -52,60 +57,67 @@ export function ExternalPreviewGrid({
     () => new Map(rows.map((r) => [r.sourceRow, r.raw as RawImportRow])),
     [rows],
   );
-  const shownRows = heldOnly ? preview.rows.filter((r) => r.action === "HOLD") : preview.rows;
-  const withIssue = new Set(preview.rows.flatMap((r) => r.issues.map((i) => i.field)));
+  const shownRows = useMemo(
+    () => (heldOnly ? preview.rows.filter((r) => r.action === "HOLD") : preview.rows),
+    [heldOnly, preview.rows],
+  );
   // Bawaan: isian wajib + yang punya masalah; sisanya lewat tombol.
-  const shownFields = [
-    ...REQUIRED,
-    ...fields.filter((f) => !REQUIRED.includes(f) && (allColumns || withIssue.has(f as never))),
-  ];
+  const shownFields = useMemo(() => {
+    const withIssue = new Set(preview.rows.flatMap((r) => r.issues.map((i) => i.field)));
+    return [
+      ...REQUIRED,
+      ...fields.filter((f) => !REQUIRED.includes(f) && (allColumns || withIssue.has(f as never))),
+    ];
+  }, [preview.rows, fields, allColumns]);
   const hiddenCount = fields.filter((f) => !shownFields.includes(f)).length;
 
-  const fieldColumns = shownFields.map((field): SheetColumn => {
-    const choices = FIXED_CHOICES[field];
-    return {
-      key: field,
-      label: externalFieldLabel(field),
-      width: field === "fullName" || field === "companyCode" ? 200 : 160,
-      kind: choices ? "select" : "text",
-      ...(choices
-        ? { allowFree: true, options: () => choices.map((c) => ({ value: c, label: c })) }
-        : {}),
-    };
-  });
-  const columns: SheetColumn[] = [
-    ...fieldColumns.slice(0, 1),
-    { key: "result", label: "Hasil", width: 104, kind: "readonly" },
-    ...fieldColumns.slice(1),
-  ];
-
-  const messages = (row: Row, field: ImportFieldKey | null, severity: Severity) =>
-    row.issues
-      .filter((i) => i.field === field && i.severity === severity)
-      .map((i) => i.message)
-      .join("\n") || undefined;
-  const sheetRows = shownRows.map((row) => {
-    const raw = rawBySource.get(row.sourceRow) ?? {};
-    const changed = edits[row.sourceRow] ?? {};
-    const cells: Record<string, SheetCell> = {
-      result: { ...RESULT[row.action], error: messages(row, null, "ERROR") } as SheetCell,
-    };
-    for (const field of shownFields) {
-      const edited = field in changed;
-      const text = edited ? (changed[field] ?? "") : displayRaw(raw[field]);
-      cells[field] = {
-        text,
-        // NIK bertipe angka sudah dibulatkan Excel → kotak isian dikosongkan supaya diketik ulang.
-        value: !edited && field === "ktpNumber" && typeof raw[field] === "number" ? "" : text,
-        edited,
-        ...definedOnly({
-          error: messages(row, field, "ERROR"),
-          hint: messages(row, field, "WARNING"),
-        }),
+  const columns = useMemo(() => {
+    const fieldColumns = shownFields.map((field): SheetColumn => {
+      const choices = FIXED_CHOICES[field];
+      return {
+        key: field,
+        label: externalFieldLabel(field),
+        width: field === "fullName" || field === "companyCode" ? 200 : 160,
+        kind: choices ? "select" : "text",
+        ...(choices
+          ? { allowFree: true, options: () => choices.map((c) => ({ value: c, label: c })) }
+          : {}),
       };
-    }
-    return { key: String(row.sourceRow), label: String(row.sourceRow), cells };
-  });
+    });
+    return [
+      ...fieldColumns.slice(0, 1),
+      { key: "result", label: "Hasil", width: 104, kind: "readonly" },
+      ...fieldColumns.slice(1),
+    ] satisfies SheetColumn[];
+  }, [shownFields]);
+
+  // Dihitung ulang hanya bila datanya berubah, bukan setiap sel aktif berpindah.
+  const sheetRows = useMemo(
+    () =>
+      shownRows.map((row) => {
+        const raw = rawBySource.get(row.sourceRow) ?? {};
+        const changed = edits[row.sourceRow] ?? {};
+        const cells: Record<string, SheetCell> = {
+          result: { ...RESULT[row.action], error: messages(row, null, "ERROR") } as SheetCell,
+        };
+        for (const field of shownFields) {
+          const edited = field in changed;
+          const text = edited ? (changed[field] ?? "") : displayRaw(raw[field]);
+          cells[field] = {
+            text,
+            // NIK bertipe angka sudah dibulatkan Excel → kotak isian dikosongkan supaya diketik ulang.
+            value: !edited && field === "ktpNumber" && typeof raw[field] === "number" ? "" : text,
+            edited,
+            ...definedOnly({
+              error: messages(row, field, "ERROR"),
+              hint: messages(row, field, "WARNING"),
+            }),
+          };
+        }
+        return { key: String(row.sourceRow), label: String(row.sourceRow), cells };
+      }),
+    [shownRows, shownFields, rawBySource, edits],
+  );
 
   const nameOf = (row: Row) =>
     edits[row.sourceRow]?.fullName ??

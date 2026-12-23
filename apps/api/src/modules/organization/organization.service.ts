@@ -1,4 +1,9 @@
-import type { EmploymentCategory, OrgUnitType, PositionLevel } from "@hris/shared";
+import {
+  type EmploymentCategory,
+  isExternalCategory,
+  type OrgUnitType,
+  type PositionLevel,
+} from "@hris/shared";
 import type { Actor } from "../../core/access/index.ts";
 import { type AuditEntry, writeAudit } from "../../core/audit.ts";
 import { ForbiddenError } from "../../core/errors.ts";
@@ -116,7 +121,8 @@ export async function listMasterData(actor: Actor) {
     ),
     departments: active(lookup.departments),
     positions: active(lookup.positions),
-    employmentStatuses: active(lookup.statuses),
+    // EXT-D7: pilihan saja; status eksternal lama tetap ada di lookup supaya datanya terbaca.
+    employmentStatuses: active(lookup.statuses).filter((s) => !isExternalCategory(s.category)),
     grades: active(lookup.grades),
     // IAM-D3: akun HR yang dibatasi tidak bisa memilih lokasi Head Office (pindah/buat karyawan ke HO).
     workLocations: active(lookup.locations).filter(

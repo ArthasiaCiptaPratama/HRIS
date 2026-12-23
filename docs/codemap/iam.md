@@ -22,7 +22,7 @@
 ## Tabel & rincian
 
 ### `iam`
-**2026-12-22 — IAM-D6 (eksternal tanpa akses):** shared `employee.ts` `isExternalCategory` + `EXTERNAL_NO_ACCESS_MESSAGE` (dipakai juga `canOnboardCategory`). Gerbang: employee `scopeRequestActor` → `findActorEmployee(id, internalOnly)` (401; SUPER_ADMIN dikecualikan). iam: `EmployeeLinkCandidate.external` dicek di `assertLinkableEmployee`, `setAccountActive`, `changeRole` (ke SUPER_ADMIN). `changeStatus` → `releasePendingManagerSteps` + `deactivateAccountOfEmployee(…, "employee.change_status")`. Impor: `employee-import.service.ts` `becomesExternal` (cause `employee.import`; akun terlindungi → baris error). Test: `tests/integration/iam/external-no-access.test.ts`, `employee/import.test.ts` "IAM-D6".
+**2026-12-22 — IAM-D6 (eksternal tanpa akses):** shared `employee.ts` `isExternalCategory` + `EXTERNAL_NO_ACCESS_MESSAGE` (dipakai juga `canOnboardCategory`). Gerbang: employee `scopeRequestActor` → `findActorEmployee(id, internalOnly)` (401; SUPER_ADMIN dikecualikan). iam: `EmployeeLinkCandidate.external` dicek di `assertLinkableEmployee`, `setAccountActive`, `changeRole` (ke SUPER_ADMIN). Sejak EXT-D7 (2026-12-23) karyawan tidak bisa lagi menjadi eksternal, jadi penonaktifan akun di Ubah Status/impor dihapus. Test: `tests/integration/iam/external-no-access.test.ts`, `employee/import.test.ts` "IAM-D6".
 
 **2026-11-23 — EMP-D8 (audit PM T6/T8):** `setAccountActive` menolak Aktifkan (422) bila karyawan tertaut nonaktif (`employeeScope.linkCandidates`); `setAccountActive(false)` & `deactivateAccountOfEmployee` memanggil `notification.forgetPushDevices` di transaksi yang sama.
 

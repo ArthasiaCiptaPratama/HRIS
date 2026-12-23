@@ -14,6 +14,7 @@ import { useMe } from "@/features/auth/api";
 import { access } from "@/lib/access";
 import { api } from "@/lib/api";
 import { prepareDocumentFile, prepareProfilePhoto } from "@/lib/image";
+import { isTransient, RETRY, retryDelay } from "@/lib/retry";
 import { supabase } from "@/lib/supabase";
 import { useCompanyScope } from "../api";
 import { one } from "../schemas";
@@ -249,12 +250,21 @@ export async function processFileQueue(
   let body: { retryFailed?: true } = retryFailed ? { retryFailed: true } : {};
   let left = Number.POSITIVE_INFINITY;
   // Tanpa kemajuan = sedang diambil tab/pengguna lain: tunggu sebentar, menyerah setelah 5 kali.
-  for (let idle = 0; idle < 5 && !signal.aborted; ) {
-    const { data } = await api(`${BASE}/files/process`, {
-      method: "POST",
-      body,
-      schema: one(queueSchema),
-    });
+  for (let idle = 0, retries = 0; idle < 5 && !signal.aborted; ) {
+    let data: FileQueue;
+    try {
+      ({ data } = await api(`${BASE}/files/process`, {
+        method: "POST",
+        body,
+        schema: one(queueSchema),
+      }));
+    } catch (error) {
+      if (!isTransient(error) || retries >= RETRY.attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, retryDelay(retries)));
+      retries += 1;
+      continue;
+    }
+    retries = 0;
     onProgress(data);
     if (data.pending === 0) return;
     body = {};

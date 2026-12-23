@@ -69,14 +69,22 @@ export async function createFiles(
   await tx.externalWorkerFile.createMany({ data });
 }
 
-/** Belum selesai: menunggu, sedang diproses, atau gagal. */
-export function listUnfinishedFiles(where: Prisma.ExternalWorkerFileWhereInput) {
+export async function countFiles(where: Prisma.ExternalWorkerFileWhereInput) {
+  const rows = await getPrisma().externalWorkerFile.groupBy({
+    by: ["status"],
+    where,
+    _count: true,
+  });
+  return new Map(rows.map((r) => [r.status, r._count]));
+}
+
+export function listFailedFiles(where: Prisma.ExternalWorkerFileWhereInput, take: number) {
   return getPrisma().externalWorkerFile.findMany({
-    where: { AND: [where, { status: { in: ["PENDING", "PROCESSING", "FAILED"] } }] },
+    where: { AND: [where, { status: "FAILED" }] },
+    take,
     select: {
       externalWorkerId: true,
       kind: true,
-      status: true,
       reason: true,
       externalWorker: { select: { fullName: true } },
     },
@@ -105,9 +113,33 @@ export async function isFilePathUsed(storagePath: string) {
 export async function requeueFiles(where: Prisma.ExternalWorkerFileWhereInput) {
   const { count } = await getPrisma().externalWorkerFile.updateMany({
     where,
-    data: { status: "PENDING", reason: null, claimedAt: null },
+    data: { status: "PENDING", reason: null, claimedAt: null, attempts: 0 },
   });
   return count;
+}
+
+const MAX_ATTEMPTS = 3;
+
+/** Berkas yang selalu mematikan pemrosesnya tidak diambil terus-menerus; "Ambil ulang" memulai dari nol. */
+export async function failExhaustedFiles(
+  where: Prisma.ExternalWorkerFileWhereInput,
+  now: Date,
+  staleBefore: Date,
+) {
+  await getPrisma().externalWorkerFile.updateMany({
+    where: {
+      AND: [
+        where,
+        { status: "PROCESSING", claimedAt: { lt: staleBefore }, attempts: { gte: MAX_ATTEMPTS } },
+      ],
+    },
+    data: {
+      status: "FAILED",
+      reason: "Berkas ini berulang kali gagal diproses. Unggah berkasnya langsung.",
+      claimedAt: null,
+      processedAt: now,
+    },
+  });
 }
 
 /**
@@ -197,7 +229,7 @@ export function listVendors(client: ExternalTx = getPrisma()) {
   });
 }
 
-/** Nama baku yang sudah ada dipakai ulang, juga bila dibuat bersamaan oleh orang lain (EXT-D2). */
+/** Nama baku yang sudah ada dipakai ulang, juga bila dibuat bersamaan oleh orang lain (EXT-D7). */
 export async function findOrCreateVendor(tx: ExternalTx, name: string) {
   const normalizedName = normalizeVendorName(name);
   const { count } = await tx.vendor.createMany({

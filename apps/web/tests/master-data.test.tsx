@@ -321,6 +321,48 @@ describe("Master Data (D-049)", () => {
     expect(screen.queryByRole("button", { name: /Tambah/ })).not.toBeInTheDocument();
   });
 
+  it("EXT-D7: Outsourcing/Vendor bukan pilihan kategori; kategori status lama terkunci; bukan tujuan gabung", async () => {
+    const statusOf = (n: number, name: string, category: string | null) => ({
+      id: ID(n),
+      name,
+      category,
+      archived: false,
+      employeeCount: 0,
+    });
+    mockFetch(me("SUPER_ADMIN", true), {
+      "employment-statuses": [
+        statusOf(1, "Vendor", "VENDOR"),
+        statusOf(2, "Kontrak lama", null),
+        statusOf(3, "Karyawan Tetap", "PERMANENT"),
+      ],
+    });
+    renderAt("/master-data/status-kepegawaian");
+    const open = async (name: string, item: RegExp) => {
+      await userEvent.click(await screen.findByRole("button", { name: `Aksi untuk ${name}` }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+      return screen.findByRole("dialog");
+    };
+    const options = async (box: HTMLElement) => {
+      await userEvent.click(box);
+      const names = (await screen.findAllByRole("option")).map((o) => o.textContent);
+      await userEvent.keyboard("{Escape}");
+      return names.join("|");
+    };
+    let dialog = await open("Kontrak lama", /Ubah/);
+    expect(await options(within(dialog).getByRole("combobox", { name: /Kategori/ }))).not.toMatch(
+      /Vendor|Outsourcing/,
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+    dialog = await open("Vendor", /Ubah/);
+    expect(within(dialog).getByRole("combobox", { name: /Kategori/ })).toBeDisabled();
+    expect(within(dialog).getByText(/dicatat di Tenaga Kerja Eksternal/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+    dialog = await open("Kontrak lama", /Gabungkan/);
+    const targets = await options(within(dialog).getByRole("combobox"));
+    expect(targets).toContain("Karyawan Tetap");
+    expect(targets).not.toContain("Vendor");
+  });
+
   it("EMP-D6: halaman Homebase (Kota, Provinsi, jumlah karyawan) & tambah mengirim body benar", async () => {
     const user = userEvent.setup();
     const calls = mockFetch(me("SUPER_ADMIN", true), {

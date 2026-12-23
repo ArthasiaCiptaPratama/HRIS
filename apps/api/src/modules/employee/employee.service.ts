@@ -13,6 +13,7 @@ import {
   type EmployeeProfile,
   type EmploymentCategory,
   EXTERNAL_NO_ACCESS_MESSAGE,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   employeeProfileInputSchema,
   employeeProfileUpdateSchema,
   type evaluateThlAttendance,
@@ -1212,6 +1213,13 @@ export function assertRefs(lookup: MasterLookup, input: RefInput) {
   check(lookup.locations, input.workLocationId, "Lokasi kerja");
   check(lookup.grades, input.gradeId, "Grade");
   check(lookup.homebases, input.homebaseId, "Homebase");
+  assertNotExternalStatus(lookup, input.employmentStatusId);
+}
+
+/** EXT-D7: status Outsourcing/Vendor tidak bisa diberikan ke karyawan. */
+function assertNotExternalStatus(lookup: MasterLookup, statusId: string | undefined) {
+  if (statusId && isExternalCategory(lookup.statuses.get(statusId)?.category))
+    throw new BusinessRuleError(EXTERNAL_NOT_EMPLOYEE_MESSAGE);
 }
 
 // PLAN §4.1 + ORG-D9: manager_id menunjuk karyawan aktif (apa pun role akunnya); tanpa siklus.
@@ -1754,12 +1762,7 @@ export async function updateEmployee(
   return loadListItem(id, ctx);
 }
 
-export async function changeStatus(
-  ctx: RequestContext,
-  id: string,
-  input: ChangeStatusInput,
-  deps: { authAdmin: AuthAdmin },
-) {
+export async function changeStatus(ctx: RequestContext, id: string, input: ChangeStatusInput) {
   assertCanManage(ctx.actor);
   const lookup = await getMasterLookup();
   assertRefs(lookup, input);
@@ -1841,11 +1844,6 @@ export async function changeStatus(
       },
       tx,
     );
-    // IAM-D6: eksternal tanpa akses → akun dinonaktifkan, persetujuan yang menunggunya dialihkan ke SA/HR.
-    if (isExternalCategory(to)) {
-      await releasePendingManagerSteps(tx, id);
-      await deactivateAccountOfEmployee(ctx, id, deps, tx, "employee.change_status");
-    }
     return warnings;
   });
   return { ...(await loadListItem(id, ctx)), warnings };
@@ -1940,6 +1938,7 @@ export async function reactivateEmployee(
     if (before.isActive) throw new ConflictError("Karyawan sudah aktif.");
     assertNotBeforeJoin(input.effectiveDate, before.joinDate);
     const statusId = input.employmentStatusId ?? before.employmentStatusId;
+    assertNotExternalStatus(lookup, statusId);
     const from = lookup.statuses.get(before.employmentStatusId)?.category ?? null;
     const to = lookup.statuses.get(statusId)?.category ?? null;
     // KTR-D4 "tanpa jalan pintas": pindah ke/dari PKWT/Percobaan hanya lewat aksi kontrak (sama dengan changeStatus).

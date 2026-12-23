@@ -529,25 +529,37 @@ describe("POST /employee-imports (simpan)", () => {
     expect(res.status).toBe(400);
   });
 
-  test("ONB-D13: impor data karyawan tetap menerima Outsourcing & Vendor, langsung aktif tanpa onboarding", async () => {
-    const statuses = [await categoryStatus("OUTSOURCING"), await categoryStatus("VENDOR")];
-    const payload = body([
-      row(2, baseRow("EXO", { employmentStatusText: "Outsourcing" })),
-      row(3, baseRow("EXV", { employmentStatusText: "Vendor" })),
-    ]);
+  test("EXT-D7: Outsourcing/Vendor dari kolom, status bawaan, dan pilihan per baris ditolak; baris lain tersimpan", async () => {
+    const vendor = await categoryStatus("VENDOR");
+    const blank = { employmentStatusText: undefined };
+    const payload = body(
+      [
+        row(2, baseRow("EXO", { employmentStatusText: "Outsourcing" })),
+        row(3, baseRow("EXV", blank)),
+        row(4, baseRow("EXD", blank)),
+        row(5, baseRow("EXI")),
+      ],
+      { defaultEmploymentStatusId: vendor, employmentStatusOverrides: { "3": vendor } },
+    );
     const p = await data(await call("POST", "/employee-imports/preview", sa.headers, payload));
+    for (const refused of p.rows.slice(0, 3)) {
+      expect(refused.action).toBe("ERROR");
+      expect(refused.issues).toContainEqual({
+        field: "employmentStatusText",
+        code: "STATUS_EXTERNAL",
+        severity: "ERROR",
+      });
+    }
     const res = await call("POST", "/employee-imports", sa.headers, {
       ...payload,
       previewHash: p.previewHash,
     });
-    expect(res.status).toBeLessThan(300);
-    const rows = await prisma.employee.findMany({
-      where: { employeeNumber: { in: [NUM("EXO"), NUM("EXV")] } },
-      orderBy: { employeeNumber: "asc" },
+    expect(res.status).toBe(201);
+    const saved = await prisma.employee.findMany({
+      where: { employeeNumber: { in: ["EXO", "EXV", "EXD", "EXI"].map(NUM) } },
+      select: { employeeNumber: true },
     });
-    expect(
-      rows.map((r) => [r.employmentStatusId, r.onboardingStatus, r.completionRequired]),
-    ).toEqual(statuses.map((id) => [id, "APPROVED", false]));
+    expect(saved).toEqual([{ employeeNumber: NUM("EXI") }]);
   });
 
   test("UPSERT: sel kosong tidak menimpa; CREATE_ONLY melewati yang sudah ada", async () => {
@@ -1849,75 +1861,24 @@ describe("IAM-D6 impor yang mengubah status menjadi Outsourcing/Vendor", () => {
     return { active: account.isActive, statusId: account.employee?.employmentStatusId };
   };
 
-  test("akun dinonaktifkan + diblokir + audit, persetujuan yang menunggunya dilepas; status internal tidak", async () => {
-    const vendor = await categoryStatus("VENDOR");
-    const [out, stay] = [await makeEmployee("EX1"), await makeEmployee("EX2")];
-    const outLogin = await auth.loginAs("MANAGER", { employeeId: out.id });
-    const stayLogin = await auth.loginAs("EMPLOYEE", { employeeId: stay.id });
-    const request = await prisma.approvalRequest.create({
-      data: {
-        subjectType: "LEAVE",
-        subjectId: crypto.randomUUID(),
-        requesterEmployeeId: stay.id,
-        companyId: ids.acp,
-        managerEmployeeId: out.id,
-        mode: "PARALLEL",
-        steps: { create: [{ kind: "MANAGER" }, { kind: "HR" }] },
-      },
-    });
-    try {
-      const { rows } = await importAs(hr, [
-        { n: "EX1", employmentStatusText: "Vendor" },
-        { n: "EX2", phoneNumber: "081200009999" },
-      ]);
-      expect(rows[0].action).toBe("UPDATE");
-      expect(rows[0].issues).toEqual([
-        {
-          field: "employmentStatusText",
-          code: "STATUS_EXTERNAL_ACCOUNT_DISABLED",
-          severity: "WARNING",
-        },
-      ]);
-      expect(rows[1].issues).toEqual([]);
-      expect(await state(outLogin)).toEqual({ active: false, statusId: vendor });
-      expect(fakeAuth.banned.get(outLogin.account.authUserId)).toBe(true);
-      expect(await state(stayLogin)).toEqual({ active: true, statusId: ids.permanent });
-      const audit = await prisma.auditLog.findFirstOrThrow({
-        where: { action: "iam.account.deactivate", entityId: outLogin.account.id },
-      });
-      expect(audit.after).toMatchObject({ cause: "employee.import" });
-      expect(
-        (await prisma.approvalRequest.findUniqueOrThrow({ where: { id: request.id } }))
-          .managerEmployeeId,
-      ).toBeNull();
-    } finally {
-      await prisma.approvalRequest.delete({ where: { id: request.id } });
-    }
-  });
-
-  test("akun Super Admin (dan akun HR bila pengimpor HR): barisnya gagal, baris lain tetap tersimpan", async () => {
-    const vendor = await categoryStatus("VENDOR");
-    for (const [who, role, tag] of [
-      [sa, "SUPER_ADMIN", "S"],
-      [hr, "HR_ADMIN", "H"],
-    ] as const) {
-      const [locked, free] = [await makeEmployee(`EL${tag}`), await makeEmployee(`EF${tag}`)];
-      const login = await auth.loginAs(role, { employeeId: locked.id });
-      const { rows, counts } = await importAs(who, [
-        { n: `EL${tag}`, employmentStatusText: "Vendor", phoneNumber: "081200008888" },
-        { n: `EF${tag}`, employmentStatusText: "Vendor" },
-      ]);
-      expect(rows[0].action).toBe("ERROR");
-      expect(rows[0].issues).toContainEqual({
-        field: "employmentStatusText",
-        code: "STATUS_EXTERNAL_PROTECTED_ACCOUNT",
-        severity: "ERROR",
-      });
-      expect(counts).toMatchObject({ update: 1, error: 1 });
-      expect(await state(login)).toEqual({ active: true, statusId: ids.permanent });
-      const after = await prisma.employee.findUniqueOrThrow({ where: { id: free.id } });
-      expect(after.employmentStatusId).toBe(vendor);
-    }
+  test("EXT-D7: barisnya ditolak, status dan akun tidak berubah, baris lain tersimpan", async () => {
+    await categoryStatus("VENDOR");
+    const [locked, free] = [await makeEmployee("EX1"), await makeEmployee("EX2")];
+    const login = await auth.loginAs("MANAGER", { employeeId: locked.id });
+    const { rows, counts } = await importAs(hr, [
+      { n: "EX1", employmentStatusText: "Vendor", phoneNumber: "081200008888" },
+      { n: "EX2", phoneNumber: "081200009999" },
+    ]);
+    expect(rows[0].action).toBe("ERROR");
+    expect(rows[0].issues).toEqual([
+      { field: "employmentStatusText", code: "STATUS_EXTERNAL", severity: "ERROR" },
+    ]);
+    expect(counts).toMatchObject({ update: 1, error: 1 });
+    expect(await state(login)).toEqual({ active: true, statusId: ids.permanent });
+    const phone = async (id: string) =>
+      (await prisma.employee.findUniqueOrThrow({ where: { id } })).phoneNumber;
+    expect(await phone(locked.id)).toBeNull();
+    expect(await phone(free.id)).toBe("081200009999");
   });
 });
 

@@ -304,17 +304,13 @@ function statusIdFor(lookup: MasterLookup, category: string): string | undefined
   return [...lookup.statuses.values()].find((s) => !s.deleted && s.category === category)?.id;
 }
 
-/** IAM-D6: baris ini mengubah status karyawan yang sudah ada menjadi Outsourcing/Vendor. */
-function becomesExternal(plan: RowPlan, lookup: MasterLookup): boolean {
-  return (
-    plan.changes.includes("employmentStatusText") &&
-    isExternalCategory(lookup.statuses.get(plan.statusId as string)?.category)
-  );
-}
-
-function activeStatus(lookup: MasterLookup, id: string): boolean {
+/** Status bawaan / pilihan per baris: harus aktif dan bukan Outsourcing/Vendor (EXT-D7). */
+function chooseStatus(plan: RowPlan, lookup: MasterLookup, id: string) {
   const status = lookup.statuses.get(id);
-  return status !== undefined && !status.deleted;
+  if (!status || status.deleted) plan.issues.push(issue("employmentStatusText", "STATUS_INVALID"));
+  else if (isExternalCategory(status.category))
+    plan.issues.push(issue("employmentStatusText", "STATUS_EXTERNAL"));
+  else plan.statusId = id;
 }
 
 function departmentNameOf(lookup: MasterLookup, positionId: string): string | undefined {
@@ -563,16 +559,15 @@ export async function analyze(
         else plan.issues.push(issue("employmentStatusText", "STATUS_NOT_CONFIGURED"));
       }
     } else if (override) {
-      if (activeStatus(lookup, override)) plan.statusId = override;
-      else plan.issues.push(issue("employmentStatusText", "STATUS_INVALID"));
+      chooseStatus(plan, lookup, override);
+    } else if (isExternalCategory(row.category)) {
+      plan.issues.push(issue("employmentStatusText", "STATUS_EXTERNAL"));
     } else if (row.category) {
       const statusId = statusIdFor(lookup, row.category);
       if (statusId) plan.statusId = statusId;
       else plan.issues.push(issue("employmentStatusText", "STATUS_NOT_CONFIGURED"));
     } else if (!existing && body.defaultEmploymentStatusId) {
-      if (activeStatus(lookup, body.defaultEmploymentStatusId))
-        plan.statusId = body.defaultEmploymentStatusId;
-      else plan.issues.push(issue("employmentStatusText", "STATUS_INVALID"));
+      chooseStatus(plan, lookup, body.defaultEmploymentStatusId);
     }
     // EMP-D13: import karyawan aktif tidak menerima magang (baris baru/ubah status ke Magang, atau
     // pembaruan karyawan yang kini magang) → pakai Import Data Magang.
@@ -664,19 +659,6 @@ export async function analyze(
           (row.positionName ? departmentNameOf(lookup, existing.positionId) : undefined);
         plan.repeated = missingRepeated(row, existing);
         plan.changes = diff(row, existing, lookup, plan, map);
-        // IAM-D6: pindah ke eksternal menonaktifkan akun. Akun Super Admin / akun yang tidak boleh dinonaktifkan
-        // pengimpor → baris ini saja yang gagal, bukan seluruh impor.
-        const account = accountLinks.get(existing.id);
-        if (account?.isActive && becomesExternal(plan, lookup)) {
-          const locked =
-            account.role === "SUPER_ADMIN" ||
-            !policy.canChangeLoginContact(ctx.actor, account.role);
-          plan.issues.push(
-            locked
-              ? issue("employmentStatusText", "STATUS_EXTERNAL_PROTECTED_ACCOUNT")
-              : issue("employmentStatusText", "STATUS_EXTERNAL_ACCOUNT_DISABLED", "WARNING"),
-          );
-        }
         // IMP-D1: pemegang bagan → jabatan pos dipertahankan (pos menentukan jabatan).
         if (
           plan.mergeChartHolder &&
@@ -1530,16 +1512,6 @@ export async function commit(
             },
             tx,
           );
-        } else if (becomesExternal(plan, lookup)) {
-          await releasePendingManagerSteps(tx, e.id);
-          if (ctx.nikLogin)
-            await deactivateAccountOfEmployee(
-              ctx,
-              e.id,
-              { authAdmin: ctx.nikLogin.authAdmin },
-              tx,
-              "employee.import",
-            );
         }
         await writeAudit(
           {

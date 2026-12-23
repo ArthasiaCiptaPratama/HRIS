@@ -1,6 +1,6 @@
 import {
   canOnboardCategory,
-  EXTERNAL_ONBOARDING_MESSAGE,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   type OnboardingDecisionBody,
   onboardingCompleteness,
   onboardingDecisionSchema,
@@ -233,8 +233,8 @@ export async function decide(
       ? (await getMasterLookup()).statuses.get(newStatusId)?.category
       : row.employmentStatus.category;
     if (!completion && !canOnboardCategory(category))
-      throw new BusinessRuleError(EXTERNAL_ONBOARDING_MESSAGE, [
-        { path: "work.employmentStatusId", message: EXTERNAL_ONBOARDING_MESSAGE },
+      throw new BusinessRuleError(EXTERNAL_NOT_EMPLOYEE_MESSAGE, [
+        { path: "work.employmentStatusId", message: EXTERNAL_NOT_EMPLOYEE_MESSAGE },
       ]);
     const missing = onboardingCompleteness(snapshotOf(row), { stage: "approve" });
     if (missing.length > 0) throw new BusinessRuleError("Data belum lengkap.", missing);

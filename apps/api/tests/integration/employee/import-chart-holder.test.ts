@@ -299,10 +299,7 @@ describe("IMP-D1 Simpan", () => {
       );
       expect(result.rows[0].action).toBe("ERROR");
       expect(result.rows[0].issues.map((i: { code: string }) => i.code)).toEqual(
-        expect.arrayContaining([
-          "STATUS_EXTERNAL_PROTECTED_ACCOUNT",
-          "PERSONAL_EMAIL_PROTECTED_ACCOUNT",
-        ]),
+        expect.arrayContaining(["STATUS_EXTERNAL", "PERSONAL_EMAIL_PROTECTED_ACCOUNT"]),
       );
     } finally {
       if (created) await prisma.employmentStatus.delete({ where: { id: created.id } });

@@ -1,4 +1,5 @@
 import {
+  EXTERNAL_PERSONAL_KEYS,
   EXTERNAL_WORKER_TYPE_LABELS,
   EXTERNAL_WORKER_TYPES,
   type ExternalWorkerPersonal,
@@ -49,7 +50,7 @@ type FormKey =
 type Values = Partial<Record<FormKey, string>>;
 type FieldDef = [key: PersonalKey, label: string];
 
-export const PERSONAL_SECTIONS: [title: string, fields: FieldDef[]][] = [
+const PERSONAL_SECTIONS: [title: string, fields: FieldDef[]][] = [
   [
     "Data pribadi",
     [
@@ -330,7 +331,6 @@ function useSubmit(onDone: (saved: ExternalWorkerDetail) => void, message: strin
   return { submit, pending: mutation.isPending };
 }
 
-const PERSONAL_KEYS = PERSONAL_SECTIONS.flatMap(([, fields]) => fields.map(([key]) => key));
 const orNull = (value: string | undefined) => value?.trim() || null;
 
 export function CreateWorkerDialog({
@@ -361,7 +361,9 @@ export function CreateWorkerDialog({
         event.preventDefault();
         const { fullName = "", jobTitle = "", joinDate = "", nationalId = "" } = form.values;
         const body = form.validate(externalWorkerCreateSchema, {
-          ...Object.fromEntries(PERSONAL_KEYS.map((key) => [key, orNull(form.values[key])])),
+          ...Object.fromEntries(
+            EXTERNAL_PERSONAL_KEYS.map((key) => [key, orNull(form.values[key])]),
+          ),
           ...placementOf(form.values),
           fullName,
           jobTitle,
@@ -378,14 +380,14 @@ export function CreateWorkerDialog({
   );
 }
 
-export type WorkerDialogProps = { worker: ExternalWorkerDetail; onClose: () => void };
+type WorkerDialogProps = { worker: ExternalWorkerDetail; onClose: () => void };
 
 export function EditWorkerDialog({ worker, onClose }: WorkerDialogProps) {
   const initial: Values = {
     fullName: worker.fullName,
     jobTitle: worker.jobTitle,
     joinDate: worker.joinDate,
-    ...Object.fromEntries(PERSONAL_KEYS.map((key) => [key, worker.personal?.[key] ?? ""])),
+    ...Object.fromEntries(EXTERNAL_PERSONAL_KEYS.map((key) => [key, worker.personal?.[key] ?? ""])),
   };
   const form = useForm(initial);
   const { submit, pending } = useSubmit(onClose, "Perubahan tersimpan.");

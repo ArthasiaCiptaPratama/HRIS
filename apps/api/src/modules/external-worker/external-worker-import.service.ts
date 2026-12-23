@@ -153,8 +153,12 @@ function readRows(actor: Actor, body: ImportBody) {
 }
 
 /** Menilai semua baris terhadap isi DB. Saat Simpan dijalankan di bawah kunci NIK. */
-async function analyze(tx: repository.ExternalTx, actor: Actor, body: ImportBody) {
-  const { plans, skippedFields } = readRows(actor, body);
+async function analyze(
+  tx: repository.ExternalTx,
+  actor: Actor,
+  body: ImportBody,
+  { plans, skippedFields }: ReturnType<typeof readRows>,
+) {
   const mark = (
     plan: Plan,
     action: Plan["action"],
@@ -284,16 +288,20 @@ function queuedFile(
 export async function previewImport(ctx: RequestContext, body: ImportBody): Promise<ImportPreview> {
   assertCanAdd(ctx.actor);
   await assertTargetCompany(ctx.actor, body.companyId);
-  return repository.withTransaction(async (tx) => (await analyze(tx, ctx.actor, body)).preview);
+  const read = readRows(ctx.actor, body);
+  return repository.withTransaction(
+    async (tx) => (await analyze(tx, ctx.actor, body, read)).preview,
+  );
 }
 
 export async function commitImport(ctx: RequestContext, body: CommitBody): Promise<CommitResult> {
   assertCanAdd(ctx.actor);
   await assertTargetCompany(ctx.actor, body.companyId);
-  const niks = readRows(ctx.actor, body).plans.flatMap((p) => p.row.nationalId ?? []);
+  const read = readRows(ctx.actor, body);
+  const niks = read.plans.flatMap((p) => p.row.nationalId ?? []);
   return repository.withTransaction(async (tx) => {
     await lockNationalIds(tx, niks);
-    const { preview, plans, targets } = await analyze(tx, ctx.actor, body);
+    const { preview, plans, targets } = await analyze(tx, ctx.actor, body, read);
     if (preview.previewHash !== body.previewHash)
       throw new ConflictError("Data berubah sejak pratinjau. Ulangi pratinjau sebelum menyimpan.");
 

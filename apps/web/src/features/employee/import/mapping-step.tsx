@@ -190,7 +190,7 @@ export function MappingStep({
   onHeaderRowChange: (row: number) => void;
   rows: DataRow[];
   suggestions: ColumnSuggestion[];
-  profileColumns: ReadonlySet<number>;
+  profileColumns?: ReadonlySet<number>;
   mapping: (ImportFieldKey | null)[];
   onMappingChange: Dispatch<SetStateAction<(ImportFieldKey | null)[]>>;
   savedProfile?: boolean;

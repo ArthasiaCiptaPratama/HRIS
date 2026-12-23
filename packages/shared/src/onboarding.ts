@@ -122,8 +122,6 @@ const optionalUuid = z.uuid().nullable().optional();
 /** ONB-D13: onboarding hanya untuk Internal & Magang; status tanpa kategori dianggap internal. */
 export const canOnboardCategory = (category: EmploymentCategory | null | undefined) =>
   !isExternalCategory(category);
-export const EXTERNAL_ONBOARDING_MESSAGE =
-  "Tenaga eksternal tidak lewat onboarding. Tambahkan lewat Tambah karyawan atau Impor data karyawan.";
 
 /** Satu calon yang lolos, lengkap dengan data kerja (D-045 poin 1–3). */
 export const onboardingCandidateSchema = z.object({

@@ -215,6 +215,32 @@ describe("antrean Google Drive", () => {
     ]);
   });
 
+  test("gambar beresolusi raksasa dilewati dari header, tanpa didekode", async () => {
+    const bomb = new Uint8Array(await sampleBytes("image/png"));
+    const header = new DataView(bomb.buffer);
+    header.setUint32(16, 50_000);
+    header.setUint32(20, 50_000);
+    const id = await person({ KTP: [driveId(bomb)], PHOTO: [driveId(bomb)] });
+    await process(hr);
+    for (const kind of ["KTP", "PHOTO"] as const)
+      expect(await fileOf(id, kind)).toMatchObject({
+        status: "SKIPPED",
+        reason: expect.stringContaining("resolusinya terlalu besar"),
+      });
+  });
+
+  test("berkas yang tiga kali mematikan pemrosesnya berhenti dicoba sampai Ambil ulang", async () => {
+    const id = await person({ KTP: [driveId(await sampleBytes("image/png"))] });
+    await prisma.externalWorkerFile.updateMany({
+      where: { externalWorkerId: id },
+      data: { status: "PROCESSING", attempts: 3, claimedAt: new Date(Date.now() - 2 * STALE_MS) },
+    });
+    expect(await data(await process(hr))).toMatchObject({ pending: 0, failed: 1 });
+    expect(downloads).toEqual([]);
+    expect((await call("POST", `${P}/${id}/files/KTP/retry`, hr)).status).toBe(200);
+    expect(await fileOf(id, "KTP")).toMatchObject({ status: "DONE", attempts: 1 });
+  });
+
   test("klaim yang masih baru tidak diambil proses lain", async () => {
     const id = await person({ KTP: [driveId(await sampleBytes("image/jpeg"))] });
     const claimedAt = new Date();

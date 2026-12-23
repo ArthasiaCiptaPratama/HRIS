@@ -2,6 +2,15 @@
 
 Terbaru di atas. Format: Dikerjakan · Keputusan · Verifikasi · Masalah/catatan.
 
+### 2026-12-23 — Tahap 6–7: pintu lama ditutup dan uji akhir (Oatse)
+
+- **Dikerjakan:** semua jalan memberi karyawan status Outsourcing/Vendor ditolak di server ([design §6](design.md#6-pintu-lama)); pilihan statusnya hilang dari web, template import, seed, dan `seed-dashboard-demo.ts`; pesan onboarding tidak lagi menyuruh memakai jalan yang tertutup. Batas piksel dan batas tiga kali percobaan untuk berkas Drive. Perapian: kunci NIK satu perintah, antrean dihitung di DB, tabel pratinjau tidak dihitung ulang tiap pindah sel, pengambilan berkas mencoba lagi sendiri saat server sibuk.
+- **Test lama yang maksudnya diubah:** `iam/external-no-access` "Ubah Status ke eksternal" (3 test → ditolak); `employee/import` "ONB-D13: impor … tetap menerima" dan "IAM-D6 impor yang mengubah status" (2 test → baris ditolak); `import-chart-holder` "IAM-D6: pemegang bagan ber-akun Super Admin" (kode isu); web `employee-status-actions` "pindah ke Vendor memperingatkan" (→ harus pilih status internal). Test gerbang akses IAM-D6 tidak berubah.
+- **Verifikasi:** typecheck, lint, boundaries, `db:check`, build ✔; shared 675 ✔, web 975 ✔ (1 dilewati), API 2.375 ✔ dan 2 ✘ (cuti, lihat Tahap 4; CI di `4d6c64eb` hijau dan kode cuti tidak berubah). API dijalankan empat bagian bersamaan: 6 test yang menghitung data seluruh DB sempat gagal dan lulus saat berkasnya dijalankan sendiri.
+- **File asli (DB lokal, hitungan saja, data sudah dihapus):** 12 baris → 11 dibuat, 1 ditahan, 1 peringatan, 1 vendor; import ulang 0 dibuat; NIK dikoreksi → 12 orang, 12 kontak darurat, 24 berkas antre (tidak diambil).
+- **Belum diverifikasi:** Storage dan Google Drive sungguhan; jumlah karyawan eksternal di produksi.
+- **Temuan (sudah ada sebelumnya, tidak diubah):** antrean lampiran import karyawan tidak punya batas piksel, batas percobaan, dan cek kepemilikan klaim seperti yang kini ada di antrean eksternal.
+
 ### 2026-12-23 — Tahap 5: berkas Drive dan detail baru (Oatse)
 
 - **Dikerjakan:** antrean KTP/foto dari Google Drive (diambil otomatis setelah import, bisa dilanjutkan dari daftar), Ambil ulang, Ganti, Lihat; detail bergaya detail karyawan (EXT-D10) lewat `?tenaga=<id>`; tombol "Ubah kolom" di Pratinjau.

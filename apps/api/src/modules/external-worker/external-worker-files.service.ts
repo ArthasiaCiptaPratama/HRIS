@@ -16,17 +16,21 @@ import {
   EMPLOYEE_PHOTO_BUCKET,
   EMPLOYEE_PHOTO_MAX_BYTES,
   EMPLOYEE_PHOTO_MIME_TYPES,
-  type StorageAdmin,
   UNCONFIGURED_STORAGE,
 } from "../../core/storage.ts";
 import {
+  DOCUMENT_MAX_PIXELS,
   documentUploadRules,
+  imageDimensions,
   PHOTO_MAX_PIXELS,
   type PreparedFile,
   prepareDocument,
   preparePhoto,
+  removeQuietly,
   SOURCE_MAX_BYTES,
   sanitizeUpload,
+  sniffMime,
+  UPLOAD_EXTENSION,
   type UploadRules,
 } from "../employee/index.ts";
 import * as policy from "./external-worker.policy.ts";
@@ -55,23 +59,25 @@ const UPLOADS_PER_HOUR = 60;
 const UPLOAD_URL_ACTION = "external_worker.file.upload_url";
 const MB = 1024 * 1024;
 
-const FILES: Record<FileKind, { bucket: string; maxBytes: number; allowed: readonly string[] }> = {
+/** Tidak pernah didekode; `prepare*` memberi alasan yang lebih jelas. */
+const UNREADABLE = new Set(["image/heic", "image/webp", "application/octet-stream"]);
+
+const FILES: Record<
+  FileKind,
+  { bucket: string; maxBytes: number; maxPixels: number; allowed: readonly string[] }
+> = {
   KTP: {
     bucket: EMPLOYEE_DOCUMENT_BUCKET,
     maxBytes: KTP_MAX_SIZE_MB * MB,
+    maxPixels: DOCUMENT_MAX_PIXELS,
     allowed: EMPLOYEE_DOCUMENT_MIME_TYPES,
   },
   PHOTO: {
     bucket: EMPLOYEE_PHOTO_BUCKET,
     maxBytes: EMPLOYEE_PHOTO_MAX_BYTES,
+    maxPixels: PHOTO_MAX_PIXELS,
     allowed: EMPLOYEE_PHOTO_MIME_TYPES,
   },
-};
-const EXTENSION: Record<string, string> = {
-  "application/pdf": "pdf",
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
 };
 
 const storageOf = (ctx: RequestContext) => ctx.storage ?? UNCONFIGURED_STORAGE;
@@ -79,11 +85,7 @@ const driveOf = (ctx: RequestContext) => ctx.googleDrive ?? UNCONFIGURED_DRIVE;
 const dirOf = (ctx: RequestContext, workerId: string) =>
   `${ctx.storagePathPrefix ?? ""}external/${workerId}/`;
 const newPath = (ctx: RequestContext, workerId: string, contentType: string) =>
-  `${dirOf(ctx, workerId)}${crypto.randomUUID()}.${EXTENSION[contentType]}`;
-
-async function removeQuietly(storage: StorageAdmin, kind: FileKind, path: string) {
-  await storage.removeObjects(FILES[kind].bucket, [path]).catch(() => undefined);
-}
+  `${dirOf(ctx, workerId)}${crypto.randomUUID()}.${UPLOAD_EXTENSION[contentType]}`;
 
 /** Berkas yang boleh ditulis aktor, dihitung ulang di setiap panggilan (izin bisa dicabut di tengah). */
 function writableWhere(actor: Actor) {
@@ -93,21 +95,21 @@ function writableWhere(actor: Actor) {
 }
 
 export async function getFileQueue(ctx: RequestContext): Promise<FileQueue> {
-  const rows = await repository.listUnfinishedFiles(writableWhere(ctx.actor));
-  const count = (...statuses: string[]) => rows.filter((r) => statuses.includes(r.status)).length;
+  const where = writableWhere(ctx.actor);
+  const [counts, failed] = await Promise.all([
+    repository.countFiles(where),
+    repository.listFailedFiles(where, 50),
+  ]);
   return {
     driveConfigured: driveOf(ctx).configured,
-    pending: count("PENDING", "PROCESSING"),
-    failed: count("FAILED"),
-    problems: rows
-      .filter((r) => r.status === "FAILED")
-      .slice(0, 50)
-      .map((r) => ({
-        workerId: r.externalWorkerId,
-        fullName: r.externalWorker.fullName,
-        kind: r.kind,
-        reason: r.reason,
-      })),
+    pending: (counts.get("PENDING") ?? 0) + (counts.get("PROCESSING") ?? 0),
+    failed: counts.get("FAILED") ?? 0,
+    problems: failed.map((r) => ({
+      workerId: r.externalWorkerId,
+      fullName: r.externalWorker.fullName,
+      kind: r.kind,
+      reason: r.reason,
+    })),
   };
 }
 
@@ -127,6 +129,7 @@ export async function processFiles(
   assertDrive(ctx);
   if (input.retryFailed) await repository.requeueFiles({ ...where, status: "FAILED" });
   const started = now();
+  await repository.failExhaustedFiles(where, new Date(started), new Date(started - STALE_MS));
   let processed = 0;
   let races = 0;
   while (processed < MAX_PER_CALL && now() - started < BUDGET_MS && races < 5) {
@@ -183,11 +186,11 @@ async function processClaim(ctx: RequestContext, claim: repository.FileClaim) {
         return mine;
       })
       .catch(async (error: unknown) => {
-        await removeQuietly(storage, kind, path);
+        await removeQuietly(storage, FILES[kind].bucket, path);
         throw error;
       });
     // Klaim sudah diambil proses lain atau berkasnya diganti HR: hasil ini dibuang.
-    if (!saved) await removeQuietly(storage, kind, path);
+    if (!saved) await removeQuietly(storage, FILES[kind].bucket, path);
   } catch (error) {
     const message = error instanceof Error ? error.message : "kesalahan tidak dikenal";
     const reason = error instanceof AppError ? message : `Gagal diproses: ${message}`;
@@ -221,7 +224,17 @@ async function fetchFromDrive(
       return { skip: "File di Google Drive lebih dari 20 MB. Unggah berkasnya di sini." };
     files.push(await drive.download(id));
   }
-  const { allowed, maxBytes } = FILES[kind];
+  const { allowed, maxBytes, maxPixels } = FILES[kind];
+  // Batas yang sama dengan unggahan, diperiksa dari header sebelum gambar didekode.
+  for (const bytes of files) {
+    const mime = sniffMime(bytes);
+    if (mime === "application/pdf" || UNREADABLE.has(mime)) continue;
+    const size = imageDimensions(bytes);
+    if (!size || size.width * size.height > maxPixels)
+      return {
+        skip: "Gambar ini tidak bisa dibaca atau resolusinya terlalu besar. Unggah berkasnya di sini.",
+      };
+  }
   return kind === "PHOTO"
     ? preparePhoto(files[0] as Uint8Array, maxBytes)
     : prepareDocument(files, [...allowed], maxBytes);
@@ -297,7 +310,8 @@ export async function confirmFile(
   const storage = storageOf(ctx);
   // Path yang sedang dipakai tidak boleh dibuang sebagai "unggahan mentah".
   const discardRaw = async () => {
-    if (!(await repository.isFilePathUsed(rawPath))) await removeQuietly(storage, kind, rawPath);
+    if (!(await repository.isFilePathUsed(rawPath)))
+      await removeQuietly(storage, FILES[kind].bucket, rawPath);
   };
   if (await repository.isFilePathUsed(rawPath))
     throw new ConflictError("Berkas ini sudah tersimpan.");
@@ -322,7 +336,7 @@ export async function confirmFile(
       throw error;
     });
   await file.commit();
-  if (oldPath && oldPath !== file.path) await removeQuietly(storage, kind, oldPath);
+  if (oldPath && oldPath !== file.path) await removeQuietly(storage, FILES[kind].bucket, oldPath);
   return getWorker(ctx, workerId);
 }
 

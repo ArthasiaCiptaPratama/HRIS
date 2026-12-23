@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setSelectedCompany } from "@/features/employee/company-scope";
 import { parseImportFile } from "@/features/employee/import/parse-file";
+import { RETRY } from "@/lib/retry";
 import { downloadBytes } from "@/lib/xlsx-write";
 import { authState, me, renderAt } from "./helpers";
 
@@ -122,10 +123,13 @@ function backend({
   commitStatus = [201],
   queue = [queueOf(0)],
   detailExtra = {},
+  busy = 0,
 }: {
   role?: Parameters<typeof me>[0];
   items?: (typeof worker)[];
   commitStatus?: number[];
+  /** Banyaknya jawaban 503 sebelum antrean berkas dilayani. */
+  busy?: number;
   detailExtra?: Partial<Record<keyof typeof detail, unknown>>;
   /** Isi antrean berkas: yang pertama untuk GET, berikutnya per panggilan proses. */
   queue?: ReturnType<typeof queueOf>[];
@@ -167,6 +171,8 @@ function backend({
         return json(200, { data: items, meta: { page: 1, pageSize: 20, total: items.length } });
       if (path === "/external-workers/files/queue") return json(200, { data: queues[0] });
       if (path === "/external-workers/files/process") {
+        if (busy-- > 0)
+          return json(503, { error: { code: "INTERNAL", message: "sibuk", requestId: "r" } });
         if (queues.length > 1) queues.shift();
         return json(200, { data: queues[0] });
       }
@@ -492,6 +498,22 @@ describe("import mode Vendor / Outsourcing", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Simpan 2 orang" }));
     expect(await screen.findByText(/Pengambilan selesai/)).toBeInTheDocument();
     expect(api.requests.filter((r) => r.path.endsWith("/files/process"))).toHaveLength(2);
+  });
+
+  it("server sibuk sesaat: pengambilan berkas dicoba lagi sendiri", async () => {
+    const saved = { ...RETRY };
+    Object.assign(RETRY, { baseMs: 5, jitterMs: 0 });
+    try {
+      const api = backend({ busy: 2, queue: [queueOf(1), queueOf(0)] });
+      renderAt("/personal/import?dari=vendor");
+      await waitFor(() => expect(screen.getByLabelText("Pilih file import")).toBeEnabled());
+      await upload(csv());
+      await userEvent.click(await screen.findByRole("button", { name: "Simpan 2 orang" }));
+      expect(await screen.findByText(/Pengambilan selesai/)).toBeInTheDocument();
+      expect(api.requests.filter((r) => r.path.endsWith("/files/process"))).toHaveLength(3);
+    } finally {
+      Object.assign(RETRY, saved);
+    }
   });
 
   it("ganti mode setelah file dipilih minta konfirmasi; Batal mempertahankan isian", async () => {

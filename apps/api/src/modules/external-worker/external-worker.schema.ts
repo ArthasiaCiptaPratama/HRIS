@@ -4,14 +4,13 @@ import {
   externalWorkerPersonalSchema,
   externalWorkerTypeSchema,
   IMPORT_MAX_ROWS,
+  paginationQuerySchema,
 } from "@hris/shared";
 import { nullableRef } from "../../core/contract.ts";
 
 export const idParamSchema = z.object({ id: z.uuid() });
 
-export const listQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+export const listQuerySchema = paginationQuerySchema.extend({
   search: z.string().trim().max(100).optional(),
   type: externalWorkerTypeSchema.optional(),
   vendorId: z.uuid().optional(),
@@ -136,7 +135,6 @@ export const vendorChoiceSchema = z.union([
   z.object({ sameAs: vendorKey }),
   z.object({ create: z.literal(true) }),
 ]);
-export type VendorChoice = z.infer<typeof vendorChoiceSchema>;
 
 export const importBodySchema = z
   .object({

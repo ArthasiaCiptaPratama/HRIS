@@ -14,8 +14,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ApiError } from "@/lib/api-client";
 import { errorMessage } from "@/lib/errors";
+import { isTransient, RETRY, retryDelay } from "@/lib/retry";
 import { cn } from "@/lib/utils";
 import { employeeKeys } from "../api";
 import { type ImportAttachments, useAttachmentActions, useImportAttachments } from "./api";
@@ -26,17 +26,6 @@ import { ATTACHMENT_STATUS, attachmentTargetLabel } from "./labels";
 // dilanjutkan dari halaman Import. Pemrosesan hidup selama panel ini terpasang.
 
 type Item = ImportAttachments["items"][number];
-
-/**
- * Coba ulang otomatis untuk gangguan sementara (koneksi putus, server restart, gateway sibuk): jeda
- * eksponensial + jitter. Aman karena pemrosesan idempoten — lampiran diklaim per baris & klaim yang
- * terputus kedaluwarsa sendiri di server. Error lain (403/404/422…) langsung ditampilkan.
- */
-export const RETRY = { attempts: 4, baseMs: 2000, jitterMs: 500 };
-const TRANSIENT_STATUS = new Set([0, 408, 429, 502, 503, 504]);
-const isTransient = (e: unknown) => e instanceof ApiError && TRANSIENT_STATUS.has(e.status);
-const retryDelay = (attempt: number) =>
-  RETRY.baseMs * 2 ** attempt + Math.round(Math.random() * RETRY.jitterMs);
 
 /** Ringkasan untuk halaman induk (stepper, konfirmasi sebelum import file lain). */
 export type AttachmentsState = { total: number; handled: number; pending: number; active: boolean };

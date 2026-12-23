@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { EmploymentCategory, ErrorBody } from "@hris/shared";
+import {
+  type EmploymentCategory,
+  type ErrorBody,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
+} from "@hris/shared";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
@@ -159,69 +163,81 @@ describe("menu Akun", () => {
   });
 });
 
-describe("Ubah Status ke eksternal", () => {
-  const change = (id: string, employmentStatusId: string, headers = sa.headers) =>
-    call("POST", `/employees/${id}/status-change`, headers, {
+// EXT-D7: Outsourcing/Vendor dicatat di Tenaga Kerja Eksternal. Setiap jalan memberi status itu ke karyawan
+// ditolak di server; gerbang di atas tetap menjaga data lama.
+describe("pintu lama ditutup", () => {
+  const effectiveDate = "2026-01-05";
+  const change = (id: string, employmentStatusId: string) =>
+    call("POST", `/employees/${id}/status-change`, sa.headers, {
       employmentStatusId,
-      effectiveDate: "2026-01-05",
+      effectiveDate,
     });
-
-  test("akun dinonaktifkan + diblokir + audit; reset password tidak mengirim apa pun", async () => {
-    const id = await employee("change", status.plain);
-    const login = await auth.loginAs("EMPLOYEE", { employeeId: id });
-    expect((await change(id, status.OUTSOURCING)).status).toBe(200);
-    const account = await prisma.account.findUniqueOrThrow({ where: { id: login.account.id } });
-    expect(account.isActive).toBe(false);
-    expect(fake.banned.get(account.authUserId)).toBe(true);
-    const audit = await prisma.auditLog.findFirstOrThrow({
-      where: { action: "iam.account.deactivate", entityId: account.id },
+  const reactivate = (id: string, employmentStatusId?: string) =>
+    call("POST", `/employees/${id}/reactivate`, sa.headers, {
+      effectiveDate,
+      ...(employmentStatusId ? { employmentStatusId } : {}),
     });
-    expect(audit.after).toMatchObject({ cause: "employee.change_status" });
-    await call("POST", "/auth/password-reset", {}, { identifier: `NA-${RUN}-change` });
-    expect(fake.recoveryLinks).toEqual([]);
-  });
+  const refused = async (res: Response) => {
+    expect(res.status).toBe(422);
+    expect(await message(res)).toBe(EXTERNAL_NOT_EMPLOYEE_MESSAGE);
+  };
+  const row = (id: string) => prisma.employee.findUniqueOrThrow({ where: { id } });
 
-  test("blokir login gagal → status tidak berubah", async () => {
-    const id = await employee("rollback", status.plain);
-    const login = await auth.loginAs("EMPLOYEE", { employeeId: id });
-    fake.setFailBan(true);
-    const res = await change(id, status.VENDOR);
-    fake.setFailBan(false);
-    expect(res.status).toBe(500);
-    const row = await prisma.employee.findUniqueOrThrow({ where: { id } });
-    expect(row.employmentStatusId).toBe(status.plain);
-    const account = await prisma.account.findUniqueOrThrow({ where: { id: login.account.id } });
-    expect(account.isActive).toBe(true);
-  });
-
-  test("persetujuan yang menunggunya sebagai atasan dilepas supaya SA/HR bisa memutus", async () => {
-    const boss = await employee("boss", status.plain);
-    const staff = await employee("staff", status.plain, boss);
-    const request = await prisma.approvalRequest.create({
-      data: {
-        subjectType: "LEAVE",
-        subjectId: crypto.randomUUID(),
-        requesterEmployeeId: staff,
-        companyId: await acpCompanyId(),
-        managerEmployeeId: boss,
-        mode: "PARALLEL",
-        steps: { create: [{ kind: "MANAGER" }, { kind: "HR" }] },
-      },
-    });
-    try {
-      expect((await change(boss, status.VENDOR)).status).toBe(200);
-      const after = await prisma.approvalRequest.findUniqueOrThrow({ where: { id: request.id } });
-      expect(after.managerEmployeeId).toBeNull();
-    } finally {
-      await prisma.approvalRequest.delete({ where: { id: request.id } });
+  test("tambah karyawan", async () => {
+    for (const employmentStatusId of [status.OUTSOURCING, status.VENDOR]) {
+      const fullName = `No Access ${RUN} baru`;
+      await refused(
+        await call("POST", "/employees", sa.headers, {
+          companyId: await acpCompanyId(),
+          fullName,
+          joinDate: "2026-01-05",
+          employmentStatusId,
+          positionId: position,
+        }),
+      );
+      expect(await prisma.employee.count({ where: { fullName } })).toBe(0);
     }
   });
 
-  test("antar status internal: akun tetap aktif", async () => {
-    const id = await employee("internal", status.plain);
+  test("ubah status: status dan akunnya tidak berubah", async () => {
+    const id = await employee("change", status.plain);
     const login = await auth.loginAs("EMPLOYEE", { employeeId: id });
+    for (const external of [status.OUTSOURCING, status.VENDOR])
+      await refused(await change(id, external));
+    expect((await row(id)).employmentStatusId).toBe(status.plain);
+    expect((await call("GET", "/me", login.headers)).status).toBe(200);
+  });
+
+  test("aktifkan kembali: ditolak dengan status baru maupun status lama yang tidak dikirim", async () => {
+    const internal = await employee("off-internal", status.plain);
+    const old = await employee("off-vendor", status.VENDOR);
+    await prisma.employee.updateMany({
+      where: { id: { in: [internal, old] } },
+      data: { isActive: false },
+    });
+    await refused(await reactivate(internal, status.VENDOR));
+    await refused(await reactivate(old));
+    expect([(await row(internal)).isActive, (await row(old)).isActive]).toEqual([false, false]);
+    // Data lama masih bisa diselamatkan ke status internal.
+    expect((await reactivate(old, status.INTERNSHIP)).status).toBe(200);
+  });
+
+  test("karyawan eksternal lama tetap terbaca dan bisa dipindah ke status internal", async () => {
+    const id = await employee("legacy", status.OUTSOURCING);
+    const detail = await call("GET", `/employees/${id}`, sa.headers);
+    expect(detail.status).toBe(200);
+    const { data } = (await detail.json()) as { data: { employmentStatus: { category: string } } };
+    expect(data.employmentStatus.category).toBe("OUTSOURCING");
     expect((await change(id, status.INTERNSHIP)).status).toBe(200);
-    const account = await prisma.account.findUniqueOrThrow({ where: { id: login.account.id } });
-    expect(account.isActive).toBe(true);
+  });
+
+  test("pilihan status tidak memuat Outsourcing/Vendor", async () => {
+    const { data } = (await (await call("GET", "/master-data", sa.headers)).json()) as {
+      data: { employmentStatuses: { id: string }[] };
+    };
+    const offered = data.employmentStatuses.map((s) => s.id);
+    expect(offered).toContain(status.INTERNSHIP);
+    expect(offered).not.toContain(status.OUTSOURCING);
+    expect(offered).not.toContain(status.VENDOR);
   });
 });

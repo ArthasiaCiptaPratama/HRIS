@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setSelectedCompany } from "@/features/employee/company-scope";
 import { PROCESS_TIMEOUT } from "@/features/employee/import/api";
-import { RETRY } from "@/features/employee/import/attachments-panel";
+import { RETRY } from "@/lib/retry";
 import { authState, me, renderAt } from "./helpers";
 
 vi.mock("@/lib/supabase", async () => ({

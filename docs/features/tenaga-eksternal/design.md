@@ -72,3 +72,24 @@ foto karyawan.
 
 Ganti berkas: unggah objek baru → simpan DB → hapus objek lama. Path `external/<id>/` di bucket yang ada.
 `onboarding-maintenance` hanya menghapus path yang tercatat di baris calon, jadi tidak menyentuh prefix ini.
+
+Gambar dari Drive dibatasi 25 MP (KTP) / 16 MP (foto) dari header sebelum didekode. Berkas yang tiga kali memutus
+pemrosesnya menjadi gagal dan tidak dicoba lagi sampai HR menekan Ambil ulang.
+
+## 6. Pintu lama
+
+Semua ditolak di server dengan "Vendor/Outsourcing dicatat di Tenaga Kerja Eksternal, bukan sebagai karyawan."
+(`EXTERNAL_NOT_EMPLOYEE_MESSAGE`):
+
+| Pintu | Penjaga |
+|---|---|
+| Tambah karyawan, Ubah Status | `assertRefs` |
+| Aktifkan kembali, termasuk dengan status lama yang tidak dikirim | `reactivateEmployee` |
+| Import karyawan: kolom, status bawaan, pilihan per baris | isu baris `STATUS_EXTERNAL`; status tujuan dibaca ulang saat simpan |
+| Master Data: pasang kategori, ubah kategori status eksternal lama, jadikan tujuan gabung | `assertNotExternal` |
+| Pilihan status di web dan template import | `GET /master-data` tidak memuatnya |
+| Seed | status dan karyawan contoh eksternal dihapus dari seed |
+
+Karyawan eksternal lama tetap terbaca dan bisa dipindah satu per satu ke status internal. Baris import dengan status
+Vendor/Outsourcing ditolak juga untuk karyawan eksternal lama; kosongkan kolom statusnya untuk memperbarui data lain.
+Kode yang menonaktifkan akun saat status menjadi eksternal dihapus karena jalannya sudah tidak ada; gerbang IAM-D6 tetap.

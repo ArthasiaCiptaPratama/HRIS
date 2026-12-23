@@ -1,7 +1,7 @@
 # Tenaga Eksternal (Vendor / Outsourcing)
 
 > **Kode prefix:** `EXT` · **Fase:** 4 · **PIC:** Oatse · **Branch:** `HRIS/Oatse/Linux-Windows` (develop)
-> **Status:** Berjalan — rencana disetujui 2026-12-23 (persetujuan supervisor atas nama pengguna); belum di-push, belum staging.
+> **Status:** Selesai di develop lokal (tahap 1–7, 2026-12-23); belum di-push, belum staging.
 
 HR memasukkan file Google Form tenaga vendor tanpa departemen, NIP, atau status kepegawaian, lalu melihat, mengoreksi,
 dan menonaktifkannya. Data ini **hanya pendataan**: tanpa bagan, absensi, cuti, penilaian, payroll, atau akun.
@@ -19,8 +19,9 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai.
 - [x] 4. Layar: daftar, detail, form, mode import
   - [x] Screenshot kartu mode, pratinjau, dan daftar disetujui pengguna (2026-12-23)
 - [x] 5. Berkas Drive (KTP, foto) + detail bergaya detail karyawan (tambahan 2026-12-23, EXT-D10)
-- [ ] 6. Tutup pintu lama Vendor/Outsourcing di tabel karyawan
-- [ ] 7. Uji akhir + uji file asli di DB lokal
+- [x] 6. Tutup pintu lama Vendor/Outsourcing di tabel karyawan ([design §6](design.md#6-pintu-lama))
+- [x] 7. Uji akhir + uji file asli di DB lokal
+- [ ] Saat rilis staging (wajib, belum pernah diuji): unggah KTP/foto dari browser ke Storage sungguhan, dan ambil berkas dari Google Drive sungguhan.
 - [ ] Sebelum rilis: SELECT jumlah karyawan berkategori eksternal di setiap lingkungan. Staging 0 (2026-12-23, menurut supervisor); lokal 10 (dibiarkan); **produksi belum dicek**. Bila > 0 di sana, berhenti dan lapor.
 
 Tahap 3–6 dirilis **bersama**, supaya data tidak tersebar di dua tempat.
@@ -43,6 +44,7 @@ Tahap 3–6 dirilis **bersama**, supaya data tidak tersebar di dua tempat.
 ## Terbuka
 
 - **EXT-OD1** Retensi KTP orang nonaktif. Sampai diputuskan, tidak ada penghapusan otomatis.
+- **EXT-OD3** Batasi pengambilan berkas ke folder Drive tertentu? Sekarang HR yang boleh import bisa mengambil file mana pun yang dibagikan ke akun HRIS asal tahu ID-nya, sama seperti import karyawan (D-060). Pembatasan butuh daftar folder di konfigurasi.
 - **EXT-OD2** Aturan final Outsourcing menunggu contoh datanya.
 
 ## Bukan cakupan
