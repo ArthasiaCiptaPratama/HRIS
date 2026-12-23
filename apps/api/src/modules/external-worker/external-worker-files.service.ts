@@ -230,7 +230,8 @@ async function fetchFromDrive(
     const mime = sniffMime(bytes);
     if (mime === "application/pdf" || UNREADABLE.has(mime)) continue;
     const size = imageDimensions(bytes);
-    if (!size || size.width * size.height > maxPixels)
+    const pixels = size ? size.width * size.height : 0;
+    if (pixels <= 0 || pixels > maxPixels)
       return {
         skip: "Gambar ini tidak bisa dibaca atau resolusinya terlalu besar. Unggah berkasnya di sini.",
       };

@@ -70,16 +70,19 @@ export function derivedPath(path: string, contentType: string): string {
 }
 
 /**
- * Lebar × tinggi dari header JPEG/PNG tanpa mendekode piksel; null bila header tidak terbaca atau
+ * Lebar × tinggi dari header JPEG/PNG tanpa mendekode piksel; null untuk format lain, header tidak terbaca, atau
  * PNG berkedalaman > 8 bit per kanal (memori dekode berlipat; dokumen/foto tidak memerlukannya).
  */
 export function imageDimensions(bytes: Uint8Array): { width: number; height: number } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (sniffMime(bytes) === "image/png") {
+  const mime = sniffMime(bytes);
+  if (mime === "image/png") {
     if (bytes.byteLength < 25) return null;
     if ((bytes[24] ?? 0) > 8) return null;
     return { width: view.getUint32(16), height: view.getUint32(20) };
   }
+  // BMP/GIF/TIFF bisa memuat byte yang menyerupai penanda JPEG dengan ukuran palsu.
+  if (mime !== "image/jpeg") return null;
   let offset = 2;
   while (offset + 9 < bytes.byteLength) {
     if (bytes[offset] !== 0xff) return null;
