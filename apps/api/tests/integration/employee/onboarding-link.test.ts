@@ -5,9 +5,11 @@ import { settleBackground } from "../../../src/core/background.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { EMPLOYEE_DOCUMENT_BUCKET, EMPLOYEE_PHOTO_BUCKET } from "../../../src/core/storage.ts";
+import * as onboardingRepo from "../../../src/modules/employee/onboarding.repository.ts";
 import * as linkRepo from "../../../src/modules/employee/onboarding-link.repository.ts";
 import { clientIp, PUBLIC_LIMITS } from "../../../src/modules/employee/onboarding-link.service.ts";
 import { purgeStaleLinkRegistrations } from "../../../src/modules/employee/onboarding-maintenance.service.ts";
+import * as iamRepo from "../../../src/modules/iam/iam.repository.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
@@ -236,6 +238,41 @@ describe("undangan yang bentrok dengan akun lain", () => {
     expect(((await res.json()) as { data: unknown }).data).toMatchObject({ sent: 1, failed: 1 });
     expect(await invitation(clash.personalEmail)).toMatchObject(failed);
     expect((await invitation(normal.personalEmail)).status).toBe("SENT");
+  });
+
+  test("galat saat klaim → tetap QUEUED, orang berikutnya terkirim; galat setelah klaim → FAILED", async () => {
+    const link = await newLink({ companyId: ids.otherCompany });
+    const [first, second, broken] = [form(), form(), form()];
+    const claim = spyOn(onboardingRepo, "claimInvitation").mockRejectedValue(new Error("db putus"));
+    const create = spyOn(iamRepo, "createEmployeeAccount");
+    const statusOf = async (email: string) =>
+      (await prisma.onboardingInvitation.findFirstOrThrow({ where: { email } })).status;
+    try {
+      for (const body of [first, second])
+        expect((await register(link.token, body)).status).toBe(202);
+      await settleBackground();
+      claim.mockRestore();
+      const once = spyOn(onboardingRepo, "claimInvitation").mockRejectedValueOnce(
+        new Error("db putus"),
+      );
+      const res = await api("POST", "/onboarding-invitations/process", hrOther.headers);
+      once.mockRestore();
+      expect(((await res.json()) as { data: unknown }).data).toMatchObject({
+        sent: 1,
+        failed: 0,
+        remaining: 1,
+      });
+      expect(await statusOf(first.personalEmail)).toBe("QUEUED");
+      expect(await statusOf(second.personalEmail)).toBe("SENT");
+
+      create.mockRejectedValueOnce(new Error("db putus"));
+      expect((await register(link.token, broken)).status).toBe(202);
+      await settleBackground();
+      expect(await statusOf(broken.personalEmail)).toBe("FAILED");
+    } finally {
+      claim.mockRestore();
+      create.mockRestore();
+    }
   });
 });
 

@@ -556,6 +556,27 @@ describe("Wizard onboarding W2c — reviewer supervisor", () => {
     expect(puts(calls)[1]?.body).toMatchObject({ maritalStatus: "SINGLE" });
   });
 
+  it("NIK baru tidak dikirim otomatis (jatah upaya terbatas); isian lain tersimpan, Simpan manual mengirim NIK", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(candidateMe, mine());
+    renderAt("/onboarding");
+    const nik = await screen.findByLabelText(/NIK/);
+    await user.type(nik, "6271010101000099");
+    await user.type(screen.getByLabelText("Tempat lahir"), "Sampit");
+    setVisibility("hidden");
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    setVisibility("visible");
+    const body = puts(calls)[0]?.body as Record<string, unknown>;
+    expect(body.birthPlace).toBe("Sampit");
+    expect("ktpNumber" in body).toBe(false);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(nik).toHaveValue("6271010101000099");
+    expect(navButton(/Data pribadi/)).toHaveTextContent("Belum disimpan");
+    await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(2));
+    expect(puts(calls)[1]?.body).toMatchObject({ ktpNumber: "6271010101000099" });
+  });
+
   it("isian Dokumen dikembalikan seperti tersimpan → bukan belum disimpan, Kirim tidak tertahan", async () => {
     const user = userEvent.setup();
     const calls = mockFetch(

@@ -422,18 +422,10 @@ export async function processInvitations(
   let sent = 0;
   let failed = 0;
   for (const item of queue) {
-    const outcome = await deliverInvitation(item, deps, now).catch(async (error: unknown) => {
-      // Satu undangan bermasalah tidak menahan antrean orang lain; HR melihatnya gagal dan bisa kirim ulang.
-      deps.logger?.error("onboarding invitation failed", {
-        invitationId: item.id,
-        error: error instanceof Error ? error.name : "unknown",
-      });
-      await repo.markInvitation(item.id, {
-        status: "FAILED",
-        attempts: item.attempts + 1,
-        lastErrorCode: "INVITE_FAILED",
-      });
-      return "failed" as const;
+    // Galat sebelum pengiriman dimulai (DB sesaat bermasalah): tetap QUEUED, dan antrean lain tetap jalan.
+    const outcome = await deliverInvitation(item, deps, now).catch((error: unknown) => {
+      logInvitationError(item, deps, error);
+      return "skipped" as const;
     });
     if (outcome === "sent") sent += 1;
     else if (outcome === "failed") failed += 1;
@@ -459,6 +451,33 @@ async function deliverInvitation(
   // ONB-D1: undangan bisa dibatalkan / diganti emailnya setelah diambil dari antrean; W3: pemroses lain
   // bisa mengambil baris yang sama → klaim atomik dulu.
   if (!(await repo.claimInvitation(item.id, item.attempts))) return "skipped";
+  try {
+    return await sendClaimed(item, deps, now);
+  } catch (error) {
+    // Setelah klaim, email mungkin sudah terkirim: tidak diulang sendiri; HR melihatnya gagal dan bisa kirim ulang.
+    logInvitationError(item, deps, error);
+    await repo.markInvitation(item.id, {
+      status: "FAILED",
+      attempts: item.attempts + 1,
+      lastErrorCode: "INVITE_FAILED",
+    });
+    return "failed";
+  }
+}
+
+function logInvitationError(item: QueuedInvitation, deps: InvitationDeps, error: unknown) {
+  deps.logger?.error("onboarding invitation failed", {
+    invitationId: item.id,
+    // Nama galat saja: pesan dari Auth bisa memuat alamat email.
+    error: error instanceof Error ? error.name : "unknown",
+  });
+}
+
+async function sendClaimed(
+  item: QueuedInvitation,
+  deps: InvitationDeps,
+  now: Date,
+): Promise<"sent" | "failed"> {
   const outcome = await inviteEmployeeAccount({
     email: item.email,
     employeeId: item.employeeId,
