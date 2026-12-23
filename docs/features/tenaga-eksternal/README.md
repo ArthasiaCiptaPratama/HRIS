@@ -1,7 +1,7 @@
 # Tenaga Eksternal (Vendor / Outsourcing)
 
 > **Kode prefix:** `EXT` · **Fase:** 4 · **PIC:** Oatse · **Branch:** `HRIS/Oatse/Linux-Windows` (develop)
-> **Status:** Selesai di develop lokal (tahap 1–7, 2026-12-23); belum di-push, belum staging.
+> **Status:** Selesai (tahap 1–7, 2026-12-23): develop `eca3eb6e`, CI `51288982574` hijau; belum staging.
 
 HR memasukkan file Google Form tenaga vendor tanpa departemen, NIP, atau status kepegawaian, lalu melihat, mengoreksi,
 dan menonaktifkannya. Data ini **hanya pendataan**: tanpa bagan, absensi, cuti, penilaian, payroll, atau akun.
