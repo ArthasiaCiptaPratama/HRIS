@@ -83,16 +83,19 @@ export async function deleteHitsBefore(cutoff: Date) {
  * Pendaftar link yang belum aktivasi: masih Diundang, undangan terakhir terkirim sebelum `cutoff`. Undangan
  * masih antre atau baru dikirim (ulang) → belum dihapus; hanya gagal → HR yang menindaklanjuti.
  */
+const staleRegistration = (cutoff: Date) =>
+  ({
+    onboardingLinkId: { not: null },
+    onboardingStatus: "INVITED",
+    onboardingInvitations: {
+      some: { status: "SENT", sentAt: { lt: cutoff } },
+      none: { OR: [{ status: "QUEUED" }, { status: "SENT", sentAt: { gte: cutoff } }] },
+    },
+  }) satisfies Prisma.EmployeeWhereInput;
+
 export async function findStaleLinkRegistrations(cutoff: Date, take: number) {
   return getPrisma().employee.findMany({
-    where: {
-      onboardingLinkId: { not: null },
-      onboardingStatus: "INVITED",
-      onboardingInvitations: {
-        some: { status: "SENT", sentAt: { lt: cutoff } },
-        none: { OR: [{ status: "QUEUED" }, { status: "SENT", sentAt: { gte: cutoff } }] },
-      },
-    },
+    where: staleRegistration(cutoff),
     take,
     select: {
       id: true,
@@ -101,4 +104,9 @@ export async function findStaleLinkRegistrations(cutoff: Date, take: number) {
       documents: { select: { storagePath: true } },
     },
   });
+}
+
+/** Cek ulang di transaksi hapus, setelah baris karyawan dikunci (kirim ulang/aktivasi bisa menyela). */
+export async function isStaleLinkRegistration(tx: EmployeeTx, id: string, cutoff: Date) {
+  return (await tx.employee.count({ where: { id, ...staleRegistration(cutoff) } })) > 0;
 }

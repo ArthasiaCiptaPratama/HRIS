@@ -1600,7 +1600,7 @@ export async function inviteEmployeeAccount(input: {
   } catch {
     return { ok: false, code: "INVITE_FAILED" };
   }
-  const account = await repository.withTransaction(async (tx) => {
+  const creating = repository.withTransaction(async (tx) => {
     const created = await repository.createEmployeeAccount(tx, {
       authUserId: authUser.id,
       email,
@@ -1619,7 +1619,15 @@ export async function inviteEmployeeAccount(input: {
     );
     return created;
   });
-  return { ok: true, accountId: account.id, emailSent };
+  try {
+    return { ok: true, accountId: (await creating).id, emailSent };
+  } catch (error) {
+    // User Auth itu sudah milik akun lain (mis. email = alamat login internal), atau akun karyawan ini baru
+    // saja dibuat pemroses lain.
+    if ((error as { code?: string } | null)?.code !== "P2002") throw error;
+    const linked = await repository.findAccountsForEmployees([input.employeeId]);
+    return { ok: false, code: linked.length > 0 ? "EMPLOYEE_HAS_ACCOUNT" : "EMAIL_HAS_ACCOUNT" };
+  }
 }
 
 /** Email login yang sudah dipakai akun lain (pratinjau penerimaan, D-045). */

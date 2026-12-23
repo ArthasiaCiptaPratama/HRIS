@@ -26,7 +26,7 @@ import {
   UNCONFIGURED_DRIVE,
 } from "./core/google-drive.ts";
 import { type DatabaseCheck, registerHealth } from "./core/health.ts";
-import { createLogger, type Logger, requestLogger } from "./core/logger.ts";
+import { createLogger, type Logger, redactPath, requestLogger } from "./core/logger.ts";
 import { registerOpenApi } from "./core/openapi.ts";
 import { createFcmSender, type PushSender, UNCONFIGURED_PUSH } from "./core/push.ts";
 import { detectSchemaGap, SchemaOutdatedError } from "./core/schema-drift.ts";
@@ -253,6 +253,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     authAdmin: deps.authAdmin,
     redirectTo: `${deps.appUrl.replace(/\/+$/, "")}/auth/callback`,
     perHour: deps.onboardingInvitesPerHour,
+    loginEmailDomain: deps.loginEmailDomain,
     logger: deps.logger,
   };
   configureNotification({
@@ -468,7 +469,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
       const outdated = new SchemaOutdatedError(gap, getEnv().NODE_ENV !== "production");
       deps.logger.warn("schema outdated", {
         requestId: c.get("requestId"),
-        path: c.req.path,
+        path: redactPath(c.req.path),
         ...gap,
       });
       return errorJson(c, outdated.status, outdated.code, outdated.message, outdated.details);

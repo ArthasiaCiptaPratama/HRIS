@@ -63,6 +63,8 @@ export interface InvitationDeps {
   redirectTo: string;
   /** Batas undangan per jam seluruh sistem (di bawah limit email Supabase Auth). */
   perHour: number;
+  /** Domain alamat login internal (LOGIN_EMAIL_DOMAIN); ditolak di pendaftaran publik. */
+  loginEmailDomain?: string | undefined;
   /** W3: mencatat kegagalan kirim yang tidak dilempar ke pengguna. */
   logger?: Logger;
 }
@@ -420,7 +422,19 @@ export async function processInvitations(
   let sent = 0;
   let failed = 0;
   for (const item of queue) {
-    const outcome = await deliverInvitation(item, deps, now);
+    const outcome = await deliverInvitation(item, deps, now).catch(async (error: unknown) => {
+      // Satu undangan bermasalah tidak menahan antrean orang lain; HR melihatnya gagal dan bisa kirim ulang.
+      deps.logger?.error("onboarding invitation failed", {
+        invitationId: item.id,
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      await repo.markInvitation(item.id, {
+        status: "FAILED",
+        attempts: item.attempts + 1,
+        lastErrorCode: "INVITE_FAILED",
+      });
+      return "failed" as const;
+    });
     if (outcome === "sent") sent += 1;
     else if (outcome === "failed") failed += 1;
   }

@@ -1,11 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { createApp } from "../../../src/app.ts";
 import { settleBackground } from "../../../src/core/background.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { EMPLOYEE_DOCUMENT_BUCKET, EMPLOYEE_PHOTO_BUCKET } from "../../../src/core/storage.ts";
+import * as linkRepo from "../../../src/modules/employee/onboarding-link.repository.ts";
 import { clientIp, PUBLIC_LIMITS } from "../../../src/modules/employee/onboarding-link.service.ts";
+import { purgeStaleLinkRegistrations } from "../../../src/modules/employee/onboarding-maintenance.service.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
@@ -176,21 +178,64 @@ describe("ONB-D11 rate limit daftar (keputusan supervisor: satu wifi banyak pend
     const shared = freshIp();
     const target = await newLink();
     const other = await newLink();
-    const taken = form();
-    expect((await register(target.token, taken, shared)).status).toBe(202);
+    expect((await register(target.token, form(), shared)).status).toBe(202);
     const failures = [
       () => register(target.token, form({ website: "http://spam.test" }), shared),
-      () => register(target.token, { ...form(), personalEmail: taken.personalEmail }, shared),
       () => register(target.token, form({ phoneNumber: "12" }), shared),
     ];
     for (let i = 0; i < PUBLIC_LIMITS.registerFailuresPerIpLink; i++) {
-      const res = await (failures[i % 3] as () => Promise<Response>)();
+      const res = await (failures[i % 2] as () => Promise<Response>)();
       expect([202, 400]).toContain(res.status);
     }
     expect((await register(target.token, form(), shared)).status).toBe(429);
     expect(await registrants(target.id)).toHaveLength(1);
     expect((await register(other.token, form(), shared)).status).toBe(202);
     expect(await registrants(other.id)).toHaveLength(1);
+  });
+
+  test("email terpakai tidak mempercepat 429 (tidak bisa dibedakan dari email baru)", async () => {
+    const shared = freshIp();
+    const link = await newLink();
+    const taken = form();
+    for (let i = 0; i < PUBLIC_LIMITS.registerFailuresPerIpLink + 2; i++)
+      expect((await register(link.token, taken, shared)).status).toBe(202);
+    expect((await register(link.token, form(), shared)).status).toBe(202);
+    expect(await registrants(link.id)).toHaveLength(2);
+  });
+});
+
+describe("undangan yang bentrok dengan akun lain", () => {
+  test("pendaftaran publik dengan alamat login internal: 202 yang sama, tanpa data", async () => {
+    const link = await newLink();
+    const res = await register(link.token, form({ personalEmail: `nip-${run}@${DOMAIN}` }));
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ data: { accepted: true } });
+    expect(await registrants(link.id)).toHaveLength(0);
+  });
+
+  test("user Auth milik akun lain → undangan FAILED, undangan orang lain tetap terkirim", async () => {
+    const link = await newLink({ companyId: ids.otherCompany });
+    const clash = form();
+    const normal = form();
+    fakeAuth.addExistingUser(clash.personalEmail, sa.account.authUserId);
+    for (const body of [clash, normal]) expect((await register(link.token, body)).status).toBe(202);
+    await settleBackground();
+    const invitation = (email: string) =>
+      prisma.onboardingInvitation.findFirstOrThrow({ where: { email } });
+    const failed = { status: "FAILED", lastErrorCode: "EMAIL_HAS_ACCOUNT" };
+    expect(await invitation(clash.personalEmail)).toMatchObject(failed);
+
+    // Ulangi lewat antrean: yang bentrok paling depan.
+    await prisma.account.deleteMany({ where: { email: normal.personalEmail } });
+    await prisma.onboardingInvitation.updateMany({
+      where: { email: { in: [clash.personalEmail, normal.personalEmail] } },
+      data: { status: "QUEUED", attempts: 0, sentAt: null, lastErrorCode: null },
+    });
+    const res = await api("POST", "/onboarding-invitations/process", hrOther.headers);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: unknown }).data).toMatchObject({ sent: 1, failed: 1 });
+    expect(await invitation(clash.personalEmail)).toMatchObject(failed);
+    expect((await invitation(normal.personalEmail)).status).toBe("SENT");
   });
 });
 
@@ -403,6 +448,30 @@ describe("ONB-D11 rute publik", () => {
     }
     expect(text).toContain("/public/onboarding-links/[token]");
   });
+
+  test("log skema tertinggal (503) juga menyamarkan token", async () => {
+    const token = "r".repeat(43);
+    const spy = spyOn(linkRepo, "findLinkByTokenHash").mockRejectedValueOnce(
+      Object.assign(new Error("x"), {
+        code: "P2021",
+        meta: {
+          modelName: "OnboardingLink",
+          driverAdapterError: {
+            cause: { kind: "TableDoesNotExist", table: "employee.onboarding_links" },
+          },
+        },
+      }),
+    );
+    try {
+      logs.length = 0;
+      const res = await api("GET", `/public/onboarding-links/${token}`, freshIp());
+      expect(res.status).toBe(503);
+      expect(logs.join("\n")).toContain("schema outdated");
+      expect(logs.join("\n")).not.toContain(token);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("ONB-D11 purge pendaftar tanpa aktivasi > 7 hari", () => {
@@ -496,6 +565,45 @@ describe("ONB-D11 purge pendaftar tanpa aktivasi > 7 hari", () => {
       where: { entityId: staleId, action: "employee.onboarding.purge" },
     });
     expect(audit.after).toEqual({ reason: "link_not_activated", days: 7 });
+  });
+
+  test("undangan dikirim ulang setelah daftar dibaca → tidak ikut terhapus", async () => {
+    const link = await newLink();
+    for (const body of [form(), form()])
+      expect((await register(link.token, body)).status).toBe(202);
+    await settleBackground();
+    const rows = await registrants(link.id);
+    await prisma.onboardingInvitation.updateMany({
+      where: { employeeId: { in: rows.map((r) => r.id) } },
+      data: { sentAt: new Date(Date.now() - 8 * DAY) },
+    });
+    const accounts = await prisma.account.findMany({
+      where: { employeeId: { in: rows.map((r) => r.id) } },
+      select: { authUserId: true, employeeId: true },
+    });
+    let resentId = "";
+    await purgeStaleLinkRegistrations({
+      authAdmin: {
+        ...fakeAuth.admin,
+        // Saat calon pertama dihapus, HR mengirim ulang undangan calon kedua.
+        async setBanned(userId, banned) {
+          await fakeAuth.admin.setBanned(userId, banned);
+          const other = accounts.find((a) => a.authUserId !== userId)?.employeeId as string;
+          if (resentId || !accounts.some((a) => a.authUserId === userId)) return;
+          resentId = other;
+          expect(
+            (await api("POST", `/onboarding/${other}/resend-invitation`, sa.headers)).status,
+          ).toBe(200);
+        },
+      },
+      storage: storage.storage,
+      anonymousDomain: DOMAIN,
+      logger: createLogger("error", () => {}),
+    });
+    expect(resentId).not.toBe("");
+    expect((await registrants(link.id)).map((r) => r.id)).toEqual([resentId]);
+    const saved = await prisma.onboardingLink.findUniqueOrThrow({ where: { id: link.id } });
+    expect(saved.registrationCount).toBe(1);
   });
 
   test("catatan rate limit > 24 jam ikut dibersihkan", async () => {

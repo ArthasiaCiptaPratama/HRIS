@@ -35,8 +35,9 @@ const HOUR_MS = 60 * 60 * 1000;
 /**
  * Rate limit rute publik per jam (keputusan supervisor 2026-12-21, ralat butir 1): satu wifi kantor/site
  * bisa dipakai banyak pendaftar, jadi pendaftaran BERHASIL hanya dibatasi kuota link. Percobaan gagal atau
- * mencurigakan (validasi, isian jebakan, email terpakai) dibatasi per IP+link; semua percobaan per IP
- * hanya rem kasar bot. Token 32 byte → lihat link cukup batas longgar.
+ * mencurigakan (validasi, isian jebakan) dibatasi per IP+link; semua percobaan per IP hanya rem kasar bot.
+ * Email terpakai dihitung seperti pendaftaran berhasil: hitungan berbeda membuat 429 membocorkan email mana
+ * yang terdaftar. Token 32 byte → lihat link cukup batas longgar.
  */
 export const PUBLIC_LIMITS = {
   viewPerIp: 300,
@@ -264,14 +265,15 @@ export async function registerViaLink(
 ): Promise<void> {
   await admitRegistration(token, ip, now);
   const link = await openLink(token, now);
-  const suspicious = () => linkRepo.addHit(failureKey(token, ip));
-  if (input.website?.trim()) return suspicious();
+  if (input.website?.trim()) return linkRepo.addHit(failureKey(token, ip));
   const email = input.personalEmail;
+  // Alamat login internal bukan kotak surat; user Auth-nya milik akun lain.
+  if (deps.loginEmailDomain && email.endsWith(`@${deps.loginEmailDomain}`)) return;
   const [takenByEmployees, takenByAccounts] = await Promise.all([
     repo.findTakenPersonalEmails([email]),
     accountEmailsInUse([email]),
   ]);
-  if (takenByEmployees.length > 0 || takenByAccounts.size > 0) return suspicious();
+  if (takenByEmployees.length > 0 || takenByAccounts.size > 0) return;
 
   let employeeId: string;
   try {

@@ -62,10 +62,20 @@ export async function purgeCancelledCandidates(deps: MaintenanceDeps, now = new 
 export async function purgeStaleLinkRegistrations(deps: MaintenanceDeps, now = new Date()) {
   const cutoff = new Date(now.getTime() - LINK_REGISTRATION_TTL_DAYS * DAY_MS);
   const rows = await linkRepo.findStaleLinkRegistrations(cutoff, PURGE_PER_RUN);
-  const result = await purgeCandidates(rows, deps, retireUnusedEmployeeAccount, async (row, tx) => {
-    await linkRepo.addRegistration(tx, row.onboardingLinkId as string, -1);
-    return { reason: "link_not_activated", days: LINK_REGISTRATION_TTL_DAYS };
-  });
+  const result = await purgeCandidates(
+    rows,
+    deps,
+    retireUnusedEmployeeAccount,
+    async (row, tx) => {
+      await linkRepo.addRegistration(tx, row.onboardingLinkId as string, -1);
+      return { reason: "link_not_activated", days: LINK_REGISTRATION_TTL_DAYS };
+    },
+    async (row, tx) => {
+      // Antre serentak dengan kirim ulang (queueResend).
+      await employeeRepo.lockEmployee(tx, row.id);
+      return linkRepo.isStaleLinkRegistration(tx, row.id, cutoff);
+    },
+  );
   // Catatan rate limit rute publik hanya perlu jendela 1 jam.
   const hits = await linkRepo.deleteHitsBefore(new Date(now.getTime() - DAY_MS));
   return { ...result, hitsDeleted: hits.count };
@@ -77,12 +87,15 @@ async function purgeCandidates<R extends PurgeRow>(
   removeAccount: AccountRemoval,
   /** Langkah tambahan di transaksi yang sama → isi audit (tanpa data pribadi). */
   finish: (row: R, tx: EmployeeTx) => Record<string, unknown> | Promise<Record<string, unknown>>,
+  /** Dicek ulang di dalam transaksi; false = dilewati. */
+  stillEligible?: (row: R, tx: EmployeeTx) => Promise<boolean>,
 ) {
   let purged = 0;
   let failed = 0;
   for (const row of rows) {
     try {
       const account = await employeeRepo.withTransaction(async (tx) => {
+        if (stillEligible && !(await stillEligible(row, tx))) return "skipped" as const;
         const removed = await removeAccount(
           row.id,
           { authAdmin: deps.authAdmin, anonymousDomain: deps.anonymousDomain },
@@ -105,6 +118,7 @@ async function purgeCandidates<R extends PurgeRow>(
         );
         return removed;
       });
+      if (account === "skipped") continue;
       purged += 1;
       if (account) await forgetRecipient(account.accountId, account.emails);
       // File terakhir: gagal hapus file tidak membatalkan penghapusan data (dicatat di log).
