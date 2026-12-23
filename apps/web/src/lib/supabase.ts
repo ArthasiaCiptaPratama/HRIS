@@ -1,5 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
+import { captureDevAs } from "./dev-as.ts";
 import { env } from "./env.ts";
+
+// DEV-ONLY: tangkap `?devAs=` (pindah app HRIS ⇄ HC Service) sebelum router mengalihkan & membuang query.
+if (import.meta.env.DEV) captureDevAs();
 
 /**
  * DEV-ONLY: konfigurasi Auth dari tombol switch DB (URL + publishable key — publik, bukan rahasia), supaya

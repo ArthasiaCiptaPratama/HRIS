@@ -2,12 +2,15 @@ import {
   canBeChildOf,
   companyInputSchema,
   departmentInputSchema,
+  type EmploymentCategory,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   employmentStatusInputSchema,
   GEOFENCE_INCOMPLETE_MESSAGE,
   geofenceIncomplete,
   gradeInputSchema,
   homebaseBaseSchema,
   homebaseInputSchema,
+  isExternalCategory,
   type MasterDataKind,
   type MasterDataView,
   MERGEABLE_MASTER_DATA,
@@ -438,6 +441,11 @@ function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> 
 
 // ── Tambah ────────────────────────────────────────────────────────────────────
 
+/** EXT-D7: kategori Outsourcing/Vendor bukan lagi untuk status karyawan. */
+function assertNotExternal(category: EmploymentCategory | null | undefined) {
+  if (isExternalCategory(category)) throw new BusinessRuleError(EXTERNAL_NOT_EMPLOYEE_MESSAGE);
+}
+
 export async function createItem(
   ctx: RequestContext,
   kind: MasterDataKind,
@@ -502,6 +510,7 @@ export async function createItem(
         }
         case "employment-statuses": {
           const input = parseInput(employmentStatusInputSchema, body);
+          assertNotExternal(input.category);
           created = await repository.statusRepo.create(tx, {
             name: input.name,
             category: input.category ?? null,
@@ -642,6 +651,11 @@ export async function updateItem(
         case "employment-statuses": {
           const input = parseInput(employmentStatusInputSchema.partial(), body);
           const current = rows.statuses.find((s) => s.id === id);
+          // Kategori status eksternal lama dibekukan: mengubahnya membuka akses aplikasi semua orangnya (IAM-D6).
+          if (input.category !== undefined && input.category !== current?.category) {
+            assertNotExternal(input.category);
+            assertNotExternal(current?.category);
+          }
           await repository.statusRepo.update(tx, id, input);
           before = { name: current?.name, category: current?.category };
           after = input;
@@ -900,6 +914,7 @@ export async function mergeItem(
     throw new BusinessRuleError("Tujuan diarsipkan. Pulihkan dulu atau pilih tujuan lain.");
   }
   if (kind === "employment-statuses") {
+    assertNotExternal(rows.statuses.find((s) => s.id === targetId)?.category);
     const source = rows.statuses.find((s) => s.id === id);
     if (source?.category) {
       throw new BusinessRuleError(

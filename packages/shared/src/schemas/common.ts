@@ -14,6 +14,8 @@ export const ERROR_CODES = [
   "SCHEMA_OUTDATED",
   // ONB-D7: terlalu sering dalam satu jam (429), dihitung per akun dari audit log.
   "RATE_LIMITED",
+  // ONB-D11: link pendaftaran ditutup, kedaluwarsa, atau penuh (410).
+  "GONE",
   "INTERNAL_ERROR",
 ] as const;
 

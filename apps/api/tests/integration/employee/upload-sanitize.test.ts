@@ -276,6 +276,15 @@ describe("sanitizeUpload — dokumen", () => {
     expect(imageDimensions(bytes)).toEqual({ width: 64, height: 32 });
   });
 
+  test("BMP yang menyamar punya header JPEG berukuran kecil tidak dipercaya", () => {
+    // "BM" + SOF0 palsu 64 × 32; ukuran BMP sebenarnya (byte 18–25) 50.000 × 50.000.
+    const bytes = new Uint8Array(64);
+    bytes.set([0x42, 0x4d, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x20, 0x00, 0x40, 0x03]);
+    new DataView(bytes.buffer).setUint32(18, 50_000, true);
+    new DataView(bytes.buffer).setUint32(22, 50_000, true);
+    expect(imageDimensions(bytes)).toBeNull();
+  });
+
   test("discardRaw pemanggil dipakai saat menolak (mis. path milik dokumen lain tidak dihapus)", async () => {
     const fake = createFakeStorage();
     const path = rawPath("pdf");

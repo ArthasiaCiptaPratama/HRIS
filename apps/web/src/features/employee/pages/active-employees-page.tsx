@@ -1,32 +1,46 @@
 import { FileUp, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, Navigate, NavLink, useParams } from "react-router";
+import { Link, Navigate, useParams } from "react-router";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/features/auth/api";
 import type { Me } from "@/features/auth/schemas";
 import { access } from "@/lib/access";
-import { cn } from "@/lib/utils";
 import {
   ACTIVE_BASE,
+  type ActiveView,
   ALL_ACTIVE_VIEW,
-  activeCount,
   findActiveView,
+  isExternalFilter,
   LEGACY_SLUGS,
-  siblingViews,
 } from "../active-views";
-import { useCompanyScope, useEmployeeSummary, useMasterData } from "../api";
+import { useCompanyScope, useMasterData } from "../api";
+import { ActiveViewChips } from "../components/active-view-chips";
 import { EmployeeDetailSheet, useEmployeeSheet } from "../components/employee-detail-sheet";
 import { EmployeeExportDialog } from "../components/employee-export-dialog";
 import { EmployeeFormDialog } from "../components/employee-form-dialog";
 import { EmployeeListView, employeeColumns } from "../components/employee-list-view";
+import { ExternalWorkersPage } from "../external/external-workers-page";
 import type { EmployeeDetail } from "../schemas";
 
 export function ActiveEmployeesPage() {
   const { category: slug = "semua" } = useParams();
   const me = useMe().data as Me;
+  const view = findActiveView(slug);
+  const external = view && isExternalFilter(view.filter);
+  if (!view || (external && !access.viewExternalWorkers(me)))
+    return <Navigate to={`${ACTIVE_BASE}/${LEGACY_SLUGS[slug] ?? ALL_ACTIVE_VIEW.slug}`} replace />;
+  return external ? (
+    <ExternalWorkersPage key={slug} view={view} />
+  ) : (
+    <InternalEmployeesPage view={view} />
+  );
+}
+
+function InternalEmployeesPage({ view }: { view: ActiveView }) {
+  const { slug } = view;
+  const me = useMe().data as Me;
   const canManage = access.manageEmployees(me);
-  const summary = useEmployeeSummary();
   const master = useMasterData();
   const sheet = useEmployeeSheet();
   const [form, setForm] = useState<{ open: boolean; employee: EmployeeDetail | null }>({
@@ -39,22 +53,11 @@ export function ActiveEmployeesPage() {
     () => employeeColumns("active", undefined, { showCompany, showPkwt: slug === "pkwt" }),
     [showCompany, slug],
   );
-  const view = findActiveView(slug);
-  if (!view) {
-    const legacy = LEGACY_SLUGS[slug];
-    return <Navigate to={`${ACTIVE_BASE}/${legacy ?? ALL_ACTIVE_VIEW.slug}`} replace />;
-  }
   const { category, group, excludeInternship } = view.filter;
   const title = view.label;
   const defaultStatusId = category
     ? master.data?.employmentStatuses.find((s) => s.category === category)?.id
     : undefined;
-
-  const chips = siblingViews(view).map((chip) => ({
-    slug: chip.slug,
-    label: chip.label,
-    count: activeCount(summary.data, chip.filter),
-  }));
 
   return (
     <>
@@ -82,30 +85,7 @@ export function ActiveEmployeesPage() {
         }
       />
 
-      {chips.length > 1 && (
-        <nav
-          aria-label="Kategori karyawan"
-          className="animate-fade-up -mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0"
-        >
-          {chips.map((chip) => (
-            <NavLink
-              key={chip.slug}
-              to={`${ACTIVE_BASE}/${chip.slug}`}
-              className={({ isActive }) =>
-                cn(
-                  "inline-flex h-8 shrink-0 items-center gap-2 rounded-full border px-3 text-sm transition-all active:scale-[0.98]",
-                  isActive
-                    ? "border-foreground bg-foreground text-background"
-                    : "bg-card text-muted-foreground hover:text-foreground hover:border-foreground/30",
-                )
-              }
-            >
-              {chip.label}
-              <span className="font-mono text-xs tabular-nums">{chip.count ?? "·"}</span>
-            </NavLink>
-          ))}
-        </nav>
-      )}
+      <ActiveViewChips view={view} />
 
       <EmployeeListView
         key={slug}

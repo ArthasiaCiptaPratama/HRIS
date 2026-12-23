@@ -54,6 +54,14 @@ export const pages = {
     import("@/features/onboarding/pages/onboarding-page").then((m) => ({
       Component: m.OnboardingPage,
     })),
+  onboardingLinks: () =>
+    import("@/features/onboarding/pages/onboarding-links-page").then((m) => ({
+      Component: m.OnboardingLinksPage,
+    })),
+  publicOnboardingLink: () =>
+    import("@/features/onboarding/pages/public-onboarding-link-page").then((m) => ({
+      Component: m.PublicOnboardingLinkPage,
+    })),
   onboardingImport: () =>
     import("@/features/onboarding/pages/onboarding-import-page").then((m) => ({
       Component: m.OnboardingImportPage,
@@ -265,6 +273,7 @@ const PRELOAD: [prefix: string, load: () => Promise<unknown>][] = [
   ],
   ["/master-data", pages.masterData],
   ["/penerimaan/impor", FEATURES.onboarding ? pages.onboardingImport : pages.maintenance],
+  ["/penerimaan/link", FEATURES.onboarding ? pages.onboardingLinks : pages.maintenance],
   ["/penerimaan/", FEATURES.onboarding ? pages.onboardingReview : pages.maintenance],
   ["/penerimaan", FEATURES.onboarding ? pages.onboarding : pages.maintenance],
   ["/ess", FEATURES.selfService ? pages.ess : pages.maintenance],

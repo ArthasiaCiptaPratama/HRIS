@@ -13,9 +13,11 @@ import {
   IDENTITY_CHECK_MAX_ATTEMPTS,
   type IdentityCheckState,
   identityCheckInputSchema,
+  linkJoinDateRange,
   type MissingItem,
   type OnboardingSnapshot,
   onboardingCompleteness,
+  onboardingEmploymentSchema,
   onboardingWorkCheckSchema,
   personalSectionSchema,
   professionalSectionSchema,
@@ -44,12 +46,18 @@ import {
 import { listOnboardingReviewers } from "../iam/index.ts";
 import { notify } from "../notification/index.ts";
 import {
+  getMasterLookup,
+  positionAllowedForCompany,
+  positionsForCompany,
+} from "../organization/index.ts";
+import {
   assertUnusedDocumentPath,
   discardDocumentUpload,
   isDocumentPathConflict,
 } from "./document-storage.ts";
 import type { EmployeeTx } from "./employee.repository.ts";
 import * as employeeRepo from "./employee.repository.ts";
+import { assertNotActiveExternal } from "./external-worker-guard.ts";
 import { diffSnapshots, fieldSnapshot, recordFieldChanges } from "./field-change.ts";
 import {
   allowedIdentityMethods,
@@ -95,6 +103,9 @@ const HOUR_MS = 60 * 60 * 1000;
 const UPLOADS_PER_HOUR = 30;
 const SAVE_PER_HOUR = 240;
 const UPLOAD_URL_ACTION = "employee.onboarding.upload_url";
+// Bentrok NIK membocorkan bahwa NIK itu terdaftar: upaya mengganti NIK dibatasi supaya tidak bisa ditebak-tebak.
+const NIK_ATTEMPT_ACTION = "employee.onboarding.nik_attempt";
+const NIK_ATTEMPTS_PER_DAY = 10;
 const documentMaxBytes = (type: DocumentType) => documentMaxSizeMb(type) * 1024 * 1024;
 const EXTENSION: Record<(typeof EMPLOYEE_DOCUMENT_MIME_TYPES)[number], string> = {
   "application/pdf": "pdf",
@@ -115,6 +126,10 @@ function auditBase(ctx: WizardContext, employeeId: string) {
     entityId: employeeId,
   };
 }
+
+/** Calon yang daftar lewat link: mengisi langkah Kepegawaian, tanpa kartu "Data kerja" (ONB-D12). */
+export const isLinkCandidate = (row: repo.SelfRow) =>
+  row.onboardingLinkId !== null && modeOf(row).mode === "candidate";
 
 function modeOf(row: repo.SelfRow): { mode: Mode | null; editable: boolean } {
   if (row.onboardingStatus === "APPROVED") {
@@ -411,6 +426,8 @@ function redactedOnboarding(
     photoUrl: null,
     missing: [],
     workCheck: null,
+    // Pendaftar link tidak melewati cek identitas (EMP-D11 hanya karyawan existing).
+    employment: null,
     identityCheck: identityStateOf(state.identity),
   };
 }
@@ -553,7 +570,7 @@ const licenseTypeOfDocument = (doc: { note: string | null; documentType: { code:
  * data kerja karyawan terdaftar diubah lewat menu Karyawan).
  */
 function workCheckOf(row: repo.SelfRow, mode: Mode | null) {
-  if (mode !== "candidate") return null;
+  if (mode !== "candidate" || isLinkCandidate(row)) return null;
   return {
     companyName: row.company.name,
     departmentName: row.position.department.name,
@@ -673,14 +690,52 @@ export async function describeOnboarding(
     photoUrl: row.photoPath ? (photoUrls.get(row.photoPath) ?? null) : null,
     missing,
     workCheck: workCheckOf(row, mode),
+    employment: await employmentOf(row, viewerAccountId !== null),
   };
 }
 export type MyOnboarding = Awaited<ReturnType<typeof describeOnboarding>>;
 
-const isUniqueViolation = (error: unknown) =>
+/** W4c: langkah Kepegawaian pendaftar link; calon memilih jabatan dari jabatan PT link (D-052). */
+async function employmentOf(row: repo.SelfRow, forCandidate: boolean) {
+  if (!isLinkCandidate(row)) return null;
+  return {
+    companyName: row.company.name,
+    employmentStatusName: row.employmentStatus.name,
+    positionId: row.positionId,
+    // Hanya tampilan calon yang butuh opsi; review HR (viewer null) memakai master data sendiri.
+    positionOptions: forCandidate
+      ? positionsForCompany(await getMasterLookup(), row.companyId)
+      : [],
+    joinDate: iso(row.joinDate) as string,
+  };
+}
+
+export const isUniqueViolation = (error: unknown) =>
   typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 
 // ── Simpan draf per bagian ──────────────────────────────────────────────────────────────────
+
+/**
+ * Catat upaya mengganti NIK di transaksi sendiri SEBELUM menyimpan: tetap terhitung walau simpan dibatalkan,
+ * dan kunci baris karyawan mencegah kiriman serentak melewati batas. NIK-nya tidak dicatat.
+ */
+async function countNikAttempt(ctx: WizardContext, nationalId: string | null | undefined) {
+  const { accountId, employeeId } = ctx.actor;
+  if (!nationalId || !employeeId) return;
+  await employeeRepo.withTransaction(async (tx) => {
+    await employeeRepo.lockEmployee(tx, employeeId);
+    if ((await repo.findStoredNationalId(tx, employeeId)) === nationalId) return;
+    await assertAuditRate(
+      accountId,
+      [NIK_ATTEMPT_ACTION],
+      NIK_ATTEMPTS_PER_DAY,
+      24 * HOUR_MS,
+      new Date(),
+      tx,
+    );
+    await writeAudit({ ...auditBase(ctx, employeeId), action: NIK_ATTEMPT_ACTION }, tx);
+  });
+}
 
 export async function saveSection(ctx: WizardContext, section: WizardSaveSection, body: unknown) {
   await assertAuditRate(
@@ -689,12 +744,19 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
     SAVE_PER_HOUR,
     HOUR_MS,
   );
+  if (section === "personal")
+    await countNikAttempt(ctx, parseSection(personalSectionSchema, body).ktpNumber);
   // Berkas dokumen unggahan sendiri yang ikut terhapus (SIM/sertifikasi dihapus) → dibuang setelah commit.
   const removedPaths: string[] = [];
   await employeeRepo.withTransaction(async (tx) => {
     // Dibaca & dikunci di dalam transaksi: dua simpan bersamaan (dua tab) tidak saling menimpa hasil cek
     // mode lengkapi / pencocokan baris.
     const state = await loadMine(ctx, tx);
+    if (section === "employment" && (!isLinkCandidate(state.row) || !state.editable)) {
+      throw new BusinessRuleError("Bagian ini tidak berlaku.", [
+        { path: "section", message: "SECTION_NOT_APPLICABLE" },
+      ]);
+    }
     // SIM & sertifikasi dinilai HR di bawah "Dokumen" (catatan revisi bagian itu membuka langkah ini).
     assertEditable(state, section === "credentials" ? "documents" : section);
     const { row, mode } = state;
@@ -711,6 +773,26 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
     ] as const;
     const before = completion ? await fieldSnapshot(tx, row.id, sections) : null;
     switch (section) {
+      case "employment": {
+        const input = parseSection(onboardingEmploymentSchema, body);
+        const range = linkJoinDateRange();
+        if (
+          input.joinDate !== iso(row.joinDate) &&
+          (input.joinDate < range.min || input.joinDate > range.max)
+        )
+          throw new ValidationError([
+            { path: "joinDate", message: "Tanggal masuk di luar rentang yang diizinkan." },
+          ]);
+        if (!positionAllowedForCompany(await getMasterLookup(tx), input.positionId, row.companyId))
+          throw new ValidationError([
+            { path: "positionId", message: "Jabatan tidak tersedia untuk perusahaan ini." },
+          ]);
+        await employeeRepo.updateEmployee(tx, row.id, {
+          positionId: input.positionId,
+          joinDate: new Date(`${input.joinDate}T00:00:00.000Z`),
+        });
+        break;
+      }
       case "personal": {
         const input = parseSection(personalSectionSchema, body);
         if (completion) assertOnlyEmpty(personalOf(row), input);
@@ -734,6 +816,7 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
             throw new ConflictError("NIK KTP sudah dipakai karyawan lain.");
           throw error;
         }
+        await assertNotActiveExternal(tx, ctx.actor, [row.id]);
         // ONB-D5: calon yang tidak (lagi) menikah tidak menyimpan suami/istri. Mode lengkapi: data import tetap.
         if (!completion && input.maritalStatus !== undefined && input.maritalStatus !== "MARRIED")
           await repo.deleteSpouses(tx, row.id);
@@ -1521,7 +1604,11 @@ export async function submitMyOnboarding(ctx: WizardContext, now = new Date()) {
     throw new BusinessRuleError("Data belum lengkap.", missing);
   }
   // ONB W3: calon wajib menjawab kartu "Data kerja" (sudah benar / perlu dikoreksi) sebelum mengirim.
-  if (state.mode === "candidate" && !state.row.onboardingWorkCheckedAt) {
+  if (
+    state.mode === "candidate" &&
+    !isLinkCandidate(state.row) &&
+    !state.row.onboardingWorkCheckedAt
+  ) {
     throw new BusinessRuleError(WORK_CHECK_REQUIRED, [
       { section: "work", field: "workCheck", message: WORK_CHECK_REQUIRED },
     ]);

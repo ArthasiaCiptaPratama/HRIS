@@ -11,6 +11,22 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-22 — Impor ke Outsourcing/Vendor menonaktifkan akun (Oatse)
+- **Dikerjakan:** susulan IAM-D6 (`634db321`): `employee-import.service.ts` `becomesExternal` → `releasePendingManagerSteps` + `deactivateAccountOfEmployee(…, "employee.import")`; masalah baris `STATUS_EXTERNAL_ACCOUNT_DISABLED` (peringatan) dan `STATUS_EXTERNAL_PROTECTED_ACCOUNT` (error).
+- **Keputusan:** IAM-D6 butir (D), persetujuan supervisor atas nama pengguna.
+- **Verifikasi:** 2 test baru di `import.test.ts` (gagal dulu, lalu lulus); test ONB-D13 "impor tetap menerima Outsourcing & Vendor" tetap lulus. typecheck, biome, boundaries ✔; shared 655 ✔, web 956 ✔, api 2315 ✔ / 2 ✘ (cuti lama, hanya lokal).
+- **Masalah / catatan:** blokir login di Supabase terjadi di tengah transaksi impor (sama dengan baris keluar IMP-D3): bila baris sesudahnya gagal, data kembali tetapi blokir yang sudah terkirim tidak ditarik; HR memulihkan dengan menonaktifkan lalu mengaktifkan lagi di menu Akun. **Catatan lama** (perilaku sejak IMP-D3), sengaja tidak dikerjakan sekarang (supervisor 2026-12-22). Sisa yang tidak menonaktifkan akun: perubahan kategori status di Master Data (API tetap menolak). 
+- **Susulan (`be733281`):** karyawan yang dipilih sebagai pemegang bagan `ASLI-` tidak ikut dicari akunnya, jadi penjaga akun Super Admin/HR terlewat, termasuk penjaga email pribadi yang sudah lama ada; diperbaiki + 1 test (gagal dulu). Label singkat & petunjuk error di pratinjau. api 2316 ✔ / 2 ✘ (cuti lama, lokal), web 956 ✔.
+- **Browser (lokal, 1366 px):** baris Super Admin gagal dengan pesan jelas, baris Manager tersimpan dan sesinya dikeluarkan; peringatan "akun akan dinonaktifkan" ada di rincian baris (tooltip). Bukti `QA/2026-12-22-iam-d6/`.
+
+### 2026-12-22 — Karyawan Outsourcing/Vendor tanpa akses aplikasi (Oatse)
+- **Dikerjakan:** `scopeRequestActor` menolak akun karyawan eksternal di setiap permintaan (kecuali SUPER_ADMIN); `assertLinkableEmployee`, aktifkan kembali akun, dan naik ke SUPER_ADMIN → 422; `changeStatus` ke eksternal menonaktifkan akun + melepas persetujuan yang menunggu; peringatan di halaman Ubah Status.
+- **Keputusan:** IAM-D6.
+- **Verifikasi:** test `external-no-access.test.ts` (gagal dulu, lalu lulus) + 1 test web. shared 655 ✔, web 956 ✔, api 2313 ✔ / 2 ✘ (test cuti lama yang hanya gagal di lokal). Data uji `employees.test.ts` dibetulkan: karyawan Outsourcing yang dipakai login diberi status internal. Gerbang tidak menambah query: `findActorEmployee` 2 query sebelum dan sesudah (kategori disaring di `where`; lewat `select` relasi menjadi 3). Staging (SELECT): 0 karyawan eksternal, 0 akun mereka.
+- **Masalah / catatan:** karyawan yang menjadi eksternal lewat impor atau Master Data: akunnya masih tertulis "Aktif", masih bisa menerima email reset password, dan persetujuan yang menunggunya tidak dilepas otomatis; aksesnya tetap ditolak API. Saran karyawan dengan email sama di menu Akun masih bisa menampilkan karyawan eksternal; menautkannya ditolak 422.
+- **Browser (lokal, 1366 & 390 px):** peringatan muncul untuk Outsourcing/Vendor saja, simpan berhasil, sesi karyawan itu lalu dikeluarkan ke halaman login; bukti di `QA/2026-12-22-iam-d6/`.
+- **Berikutnya:** ikut paket rilis #163.
+
 ### 2026-12-14 — Tabel Administrasi: filter per kolom, Grant per akun, aksi "Kelola" (Oatse)
 
 - **Permintaan:** pengguna lewat supervisor UI/UX Administrasi (IAM-D5).

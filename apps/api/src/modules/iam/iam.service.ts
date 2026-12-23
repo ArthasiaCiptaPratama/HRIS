@@ -1,6 +1,7 @@
 import {
   type DashboardLayout,
   dashboardLayoutSchema,
+  EXTERNAL_NO_ACCESS_MESSAGE,
   fitWidgetToSize,
   isPermissionGrantableTo,
   orderBySection,
@@ -103,6 +104,8 @@ export interface EmployeeLinkCandidate {
   companyId: string;
   isActive: boolean;
   approved: boolean;
+  /** IAM-D6: Outsourcing/Vendor, tidak boleh punya akses. */
+  external: boolean;
   personalEmail: string | null;
   workEmail: string | null;
 }
@@ -481,16 +484,18 @@ async function assertLinkableEmployee(ctx: RequestContext, employeeId: string) {
   if (!candidate.isActive || !candidate.approved) {
     throw new BusinessRuleError("Hanya karyawan aktif yang sudah terdaftar yang bisa ditautkan.");
   }
+  if (candidate.external) throw new BusinessRuleError(EXTERNAL_NO_ACCESS_MESSAGE);
   if ((await repository.findAccountsForEmployees([employeeId])).length > 0) {
     throw new ConflictError("Karyawan ini sudah punya akun login.");
   }
   return candidate;
 }
 
-const INVITE_EXISTING_ERRORS: Record<string, () => Error> = {
+const INVITE_EXISTING_ERRORS: Record<string, (message: string) => Error> = {
   NOT_FOUND: () => new NotFoundError("Karyawan tidak ditemukan."),
   NOT_ELIGIBLE: () =>
     new BusinessRuleError("Hanya karyawan aktif yang sudah terdaftar yang bisa diundang."),
+  STATUS_EXTERNAL: (message) => new BusinessRuleError(message),
   HAS_ACCOUNT: () => new ConflictError("Karyawan ini sudah punya akun login."),
   EMAIL_TAKEN: () => new ConflictError("Email sudah dipakai karyawan atau akun lain."),
   QUEUED: () => new ConflictError("Undangan untuk karyawan ini masih dalam antrean."),
@@ -520,9 +525,9 @@ export async function inviteAccount(
     const result = await scopeSource().inviteExisting(ctx, input.employeeId, email);
     const skipped = result.skipped[0];
     if (result.queued !== 1) {
-      throw (
-        INVITE_EXISTING_ERRORS[skipped?.code ?? ""] ?? INVITE_EXISTING_ERRORS.NOT_FOUND
-      )?.() as Error;
+      throw (INVITE_EXISTING_ERRORS[skipped?.code ?? ""] ?? INVITE_EXISTING_ERRORS.NOT_FOUND)?.(
+        skipped?.message ?? "",
+      ) as Error;
     }
     return { kind: "queued", employeeId: input.employeeId };
   }
@@ -646,6 +651,12 @@ export async function changeRole(ctx: RequestContext, id: string, newRole: Role,
         `Tautkan akun ke data karyawan dulu sebelum menjadikannya ${ROLE_LABELS[newRole]}.`,
       );
     }
+    // IAM-D6: SUPER_ADMIN lolos gerbang akses, jadi pemilik akun eksternal tidak boleh dinaikkan ke sana.
+    if (newRole === ROLE.SUPER_ADMIN && target.employeeId) {
+      const linked = await scopeSource().linkCandidates([target.employeeId]);
+      if (linked.get(target.employeeId)?.external)
+        throw new BusinessRuleError(EXTERNAL_NO_ACCESS_MESSAGE);
+    }
     if (target.role === ROLE.SUPER_ADMIN && target.isActive) {
       await assertAnotherActiveSuperAdmin(tx, target.id);
     }
@@ -725,6 +736,7 @@ export async function setAccountActive(
           "Data karyawan pemilik akun ini nonaktif. Aktifkan kembali data karyawannya dulu.",
         );
       }
+      if (employee?.external) throw new BusinessRuleError(EXTERNAL_NO_ACCESS_MESSAGE);
     }
     const updated = await repository.setAccountActive(tx, target.id, isActive);
     if (!isActive) await forgetPushDevices(target.id, tx);
@@ -1588,7 +1600,7 @@ export async function inviteEmployeeAccount(input: {
   } catch {
     return { ok: false, code: "INVITE_FAILED" };
   }
-  const account = await repository.withTransaction(async (tx) => {
+  const creating = repository.withTransaction(async (tx) => {
     const created = await repository.createEmployeeAccount(tx, {
       authUserId: authUser.id,
       email,
@@ -1607,7 +1619,15 @@ export async function inviteEmployeeAccount(input: {
     );
     return created;
   });
-  return { ok: true, accountId: account.id, emailSent };
+  try {
+    return { ok: true, accountId: (await creating).id, emailSent };
+  } catch (error) {
+    // User Auth itu sudah milik akun lain (mis. email = alamat login internal), atau akun karyawan ini baru
+    // saja dibuat pemroses lain.
+    if ((error as { code?: string } | null)?.code !== "P2002") throw error;
+    const linked = await repository.findAccountsForEmployees([input.employeeId]);
+    return { ok: false, code: linked.length > 0 ? "EMPLOYEE_HAS_ACCOUNT" : "EMAIL_HAS_ACCOUNT" };
+  }
 }
 
 /** Email login yang sudah dipakai akun lain (pratinjau penerimaan, D-045). */
@@ -1690,8 +1710,14 @@ export async function listDataChangeReviewers(
 /** DEV-ONLY: akun uji aktif (email berakhiran `suffix`) untuk switcher akun di web lokal. */
 export async function listTestAccounts(
   suffix: string,
-): Promise<{ email: string; role: string; employeeId: string | null }[]> {
-  return repository.listActiveAccountsByEmailSuffix(suffix);
+): Promise<{ email: string; role: string; employeeId: string | null; fullName: string | null }[]> {
+  // fullName = nama karyawan tertaut (dipakai konfirmasi "pindah app" HRIS ⇄ HC Service), null bila belum tertaut.
+  return (await repository.listActiveAccountsByEmailSuffix(suffix)).map((a) => ({
+    email: a.email,
+    role: a.role,
+    employeeId: a.employeeId,
+    fullName: a.employee?.fullName ?? null,
+  }));
 }
 
 export async function listApproverAccounts(): Promise<

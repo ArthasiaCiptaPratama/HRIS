@@ -9,6 +9,7 @@ import {
   type ImportFamilyMember,
   type ImportFieldKey,
   isBlankImportRow,
+  isExternalCategory,
   maritalFromPtkp,
   type NormalizedImportRow,
   normalizeImportRow,
@@ -61,6 +62,7 @@ import {
 } from "./employee-import-daily-wage.ts";
 import { importTargetsStale, targetStatusesStale } from "./employee-import-population.ts";
 import { newUnitSpecs, resolveUnits } from "./employee-import-units.ts";
+import { assertNotActiveExternal } from "./external-worker-guard.ts";
 import {
   diffSnapshots,
   type FieldChange,
@@ -302,9 +304,13 @@ function statusIdFor(lookup: MasterLookup, category: string): string | undefined
   return [...lookup.statuses.values()].find((s) => !s.deleted && s.category === category)?.id;
 }
 
-function activeStatus(lookup: MasterLookup, id: string): boolean {
+/** Status bawaan / pilihan per baris: harus aktif dan bukan Outsourcing/Vendor (EXT-D7). */
+function chooseStatus(plan: RowPlan, lookup: MasterLookup, id: string) {
   const status = lookup.statuses.get(id);
-  return status !== undefined && !status.deleted;
+  if (!status || status.deleted) plan.issues.push(issue("employmentStatusText", "STATUS_INVALID"));
+  else if (isExternalCategory(status.category))
+    plan.issues.push(issue("employmentStatusText", "STATUS_EXTERNAL"));
+  else plan.statusId = id;
 }
 
 function departmentNameOf(lookup: MasterLookup, positionId: string): string | undefined {
@@ -397,7 +403,6 @@ export async function analyze(
       .concat(existingList)
       .map((e) => [e.id, e]),
   );
-  const accountLinks = await getAccountLinksForEmployees([...existingById.keys()]);
   const emailOwners = await importRepo.findEmailOwners(
     normalized.flatMap((n) => (n.row.workEmail ? [n.row.workEmail] : [])),
   );
@@ -430,6 +435,11 @@ export async function analyze(
       ])
     ).map((e) => [e.id, e]),
   );
+  // Termasuk pemegang bagan pilihan HR: penjaga akun terlindungi berlaku untuk semua karyawan yang bisa ditulis.
+  const accountLinks = await getAccountLinksForEmployees([
+    ...existingById.keys(),
+    ...chosenTargets.keys(),
+  ]);
   const chartHolderTaken = new Set<string>();
 
   // EMP-D13: populasi import (karyawan aktif vs magang).
@@ -549,16 +559,15 @@ export async function analyze(
         else plan.issues.push(issue("employmentStatusText", "STATUS_NOT_CONFIGURED"));
       }
     } else if (override) {
-      if (activeStatus(lookup, override)) plan.statusId = override;
-      else plan.issues.push(issue("employmentStatusText", "STATUS_INVALID"));
+      chooseStatus(plan, lookup, override);
+    } else if (isExternalCategory(row.category)) {
+      plan.issues.push(issue("employmentStatusText", "STATUS_EXTERNAL"));
     } else if (row.category) {
       const statusId = statusIdFor(lookup, row.category);
       if (statusId) plan.statusId = statusId;
       else plan.issues.push(issue("employmentStatusText", "STATUS_NOT_CONFIGURED"));
     } else if (!existing && body.defaultEmploymentStatusId) {
-      if (activeStatus(lookup, body.defaultEmploymentStatusId))
-        plan.statusId = body.defaultEmploymentStatusId;
-      else plan.issues.push(issue("employmentStatusText", "STATUS_INVALID"));
+      chooseStatus(plan, lookup, body.defaultEmploymentStatusId);
     }
     // EMP-D13: import karyawan aktif tidak menerima magang (baris baru/ubah status ke Magang, atau
     // pembaruan karyawan yang kini magang) → pakai Import Data Magang.
@@ -1106,6 +1115,8 @@ export async function commit(
     const today = todayInJakarta(now);
 
     const pendingChanges: { employeeId: string; changes: FieldChange[] }[] = [];
+    // EXT-D7: karyawan yang NIK-nya ditulis import ini → dicek sekaligus setelah semua baris.
+    const nationalIdWritten: string[] = [];
     // Nama master untuk riwayat EMP-D5 dibaca sekali (termasuk master baru dari import ini).
     const changeLookup = await getMasterLookup(tx);
     // EMP-D13: satu baca ulang (tanpa kunci) tepat sebelum menulis — target yang akan ditulis (ubah
@@ -1123,6 +1134,8 @@ export async function commit(
         ),
       ),
     ];
+    // EXT-D7: baris orang dikunci sebelum NIK (urutan kunci semua jalur).
+    await repository.lockEmployees(tx, targetIds);
     const freshTargets = await importRepo.readImportTargets(tx, targetIds);
     const freshStatuses = await importRepo.readStatusCategories(tx, statusIds);
     const restricted = isHeadOfficeRestricted(ctx.actor);
@@ -1213,6 +1226,7 @@ export async function commit(
           });
         if (Object.keys(row.personal).length > 0)
           await importRepo.upsertPersonal(tx, created.id, personalData(row));
+        if (row.personal.ktpNumber) nationalIdWritten.push(created.id);
         if (row.bank.accountNumber) await importRepo.upsertBank(tx, created.id, row.bank, false);
         if (row.education)
           await importRepo.createEducation(tx, {
@@ -1415,6 +1429,7 @@ export async function commit(
             e.id,
             Object.fromEntries(personalChanges.map((k) => [k, data[k]])),
           );
+          if (personalChanges.includes("ktpNumber")) nationalIdWritten.push(e.id);
         }
         if (has("bankName") || has("bankAccountNumber") || has("bankAccountHolder"))
           await importRepo.upsertBank(
@@ -1543,6 +1558,8 @@ export async function commit(
           );
       }
     }
+
+    await assertNotActiveExternal(tx, ctx.actor, nationalIdWritten);
 
     // Karyawan tanpa perubahan data (UPSERT) tetap boleh mendapat lampiran.
     for (const plan of plans)

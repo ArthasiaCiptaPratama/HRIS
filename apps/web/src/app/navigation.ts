@@ -262,6 +262,7 @@ export const NAV_GROUPS: NavGroup[] = [
               label: group.label,
               to: group.to,
               icon: GROUP_ICONS[group.group] ?? Users,
+              ...(group.group === "EXTERNAL" ? { visible: access.viewExternalWorkers } : {}),
               children: group.views.map((view) => activeItem(view)),
             }),
           ),

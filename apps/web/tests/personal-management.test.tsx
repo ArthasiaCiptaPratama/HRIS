@@ -104,9 +104,9 @@ describe("navigation.ts (satu sumber menu per role)", () => {
   it("MANAGER (punya data karyawan): hanya baca — tanpa ubah status, arsip, laporan", () => {
     const items = labels("MANAGER", "emp-1");
     expect(items).toContain("Semua Karyawan Aktif");
-    expect(items).toContain("Vendor");
     expect(items).toContain("Struktur Organisasi");
     for (const label of [
+      "Vendor",
       "Ubah Status Karyawan",
       "Import Data Karyawan",
       "Import Data Magang",
@@ -191,6 +191,7 @@ describe("halaman Personal Management", () => {
       "/health": [200, health],
       "/notifications": [200, emptyNotifications],
       "/employees/summary": [200, summary],
+      "/external-workers/counts": [200, { data: { VENDOR: 12, OUTSOURCING: 3 } }],
       "/master-data": [200, masterData],
       "/employees": [
         200,
@@ -217,8 +218,11 @@ describe("halaman Personal Management", () => {
     );
     expect(within(side).getByText("PKWT").closest("a")).toHaveTextContent("2");
     expect(within(side).getByText("Semua Karyawan Internal").closest("a")).toHaveTextContent("4");
-    expect(within(side).getByText("Semua Tenaga Kerja Eksternal").closest("a")).toHaveTextContent(
-      "2",
+    // EXT-D1: jumlah eksternal dari registri tenaga eksternal, bukan kategori karyawan.
+    await waitFor(() =>
+      expect(within(side).getByText("Semua Tenaga Kerja Eksternal").closest("a")).toHaveTextContent(
+        "15",
+      ),
     );
     // Chip halaman = saudara dalam grup Internal.
     const chips = screen.getByRole("navigation", { name: "Kategori karyawan" });
@@ -366,43 +370,13 @@ describe("halaman Personal Management", () => {
     expect(calls().at(-1)?.searchParams.get("contractEndsWithin")).toBe("60");
   });
 
-  it("D-038: Semua Tenaga Kerja Eksternal → API ?group=EXTERNAL tanpa category", async () => {
-    const fetchMock = mockApi({
-      "/me": [200, { data: me("HR_ADMIN") }],
-      "/health": [200, health],
-      "/notifications": [200, emptyNotifications],
-      "/employees/summary": [200, summary],
-      "/master-data": [200, masterData],
-      "/employees": [200, { data: [], meta: { page: 1, pageSize: 20, total: 0 } }],
-    });
-    renderAt("/personal/pegawai-aktif/eksternal");
-    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
-      "Semua Tenaga Kerja Eksternal",
-    );
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls
-          .map(([input]) => new URL(String(input)))
-          .some((url) => url.pathname.endsWith("/employees") && url.searchParams.get("group")),
-      ).toBe(true),
-    );
-    const listCall = fetchMock.mock.calls
-      .map(([input]) => new URL(String(input)))
-      .find((url) => url.pathname.endsWith("/employees"));
-    expect(listCall?.searchParams.get("group")).toBe("EXTERNAL");
-    expect(listCall?.searchParams.has("category")).toBe(false);
-    expect(await screen.findByText("Belum ada karyawan aktif di kelompok ini")).toBeTruthy();
-    // EMP-D12: chip grup Magang tidak muncul di halaman grup lain.
-    const chipNav = screen.getByRole("navigation", { name: "Kategori karyawan" });
-    expect(within(chipNav).queryByRole("link", { name: /Magang/ })).toBeNull();
-  });
-
   it("D-038: halaman Semua Karyawan Aktif → chip per grup", async () => {
     mockApi({
       "/me": [200, { data: me("HR_ADMIN") }],
       "/health": [200, health],
       "/notifications": [200, emptyNotifications],
       "/employees/summary": [200, summary],
+      "/external-workers/counts": [200, { data: { VENDOR: 12, OUTSOURCING: 3 } }],
       "/master-data": [200, masterData],
       "/employees": [200, { data: [], meta: { page: 1, pageSize: 20, total: 0 } }],
     });
@@ -417,7 +391,7 @@ describe("halaman Personal Management", () => {
         // EMP-D12: total 7 − magang 1; grup Magang tidak jadi chip.
         "Semua Karyawan Aktif6",
         "Karyawan Internal4",
-        "Tenaga Kerja Eksternal2",
+        "Tenaga Kerja Eksternal15",
       ]),
     );
   });

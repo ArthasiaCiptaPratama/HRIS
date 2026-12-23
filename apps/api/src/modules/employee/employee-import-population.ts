@@ -1,5 +1,6 @@
 // EMP-D13: pemeriksaan populasi (karyawan aktif vs magang) atas data yang dibaca ulang di dalam
 // transaksi simpan import (tanpa kunci). Murni (tanpa DB) supaya bisa diuji unit.
+import { type EmploymentCategory, isExternalCategory } from "@hris/shared";
 
 export type ImportTargetSnapshot = {
   id: string;
@@ -28,12 +29,17 @@ export function importTargetsStale(
   });
 }
 
-/** true bila status tujuan baris hilang atau kategorinya (Magang / bukan) tidak cocok dengan populasi. */
+/** true bila status tujuan baris hilang, kini eksternal (EXT-D7), atau tidak cocok dengan populasi. */
 export function targetStatusesStale(
   statusIds: readonly string[],
-  fresh: readonly { id: string; category: string | null }[],
+  fresh: readonly { id: string; category: EmploymentCategory | null }[],
   internMode: boolean,
 ): boolean {
   const byId = new Map(fresh.map((s) => [s.id, s.category]));
-  return statusIds.some((id) => !byId.has(id) || (byId.get(id) === "INTERNSHIP") !== internMode);
+  return statusIds.some(
+    (id) =>
+      !byId.has(id) ||
+      isExternalCategory(byId.get(id)) ||
+      (byId.get(id) === "INTERNSHIP") !== internMode,
+  );
 }
