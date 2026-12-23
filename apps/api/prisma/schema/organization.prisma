@@ -31,6 +31,8 @@ model Company {
   payrollPeriods    PayrollPeriod[]
   // Sisi balik appraisal.appraisals (PK, rancangan §3.6).
   appraisals        Appraisal[]
+  // Sisi balik employee.external_workers (EXT-D5).
+  externalWorkers   ExternalWorker[]
 
   @@unique([code])
   @@unique([name])

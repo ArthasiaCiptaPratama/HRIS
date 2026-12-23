@@ -299,6 +299,7 @@ Rincian per modul (pohon file api & web, tabel, catatan) ada di **`docs/codemap/
 | Portal Karyawan web + modul `request` (rencana) | [codemap/ess.md](codemap/ess.md) | [ess](features/ess/README.md) |
 | `organization` | [codemap/organization.md](codemap/organization.md) | [organisasi](features/organisasi/README.md) |
 | `employee` | [codemap/employee.md](codemap/employee.md) | [karyawan](features/karyawan/README.md), [import-karyawan](features/import-karyawan/README.md), [onboarding](features/onboarding/README.md), [arsip](features/arsip/README.md), [dashboard](features/dashboard/README.md) |
+| `external-worker` | [codemap/external-worker.md](codemap/external-worker.md) | [tenaga-eksternal](features/tenaga-eksternal/README.md) |
 | `approval` | [codemap/approval.md](codemap/approval.md) | [time-management](features/time-management/README.md) |
 | `attendance` | [codemap/attendance.md](codemap/attendance.md) | [time-management](features/time-management/README.md) |
 | `analytics` | [codemap/analytics.md](codemap/analytics.md) | [dashboard](features/dashboard/README.md) |

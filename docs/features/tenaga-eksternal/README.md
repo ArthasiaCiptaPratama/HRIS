@@ -14,7 +14,7 @@ Dokumen: [design.md](design.md) · [log.md](log.md). Induk: [PROGRESS](../../PRO
 Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai.
 
 - [x] 1. Dokumen fitur + penanda IAM-D6 / ONB-D13
-- [ ] 2. Skema (`vendors`, `external_workers`, `external_worker_files`) + aturan import shared
+- [x] 2. Skema (`vendors`, `external_workers`, `external_worker_files`) + aturan import shared
 - [ ] 3. API `external-worker`, izin, audit, kunci NIK dua arah
 - [ ] 4. Layar: daftar, detail, form, mode import (screenshot dilihat pengguna sebelum push)
 - [ ] 5. Berkas Drive (KTP, foto)
