@@ -1402,16 +1402,22 @@ function PersonalStep({ data, onDone }: { data: MyOnboarding; onDone: () => void
   // W2c: status kawin yang berubah dari "Kawin" tidak dikirim otomatis (server menghapus data suami/istri);
   // ditahan sampai Simpan manual, langkah tetap "belum disimpan". Isian lain di langkah ini tetap otomatis.
   const holdMarital = () => p.maritalStatus === "MARRIED" && v.maritalStatus !== "MARRIED";
+  // Upaya ganti NIK dibatasi server (10 per 24 jam) dan simpan otomatis gagal tanpa pesan: NIK baru hanya dikirim
+  // lewat Simpan manual, supaya jatahnya tidak habis diam-diam.
+  const holdNik = () => nn(v.ktpNumber) !== nn(p.ktpNumber ?? "");
   useAutosaveTarget(
     "personal",
     "personal",
     () => {
       const body = autosaveBody(build());
-      if (!body || !holdMarital()) return body;
-      const { maritalStatus: _held, ...rest } = body as Record<string, unknown>;
-      return rest;
+      if (!body) return body;
+      return {
+        ...body,
+        ...(holdMarital() ? { maritalStatus: undefined } : {}),
+        ...(holdNik() ? { ktpNumber: undefined } : {}),
+      };
     },
-    holdMarital,
+    () => holdMarital() || holdNik(),
   );
   return (
     <FieldErrorsContext.Provider value={errors}>

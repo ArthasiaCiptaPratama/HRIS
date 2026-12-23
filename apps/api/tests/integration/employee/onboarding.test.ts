@@ -3,7 +3,10 @@ import type { ErrorBody } from "@hris/shared";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
-import { claimInvitation } from "../../../src/modules/employee/onboarding.repository.ts";
+import {
+  CLAIM_LEASE_MS,
+  claimInvitation,
+} from "../../../src/modules/employee/onboarding.repository.ts";
 import { bearer, createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
@@ -720,8 +723,16 @@ describe("ONB W3: undang lewat email", () => {
     // Dua pemroses mengambil baris yang sama (attempts 0): hanya klaim pertama yang berhasil.
     expect(await claimInvitation(queued.id, 0)).toBe(true);
     expect(await claimInvitation(queued.id, 0)).toBe(false);
+    // Pemroses yang membaca antrean SETELAH klaim itu (attempts 1) juga menunggu.
+    expect(await claimInvitation(queued.id, 1)).toBe(false);
     await call("POST", "/onboarding-invitations/process", sa.headers);
-    // Baris yang sudah diklaim (attempts 1) tetap bisa diproses sekali oleh pemroses berikutnya.
+    expect(fake.invited).not.toContain(email("49"));
+    // Pemroses pertama mati di tengah jalan: setelah masa klaim lewat, diproses sekali.
+    await prisma.onboardingInvitation.update({
+      where: { id: queued.id },
+      data: { updatedAt: new Date(Date.now() - CLAIM_LEASE_MS - 1000) },
+    });
+    await call("POST", "/onboarding-invitations/process", sa.headers);
     expect(fake.invited.filter((e) => e === email("49"))).toHaveLength(1);
   });
 

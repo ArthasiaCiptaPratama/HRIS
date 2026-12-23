@@ -11,6 +11,14 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-23 — Paket susulan gelombang 61: NIK tidak ikut simpan otomatis, undangan ganda, galat sementara (Oatse)
+
+- **Dikerjakan (persetujuan supervisor atas nama pengguna):** (1) wizard tidak mengirim NIK yang berubah lewat simpan otomatis, hanya lewat Simpan/Lanjut, supaya jatah 10 upaya tidak habis diam-diam; (2) undangan yang sudah diklaim baru bisa diambil pemroses lain setelah 10 menit (`CLAIM_LEASE_MS`, dari `updated_at`, tanpa migrasi); kirim ulang HR membuat baris baru jadi tidak tertahan; (3) galat saat klaim tetap `QUEUED`, galat setelah klaim `FAILED`.
+- **Konsekuensi (1):** salinan di perangkat memang tidak menyimpan NIK, jadi NIK yang belum disimpan harus diketik ulang bila halaman dimuat ulang.
+- **Test lama yang maksudnya diubah:** `onboarding.test.ts` "klaim undangan atomik" (klaim kedua menunggu masa klaim); web `onboarding-wizard-w0` "isian tidak hilang saat pindah langkah…" (kiriman otomatis tanpa NIK).
+- **Verifikasi:** tiap test baru gagal di kode lama dan lulus sekarang.
+- **Terbuka:** ONB-OD4.
+
 ### 2026-12-23 — Lima perbaikan dari review isi rilis gelombang 61 (Oatse)
 
 - **Dikerjakan (persetujuan supervisor atas nama pengguna):** (1) upaya mengganti NIK di wizard dibatasi 10 per 24 jam per akun, bentrok atau tidak; dicatat lebih dulu di audit `employee.onboarding.nik_attempt` (tanpa NIK-nya) di bawah kunci baris, jadi kiriman serentak dan transaksi batal tetap terhitung; (2) undangan yang user Auth-nya milik akun lain → `FAILED`, undangan lain tetap jalan; pendaftaran publik menolak alamat `LOGIN_EMAIL_DOMAIN` dengan 202 yang sama; (3) email terpakai tidak menambah hitungan gagal; (4) pembersihan 7 hari mengunci dan memeriksa ulang calon sebelum menghapus; (5) token link disamarkan di log `SCHEMA_OUTDATED`.
