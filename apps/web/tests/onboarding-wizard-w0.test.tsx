@@ -178,10 +178,9 @@ describe("Wizard onboarding W0", () => {
     expect(await screen.findByLabelText("NIK KTP (16 digit)")).toHaveValue("6271010101000001");
     const puts = calls.filter((c) => c.method === "PUT");
     expect(puts).toHaveLength(1);
-    expect(puts[0]).toMatchObject({
-      path: "/onboarding/me/personal",
-      body: { ktpNumber: "6271010101000001" },
-    });
+    expect(puts[0]?.path).toBe("/onboarding/me/personal");
+    // NIK baru hanya dikirim lewat Simpan manual (jatah upaya ganti NIK terbatas).
+    expect(puts[0]?.body).not.toHaveProperty("ktpNumber");
   });
 
   it("id baris lama dikirim ulang saat simpan keluarga", async () => {
