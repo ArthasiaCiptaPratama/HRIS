@@ -22,6 +22,8 @@ export {
   listPayslipEmployees,
 } from "./directory.service.ts";
 export { remindExpiringDocuments } from "./document.service.ts";
+// EXT-D7: satu orang hanya aktif di satu tempat (karyawan ↔ tenaga eksternal).
+export { findActiveNationalIdOwners } from "./employee.repository.ts";
 export { type EmployeeRouteDeps, registerEmployeeRoutes } from "./employee.routes.ts";
 export type { EmployeeDetail, EmployeeListItem } from "./employee.schema.ts";
 export {
@@ -39,6 +41,7 @@ export {
   setEmployeeDailyWage,
   withEmployeeCompanyScope,
 } from "./employee.service.ts";
+export { type ActiveExternalFinder, configureEmployee } from "./external-worker-guard.ts";
 // EMP-D6: homebase per tanggal untuk payroll (tanpa FK lintas modul).
 export { getHomebasesOn, type HomebaseOnDate } from "./homebase.service.ts";
 export { processInvitations as processOnboardingInvitations } from "./onboarding.service.ts";

@@ -2,6 +2,12 @@
 
 Terbaru di atas. Format: Dikerjakan · Keputusan · Verifikasi · Masalah/catatan.
 
+### 2026-12-23 — Tahap 3: API, izin, kunci NIK (Oatse)
+
+- **Dikerjakan:** modul `external-worker`, penjaga NIK di semua jalur karyawan, tiga rute baca masuk daftar izin HR Kepegawaian.
+- **Verifikasi:** izin/aksi 16 ✔, import 11 ✔, balapan NIK 17 ✔ (kunci dimatikan → 5 jalur gagal, jadi test-nya menangkap balapan). Regresi API dijalankan per bagian: lulus kecuali 2 test cuti (`quick-report`, `leave`) yang juga gagal di `f4cf79b7` karena isi DB lokal.
+- **Catatan:** daftar vendor terlihat oleh semua HR (nama perusahaan, bukan data orang), supaya tidak ada vendor dobel antar-PT.
+
 ### 2026-12-23 — Tahap 2: skema dan aturan import (Oatse)
 
 - **Dikerjakan:** migrasi `20261223070454_external_workers` (lokal); shared `import/external.ts`.

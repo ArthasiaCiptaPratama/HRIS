@@ -38,6 +38,8 @@ Keputusan: [README](README.md#keputusan).
 **Urutan kunci di semua jalur: baris orang (urut id) → NIK (`pg_advisory_xact_lock`, tanpa duplikat, urut).** Sesudah
 terkunci, kedua tabel dibaca ulang dengan `tx` yang sama.
 
+- Sisi internal memeriksa **setelah menulis, sebelum commit** (`assertNotActiveExternal`): tulis → kunci NIK → baca sisi
+  eksternal; bentrok = 422 dan transaksi batal. Bukan 409, karena jalur Setujui onboarding menimpa pesan 409.
 - Import internal mengunci baris karyawan sasaran dulu, baru semua NIK. Mengunci NIK dulu bisa deadlock dengan jalur ubah.
 - Import eksternal hanya membuat baris baru, jadi cukup mengunci NIK.
 - Ubah profil oleh HR dan persetujuan pengajuan data ikut mengunci baris karyawan; tanpa itu bisa balapan dengan

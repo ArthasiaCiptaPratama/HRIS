@@ -676,3 +676,33 @@ export function findActiveThl(where: EmployeeWhere, statusIds: string[]) {
     },
   });
 }
+
+const ACTIVE_INTERNAL = { isActive: true, onboardingStatus: "APPROVED" } as const;
+
+/** EXT-D7: NIK milik karyawan (dari `employeeIds`) yang aktif & disetujui. */
+export async function findActiveNationalIds(tx: EmployeeTx, employeeIds: string[]) {
+  const rows = await tx.employeePersonal.findMany({
+    where: { employeeId: { in: employeeIds }, ktpNumber: { not: null }, employee: ACTIVE_INTERNAL },
+    select: { ktpNumber: true },
+  });
+  return rows.flatMap((row) => (row.ktpNumber ? [row.ktpNumber] : []));
+}
+
+/** EXT-D7: karyawan aktif & disetujui pemilik NIK, untuk modul external-worker (dibaca di bawah kunci NIK). */
+export async function findActiveNationalIdOwners(tx: EmployeeTx, nationalIds: string[]) {
+  const rows = await tx.employeePersonal.findMany({
+    where: { ktpNumber: { in: nationalIds }, employee: ACTIVE_INTERNAL },
+    select: { ktpNumber: true, employee: { select: { id: true, companyId: true } } },
+  });
+  return rows.map((row) => ({
+    nationalId: row.ktpNumber as string,
+    employeeId: row.employee.id,
+    companyId: row.employee.companyId,
+  }));
+}
+
+/** Kunci banyak karyawan sekaligus, urut id (import), supaya tidak saling tunggu dengan import lain. */
+export async function lockEmployees(tx: EmployeeTx, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM employee.employees WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+}

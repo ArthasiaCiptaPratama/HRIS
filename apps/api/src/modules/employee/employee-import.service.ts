@@ -62,6 +62,7 @@ import {
 } from "./employee-import-daily-wage.ts";
 import { importTargetsStale, targetStatusesStale } from "./employee-import-population.ts";
 import { newUnitSpecs, resolveUnits } from "./employee-import-units.ts";
+import { assertNotActiveExternal } from "./external-worker-guard.ts";
 import {
   diffSnapshots,
   type FieldChange,
@@ -1132,6 +1133,8 @@ export async function commit(
     const today = todayInJakarta(now);
 
     const pendingChanges: { employeeId: string; changes: FieldChange[] }[] = [];
+    // EXT-D7: karyawan yang NIK-nya ditulis import ini → dicek sekaligus setelah semua baris.
+    const nationalIdWritten: string[] = [];
     // Nama master untuk riwayat EMP-D5 dibaca sekali (termasuk master baru dari import ini).
     const changeLookup = await getMasterLookup(tx);
     // EMP-D13: satu baca ulang (tanpa kunci) tepat sebelum menulis — target yang akan ditulis (ubah
@@ -1149,6 +1152,8 @@ export async function commit(
         ),
       ),
     ];
+    // EXT-D7: baris orang dikunci sebelum NIK (urutan kunci semua jalur).
+    await repository.lockEmployees(tx, targetIds);
     const freshTargets = await importRepo.readImportTargets(tx, targetIds);
     const freshStatuses = await importRepo.readStatusCategories(tx, statusIds);
     const restricted = isHeadOfficeRestricted(ctx.actor);
@@ -1239,6 +1244,7 @@ export async function commit(
           });
         if (Object.keys(row.personal).length > 0)
           await importRepo.upsertPersonal(tx, created.id, personalData(row));
+        if (row.personal.ktpNumber) nationalIdWritten.push(created.id);
         if (row.bank.accountNumber) await importRepo.upsertBank(tx, created.id, row.bank, false);
         if (row.education)
           await importRepo.createEducation(tx, {
@@ -1441,6 +1447,7 @@ export async function commit(
             e.id,
             Object.fromEntries(personalChanges.map((k) => [k, data[k]])),
           );
+          if (personalChanges.includes("ktpNumber")) nationalIdWritten.push(e.id);
         }
         if (has("bankName") || has("bankAccountNumber") || has("bankAccountHolder"))
           await importRepo.upsertBank(
@@ -1579,6 +1586,8 @@ export async function commit(
           );
       }
     }
+
+    await assertNotActiveExternal(tx, ctx.actor, nationalIdWritten);
 
     // Karyawan tanpa perubahan data (UPSERT) tetap boleh mendapat lampiran.
     for (const plan of plans)

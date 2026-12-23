@@ -4,3 +4,9 @@ Fitur: [tenaga-eksternal](../features/tenaga-eksternal/README.md). Tabel di skem
 
 - `packages/shared/src/import/external.ts` — mode import eksternal: `suggestExternalMapping`, `normalizeExternalRow`, `isBlankExternalRow`, `normalizeVendorName`, `nikMatchesBirth`, `externalFieldLabel`, `externalIssueMessage`. `companyCode` = vendor, `positionName` = jabatan. Test: `packages/shared/tests/import-external.test.ts`.
 - `apps/api/tests/integration/external-worker/schema.test.ts` — constraint tabel.
+- `packages/shared/src/external-worker.ts` — skema isian tambah/ubah/pindahkan/nonaktifkan/aktifkan; `EXTERNAL_PERSONAL_KEYS` = isian yang butuh `employee.personal.*`.
+- `apps/api/src/modules/external-worker/` — `external-worker.{routes,schema,policy,service,repository}.ts`, `external-worker-import.service.ts` (`analyze` dipakai pratinjau & simpan; simpan menghitung ulang di bawah kunci NIK).
+- Endpoint `/api/v1/external-workers`: `GET /`, `/counts`, `/vendors`, `/{id}`; `POST /`, `/import/preview`, `/import/commit`, `/{id}/transfer|deactivate|reactivate`; `PATCH /{id}`.
+- `apps/api/src/core/national-id-lock.ts` — `lockNationalIds` (urutan: baris orang → NIK).
+- `apps/api/src/modules/employee/external-worker-guard.ts` — `assertNotActiveExternal`, dipanggil setelah NIK/status ditulis di tambah, ubah profil, import, wizard, setujui ubah data, aktifkan kembali, dan setujui onboarding. Pencarian sisi eksternal disuntikkan lewat `configureEmployee` (app.ts).
+- Test: `apps/api/tests/integration/external-worker/{workers,import,nik-race}.test.ts`.

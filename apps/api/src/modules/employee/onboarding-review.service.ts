@@ -32,6 +32,7 @@ import { getMasterLookup, positionAllowedForCompany } from "../organization/inde
 import * as policy from "./employee.policy.ts";
 import * as employeeRepo from "./employee.repository.ts";
 import { assertWorkLocationScope, todayInJakarta } from "./employee.service.ts";
+import { assertNotActiveExternal } from "./external-worker-guard.ts";
 import { diffScalars, recordFieldChanges } from "./field-change.ts";
 import { initialEffectiveFrom, writeInitialHomebase } from "./homebase-history.ts";
 import * as repo from "./onboarding.repository.ts";
@@ -327,6 +328,7 @@ export async function decide(
           });
         }
       }
+      await assertNotActiveExternal(tx, ctx.actor, [row.id]);
       // D-048: sejak disetujui akun login dengan NIK (email Auth → alamat turunan). Gagal → batal semua.
       const outcome = await applyNikLogin(
         row.id,

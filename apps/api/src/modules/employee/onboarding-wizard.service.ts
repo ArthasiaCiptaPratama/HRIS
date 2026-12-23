@@ -57,6 +57,7 @@ import {
 } from "./document-storage.ts";
 import type { EmployeeTx } from "./employee.repository.ts";
 import * as employeeRepo from "./employee.repository.ts";
+import { assertNotActiveExternal } from "./external-worker-guard.ts";
 import { diffSnapshots, fieldSnapshot, recordFieldChanges } from "./field-change.ts";
 import {
   allowedIdentityMethods,
@@ -788,6 +789,7 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
             throw new ConflictError("NIK KTP sudah dipakai karyawan lain.");
           throw error;
         }
+        await assertNotActiveExternal(tx, ctx.actor, [row.id]);
         // ONB-D5: calon yang tidak (lagi) menikah tidak menyimpan suami/istri. Mode lengkapi: data import tetap.
         if (!completion && input.maritalStatus !== undefined && input.maritalStatus !== "MARRIED")
           await repo.deleteSpouses(tx, row.id);

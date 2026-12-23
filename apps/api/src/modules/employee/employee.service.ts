@@ -99,6 +99,7 @@ import type {
   UpdateEmployeeInput,
 } from "./employee.schema.ts";
 import * as importRepo from "./employee-import.repository.ts";
+import { assertNotActiveExternal } from "./external-worker-guard.ts";
 import {
   diffScalars,
   diffSnapshots,
@@ -1452,6 +1453,7 @@ export async function createEmployee(
         tx,
       );
       if (profile) await writeProfile(tx, created.id, profile);
+      await assertNotActiveExternal(tx, ctx.actor, [created.id]);
       return created.id;
     })
     .catch((error) =>
@@ -1508,12 +1510,15 @@ export async function updateEmployeeProfile(ctx: RequestContext, id: string, raw
   }
   const bankChanged = await repository
     .withTransaction(async (tx) => {
+      // EXT-D7: dikunci supaya NIK baru tidak balapan dengan Aktifkan kembali.
+      await repository.lockEmployee(tx, id);
       const sections = ["PERSONAL", "FAMILY", "BANK"] as const;
       const beforeProfile = await fieldSnapshot(tx, id, sections);
       if (input.personal) {
         await importRepo.upsertPersonal(tx, id, personalRow(input.personal, true));
         if (emailSent)
           await repository.setPersonalEmail(tx, id, input.personal.personalEmail ?? null);
+        await assertNotActiveExternal(tx, ctx.actor, [id]);
       }
       if (input.family) await repository.replaceFamilyMembers(tx, id, input.family.map(familyRow));
       let changed = false;
@@ -1960,6 +1965,7 @@ export async function reactivateEmployee(
                   : null,
           }),
     });
+    await assertNotActiveExternal(tx, ctx.actor, [id]);
     await repository.createHistory(tx, {
       employeeId: id,
       changeType: "REACTIVATED",

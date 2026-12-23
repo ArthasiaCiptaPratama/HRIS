@@ -57,6 +57,7 @@ import {
 import { registerContractRoutes, registerThlAttendanceCounter } from "./modules/contract/index.ts";
 import { registerDisciplineRoutes, runDisciplineDaily } from "./modules/discipline/index.ts";
 import {
+  configureEmployee,
   correctEmployeeContract,
   createEmployeeContract,
   employeeLoginDirectory,
@@ -77,6 +78,10 @@ import {
   scopeRequestActor,
   setEmployeeDailyWage,
 } from "./modules/employee/index.ts";
+import {
+  findActiveExternalByNationalIds,
+  registerExternalWorkerRoutes,
+} from "./modules/external-worker/index.ts";
 import { configureIam, loadActor as loadIamActor, registerIamRoutes } from "./modules/iam/index.ts";
 import {
   purgeLeaveLocationPhotos,
@@ -259,6 +264,8 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
   configureIam({ employeeScope: employeeScopeForIam });
   // D-049: organization tidak membaca tabel employee; jumlah pemakai & gabungkan disuntik dari employee.
   configureOrganization({ employeeSupport: employeeMasterDataSupport });
+  // EXT-D7: employee tidak membaca tabel tenaga eksternal; pencarian NIK aktifnya disuntikkan.
+  configureEmployee({ findActiveExternal: findActiveExternalByNationalIds });
   configureApproval({ employeeNames: getEmployeeBriefs });
 
   const app = new OpenAPIHono({
@@ -368,6 +375,8 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     loginEmailDomain: deps.loginEmailDomain,
     googleDrive: deps.googleDrive,
   });
+  // EXT-D5: tenaga Vendor/Outsourcing.
+  registerExternalWorkerRoutes(app, { protect });
   // ONB-D11: link pendaftaran publik (rute HR + rute publik tanpa `protect`).
   registerOnboardingLinkRoutes(app, { protect, invitations, appUrl: deps.appUrl });
   registerCronRoutes(app, {
