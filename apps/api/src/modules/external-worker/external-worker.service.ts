@@ -130,9 +130,11 @@ export async function listWorkers(
 }
 
 /** Jumlah tenaga eksternal aktif per jenis (sidebar & chip). */
-export async function countWorkers(ctx: RequestContext) {
+export async function countWorkers(ctx: RequestContext, companyId?: string) {
   assertCanView(ctx.actor);
-  const rows = await repository.countByType({ ...scopeWhere(ctx.actor), isActive: true });
+  const rows = await repository.countByType({
+    AND: [scopeWhere(ctx.actor), { isActive: true, ...(companyId ? { companyId } : {}) }],
+  });
   const of = (type: ExternalWorkerDto["type"]) =>
     rows.find((r) => r.type === type)?._count._all ?? 0;
   return { VENDOR: of("VENDOR"), OUTSOURCING: of("OUTSOURCING") };

@@ -127,6 +127,9 @@ describe("hasil per baris", () => {
       data: { isActive: false, endDate: new Date("2026-12-01") },
     });
     expect(codes(await preview(sa, body([raw])))).toEqual([["HOLD", "INACTIVE"]]);
+    // Kini karyawan aktif: arahkan ke masalah sebenarnya, bukan "Aktifkan kembali" yang akan ditolak.
+    await f.employee({ personal: { create: { ktpNumber: raw.ktpNumber } } });
+    expect(codes(await preview(sa, body([raw])))).toEqual([["HOLD", "NIK_INTERNAL_ACTIVE"]]);
   });
 
   test("tanpa izin baca data pribadi, isian pribadi yang berbeda tidak disebut", async () => {

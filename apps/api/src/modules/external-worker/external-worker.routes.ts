@@ -72,9 +72,11 @@ export function registerExternalWorkerRoutes(
       method: "get",
       path: `${P}/counts`,
       summary: "Jumlah tenaga eksternal aktif per jenis",
+      request: { query: s.countsQuerySchema },
       responses: { 200: json("Jumlah", dataEnvelope(s.countsSchema)), ...read },
     }),
-    async (c) => c.json(ok(await service.countWorkers(ctxOf(c))), 200),
+    async (c) =>
+      c.json(ok(await service.countWorkers(ctxOf(c), c.req.valid("query").companyId)), 200),
   );
   app.openapi(
     route({

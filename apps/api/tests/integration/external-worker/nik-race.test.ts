@@ -75,6 +75,15 @@ const internal: Record<string, Prepare> = {
     });
     return () => call("POST", `/data-changes/${id}/decision`, sa, { decision: "APPROVE" });
   },
+  "karyawan melengkapi data": async (nationalId) => {
+    const employeeId = await f.employee({
+      completionRequired: true,
+      identityVerifiedAt: new Date(),
+      ...personal(f.nik()),
+    });
+    const self = await f.auth.loginAs("EMPLOYEE", { employeeId });
+    return () => call("PUT", "/onboarding/me/personal", self, { ktpNumber: nationalId });
+  },
   "import karyawan": async (nationalId) => {
     const position = await f.prisma.position.findUniqueOrThrow({
       where: { id: ids.position },

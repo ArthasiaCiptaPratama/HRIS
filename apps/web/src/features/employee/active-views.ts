@@ -6,6 +6,7 @@ import {
   type EmploymentCategory,
   type EmploymentCategoryGroup,
 } from "@hris/shared";
+import type { ExternalCounts } from "./external/api";
 import type { EmployeeSummary } from "./schemas";
 
 // D-038: tampilan "Data Karyawan Aktif" = semua · grup (Internal / Magang / Eksternal) · kategori.
@@ -142,11 +143,22 @@ export function siblingViews(view: ActiveView): ActiveView[] {
   ];
 }
 
-/** Jumlah karyawan aktif untuk satu tampilan, dari GET /employees/summary. */
+/** EXT-D1: tampilan eksternal membaca registri tenaga Vendor/Outsourcing, bukan data karyawan. */
+export const isExternalFilter = (filter: ActiveFilter) =>
+  filter.group === "EXTERNAL" || filter.category === "VENDOR" || filter.category === "OUTSOURCING";
+
+/** Jumlah aktif untuk satu tampilan: GET /employees/summary, atau /external-workers/counts. */
 export function activeCount(
   summary: EmployeeSummary | undefined,
+  external: ExternalCounts | undefined,
   filter: ActiveFilter,
 ): number | undefined {
+  if (isExternalFilter(filter)) {
+    if (!external) return undefined;
+    if (filter.category === "VENDOR" || filter.category === "OUTSOURCING")
+      return external[filter.category];
+    return external.VENDOR + external.OUTSOURCING;
+  }
   if (!summary) return undefined;
   const { byCategory, total } = summary.active;
   if (filter.excludeInternship) return total - (byCategory.INTERNSHIP ?? 0);

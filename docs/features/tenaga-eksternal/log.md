@@ -2,6 +2,13 @@
 
 Terbaru di atas. Format: Dikerjakan · Keputusan · Verifikasi · Masalah/catatan.
 
+### 2026-12-23 — Tahap 4: layar web dan mode import (Oatse)
+
+- **Dikerjakan:** daftar/detail/form eksternal pada rute lama, kartu mode di `/personal/import`, alur import eksternal di komponennya sendiri, jumlah sidebar & chip dari `/external-workers/counts` (kini bisa disaring PT). Tindak lanjut tinjauan supervisor: di pratinjau, "masih karyawan aktif" didahulukan dari "Aktifkan kembali"; jalur wizard ikut test balapan.
+- **Keputusan kecil:** menu dan daftar eksternal tidak tampil untuk Manager (API memang menolaknya). Kolom "NIK" yang isinya tidak rapi dibaca sebagai No. KTP, bukan NIP.
+- **Verifikasi:** web 966 ✔ (1 dilewati), shared 675 ✔, balapan NIK 18 ✔, izin + import 27 ✔, typecheck, Biome, boundaries ✔. Browser: 18 layar, 1440/977/390 px, tanpa galat halaman; API lokal, token uji, storage palsu, data sintetis yang sudah dibersihkan.
+- **Masalah (di luar fitur ini, tidak diubah):** dua test cuti gagal di DB lokal, juga di `f4cf79b7`: `time-management/leave.test.ts` "jenis bawaan membawa keterangan & berkas…" (`documentRequiredAfterDays` izin duka `null`, seharusnya 0) dan `quick-report.test.ts` "hari ke-7: diputus otomatis…" (dapat `SAKIT`, seharusnya `CUTI_TAHUNAN`). Dugaan: master jenis cuti di DB lokal sudah berubah dari bawaan. Bila CI dengan DB bersih ikut gagal, selesaikan sebelum push.
+
 ### 2026-12-23 — Tahap 3: API, izin, kunci NIK (Oatse)
 
 - **Dikerjakan:** modul `external-worker`, penjaga NIK di semua jalur karyawan, tiga rute baca masuk daftar izin HR Kepegawaian.

@@ -55,6 +55,7 @@ export const detailSchema = listItemSchema
   .openapi("ExternalWorkerDetail");
 export type ExternalWorkerDetail = z.infer<typeof detailSchema>;
 
+export const countsQuerySchema = z.object({ companyId: z.uuid().optional() });
 export const countsSchema = z
   .object({ VENDOR: z.number().int(), OUTSOURCING: z.number().int() })
   .openapi("ExternalWorkerCounts");

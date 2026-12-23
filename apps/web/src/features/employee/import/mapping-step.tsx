@@ -1,6 +1,9 @@
 import {
   type ColumnSuggestion,
   type DataRow,
+  EXTERNAL_IMPORT_FIELD_KEYS,
+  EXTERNAL_REQUIRED_FIELDS,
+  externalFieldLabel,
   IMPORT_FIELD_KEYS,
   IMPORT_FIELDS,
   type ImportFieldKey,
@@ -60,7 +63,16 @@ const FIELD_OPTIONS = IMPORT_FIELD_KEYS.map((key) => {
     group: def.autoOnly ? "Metadata Form" : (def.group ?? "Data karyawan"),
   };
 }).sort((a, b) => Number(a.group === "Metadata Form") - Number(b.group === "Metadata Form"));
-const PICKER_OPTIONS = [{ value: IGNORE, label: "Abaikan kolom ini" }, ...FIELD_OPTIONS];
+const IGNORE_OPTION = { value: IGNORE, label: "Abaikan kolom ini" };
+const PICKER_OPTIONS = [IGNORE_OPTION, ...FIELD_OPTIONS];
+/** EXT-D1: mode Vendor / Outsourcing hanya menawarkan isian yang disimpan, dengan label vendornya. */
+const EXTERNAL_PICKER_OPTIONS = [
+  IGNORE_OPTION,
+  ...EXTERNAL_IMPORT_FIELD_KEYS.filter((key) => !IMPORT_FIELDS[key].autoOnly).map((key) => ({
+    value: key,
+    label: externalFieldLabel(key),
+  })),
+];
 
 function sampleOf(rows: DataRow[], column: number, field: ImportFieldKey | null): string {
   const values: string[] = [];
@@ -110,6 +122,7 @@ const MappingRow = memo(function MappingRow({
   merged,
   onSetField,
   needsReview,
+  external,
 }: {
   suggestion: ColumnSuggestion;
   rows: DataRow[];
@@ -117,6 +130,7 @@ const MappingRow = memo(function MappingRow({
   merged: boolean;
   needsReview: boolean;
   onSetField: (column: number, value: string) => void;
+  external: boolean;
 }) {
   const sample = useMemo(() => sampleOf(rows, s.column, field), [rows, s.column, field]);
   const onChange = useCallback((v: string) => onSetField(s.column, v), [onSetField, s.column]);
@@ -137,7 +151,7 @@ const MappingRow = memo(function MappingRow({
           value={field ?? IGNORE}
           onChange={onChange}
           placeholder="Pilih field"
-          options={PICKER_OPTIONS}
+          options={external ? EXTERNAL_PICKER_OPTIONS : PICKER_OPTIONS}
         />
       </TableCell>
       <TableCell>
@@ -160,9 +174,9 @@ export function MappingStep({
   profileColumns,
   mapping,
   onMappingChange,
-  savedProfile,
-  saveProfile,
-  onSaveProfileChange,
+  savedProfile = false,
+  profile,
+  external = false,
   onBack,
   onNext,
   busy,
@@ -179,9 +193,10 @@ export function MappingStep({
   profileColumns: ReadonlySet<number>;
   mapping: (ImportFieldKey | null)[];
   onMappingChange: Dispatch<SetStateAction<(ImportFieldKey | null)[]>>;
-  savedProfile: boolean;
-  saveProfile: boolean;
-  onSaveProfileChange: (value: boolean) => void;
+  savedProfile?: boolean;
+  /** Pilihan "Ingat pemetaan"; tidak ada di mode Vendor / Outsourcing. */
+  profile?: { save: boolean; onChange: (value: boolean) => void };
+  external?: boolean;
   onBack: () => void;
   onNext: () => void;
   busy: boolean;
@@ -196,7 +211,8 @@ export function MappingStep({
     return count;
   }, [mapping]);
   // D-063: karyawan dikenali lewat NIP atau NIK KTP — salah satu kolom harus dipetakan.
-  const hasNumber = mappingHasIdentity(mapping);
+  const hasNumber = external || mappingHasIdentity(mapping);
+  const missing = external ? externalMissingFields(mapping) : [];
   const reviewColumns = useMemo(
     () => mappingReviewColumns(suggestions, mapping, rows, profileColumns),
     [suggestions, mapping, rows, profileColumns],
@@ -209,7 +225,7 @@ export function MappingStep({
     [suggestions, reviewColumns],
   );
   const unused = suggestions.filter((s) => !mapping[s.column]);
-  const needsReview = reviewColumns.size > 0 || !hasNumber;
+  const needsReview = reviewColumns.size > 0 || !hasNumber || missing.length > 0;
   const showTable = needsReview || detailsOpen;
   // Referensi stabil (updater fungsional) → baris yang tidak berubah tidak digambar ulang.
   const setField = useCallback(
@@ -312,6 +328,16 @@ export function MappingStep({
         </Alert>
       ) : null}
 
+      {missing.length > 0 ? (
+        <Alert variant="destructive">
+          <TriangleAlert />
+          <AlertDescription>
+            Kolom wajib yang belum ada: {missing.map(externalFieldLabel).join(", ")}. Pilih kolomnya
+            di bawah, atau isi satu per satu di Pratinjau.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {needsReview ? (
         reviewColumns.size > 0 ? (
           <p className="text-sm">Periksa {reviewColumns.size} kolom yang ditandai kuning</p>
@@ -374,6 +400,7 @@ export function MappingStep({
                       merged={field !== null && (fieldCount.get(field) ?? 0) > 1}
                       needsReview={reviewColumns.has(s.column)}
                       onSetField={setField}
+                      external={external}
                     />
                   );
                 })}
@@ -388,15 +415,17 @@ export function MappingStep({
           <ArrowLeft /> Ganti file
         </Button>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="accent-brand size-4"
-              checked={saveProfile}
-              onChange={(e) => onSaveProfileChange(e.target.checked)}
-            />
-            Ingat pilihan kolom untuk file dengan susunan yang sama
-          </label>
+          {profile ? (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-brand size-4"
+                checked={profile.save}
+                onChange={(e) => profile.onChange(e.target.checked)}
+              />
+              Ingat pilihan kolom untuk file dengan susunan yang sama
+            </label>
+          ) : null}
           <Button variant="brand" onClick={onNext} disabled={!hasNumber || busy}>
             {busy ? "Memeriksa…" : "Lanjut"} <ArrowRight />
           </Button>
@@ -409,6 +438,10 @@ export function MappingStep({
 /** D-063: karyawan dikenali lewat NIP atau NIK KTP — salah satu kolom harus dipetakan. */
 export const mappingHasIdentity = (mapping: readonly (ImportFieldKey | null)[]) =>
   mapping.includes("employeeNumber") || mapping.includes("ktpNumber");
+
+/** Isian wajib mode Vendor / Outsourcing yang belum punya kolom. */
+export const externalMissingFields = (mapping: readonly (ImportFieldKey | null)[]) =>
+  EXTERNAL_REQUIRED_FIELDS.filter((field) => !mapping.includes(field));
 
 /**
  * Kolom yang perlu dicek pengguna: saran berkeyakinan < 0,85 yang belum diubah manual, atau kolom berisi

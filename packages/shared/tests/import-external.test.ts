@@ -83,10 +83,16 @@ const fieldsOf = (headers: string[], rows: GridCell[][]) =>
   suggestExternalMapping(detect(headers, rows)).map((s) => s.field);
 
 describe("pemetaan mode eksternal", () => {
+  test('kolom "NIK" berisi angka tak rapi tetap No. KTP, bukan NIP yang dibuang', () => {
+    const headers = ["Nama Lengkap", "NIK", "Nama Vendor", "Jabatan", "Tanggal Masuk"];
+    const row = (nik: string) => ["Ani Contoh", nik, "PT Contoh", "Teknisi", "02/11/2026"];
+    expect(fieldsOf(headers, [row("9171010101900001"), row("12345")])[1]).toBe("ktpNumber");
+  });
   test("kolom Form vendor terpetakan, termasuk nama kontak darurat di kiri Hubungan", () => {
     const fields = fieldsOf(HEADERS, ROWS);
     expect(fields[2]).toBe("fullName");
     expect(fields[18]).toBe("companyCode");
+    expect(suggestExternalMapping(detect(HEADERS, ROWS))[18]?.confidence).toBe(1);
     expect(fields.slice(21, 26)).toEqual([
       "emergencyContactName",
       "emergencyContactRelationship",

@@ -86,10 +86,18 @@ export function suggestExternalMapping(detected: DetectedSheet): ColumnSuggestio
     if (target && target.field === null && !result.some((s) => s.field === field))
       result[column] = { ...target, field, confidence: 1 };
   };
-  const vendorColumn = result.findIndex(
-    (s) => s.field === null && /\b(vendor|perusahaan)\b/.test(titleOf(s.column)),
+  const isVendorTitle = (s: ColumnSuggestion) => /\b(vendor|perusahaan)\b/.test(titleOf(s.column));
+  assign(
+    result.findIndex((s) => s.field === null && isVendorTitle(s)),
+    "companyCode",
   );
-  assign(vendorColumn, "companyCode");
+  // Di mode ini judul "… Vendor/Perusahaan" pasti nama vendor, bukan tebakan kolom PT.
+  for (const s of result) if (s.field === "companyCode" && isVendorTitle(s)) s.confidence = 1;
+  // "NIK" berisi angka tak rapi ditebak sebagai NIP; tenaga eksternal tidak punya NIP, jadi itu No. KTP.
+  assign(
+    result.findIndex((s) => s.field === null && /^nik\b/.test(titleOf(s.column))),
+    "ktpNumber",
+  );
   const relation = result.findIndex((s) => s.field === "emergencyContactRelationship");
   if (result.some((s) => s.field === "fullName") && /^nama( lengkap)?$/.test(titleOf(relation - 1)))
     assign(relation - 1, "emergencyContactName");

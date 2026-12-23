@@ -197,11 +197,12 @@ async function analyze(tx: repository.ExternalTx, actor: Actor, body: ImportBody
     const worker = saved.get(nik);
     const owner = internal.get(nik);
     if (worker && !isCompanyInScope(actor, worker.companyId)) mark(plan, "HOLD", "NIK_REGISTERED");
+    // Sebelum INACTIVE: mengaktifkan kembali akan ditolak selama ia masih karyawan aktif.
+    else if (owner)
+      mark(plan, "HOLD", isInCompanyScope(actor, owner) ? "NIK_INTERNAL_ACTIVE" : "NIK_REGISTERED");
     else if (worker && !worker.isActive) mark(plan, "HOLD", "INACTIVE");
     else if (worker && (worker.companyId !== body.companyId || worker.type !== body.type))
       mark(plan, "HOLD", "DIFFERENT_PLACEMENT");
-    else if (owner)
-      mark(plan, "HOLD", isInCompanyScope(actor, owner) ? "NIK_INTERNAL_ACTIVE" : "NIK_REGISTERED");
     else candidates.push(plan);
   }
 

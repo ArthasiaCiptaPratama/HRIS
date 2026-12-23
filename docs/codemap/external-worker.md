@@ -9,4 +9,8 @@ Fitur: [tenaga-eksternal](../features/tenaga-eksternal/README.md). Tabel di skem
 - Endpoint `/api/v1/external-workers`: `GET /`, `/counts`, `/vendors`, `/{id}`; `POST /`, `/import/preview`, `/import/commit`, `/{id}/transfer|deactivate|reactivate`; `PATCH /{id}`.
 - `apps/api/src/core/national-id-lock.ts` — `lockNationalIds` (urutan: baris orang → NIK).
 - `apps/api/src/modules/employee/external-worker-guard.ts` — `assertNotActiveExternal`, dipanggil setelah NIK/status ditulis di tambah, ubah profil, import, wizard, setujui ubah data, aktifkan kembali, dan setujui onboarding. Pencarian sisi eksternal disuntikkan lewat `configureEmployee` (app.ts).
+- Web `apps/web/src/features/employee/external/` — `api.ts` (hook + skema respons), `external-workers-page.tsx` (daftar + dialog detail pada rute `/personal/pegawai-aktif/{eksternal,outsourcing,vendor}`), `worker-form.tsx` (tambah, ubah, pindahkan, nonaktifkan, aktifkan kembali).
+- Web `features/employee/import/` — `external-import.tsx` (alur mode eksternal), `external-preview-grid.tsx`, `import-parts.tsx` (Stepper, UploadBox, KindSwitch; dipakai juga alur karyawan). `import-page.tsx` `ImportEmployeesPage` memilih alurnya.
+- Web `features/employee/active-views.ts` `isExternalFilter`/`activeCount` — jumlah eksternal di sidebar & chip dari `/external-workers/counts`; `access.viewExternalWorkers` (Manager tidak melihat menu ini).
+- Test web: `apps/web/tests/external-workers.test.tsx`.
 - Test: `apps/api/tests/integration/external-worker/{workers,import,nik-race}.test.ts`.
