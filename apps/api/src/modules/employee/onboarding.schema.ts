@@ -371,6 +371,15 @@ export const myOnboardingSchema = z
         note: nullableString,
       })
       .nullable(),
+    employment: z
+      .object({
+        companyName: z.string(),
+        employmentStatusName: z.string(),
+        positionId: z.string(),
+        positionOptions: z.array(z.object({ id: z.string(), name: z.string(), unit: z.string() })),
+        joinDate: z.string(),
+      })
+      .nullable(),
   })
   .openapi("MyOnboarding");
 
@@ -441,6 +450,7 @@ export const onboardingReviewSchema = myOnboardingSchema
       managerId: z.uuid().nullable(),
       joinDate: z.string(),
     }),
+    link: z.object({ name: z.string(), positionId: z.string() }).nullable(),
     ptkpStatus: ptkpStatusSchema.nullable(),
     canDecide: z.boolean(),
     reviews: z.array(

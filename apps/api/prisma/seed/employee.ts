@@ -376,7 +376,7 @@ export const EMPLOYEES: SeedEmployee[] = [
       graduationYear: 2020,
     },
   },
-  // D-035: contoh kategori Harian Lepas (THL) & Outsourcing serta karyawan nonaktif.
+  // D-035: contoh kategori Harian Lepas (THL) serta karyawan nonaktif.
   {
     number: "ACP-2026-0016",
     name: "Joko Susilo",
@@ -420,7 +420,7 @@ export const EMPLOYEES: SeedEmployee[] = [
     name: "Hendra Gunawan",
     gender: "MALE",
     position: "IT Support",
-    status: "Outsourcing",
+    status: "Harian Lepas (THL)",
     grade: "Staf",
     location: HQ,
     managerNumber: "ACP-2020-0003",
@@ -441,7 +441,7 @@ export const EMPLOYEES: SeedEmployee[] = [
     name: "Agus Salim",
     gender: "MALE",
     position: "GA Staff",
-    status: "Outsourcing",
+    status: "Harian Lepas (THL)",
     grade: "Staf",
     location: BDG,
     managerNumber: "ACP-2019-0001",
@@ -497,7 +497,7 @@ export const EMPLOYEES: SeedEmployee[] = [
     },
     exit: { endDate: "2026-06-30", reason: "RESIGNATION" },
   },
-  // D-038: contoh kategori Karyawan Percobaan & Vendor. Ditaruh paling akhir supaya nomor fiktif
+  // D-038: contoh kategori Karyawan Percobaan. Ditaruh paling akhir supaya nomor fiktif
   // (NIK/KK/NPWP berbasis urutan) karyawan lama tidak berubah.
   {
     number: "ACP-2026-0022",
@@ -525,7 +525,7 @@ export const EMPLOYEES: SeedEmployee[] = [
     name: "Yusuf Hidayat",
     gender: "MALE",
     position: "IT Support",
-    status: "Vendor",
+    status: "Harian Lepas (THL)",
     grade: "Staf",
     location: BDG,
     managerNumber: "ACP-2020-0003",
@@ -591,7 +591,7 @@ export const EMPLOYEES: SeedEmployee[] = [
     name: "Bagas Contoh Pratomo",
     gender: "MALE",
     position: "GA Staff",
-    status: "Outsourcing",
+    status: "Harian Lepas (THL)",
     grade: "Staf",
     location: BDG,
     managerNumber: "CD2-2024-0001",

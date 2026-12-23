@@ -15,6 +15,7 @@ export * from "./employee.ts";
 export * from "./employee-field-changes.ts";
 export * from "./employee-profile.ts";
 export * from "./enums.ts";
+export * from "./external-worker.ts";
 export * from "./holidays-id.ts";
 export * from "./import/index.ts";
 export * from "./login.ts";

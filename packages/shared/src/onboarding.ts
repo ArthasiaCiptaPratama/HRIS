@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { genderSchema, ptkpStatusSchema } from "./employee.ts";
+import {
+  type EmploymentCategory,
+  genderSchema,
+  isExternalCategory,
+  ptkpStatusSchema,
+} from "./employee.ts";
 import { ONBOARDING_SECTIONS } from "./onboarding-form.ts";
 
 // D-045: onboarding karyawan baru — status, nomor induk otomatis, input penerimaan (API & web).
@@ -110,8 +115,13 @@ export function suggestEmployeeNumbers(input: {
 
 // ── Input penerimaan (API memvalidasi ulang; web memakai bentuk yang sama) ──────────────────────
 
-const isoDate = z.string().regex(ISO_DATE, "Format tanggal YYYY-MM-DD.");
+// Tanggal yang tidak ada (2026-13-45 / 2027-02-30) ditolak, bukan digeser Date.
+const isoDate = z.iso.date("Tanggal tidak valid (YYYY-MM-DD).");
 const optionalUuid = z.uuid().nullable().optional();
+
+/** ONB-D13: onboarding hanya untuk Internal & Magang; status tanpa kategori dianggap internal. */
+export const canOnboardCategory = (category: EmploymentCategory | null | undefined) =>
+  !isExternalCategory(category);
 
 /** Satu calon yang lolos, lengkap dengan data kerja (D-045 poin 1–3). */
 export const onboardingCandidateSchema = z.object({
@@ -161,7 +171,7 @@ export type OnboardingBatchInput = z.input<typeof onboardingBatchInputSchema>;
 // ── D-045 c / D-047: keputusan reviewer ───────────────────────────────────────────────────────
 
 /** Bagian yang bisa diberi catatan revisi (bagian wizard + dokumen). */
-export const REVIEW_SECTIONS = [...ONBOARDING_SECTIONS, "documents"] as const;
+export const REVIEW_SECTIONS = [...ONBOARDING_SECTIONS, "employment", "documents"] as const;
 export type ReviewSection = (typeof REVIEW_SECTIONS)[number];
 export const REVIEW_SECTION_LABELS: Record<ReviewSection, string> = {
   personal: "Data pribadi",
@@ -169,6 +179,7 @@ export const REVIEW_SECTION_LABELS: Record<ReviewSection, string> = {
   family: "Keluarga",
   bank: "Rekening",
   professional: "Pendidikan & pengalaman",
+  employment: "Kepegawaian",
   documents: "Dokumen",
 };
 
@@ -247,3 +258,79 @@ export const onboardingWorkCheckSchema = z
       });
   });
 export type OnboardingWorkCheckInput = z.input<typeof onboardingWorkCheckSchema>;
+
+// ── ONB-D11 (W4b): link pendaftaran publik ───────────────────────────────────────────────────────
+
+export const ONBOARDING_LINK_MAX_REGISTRATIONS = 500;
+/** Tanggal masuk isian calon: hari ini (WIB) −30 s.d. +180 hari. */
+export const ONBOARDING_LINK_JOIN_WINDOW = { pastDays: 30, futureDays: 180 } as const;
+/** Geser tanggal ISO `YYYY-MM-DD` sebanyak `days` hari. */
+export const shiftIsoDate = (iso: string, days: number) =>
+  new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+/** Tanggal hari ini (`YYYY-MM-DD`) di Asia/Jakarta. */
+export const jakartaToday = (now = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(now);
+/** Rentang tanggal masuk yang diterima form publik, relatif ke `now` (zona Asia/Jakarta). */
+export function linkJoinDateRange(now = new Date()) {
+  const today = jakartaToday(now);
+  return {
+    min: shiftIsoDate(today, -ONBOARDING_LINK_JOIN_WINDOW.pastDays),
+    max: shiftIsoDate(today, ONBOARDING_LINK_JOIN_WINDOW.futureDays),
+  };
+}
+export const onboardingEmploymentSchema = z.object({
+  positionId: z.uuid("Pilih jabatan."),
+  // Rentang linkJoinDateRange dicek service hanya bila tanggal diubah: tanggal tersimpan yang sudah
+  // lewat rentang tidak boleh mengunci simpan jabatan.
+  joinDate: isoDate,
+});
+export const ONBOARDING_LINK_MAX_DAYS = 90;
+
+/** HR membuat link: 1 PT + 1 status + jabatan bawaan (ONB-OD1). `expiresOn` = berlaku s.d. akhir hari itu (WIB). */
+export const onboardingLinkCreateSchema = z.object({
+  name: z.string().trim().min(3, "Nama link minimal 3 karakter.").max(100),
+  companyId: z.uuid("Pilih perusahaan."),
+  employmentStatusId: z.uuid("Pilih status kepegawaian."),
+  positionId: z.uuid("Pilih jabatan bawaan."),
+  defaultJoinDate: isoDate.nullable().optional(),
+  maxRegistrations: z
+    .number({ error: "Isi batas pendaftar." })
+    .int()
+    .min(1, "Minimal 1 pendaftar.")
+    .max(
+      ONBOARDING_LINK_MAX_REGISTRATIONS,
+      `Maksimal ${ONBOARDING_LINK_MAX_REGISTRATIONS} pendaftar.`,
+    ),
+  expiresOn: isoDate,
+});
+export type OnboardingLinkCreateInput = z.input<typeof onboardingLinkCreateSchema>;
+
+export const ONBOARDING_LINK_STATES = ["ACTIVE", "FULL", "EXPIRED", "CLOSED"] as const;
+export type OnboardingLinkState = (typeof ONBOARDING_LINK_STATES)[number];
+export const ONBOARDING_LINK_STATE_LABELS: Record<OnboardingLinkState, string> = {
+  ACTIVE: "Aktif",
+  FULL: "Penuh",
+  EXPIRED: "Kedaluwarsa",
+  CLOSED: "Ditutup",
+};
+
+/** Form publik `/daftar/:token`. `website` = isian jebakan bot (tersembunyi; terisi → diabaikan diam-diam). */
+export const onboardingLinkRegisterSchema = z.object({
+  fullName: z.string().trim().min(2, "Nama wajib diisi.").max(150),
+  personalEmail: z
+    .email("Email tidak valid.")
+    .max(254)
+    .transform((v) => v.toLowerCase()),
+  phoneNumber: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s-]/g, ""))
+    .refine((v) => /^(\+62|62|0)8\d{7,12}$/.test(v), "Nomor HP tidak valid (08…)."),
+  joinDate: isoDate.refine((value) => {
+    const { min, max } = linkJoinDateRange();
+    return value >= min && value <= max;
+  }, `Tanggal masuk paling cepat ${ONBOARDING_LINK_JOIN_WINDOW.pastDays} hari lalu dan paling lambat ${ONBOARDING_LINK_JOIN_WINDOW.futureDays} hari lagi.`),
+  consent: z.literal(true, { error: "Setujui pemrosesan data untuk melanjutkan." }),
+  website: z.string().max(200).optional(),
+});
+export type OnboardingLinkRegisterInput = z.input<typeof onboardingLinkRegisterSchema>;

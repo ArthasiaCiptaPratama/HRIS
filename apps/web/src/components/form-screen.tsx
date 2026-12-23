@@ -82,7 +82,7 @@ export function FormScreen({
           <div className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6", bodyClassName)}>
             {children}
           </div>
-          <footer className="bg-background flex justify-end gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+          <footer className="bg-background flex md:rounded-b-lg justify-end gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
             <Button type="button" variant="ghost" onClick={onClose} className="max-md:hidden">
               Batal
             </Button>

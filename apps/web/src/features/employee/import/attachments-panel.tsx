@@ -14,40 +14,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ApiError } from "@/lib/api-client";
 import { errorMessage } from "@/lib/errors";
+import { isTransient, RETRY, retryDelay } from "@/lib/retry";
 import { cn } from "@/lib/utils";
 import { employeeKeys } from "../api";
 import { type ImportAttachments, useAttachmentActions, useImportAttachments } from "./api";
-import { attachmentTargetLabel } from "./labels";
+import { ATTACHMENT_STATUS, attachmentTargetLabel } from "./labels";
 
 // D-060: lampiran Google Drive dari Import diproses bertahap setelah data tersimpan. Panel memanggil
 // API berulang (±8 dtk per panggilan) sampai antrean habis; halaman boleh ditutup — sisa antrean bisa
 // dilanjutkan dari halaman Import. Pemrosesan hidup selama panel ini terpasang.
 
 type Item = ImportAttachments["items"][number];
-
-const STATUS: Record<
-  Item["status"],
-  { label: string; variant: "success" | "muted" | "warning" | "destructive" | "brand" }
-> = {
-  PENDING: { label: "Menunggu", variant: "muted" },
-  PROCESSING: { label: "Diproses", variant: "brand" },
-  DONE: { label: "Masuk", variant: "success" },
-  SKIPPED: { label: "Dilewati", variant: "warning" },
-  FAILED: { label: "Gagal", variant: "destructive" },
-};
-
-/**
- * Coba ulang otomatis untuk gangguan sementara (koneksi putus, server restart, gateway sibuk): jeda
- * eksponensial + jitter. Aman karena pemrosesan idempoten — lampiran diklaim per baris & klaim yang
- * terputus kedaluwarsa sendiri di server. Error lain (403/404/422…) langsung ditampilkan.
- */
-export const RETRY = { attempts: 4, baseMs: 2000, jitterMs: 500 };
-const TRANSIENT_STATUS = new Set([0, 408, 429, 502, 503, 504]);
-const isTransient = (e: unknown) => e instanceof ApiError && TRANSIENT_STATUS.has(e.status);
-const retryDelay = (attempt: number) =>
-  RETRY.baseMs * 2 ** attempt + Math.round(Math.random() * RETRY.jitterMs);
 
 /** Ringkasan untuk halaman induk (stepper, konfirmasi sebelum import file lain). */
 export type AttachmentsState = { total: number; handled: number; pending: number; active: boolean };
@@ -74,9 +52,9 @@ function ItemLine({ item }: { item: Item }) {
           {item.fileCount > 1 ? ` · ${item.fileCount} file` : ""}
         </p>
       </div>
-      <Badge variant={STATUS[item.status].variant}>
+      <Badge variant={ATTACHMENT_STATUS[item.status].variant}>
         {item.status === "PROCESSING" ? <Loader2 className="animate-spin" aria-hidden /> : null}
-        {STATUS[item.status].label}
+        {ATTACHMENT_STATUS[item.status].label}
       </Badge>
     </li>
   );
@@ -162,7 +140,9 @@ function NotesTable({ notes }: { notes: Item[] }) {
                     ) : null}
                   </td>
                   <td className="px-3 py-2 align-top">
-                    <Badge variant={STATUS[item.status].variant}>{STATUS[item.status].label}</Badge>
+                    <Badge variant={ATTACHMENT_STATUS[item.status].variant}>
+                      {ATTACHMENT_STATUS[item.status].label}
+                    </Badge>
                   </td>
                 </tr>
               ))}

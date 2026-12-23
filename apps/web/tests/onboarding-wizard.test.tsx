@@ -139,6 +139,38 @@ describe("Wizard onboarding (D-045 b)", () => {
     expect(await screen.findByLabelText("Nama")).toBeInTheDocument();
   });
 
+  it("W4c: pendaftar link dapat menyimpan langkah Kepegawaian", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(
+      candidateMe,
+      mine({
+        employment: {
+          companyName: "PT ACP",
+          employmentStatusName: "Kontrak",
+          positionId: "pos-1",
+          positionOptions: [
+            { id: "pos-1", name: "Operator", unit: "Produksi" },
+            { id: "pos-2", name: "Mekanik", unit: "Perawatan" },
+          ],
+          joinDate: "2026-12-01",
+        },
+      }),
+    );
+    renderAt("/onboarding");
+    await user.click(await screen.findByRole("button", { name: /Kepegawaian/ }));
+    expect(screen.getByLabelText("Perusahaan")).toHaveValue("PT ACP");
+    expect(screen.getByRole("button", { name: "Jabatan" })).toHaveTextContent("Operator");
+    await user.click(screen.getByRole("button", { name: "Jabatan" }));
+    await user.keyboard("mekan{Enter}");
+    await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.path === "/onboarding/me/employment")?.body).toEqual({
+        positionId: "pos-2",
+        joinDate: "2026-12-01",
+      }),
+    );
+  });
+
   it("ringkasan: daftar kekurangan; tombol kirim nonaktif selama belum lengkap", async () => {
     const user = userEvent.setup();
     mockFetch(candidateMe, mine());

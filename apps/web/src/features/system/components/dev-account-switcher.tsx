@@ -7,9 +7,15 @@ import { cn } from "@/lib/utils";
 // Sesi dari /dev/test-session (Supabase Auth lokal) disimpan di sessionStorage tab → tab lain tetap pada
 // akunnya masing-masing. "Login biasa" mengembalikan tab ke sesi bersama (localStorage).
 
-type TestAccount = { email: string; role: string; employeeId: string | null };
+export type TestAccount = {
+  email: string;
+  role: string;
+  employeeId: string | null;
+  /** Nama karyawan tertaut (opsional; null bila belum tertaut). */
+  fullName?: string | null;
+};
 
-const ROLE_TEXT: Record<string, string> = {
+export const ROLE_TEXT: Record<string, string> = {
   SUPER_ADMIN: "SA",
   HR_ADMIN: "HR",
   HR_PERSONNEL: "HR Kepeg.",
@@ -30,6 +36,34 @@ export function tabAccountEmail(): string | null {
   }
 }
 
+/** Daftar akun uji aktif dari API dev; null = daftar tidak bisa dibaca (API mati / menolak). */
+export async function fetchTestAccounts(): Promise<TestAccount[] | null> {
+  try {
+    const res = await fetch(`${env.VITE_API_BASE_URL}/dev/test-accounts`);
+    return res.ok ? ((await res.json()).data as TestAccount[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Masuk sebagai akun uji di tab ini saja: sesi dari /dev/test-session disimpan di sessionStorage tab, lalu
+ * halaman dimuat ulang ke beranda peran. Melempar Error berpesan bila gagal.
+ */
+export async function startTestSession(account: Pick<TestAccount, "email" | "role">) {
+  const res = await fetch(`${env.VITE_API_BASE_URL}/dev/test-session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: account.email }),
+  });
+  const json = (await res.json()) as { data?: unknown; error?: { message: string } };
+  if (!res.ok || !json.data) throw new Error(json.error?.message ?? "Gagal masuk.");
+  const key = devTabAuthKey ?? `sb-dev-tab-${crypto.randomUUID().slice(0, 8)}`;
+  sessionStorage.setItem(key, JSON.stringify(json.data));
+  sessionStorage.setItem(DEV_TAB_AUTH_KEY, key);
+  window.location.assign(account.role === "EMPLOYEE" ? "/absen" : "/");
+}
+
 export function DevAccountSwitcher() {
   const [accounts, setAccounts] = useState<TestAccount[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -37,10 +71,7 @@ export function DevAccountSwitcher() {
   const current = tabAccountEmail();
 
   useEffect(() => {
-    void fetch(`${env.VITE_API_BASE_URL}/dev/test-accounts`)
-      .then(async (res) => (res.ok ? ((await res.json()).data as TestAccount[]) : []))
-      .catch(() => [])
-      .then(setAccounts);
+    void fetchTestAccounts().then(setAccounts);
   }, []);
 
   if (!accounts || accounts.length === 0) return null;
@@ -49,17 +80,7 @@ export function DevAccountSwitcher() {
     setBusy(account.email);
     setError(null);
     try {
-      const res = await fetch(`${env.VITE_API_BASE_URL}/dev/test-session`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: account.email }),
-      });
-      const json = (await res.json()) as { data?: unknown; error?: { message: string } };
-      if (!res.ok || !json.data) throw new Error(json.error?.message ?? "Gagal masuk.");
-      const key = devTabAuthKey ?? `sb-dev-tab-${crypto.randomUUID().slice(0, 8)}`;
-      sessionStorage.setItem(key, JSON.stringify(json.data));
-      sessionStorage.setItem(DEV_TAB_AUTH_KEY, key);
-      window.location.assign(account.role === "EMPLOYEE" ? "/absen" : "/");
+      await startTestSession(account);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal masuk.");
       setBusy(null);

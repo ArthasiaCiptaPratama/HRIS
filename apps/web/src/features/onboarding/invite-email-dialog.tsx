@@ -19,6 +19,7 @@ import { ApiError } from "@/lib/api-client";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { useInviteByEmail } from "./api";
+import { onboardingStatusOptions } from "./master-options";
 
 // ONB W3 (Q1a): HR mengundang satu calon lewat email dengan data kerja; calon memeriksanya di wizard.
 
@@ -234,10 +235,7 @@ export function InviteEmailDialog({
                 onChange={(v) => set({ employmentStatusId: v })}
                 placeholder="Pilih status"
                 invalid={Boolean(errors.employmentStatusId)}
-                options={(master.data?.employmentStatuses ?? []).map((s) => ({
-                  value: s.id,
-                  label: s.name,
-                }))}
+                options={onboardingStatusOptions(master.data)}
               />
             </Field>
             <Field

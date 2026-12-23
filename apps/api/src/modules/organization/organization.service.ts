@@ -1,4 +1,9 @@
-import type { EmploymentCategory, OrgUnitType, PositionLevel } from "@hris/shared";
+import {
+  type EmploymentCategory,
+  isExternalCategory,
+  type OrgUnitType,
+  type PositionLevel,
+} from "@hris/shared";
 import type { Actor } from "../../core/access/index.ts";
 import { type AuditEntry, writeAudit } from "../../core/audit.ts";
 import { ForbiddenError } from "../../core/errors.ts";
@@ -71,6 +76,34 @@ export function positionIdsInDepartment(lookup: MasterLookup, departmentId: stri
     .map((p) => p.id);
 }
 
+/** D-052: jabatan aktif yang boleh dipakai karyawan PT ini (unit milik PT itu atau unit tanpa PT). */
+export function positionAllowedForCompany(
+  lookup: MasterLookup,
+  positionId: string,
+  companyId: string,
+) {
+  const position = lookup.positions.get(positionId);
+  const unit = position && lookup.departments.get(position.departmentId);
+  return Boolean(
+    position &&
+      !position.deleted &&
+      unit &&
+      !unit.deleted &&
+      (!unit.companyId || unit.companyId === companyId),
+  );
+}
+
+export function positionsForCompany(lookup: MasterLookup, companyId: string) {
+  return [...lookup.positions.values()]
+    .flatMap((p) => {
+      const unit = lookup.departments.get(p.departmentId);
+      return unit && positionAllowedForCompany(lookup, p.id, companyId)
+        ? [{ id: p.id, name: p.name, unit: unit.name }]
+        : [];
+    })
+    .sort((a, b) => a.unit.localeCompare(b.unit, "id") || a.name.localeCompare(b.name, "id"));
+}
+
 const active = <T extends { deleted: boolean }>(map: Map<string, T>) =>
   [...map.values()].filter((row) => !row.deleted).map(({ deleted: _deleted, ...rest }) => rest);
 
@@ -88,7 +121,8 @@ export async function listMasterData(actor: Actor) {
     ),
     departments: active(lookup.departments),
     positions: active(lookup.positions),
-    employmentStatuses: active(lookup.statuses),
+    // EXT-D7: pilihan saja; status eksternal lama tetap ada di lookup supaya datanya terbaca.
+    employmentStatuses: active(lookup.statuses).filter((s) => !isExternalCategory(s.category)),
     grades: active(lookup.grades),
     // IAM-D3: akun HR yang dibatasi tidak bisa memilih lokasi Head Office (pindah/buat karyawan ke HO).
     workLocations: active(lookup.locations).filter(

@@ -377,7 +377,7 @@ export const ONBOARDING_SECTIONS = [
 ] as const;
 export type OnboardingSection = (typeof ONBOARDING_SECTIONS)[number];
 /** Bagian yang disimpan wizard; `credentials` (SIM & sertifikasi) dinilai HR di bawah "Dokumen". */
-export const WIZARD_SAVE_SECTIONS = [...ONBOARDING_SECTIONS, "credentials"] as const;
+export const WIZARD_SAVE_SECTIONS = [...ONBOARDING_SECTIONS, "employment", "credentials"] as const;
 export type WizardSaveSection = (typeof WIZARD_SAVE_SECTIONS)[number];
 
 // ── Kelengkapan (wajib untuk KIRIM) ────────────────────────────────────────────────────────────

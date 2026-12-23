@@ -1,4 +1,6 @@
 import {
+  canOnboardCategory,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   ONBOARDING_STATUSES,
   type OnboardingBatchInput,
   type OnboardingCandidate,
@@ -61,6 +63,8 @@ export interface InvitationDeps {
   redirectTo: string;
   /** Batas undangan per jam seluruh sistem (di bawah limit email Supabase Auth). */
   perHour: number;
+  /** Domain alamat login internal (LOGIN_EMAIL_DOMAIN); ditolak di pendaftaran publik. */
+  loginEmailDomain?: string | undefined;
   /** W3: mencatat kegagalan kirim yang tidak dilempar ke pengguna. */
   logger?: Logger;
 }
@@ -76,6 +80,7 @@ const ISSUE_MESSAGES: Record<string, string> = {
   COMPANY_OUT_OF_SCOPE: "Perusahaan di luar cakupan akun Anda.",
   COMPANY_INVALID: "Perusahaan tidak ditemukan atau diarsipkan.",
   STATUS_INVALID: "Status kepegawaian tidak ditemukan atau diarsipkan.",
+  STATUS_EXTERNAL: EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   POSITION_INVALID: "Jabatan tidak ditemukan atau diarsipkan.",
   LOCATION_OUT_OF_SCOPE: "Lokasi kerja ini di luar cakupan Anda.",
   LOCATION_INVALID: "Lokasi kerja tidak ditemukan atau diarsipkan.",
@@ -172,6 +177,8 @@ async function analyze(
       push(row, "companyId", "COMPANY_OUT_OF_SCOPE");
     if (!live(lookup.statuses, c.employmentStatusId))
       push(row, "employmentStatusId", "STATUS_INVALID");
+    else if (!canOnboardCategory(lookup.statuses.get(c.employmentStatusId)?.category))
+      push(row, "employmentStatusId", "STATUS_EXTERNAL");
     if (!live(lookup.positions, c.positionId)) push(row, "positionId", "POSITION_INVALID");
     if (!live(lookup.locations, c.workLocationId)) push(row, "workLocationId", "LOCATION_INVALID");
     if (
@@ -415,7 +422,19 @@ export async function processInvitations(
   let sent = 0;
   let failed = 0;
   for (const item of queue) {
-    const outcome = await deliverInvitation(item, deps, now);
+    const outcome = await deliverInvitation(item, deps, now).catch(async (error: unknown) => {
+      // Satu undangan bermasalah tidak menahan antrean orang lain; HR melihatnya gagal dan bisa kirim ulang.
+      deps.logger?.error("onboarding invitation failed", {
+        invitationId: item.id,
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      await repo.markInvitation(item.id, {
+        status: "FAILED",
+        attempts: item.attempts + 1,
+        lastErrorCode: "INVITE_FAILED",
+      });
+      return "failed" as const;
+    });
     if (outcome === "sent") sent += 1;
     else if (outcome === "failed") failed += 1;
   }
@@ -597,7 +616,7 @@ async function currentInvitationStatus(employeeId: string): Promise<"SENT" | "QU
 }
 
 /** Coba kirim undangan antrean milik satu calon sekarang (dalam kuota per jam seluruh sistem). */
-async function sendNow(
+export async function sendNow(
   employeeId: string,
   deps: InvitationDeps,
   now: Date,
@@ -938,6 +957,12 @@ export async function inviteExisting(ctx: OnboardingContext, body: InviteExistin
       skip(employeeId, "NOT_FOUND", "Karyawan tidak ditemukan.");
     } else if (row.onboardingStatus !== "APPROVED" || !row.isActive) {
       skip(employeeId, "NOT_ELIGIBLE", "Hanya karyawan aktif yang sudah terdaftar.");
+    } else if (!canOnboardCategory(row.employmentStatus.category)) {
+      skip(
+        employeeId,
+        "STATUS_EXTERNAL",
+        "Karyawan Outsourcing/Vendor tidak bisa diundang melengkapi data: onboarding hanya untuk Internal & Magang.",
+      );
     } else if (hasAccount.has(employeeId)) {
       skip(employeeId, "HAS_ACCOUNT", "Karyawan ini sudah punya akun login.");
     } else if (seen.has(email)) {

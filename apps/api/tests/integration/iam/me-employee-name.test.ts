@@ -26,7 +26,10 @@ let departmentId = "";
 let createdStatusId: string | null = null;
 
 beforeAll(async () => {
-  const existing = await prisma.employmentStatus.findFirst({ select: { id: true } });
+  const existing = await prisma.employmentStatus.findFirst({
+    where: { category: null }, // eksternal ditolak login (IAM-D6)
+    select: { id: true },
+  });
   const status =
     existing ??
     (await prisma.employmentStatus.create({

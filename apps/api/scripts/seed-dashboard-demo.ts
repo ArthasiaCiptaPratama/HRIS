@@ -192,16 +192,14 @@ const EDUCATION: Record<Level, Partial<Record<Edu, number>>> = {
 };
 const CATEGORY: Record<Level, Record<string, number>> = {
   L0: { Magang: 100 },
-  L1B: { "Harian Lepas (THL)": 30, Outsourcing: 28, PKWT: 26, Vendor: 8, "Karyawan Tetap": 8 },
+  L1B: { "Harian Lepas (THL)": 58, PKWT: 34, "Karyawan Tetap": 8 },
   L1A: {
     "Karyawan Tetap": 34,
-    PKWT: 30,
+    PKWT: 40,
     "Karyawan Percobaan": 12,
     Magang: 14,
-    Outsourcing: 6,
-    Vendor: 4,
   },
-  L2: { "Karyawan Tetap": 55, PKWT: 35, Outsourcing: 10 },
+  L2: { "Karyawan Tetap": 55, PKWT: 45 },
   L3: { "Karyawan Tetap": 70, PKWT: 22, "Karyawan Percobaan": 8 },
   L4: { "Karyawan Tetap": 85, PKWT: 15 },
   L5: { "Karyawan Tetap": 100 },

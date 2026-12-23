@@ -5,9 +5,11 @@ import {
   EMPLOYMENT_CATEGORIES,
   EMPLOYMENT_CATEGORY_LABELS,
   type EmploymentCategory,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   employmentStatusInputSchema,
   gradeInputSchema,
   homebaseInputSchema,
+  isExternalCategory,
   type MasterDataKind,
   type MasterDataView,
   MERGEABLE_MASTER_DATA,
@@ -866,7 +868,10 @@ function MasterDataFormDialog({
                   onChange={set("category")}
                   placeholder="Pilih kategori"
                   noneLabel="Tanpa kategori"
-                  options={EMPLOYMENT_CATEGORIES.map((c) => ({
+                  disabled={isExternalCategory(item?.category)}
+                  options={EMPLOYMENT_CATEGORIES.filter(
+                    (c) => !isExternalCategory(c) || c === item?.category,
+                  ).map((c) => ({
                     value: c,
                     label: EMPLOYMENT_CATEGORY_LABELS[c],
                     ...(categoryOwner.has(c) ? { hint: `dipakai "${categoryOwner.get(c)}"` } : {}),
@@ -874,7 +879,9 @@ function MasterDataFormDialog({
                 />,
                 {
                   optional: true,
-                  hint: "Menentukan pengelompokan di Data Karyawan Aktif. Satu kategori hanya untuk satu status.",
+                  hint: isExternalCategory(item?.category)
+                    ? EXTERNAL_NOT_EMPLOYEE_MESSAGE
+                    : "Menentukan pengelompokan di Data Karyawan Aktif. Satu kategori hanya untuk satu status.",
                 },
               )
             : null}
@@ -1093,7 +1100,12 @@ function MergeDialog({
   if (!source) return null;
   const options = (targets.data ?? [])
     // D-050: unit hanya digabung ke unit sejenis.
-    .filter((t) => t.id !== source.id && (!source.unitType || t.unitType === source.unitType))
+    .filter(
+      (t) =>
+        t.id !== source.id &&
+        (!source.unitType || t.unitType === source.unitType) &&
+        !isExternalCategory(t.category),
+    )
     .map((t) => ({
       value: t.id,
       label: t.name,

@@ -151,6 +151,9 @@ describe.skipIf(!FEATURES.onboarding)("Review onboarding (D-045 c)", () => {
     renderAt(`/penerimaan/${EMP}`);
     expect(await screen.findByRole("heading", { name: "Ani Calon" })).toBeInTheDocument();
     expect(screen.getByText("6271010101000001")).toBeInTheDocument();
+    // No. KK & kota asal tidak wajib tetapi tetap tampil.
+    expect(screen.getByText("6271010101000002")).toBeInTheDocument();
+    expect(screen.getByText("Kapuas")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "KTP" })).toHaveAttribute(
       "href",
       "https://files.test/ktp.pdf",
@@ -236,6 +239,31 @@ describe.skipIf(!FEATURES.onboarding)("Review onboarding (D-045 c)", () => {
         work: { homebaseId: HB },
       }),
     );
+  });
+
+  it("W4c: menampilkan asal link dan membolehkan persetujuan tanpa NIP", async () => {
+    const user = userEvent.setup();
+    reviewOver = {
+      employeeNumber: null,
+      link: { name: "Penerimaan Kontrak", positionId: "pos-1" },
+    };
+    mockFetch(hrWithGrant);
+    renderAt(`/penerimaan/${EMP}`);
+    expect(await screen.findByText("Daftar lewat link: Penerimaan Kontrak")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Setujui" }));
+    expect(screen.getByText("NIP diisi otomatis saat disetujui.")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: /PTKP/ }));
+    await user.click(await screen.findByRole("option", { name: "K/1" }));
+    expect(screen.getAllByRole("button", { name: "Setujui" }).at(-1)).toBeEnabled();
+  });
+
+  it("W4c: jabatan calon yang sudah tidak tersedia diberi peringatan di dialog Setujui", async () => {
+    const user = userEvent.setup();
+    reviewOver = { work: { ...review().work, positionId: "pos-arsip" } };
+    mockFetch(hrWithGrant);
+    renderAt(`/penerimaan/${EMP}`);
+    await user.click(await screen.findByRole("button", { name: "Setujui" }));
+    expect(await screen.findByText(/Jabatan calon tidak tersedia lagi/)).toBeInTheDocument();
   });
 
   it("ONB W3: koreksi data kerja dari calon tampil di kartu Data kerja & dialog Setujui", async () => {
