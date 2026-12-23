@@ -32,10 +32,40 @@ const worker = {
   isActive: true,
   endDate: null,
 };
+const fileRow = (kind: string, extra: Record<string, unknown> = {}) => ({
+  kind,
+  status: null,
+  reason: null,
+  stored: false,
+  canOpen: false,
+  canUpload: true,
+  canRetry: false,
+  ...extra,
+});
+const queueOf = (pending: number, failed = 0) => ({
+  driveConfigured: true,
+  pending,
+  failed,
+  problems: failed
+    ? [
+        {
+          workerId: worker.id,
+          fullName: worker.fullName,
+          kind: "KTP",
+          reason: "File tidak bisa dibuka.",
+        },
+      ]
+    : [],
+});
 const detail = {
   ...worker,
   exitNote: null,
   personal: null,
+  photoUrl: null,
+  files: [
+    fileRow("KTP", { status: "FAILED", reason: "File tidak bisa dibuka.", canRetry: true }),
+    fileRow("PHOTO", { status: "DONE", stored: true, canOpen: true }),
+  ],
   can: { manage: true, writePersonal: true },
 };
 type Body = {
@@ -90,13 +120,19 @@ function backend({
   role = "SUPER_ADMIN" as Parameters<typeof me>[0],
   items = [worker],
   commitStatus = [201],
+  queue = [queueOf(0)],
+  detailExtra = {},
 }: {
   role?: Parameters<typeof me>[0];
   items?: (typeof worker)[];
   commitStatus?: number[];
+  detailExtra?: Partial<Record<keyof typeof detail, unknown>>;
+  /** Isi antrean berkas: yang pertama untuk GET, berikutnya per panggilan proses. */
+  queue?: ReturnType<typeof queueOf>[];
 } = {}) {
   const requests: { method: string; path: string; query: URLSearchParams; body: Body }[] = [];
   const statuses = [...commitStatus];
+  const queues = [...queue];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -129,7 +165,23 @@ function backend({
       }
       if (path === "/external-workers" && method === "GET")
         return json(200, { data: items, meta: { page: 1, pageSize: 20, total: items.length } });
-      if (path.startsWith("/external-workers")) return json(200, { data: detail });
+      if (path === "/external-workers/files/queue") return json(200, { data: queues[0] });
+      if (path === "/external-workers/files/process") {
+        if (queues.length > 1) queues.shift();
+        return json(200, { data: queues[0] });
+      }
+      if (path.endsWith("/files/KTP/upload-url"))
+        return json(200, {
+          data: {
+            bucket: "b",
+            path: "external/x/1.pdf",
+            token: "t",
+            signedUrl: "u",
+            maxBytes: 100,
+          },
+        });
+      if (path.startsWith("/external-workers"))
+        return json(200, { data: { ...detail, ...detailExtra } });
       return json(404, { error: { code: "NOT_FOUND", message: "x", requestId: "r" } });
     }),
   );
@@ -204,7 +256,7 @@ describe("daftar tenaga eksternal", () => {
     expect(api.requests.some((r) => r.path.endsWith("/deactivate"))).toBe(false);
     await userEvent.click(within(off).getByRole("button", { name: "Batal" }));
 
-    await userEvent.click(await screen.findByRole("button", { name: "Ubah" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ubah data" }));
     const edit = await screen.findByRole("dialog", { name: /Ubah data/ });
     const job = within(edit).getByLabelText(/Jabatan/);
     await userEvent.clear(job);
@@ -213,6 +265,75 @@ describe("daftar tenaga eksternal", () => {
     await waitFor(() =>
       expect(api.last("PATCH", `/external-workers/${worker.id}`)?.body).toEqual({
         jobTitle: "Operator",
+      }),
+    );
+  });
+
+  it("detail lewat ?tenaga=: tiga tab, data pribadi terkunci tanpa izin, Kembali menutup", async () => {
+    backend();
+    renderAt(`/personal/pegawai-aktif/vendor?tenaga=${worker.id}`);
+    const sheet = await screen.findByRole("dialog", { name: "Ani Contoh" });
+    expect(sheet).toHaveTextContent("Profil Tenaga Eksternal");
+    expect(
+      within(sheet)
+        .getAllByRole("tab")
+        .map((t) => t.textContent?.trim()),
+    ).toEqual(["Kepegawaian", "Data Pribadi", "Dokumen"]);
+    await userEvent.click(within(sheet).getByRole("tab", { name: "Data Pribadi" }));
+    expect(within(sheet).getByText("Data pribadi dilindungi")).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Kembali" }));
+    await waitFor(() => expect(screen.queryByText("Profil Tenaga Eksternal")).toBeNull());
+  });
+
+  it("HR Kepegawaian hanya melihat tab Kepegawaian, tanpa aksi", async () => {
+    backend({
+      role: "HR_PERSONNEL",
+      detailExtra: { files: [], can: { manage: false, writePersonal: false } },
+    });
+    renderAt(`/personal/pegawai-aktif/vendor?tenaga=${worker.id}`);
+    const sheet = await screen.findByRole("dialog", { name: "Ani Contoh" });
+    expect(within(sheet).getAllByRole("tab")).toHaveLength(1);
+    for (const name of ["Ubah data", "Pindahkan", "Nonaktifkan"])
+      expect(within(sheet).queryByRole("button", { name })).toBeNull();
+  });
+
+  it("berkas: Ambil ulang yang gagal; Unggah mengirim path-nya; terlalu besar ditolak", async () => {
+    const api = backend();
+    renderAt("/personal/pegawai-aktif/vendor");
+    await userEvent.click(await screen.findByText("Ani Contoh"));
+    await userEvent.click(await screen.findByRole("tab", { name: "Dokumen" }));
+    expect(await screen.findByText("File tidak bisa dibuka.")).toBeInTheDocument();
+    // Foto yang sudah ada cukup di header.
+    expect(screen.queryByRole("button", { name: /Foto$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Lihat KTP" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Ambil ulang KTP" }));
+    const base = `/external-workers/${worker.id}/files/KTP`;
+    await waitFor(() => expect(api.last("POST", `${base}/retry`)).toBeDefined());
+
+    const pdf = (size: number) =>
+      new File(["x".repeat(size)], "ktp.pdf", { type: "application/pdf" });
+    const input = screen.getByLabelText("Pilih file KTP");
+    await userEvent.upload(input, pdf(200));
+    await waitFor(() => expect(api.last("POST", `${base}/upload-url`)).toBeDefined());
+    expect(api.last("POST", base)).toBeUndefined();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Unggah KTP" })).toBeEnabled());
+    await userEvent.upload(input, pdf(50));
+    await waitFor(() => expect(api.last("POST", base)?.body).toEqual({ path: "external/x/1.pdf" }));
+  });
+
+  it("antrean berkas terputus bisa dilanjutkan dari daftar; yang gagal disebut namanya", async () => {
+    const api = backend({ queue: [queueOf(3), queueOf(1), queueOf(0, 1)] });
+    renderAt("/personal/pegawai-aktif/vendor");
+    const panel = await screen.findByRole("region", { name: "Berkas dari Google Drive" });
+    expect(panel).toHaveTextContent("3 KTP/foto menunggu");
+    await userEvent.click(within(panel).getByRole("button", { name: "Ambil sekarang" }));
+    await waitFor(() =>
+      expect(panel).toHaveTextContent("Ani Contoh · KTP: File tidak bisa dibuka."),
+    );
+    await userEvent.click(within(panel).getByRole("button", { name: "Coba lagi" }));
+    await waitFor(() =>
+      expect(api.last("POST", "/external-workers/files/process")?.body).toEqual({
+        retryFailed: true,
       }),
     );
   });
@@ -339,6 +460,38 @@ describe("import mode Vendor / Outsourcing", () => {
     await userEvent.click(screen.getByRole("button", { name: "Kembali" }));
     expect(await screen.findByRole("button", { name: "Lanjut" })).toBeEnabled();
     expect(screen.queryByText(/Ingat pilihan kolom/)).toBeNull();
+  });
+
+  it("kolom wajib tidak dikenali → Pemetaan terbuka sendiri dan menyebut kolomnya", async () => {
+    const api = backend();
+    renderAt("/personal/import?dari=vendor");
+    await waitFor(() => expect(screen.getByLabelText("Pilih file import")).toBeEnabled());
+    await upload(csv().replace("Jabatan", "Kolom X"));
+    expect(await screen.findByText(/Kolom wajib yang belum ada: Jabatan/)).toBeInTheDocument();
+    expect(screen.getByText("Pemetaan kolom")).toBeInTheDocument();
+    expect(api.last("POST", "/external-workers/import/preview")).toBeUndefined();
+  });
+
+  it("tebakan kolom bisa dikoreksi dari Pratinjau lewat Ubah kolom", async () => {
+    backend();
+    renderAt("/personal/import?dari=vendor");
+    await waitFor(() => expect(screen.getByLabelText("Pilih file import")).toBeEnabled());
+    await upload(csv());
+    expect(screen.queryByText("Pemetaan kolom")).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Ubah kolom" }));
+    expect(screen.getByText("Pemetaan kolom")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Lanjut" }));
+    expect(await screen.findByRole("button", { name: "Simpan 2 orang" })).toBeEnabled();
+  });
+
+  it("setelah tersimpan, KTP dan foto langsung diambil dari Google Drive", async () => {
+    const api = backend({ queue: [queueOf(4), queueOf(2), queueOf(0)] });
+    renderAt("/personal/import?dari=vendor");
+    await waitFor(() => expect(screen.getByLabelText("Pilih file import")).toBeEnabled());
+    await upload(csv());
+    await userEvent.click(await screen.findByRole("button", { name: "Simpan 2 orang" }));
+    expect(await screen.findByText(/Pengambilan selesai/)).toBeInTheDocument();
+    expect(api.requests.filter((r) => r.path.endsWith("/files/process"))).toHaveLength(2);
   });
 
   it("ganti mode setelah file dipilih minta konfirmasi; Batal mempertahankan isian", async () => {

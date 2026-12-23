@@ -45,11 +45,29 @@ const personalSchema = z
   )
   .openapi("ExternalWorkerPersonal");
 
+export const fileKindSchema = z.enum(["KTP", "PHOTO"]);
+export type FileKind = z.infer<typeof fileKindSchema>;
+export const fileParamSchema = idParamSchema.extend({ kind: fileKindSchema });
+
 export const detailSchema = listItemSchema
   .extend({
     exitNote: z.string().nullable(),
     /** Null = aktor tidak punya izin `employee.personal.read`. */
     personal: nullableRef(personalSchema),
+    /** Tautan foto bertanda tangan 5 menit; null = tidak ada foto atau tidak berhak. */
+    photoUrl: z.string().nullable(),
+    /** Hanya jenis yang boleh dibuka/diubah aktor. `status` null = belum ada berkas. */
+    files: z.array(
+      z.object({
+        kind: fileKindSchema,
+        status: z.enum(["PENDING", "PROCESSING", "DONE", "SKIPPED", "FAILED"]).nullable(),
+        reason: z.string().nullable(),
+        stored: z.boolean(),
+        canOpen: z.boolean(),
+        canUpload: z.boolean(),
+        canRetry: z.boolean(),
+      }),
+    ),
     can: z.object({ manage: z.boolean(), writePersonal: z.boolean() }),
   })
   .openapi("ExternalWorkerDetail");
@@ -59,6 +77,51 @@ export const countsQuerySchema = z.object({ companyId: z.uuid().optional() });
 export const countsSchema = z
   .object({ VENDOR: z.number().int(), OUTSOURCING: z.number().int() })
   .openapi("ExternalWorkerCounts");
+
+// ── Berkas (KTP, foto) ───────────────────────────────────────────────────────
+
+export const fileQueueSchema = z
+  .object({
+    driveConfigured: z.boolean(),
+    pending: z.number().int(),
+    failed: z.number().int(),
+    /** Berkas gagal (maks. 50) beserta alasannya. */
+    problems: z.array(
+      z.object({
+        workerId: z.uuid(),
+        fullName: z.string(),
+        kind: fileKindSchema,
+        reason: z.string().nullable(),
+      }),
+    ),
+  })
+  .openapi("ExternalWorkerFileQueue");
+export type FileQueue = z.infer<typeof fileQueueSchema>;
+
+export const processFilesSchema = z
+  .object({ retryFailed: z.boolean().optional() })
+  .openapi("ExternalWorkerFileProcess");
+
+const uploadTypeSchema = z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+export type FileUploadType = z.infer<typeof uploadTypeSchema>;
+export const fileUploadUrlSchema = z
+  .object({ contentType: uploadTypeSchema })
+  .openapi("ExternalWorkerFileUploadRequest");
+export const fileUploadSchema = z
+  .object({
+    bucket: z.string(),
+    path: z.string(),
+    token: z.string(),
+    signedUrl: z.string(),
+    maxBytes: z.number().int(),
+  })
+  .openapi("ExternalWorkerFileUpload");
+export const fileConfirmSchema = z
+  .object({ path: z.string().min(1).max(300) })
+  .openapi("ExternalWorkerFileConfirm");
+export const fileUrlSchema = z
+  .object({ url: z.string(), expiresInSeconds: z.number().int() })
+  .openapi("ExternalWorkerFileUrl");
 
 // ── Import ──────────────────────────────────────────────────────────────────
 

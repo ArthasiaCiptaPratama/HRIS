@@ -17,8 +17,8 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai.
 - [x] 2. Skema (`vendors`, `external_workers`, `external_worker_files`) + aturan import shared
 - [x] 3. API `external-worker`, izin, audit, kunci NIK dua arah
 - [x] 4. Layar: daftar, detail, form, mode import
-  - [ ] Screenshot kartu mode + daftar dilihat pengguna sebelum push
-- [ ] 5. Berkas Drive (KTP, foto)
+  - [x] Screenshot kartu mode, pratinjau, dan daftar disetujui pengguna (2026-12-23)
+- [x] 5. Berkas Drive (KTP, foto) + detail bergaya detail karyawan (tambahan 2026-12-23, EXT-D10)
 - [ ] 6. Tutup pintu lama Vendor/Outsourcing di tabel karyawan
 - [ ] 7. Uji akhir + uji file asli di DB lokal
 - [ ] Sebelum rilis: SELECT jumlah karyawan berkategori eksternal di setiap lingkungan. Staging 0 (2026-12-23, menurut supervisor); lokal 10 (dibiarkan); **produksi belum dicek**. Bila > 0 di sana, berhenti dan lapor.
@@ -38,6 +38,7 @@ Tahap 3–6 dirilis **bersama**, supaya data tidak tersebar di dua tempat.
 | <a id="ext-d7"></a>EXT-D7 | **Pintu lama ditutup**: Vendor/Outsourcing tidak bisa lagi dicatat sebagai karyawan, dan satu orang hanya aktif di satu tempat. Mengganti sebagian IAM-D6 (Ubah Status/impor ke eksternal) dan ONB-D13 ("dibuat lewat Tambah karyawan/impor"). Gerbang akses IAM-D6 tetap. (pengguna) |
 | <a id="ext-d8"></a>EXT-D8 | Import hanya **CREATE / SKIP / HOLD**, tidak memperbarui data lama; koreksi lewat Ubah. Satu baris per orang, pindah vendor/PT lewat **Pindahkan** (tanggal + alasan, audit). (supervisor) |
 | <a id="ext-d9"></a>EXT-D9 | Satu tabel berkas = antrean Drive sekaligus berkas akhir; tanpa `ImportJob`, `claim_token`, dan `source_sha256`. (supervisor) |
+| <a id="ext-d10"></a>EXT-D10 | **Detail tenaga eksternal = detail karyawan dengan tab dan data seperlunya**: Kepegawaian · Data Pribadi · Dokumen (KTP), foto di header. Presentasi dipakai bersama, datanya tetap terpisah. (pengguna; rincian supervisor, 2026-12-23) |
 
 ## Terbuka
 

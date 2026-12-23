@@ -21,8 +21,11 @@ export const canReadExternalPersonal = (actor: Actor): boolean =>
 export const canWriteExternalPersonal = (actor: Actor): boolean =>
   canManageExternalWorkers(actor) && hasPermission(actor, "employee.personal.write");
 
-export const canReadExternalKtp = (actor: Actor): boolean =>
-  canManageExternalWorkers(actor) && hasPermission(actor, "employee.documents.read");
+/** KTP butuh izin dokumen; foto cukup hak kelola. HR Kepegawaian tidak melihat berkas apa pun. */
+export const canReadExternalFile = (actor: Actor, kind: "KTP" | "PHOTO"): boolean =>
+  canManageExternalWorkers(actor) &&
+  (kind === "PHOTO" || hasPermission(actor, "employee.documents.read"));
 
-export const canWriteExternalKtp = (actor: Actor): boolean =>
-  canManageExternalWorkers(actor) && hasPermission(actor, "employee.documents.write");
+export const canWriteExternalFile = (actor: Actor, kind: "KTP" | "PHOTO"): boolean =>
+  canManageExternalWorkers(actor) &&
+  (kind === "PHOTO" || hasPermission(actor, "employee.documents.write"));

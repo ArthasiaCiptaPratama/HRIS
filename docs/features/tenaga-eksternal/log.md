@@ -2,6 +2,13 @@
 
 Terbaru di atas. Format: Dikerjakan · Keputusan · Verifikasi · Masalah/catatan.
 
+### 2026-12-23 — Tahap 5: berkas Drive dan detail baru (Oatse)
+
+- **Dikerjakan:** antrean KTP/foto dari Google Drive (diambil otomatis setelah import, bisa dilanjutkan dari daftar), Ambil ulang, Ganti, Lihat; detail bergaya detail karyawan (EXT-D10) lewat `?tenaga=<id>`; tombol "Ubah kolom" di Pratinjau.
+- **Diperbaiki:** sudut bawah dialog form bocor putih (`FormScreen`, dipakai semua form); kolom "Alamat Email" tampil kosong di Pemetaan mode eksternal.
+- **Keputusan kecil:** pengolah berkas tetap di modul employee dan dibuka lewat `index.ts`, tidak dipindah ke `core/`.
+- **Verifikasi:** API berkas 13 ✔ (dua pemroses, klaim kedaluwarsa, gagal ganti, izin), web `external-workers` 18 ✔. Detail karyawan sebelum/sesudah: 24 layar identik per piksel. Browser: 15 layar tanpa galat, Drive dan Storage palsu. Unggah dari browser ke Storage sungguhan belum diuji.
+
 ### 2026-12-23 — Tahap 4: layar web dan mode import (Oatse)
 
 - **Dikerjakan:** daftar/detail/form eksternal pada rute lama, kartu mode di `/personal/import`, alur import eksternal di komponennya sendiri, jumlah sidebar & chip dari `/external-workers/counts` (kini bisa disaring PT). Tindak lanjut tinjauan supervisor: di pratinjau, "masih karyawan aktif" didahulukan dari "Aktifkan kembali"; jalur wizard ikut test balapan.

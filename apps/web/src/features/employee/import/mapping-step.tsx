@@ -68,7 +68,7 @@ const PICKER_OPTIONS = [IGNORE_OPTION, ...FIELD_OPTIONS];
 /** EXT-D1: mode Vendor / Outsourcing hanya menawarkan isian yang disimpan, dengan label vendornya. */
 const EXTERNAL_PICKER_OPTIONS = [
   IGNORE_OPTION,
-  ...EXTERNAL_IMPORT_FIELD_KEYS.filter((key) => !IMPORT_FIELDS[key].autoOnly).map((key) => ({
+  ...EXTERNAL_IMPORT_FIELD_KEYS.map((key) => ({
     value: key,
     label: externalFieldLabel(key),
   })),

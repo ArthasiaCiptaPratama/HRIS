@@ -135,7 +135,7 @@ function differingFields(
 
 function readRows(actor: Actor, body: ImportBody) {
   const skippedFields: ImportPreview["skippedFields"] = [];
-  if (!policy.canWriteExternalKtp(actor) && body.rows.some((r) => r.raw.attachKtp))
+  if (!policy.canWriteExternalFile(actor, "KTP") && body.rows.some((r) => r.raw.attachKtp))
     skippedFields.push("attachKtp");
   const plans = body.rows.map(({ sourceRow, raw }): Plan => {
     const { row, issues } = normalizeExternalRow(raw);
@@ -267,6 +267,20 @@ async function analyze(tx: repository.ExternalTx, actor: Actor, body: ImportBody
   return { preview: { ...result, previewHash } satisfies ImportPreview, plans, targets };
 }
 
+/** Tautan Drive → antrean; isian yang bukan tautan Drive → dilewati dengan alasan di detail orangnya. */
+function queuedFile(
+  plan: Plan,
+  kind: "KTP" | "PHOTO",
+  field: "attachKtp" | "attachPhoto",
+  driveFileIds: string[] | undefined,
+) {
+  if (driveFileIds) return [{ kind, driveFileIds }];
+  const issue = plan.issues.find((i) => i.field === field);
+  return issue
+    ? [{ kind, driveFileIds: [], status: "SKIPPED" as const, reason: issue.message }]
+    : [];
+}
+
 export async function previewImport(ctx: RequestContext, body: ImportBody): Promise<ImportPreview> {
   assertCanAdd(ctx.actor);
   await assertTargetCompany(ctx.actor, body.companyId);
@@ -301,8 +315,12 @@ export async function commitImport(ctx: RequestContext, body: CommitBody): Promi
       const { vendorName: _vendor, ktpFileIds, photoFileIds, ...fields } = plan.row;
       const target = targetOf(plan);
       return {
-        ktpFileIds,
-        photoFileIds,
+        files: [
+          ...(preview.skippedFields.includes("attachKtp")
+            ? []
+            : queuedFile(plan, "KTP", "attachKtp", ktpFileIds)),
+          ...queuedFile(plan, "PHOTO", "attachPhoto", photoFileIds),
+        ],
         data: {
           ...toColumns(fields),
           id: crypto.randomUUID(),
@@ -324,21 +342,9 @@ export async function commitImport(ctx: RequestContext, body: CommitBody): Promi
     );
     await repository.createFiles(
       tx,
-      workers.flatMap(({ data, ktpFileIds, photoFileIds }) => [
-        ...(ktpFileIds
-          ? [{ externalWorkerId: data.id, kind: "KTP" as const, driveFileIds: ktpFileIds, ...by }]
-          : []),
-        ...(photoFileIds
-          ? [
-              {
-                externalWorkerId: data.id,
-                kind: "PHOTO" as const,
-                driveFileIds: photoFileIds,
-                ...by,
-              },
-            ]
-          : []),
-      ]),
+      workers.flatMap(({ data, files }) =>
+        files.map((file) => ({ externalWorkerId: data.id, ...file, ...by })),
+      ),
     );
     const vendorsCreated = [...newVendors.values()].filter((v) => v.created).length;
     await writeAudit(

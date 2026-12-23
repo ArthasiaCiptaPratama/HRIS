@@ -13,6 +13,8 @@ import { z } from "zod";
 import { useMe } from "@/features/auth/api";
 import { access } from "@/lib/access";
 import { api } from "@/lib/api";
+import { prepareDocumentFile, prepareProfilePhoto } from "@/lib/image";
+import { supabase } from "@/lib/supabase";
 import { useCompanyScope } from "../api";
 import { one } from "../schemas";
 
@@ -33,9 +35,24 @@ const itemSchema = z.object({
 });
 export type ExternalWorkerItem = z.infer<typeof itemSchema>;
 
+const fileKind = z.enum(["KTP", "PHOTO"]);
+export type FileKind = z.infer<typeof fileKind>;
+
 const detailSchema = itemSchema.extend({
   exitNote: z.string().nullable(),
   personal: z.record(externalWorkerPersonalSchema.keyof(), z.string().nullable()).nullable(),
+  photoUrl: z.string().nullable(),
+  files: z.array(
+    z.object({
+      kind: fileKind,
+      status: z.enum(["PENDING", "PROCESSING", "DONE", "SKIPPED", "FAILED"]).nullable(),
+      reason: z.string().nullable(),
+      stored: z.boolean(),
+      canOpen: z.boolean(),
+      canUpload: z.boolean(),
+      canRetry: z.boolean(),
+    }),
+  ),
   can: z.object({ manage: z.boolean(), writePersonal: z.boolean() }),
 });
 export type ExternalWorkerDetail = z.infer<typeof detailSchema>;
@@ -103,10 +120,11 @@ export function useVendors() {
   });
 }
 
-/** Berisi data pribadi: tidak disimpan di cache setelah dialog ditutup. */
-export function useExternalWorker(id: string) {
+/** Berisi data pribadi: tidak disimpan di cache setelah detail ditutup. */
+export function useExternalWorker(id: string | null) {
   return useQuery({
-    queryKey: keys.detail(id),
+    queryKey: keys.detail(id ?? ""),
+    enabled: id !== null,
     queryFn: ({ signal }) =>
       api(`${BASE}/${id}`, { schema: one(detailSchema), signal }).then((r) => r.data),
     gcTime: 0,
@@ -138,6 +156,115 @@ export function useExternalAction() {
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.all }),
   });
+}
+
+// ── Berkas (KTP, foto) ───────────────────────────────────────────────────────
+
+/** Pesannya sudah siap dibaca pengguna. */
+export class FileUploadError extends Error {}
+
+const uploadSchema = z.object({
+  bucket: z.string(),
+  path: z.string(),
+  token: z.string(),
+  maxBytes: z.number(),
+});
+
+async function uploadFile(id: string, kind: FileKind, picked: File) {
+  // Dikompres dan dibersihkan dari EXIF/GPS dulu; server tetap memeriksa isinya.
+  const file = await (kind === "PHOTO"
+    ? prepareProfilePhoto(picked).then((photo) => photo.blob)
+    : prepareDocumentFile(picked)
+  ).catch((error: unknown) => {
+    throw new FileUploadError(error instanceof Error ? error.message : "File tidak bisa dibaca.");
+  });
+  if (kind === "KTP" && !["application/pdf", "image/jpeg", "image/png"].includes(file.type))
+    throw new FileUploadError("KTP harus PDF, JPG, atau PNG.");
+  const base = `${BASE}/${id}/files/${kind}`;
+  const { data: target } = await api(`${base}/upload-url`, {
+    method: "POST",
+    body: { contentType: file.type },
+    schema: one(uploadSchema),
+  });
+  if (file.size > target.maxBytes)
+    throw new FileUploadError(`Ukuran maksimal ${Math.round(target.maxBytes / 1024 / 1024)} MB.`);
+  const { error } = await supabase.storage
+    .from(target.bucket)
+    .uploadToSignedUrl(target.path, target.token, file, { contentType: file.type });
+  if (error) throw new FileUploadError("File gagal diunggah. Periksa koneksi lalu coba lagi.");
+  return api(base, { method: "POST", body: { path: target.path }, schema: one(detailSchema) }).then(
+    (r) => r.data,
+  );
+}
+
+export function useFileActions(id: string, kind: FileKind) {
+  const queryClient = useQueryClient();
+  const onSuccess = (detail: ExternalWorkerDetail) => {
+    queryClient.setQueryData(keys.detail(id), detail);
+    void queryClient.invalidateQueries({ queryKey: fileQueueKey });
+  };
+  return {
+    upload: useMutation({ mutationFn: (file: File) => uploadFile(id, kind, file), onSuccess }),
+    retry: useMutation({
+      mutationFn: () =>
+        api(`${BASE}/${id}/files/${kind}/retry`, {
+          method: "POST",
+          schema: one(detailSchema),
+        }).then((r) => r.data),
+      onSuccess,
+    }),
+  };
+}
+
+export const fetchFileUrl = (id: string, kind: FileKind) =>
+  api(`${BASE}/${id}/files/${kind}/url`, { schema: one(z.object({ url: z.string() })) }).then(
+    (r) => r.data.url,
+  );
+
+const queueSchema = z.object({
+  driveConfigured: z.boolean(),
+  pending: z.number(),
+  failed: z.number(),
+  problems: z.array(
+    z.object({
+      workerId: z.string(),
+      fullName: z.string(),
+      kind: fileKind,
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+export type FileQueue = z.infer<typeof queueSchema>;
+
+export const fileQueueKey = [...keys.all, "files", "queue"] as const;
+export const fetchFileQueue = () =>
+  api(`${BASE}/files/queue`, { schema: one(queueSchema) }).then((r) => r.data);
+
+/** Satu panggilan mengambil beberapa berkas (±8 dtk); diulang sampai antrean habis atau `signal` batal. */
+export async function processFileQueue(
+  retryFailed: boolean,
+  signal: AbortSignal,
+  onProgress: (queue: FileQueue) => void,
+) {
+  let body: { retryFailed?: true } = retryFailed ? { retryFailed: true } : {};
+  let left = Number.POSITIVE_INFINITY;
+  // Tanpa kemajuan = sedang diambil tab/pengguna lain: tunggu sebentar, menyerah setelah 5 kali.
+  for (let idle = 0; idle < 5 && !signal.aborted; ) {
+    const { data } = await api(`${BASE}/files/process`, {
+      method: "POST",
+      body,
+      schema: one(queueSchema),
+    });
+    onProgress(data);
+    if (data.pending === 0) return;
+    body = {};
+    if (data.pending < left) idle = 0;
+    else {
+      idle += 1;
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+    left = data.pending;
+  }
 }
 
 // ── Import ──────────────────────────────────────────────────────────────────

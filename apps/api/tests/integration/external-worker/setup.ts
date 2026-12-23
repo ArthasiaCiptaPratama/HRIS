@@ -1,6 +1,7 @@
 import type { ErrorBody } from "@hris/shared";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
+import type { GoogleDriveReader } from "../../../src/core/google-drive.ts";
 import { createLogger } from "../../../src/core/logger.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
@@ -10,7 +11,7 @@ import { createFakeStorage } from "../../helpers/storage.ts";
 export type Login = Awaited<ReturnType<ReturnType<typeof createAuthFixture>["loginAs"]>>;
 
 /** Fixture bersama test tenaga eksternal: app, dua PT, jabatan/status internal, NIK acak, pembersihan. */
-export function createExternalFixture(tag: string) {
+export function createExternalFixture(tag: string, googleDrive?: GoogleDriveReader) {
   const RUN = `${tag}${crypto.randomUUID().slice(0, 5)}`.toUpperCase();
   const prisma = getPrisma();
   const auth = createAuthFixture(RUN.toLowerCase());
@@ -22,6 +23,7 @@ export function createExternalFixture(tag: string) {
     appUrl: "http://localhost:5173",
     storage: storage.storage,
     storagePathPrefix: "",
+    ...(googleDrive ? { googleDrive } : {}),
   });
   const ids = { acp: "", other: "", status: "", department: "", position: "" };
   const prefix = String(Math.floor(Math.random() * 1e9)).padStart(9, "0");

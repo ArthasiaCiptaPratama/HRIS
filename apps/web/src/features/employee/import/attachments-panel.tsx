@@ -19,24 +19,13 @@ import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { employeeKeys } from "../api";
 import { type ImportAttachments, useAttachmentActions, useImportAttachments } from "./api";
-import { attachmentTargetLabel } from "./labels";
+import { ATTACHMENT_STATUS, attachmentTargetLabel } from "./labels";
 
 // D-060: lampiran Google Drive dari Import diproses bertahap setelah data tersimpan. Panel memanggil
 // API berulang (±8 dtk per panggilan) sampai antrean habis; halaman boleh ditutup — sisa antrean bisa
 // dilanjutkan dari halaman Import. Pemrosesan hidup selama panel ini terpasang.
 
 type Item = ImportAttachments["items"][number];
-
-const STATUS: Record<
-  Item["status"],
-  { label: string; variant: "success" | "muted" | "warning" | "destructive" | "brand" }
-> = {
-  PENDING: { label: "Menunggu", variant: "muted" },
-  PROCESSING: { label: "Diproses", variant: "brand" },
-  DONE: { label: "Masuk", variant: "success" },
-  SKIPPED: { label: "Dilewati", variant: "warning" },
-  FAILED: { label: "Gagal", variant: "destructive" },
-};
 
 /**
  * Coba ulang otomatis untuk gangguan sementara (koneksi putus, server restart, gateway sibuk): jeda
@@ -74,9 +63,9 @@ function ItemLine({ item }: { item: Item }) {
           {item.fileCount > 1 ? ` · ${item.fileCount} file` : ""}
         </p>
       </div>
-      <Badge variant={STATUS[item.status].variant}>
+      <Badge variant={ATTACHMENT_STATUS[item.status].variant}>
         {item.status === "PROCESSING" ? <Loader2 className="animate-spin" aria-hidden /> : null}
-        {STATUS[item.status].label}
+        {ATTACHMENT_STATUS[item.status].label}
       </Badge>
     </li>
   );
@@ -162,7 +151,9 @@ function NotesTable({ notes }: { notes: Item[] }) {
                     ) : null}
                   </td>
                   <td className="px-3 py-2 align-top">
-                    <Badge variant={STATUS[item.status].variant}>{STATUS[item.status].label}</Badge>
+                    <Badge variant={ATTACHMENT_STATUS[item.status].variant}>
+                      {ATTACHMENT_STATUS[item.status].label}
+                    </Badge>
                   </td>
                 </tr>
               ))}

@@ -376,7 +376,12 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     googleDrive: deps.googleDrive,
   });
   // EXT-D5: tenaga Vendor/Outsourcing.
-  registerExternalWorkerRoutes(app, { protect });
+  registerExternalWorkerRoutes(app, {
+    protect,
+    storage: deps.storage,
+    storagePathPrefix: deps.storagePathPrefix,
+    googleDrive: deps.googleDrive,
+  });
   // ONB-D11: link pendaftaran publik (rute HR + rute publik tanpa `protect`).
   registerOnboardingLinkRoutes(app, { protect, invitations, appUrl: deps.appUrl });
   registerCronRoutes(app, {

@@ -65,5 +65,10 @@ setujui onboarding. Eksternal: tambah, import, ubah NIK, aktifkan kembali.
 
 ## 5. Berkas
 
+`POST /files/process` mengambil beberapa berkas per panggilan (±8 detik); layar mengulang sampai antrean habis. Izin dan
+cakupan PT dihitung ulang di setiap panggilan, jadi tanpa izin dokumen hanya foto yang diambil. Unggahan HR membatalkan
+klaim yang sedang berjalan. Membuka KTP diaudit; foto tampil di header lewat tautan 5 menit tanpa audit, sama seperti
+foto karyawan.
+
 Ganti berkas: unggah objek baru → simpan DB → hapus objek lama. Path `external/<id>/` di bucket yang ada.
 `onboarding-maintenance` hanya menghapus path yang tercatat di baris calon, jadi tidak menyentuh prefix ini.

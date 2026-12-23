@@ -66,6 +66,9 @@ describe("matriks izin", () => {
         (await call(method, path, who, payload)).status;
       for (const path of ["", "/counts", "/vendors"])
         expect(await status("GET", P + path)).toBe(list);
+      // Saringan PT tidak membuka jumlah PT lain.
+      const other = await call("GET", `${P}/counts?companyId=${ids.other}`, who);
+      if (other.status === 200) expect(await data(other)).toEqual({ VENDOR: 0, OUTSOURCING: 0 });
 
       const res = await call("GET", `${P}/${subject.id}`, who);
       expect(res.status).toBe(detail);

@@ -56,6 +56,7 @@ import {
   usePreviewExternalImport,
   type VendorChoice,
 } from "../external/api";
+import { FileQueuePanel } from "../external/worker-files";
 import { ExternalPreviewGrid } from "./external-preview-grid";
 import { Stepper, UploadBox } from "./import-parts";
 import { externalMissingFields, MappingStep, mappingReviewColumns } from "./mapping-step";
@@ -502,7 +503,14 @@ export function ExternalImport({
         <div className="space-y-4">
           <p className="text-muted-foreground text-sm">
             {EXTERNAL_WORKER_TYPE_LABELS[type as ExternalWorkerType]} · {company?.name} ·{" "}
-            {sheet?.book.fileName}
+            {sheet?.book.fileName} ·{" "}
+            <button
+              type="button"
+              onClick={openMapping}
+              className="text-foreground font-medium underline-offset-4 hover:underline"
+            >
+              Ubah kolom
+            </button>
           </p>
           {needsVendorChoice(preview) ? (
             <Alert variant="destructive">
@@ -588,6 +596,7 @@ export function ExternalImport({
               </p>
             </div>
           </div>
+          <FileQueuePanel auto />
           <div className="flex flex-wrap gap-2">
             <Button variant="brand" asChild>
               <Link to={listPath}>

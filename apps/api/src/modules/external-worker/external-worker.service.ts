@@ -16,7 +16,13 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../core/errors.ts";
+import type { GoogleDriveReader } from "../../core/google-drive.ts";
 import { lockNationalIds } from "../../core/national-id-lock.ts";
+import {
+  EMPLOYEE_PHOTO_BUCKET,
+  type StorageAdmin,
+  UNCONFIGURED_STORAGE,
+} from "../../core/storage.ts";
 import type { Prisma } from "../../generated/prisma/client.ts";
 import { findActiveNationalIdOwners } from "../employee/index.ts";
 import { getMasterLookup } from "../organization/index.ts";
@@ -32,7 +38,13 @@ export interface RequestContext {
   actor: Actor;
   requestId?: string | undefined;
   ip?: string | undefined;
+  storage?: StorageAdmin;
+  storagePathPrefix?: string;
+  googleDrive?: GoogleDriveReader;
 }
+
+/** Umur tautan baca berkas. */
+export const FILE_URL_TTL_SECONDS = 300;
 
 export const NIK_REGISTERED = "NIK sudah terdaftar. Hubungi Super Admin.";
 export const NIK_INTERNAL_ACTIVE =
@@ -48,7 +60,7 @@ export const auditBase = (ctx: RequestContext): Omit<AuditEntry, "action"> => ({
   entityType: "external_worker.worker",
 });
 
-const scopeWhere = (actor: Actor): Prisma.ExternalWorkerWhereInput =>
+export const scopeWhere = (actor: Actor): Prisma.ExternalWorkerWhereInput =>
   actor.companyIds === null ? {} : { companyId: { in: [...actor.companyIds] } };
 
 function toDto(row: repository.WorkerRow): ExternalWorkerDto {
@@ -146,7 +158,7 @@ export async function listVendors(ctx: RequestContext) {
   return (await repository.listVendors()).map(({ id, name }) => ({ id, name }));
 }
 
-async function loadInScope(ctx: RequestContext, id: string, tx?: repository.ExternalTx) {
+export async function loadInScope(ctx: RequestContext, id: string, tx?: repository.ExternalTx) {
   assertCanView(ctx.actor);
   const row = await repository.find(id, tx);
   // Di luar cakupan = 404, supaya keberadaannya tidak bocor.
@@ -158,6 +170,15 @@ async function loadInScope(ctx: RequestContext, id: string, tx?: repository.Exte
 export async function getWorker(ctx: RequestContext, id: string): Promise<ExternalWorkerDetail> {
   const row = await loadInScope(ctx, id);
   const manage = policy.canManageExternalWorkers(ctx.actor);
+  const files = manage ? await repository.listFiles(id) : [];
+  const photoPath = files.find((f) => f.kind === "PHOTO")?.storagePath;
+  const photoUrls = photoPath
+    ? await (ctx.storage ?? UNCONFIGURED_STORAGE).createSignedUrls(
+        EMPLOYEE_PHOTO_BUCKET,
+        [photoPath],
+        FILE_URL_TTL_SECONDS,
+      )
+    : null;
   return {
     ...toDto(row),
     exitNote: manage ? row.exitNote : null,
@@ -169,6 +190,29 @@ export async function getWorker(ctx: RequestContext, id: string): Promise<Extern
           }),
         ) as NonNullable<ExternalWorkerDetail["personal"]>)
       : null,
+    photoUrl: (photoPath && photoUrls?.get(photoPath)) || null,
+    files: (["KTP", "PHOTO"] as const).flatMap((kind) => {
+      const canRead = policy.canReadExternalFile(ctx.actor, kind);
+      const canWrite = policy.canWriteExternalFile(ctx.actor, kind);
+      if (!canRead && !canWrite) return [];
+      const file = files.find((f) => f.kind === kind);
+      const stored = Boolean(file?.storagePath);
+      return [
+        {
+          kind,
+          status: file?.status ?? null,
+          reason: file?.reason ?? null,
+          stored,
+          canOpen: canRead && stored,
+          canUpload: canWrite && row.isActive,
+          canRetry:
+            canWrite &&
+            row.isActive &&
+            (file?.status === "FAILED" || file?.status === "SKIPPED") &&
+            file.driveFileIds.length > 0,
+        },
+      ];
+    }),
     can: { manage, writePersonal: policy.canWriteExternalPersonal(ctx.actor) },
   };
 }
@@ -250,13 +294,13 @@ export async function createWorker(ctx: RequestContext, input: ExternalWorkerCre
 }
 
 /** Kunci baris, baca ulang, dan pastikan aktor boleh mengelola orang ini. */
-async function loadForWrite(ctx: RequestContext, tx: repository.ExternalTx, id: string) {
+export async function loadForWrite(ctx: RequestContext, tx: repository.ExternalTx, id: string) {
   if (!policy.canManageExternalWorkers(ctx.actor)) throw new ForbiddenError();
   await repository.lock(tx, id);
   return loadInScope(ctx, id, tx);
 }
 
-function assertActive(row: repository.WorkerRow) {
+export function assertActive(row: repository.WorkerRow) {
   if (!row.isActive)
     throw new BusinessRuleError("Data nonaktif hanya arsip. Aktifkan kembali untuk mengubah.");
 }

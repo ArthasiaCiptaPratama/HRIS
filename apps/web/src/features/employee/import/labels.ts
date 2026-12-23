@@ -115,3 +115,12 @@ export function issueShort(issue: Pick<ImportRowIssue, "field" | "code">): strin
   const label = fieldLabel(issue.field).replace(/\s*\([^)]*\)$/, "");
   return `${label} ${short}`;
 }
+
+/** Status berkas Google Drive (lampiran karyawan & berkas tenaga eksternal). */
+export const ATTACHMENT_STATUS = {
+  PENDING: { label: "Menunggu", variant: "muted" },
+  PROCESSING: { label: "Diproses", variant: "brand" },
+  DONE: { label: "Masuk", variant: "success" },
+  SKIPPED: { label: "Dilewati", variant: "warning" },
+  FAILED: { label: "Gagal", variant: "destructive" },
+} as const;

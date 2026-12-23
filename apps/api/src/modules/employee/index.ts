@@ -44,6 +44,13 @@ export {
 export { type ActiveExternalFinder, configureEmployee } from "./external-worker-guard.ts";
 // EMP-D6: homebase per tanggal untuk payroll (tanpa FK lintas modul).
 export { getHomebasesOn, type HomebaseOnDate } from "./homebase.service.ts";
+// EXT-D9: olah & periksa berkas yang sama untuk tenaga eksternal.
+export {
+  type PreparedFile,
+  prepareDocument,
+  preparePhoto,
+  SOURCE_MAX_BYTES,
+} from "./import-attachment-files.ts";
 export { processInvitations as processOnboardingInvitations } from "./onboarding.service.ts";
 export { registerOnboardingLinkRoutes } from "./onboarding-link.routes.ts";
 export {
@@ -69,3 +76,9 @@ export {
   type ReportMovement,
   type RequiredDocumentType,
 } from "./report-data.service.ts";
+export {
+  documentUploadRules,
+  PHOTO_MAX_PIXELS,
+  sanitizeUpload,
+  type UploadRules,
+} from "./upload-sanitize.ts";
