@@ -26,7 +26,7 @@ import {
   UNCONFIGURED_DRIVE,
 } from "./core/google-drive.ts";
 import { type DatabaseCheck, registerHealth } from "./core/health.ts";
-import { createLogger, type Logger, requestLogger } from "./core/logger.ts";
+import { createLogger, type Logger, redactPath, requestLogger } from "./core/logger.ts";
 import { registerOpenApi } from "./core/openapi.ts";
 import { createFcmSender, type PushSender, UNCONFIGURED_PUSH } from "./core/push.ts";
 import { detectSchemaGap, SchemaOutdatedError } from "./core/schema-drift.ts";
@@ -57,6 +57,7 @@ import {
 import { registerContractRoutes, registerThlAttendanceCounter } from "./modules/contract/index.ts";
 import { registerDisciplineRoutes, runDisciplineDaily } from "./modules/discipline/index.ts";
 import {
+  configureEmployee,
   correctEmployeeContract,
   createEmployeeContract,
   employeeLoginDirectory,
@@ -69,12 +70,18 @@ import {
   processOnboardingInvitations,
   promoteEmployee,
   purgeCancelledCandidates,
+  purgeStaleLinkRegistrations,
   registerEmployeeRoutes,
+  registerOnboardingLinkRoutes,
   registerRosterCoverage,
   remindStaleInvitations,
   scopeRequestActor,
   setEmployeeDailyWage,
 } from "./modules/employee/index.ts";
+import {
+  findActiveExternalByNationalIds,
+  registerExternalWorkerRoutes,
+} from "./modules/external-worker/index.ts";
 import { configureIam, loadActor as loadIamActor, registerIamRoutes } from "./modules/iam/index.ts";
 import {
   purgeLeaveLocationPhotos,
@@ -246,6 +253,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     authAdmin: deps.authAdmin,
     redirectTo: `${deps.appUrl.replace(/\/+$/, "")}/auth/callback`,
     perHour: deps.onboardingInvitesPerHour,
+    loginEmailDomain: deps.loginEmailDomain,
     logger: deps.logger,
   };
   configureNotification({
@@ -257,6 +265,8 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
   configureIam({ employeeScope: employeeScopeForIam });
   // D-049: organization tidak membaca tabel employee; jumlah pemakai & gabungkan disuntik dari employee.
   configureOrganization({ employeeSupport: employeeMasterDataSupport });
+  // EXT-D7: employee tidak membaca tabel tenaga eksternal; pencarian NIK aktifnya disuntikkan.
+  configureEmployee({ findActiveExternal: findActiveExternalByNationalIds });
   configureApproval({ employeeNames: getEmployeeBriefs });
 
   const app = new OpenAPIHono({
@@ -366,6 +376,15 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     loginEmailDomain: deps.loginEmailDomain,
     googleDrive: deps.googleDrive,
   });
+  // EXT-D5: tenaga Vendor/Outsourcing.
+  registerExternalWorkerRoutes(app, {
+    protect,
+    storage: deps.storage,
+    storagePathPrefix: deps.storagePathPrefix,
+    googleDrive: deps.googleDrive,
+  });
+  // ONB-D11: link pendaftaran publik (rute HR + rute publik tanpa `protect`).
+  registerOnboardingLinkRoutes(app, { protect, invitations, appUrl: deps.appUrl });
   registerCronRoutes(app, {
     cronSecret: deps.cronSecret,
     logger: deps.logger,
@@ -373,16 +392,21 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
     // D-045 d: satu cron harian onboarding — hapus calon batal > 30 hari, pengingat undangan > 14 hari,
     // lalu sisa antrean undangan (Vercel Hobby: maks 1×/hari per cron).
     extraJobs: {
-      "onboarding-maintenance": async () => ({
-        purge: await purgeCancelledCandidates({
+      "onboarding-maintenance": async () => {
+        const maintenance = {
           authAdmin: deps.authAdmin,
           storage: deps.storage,
           anonymousDomain: deps.loginEmailDomain ?? FALLBACK_ANONYMOUS_AUTH_DOMAIN,
           logger: deps.logger,
-        }),
-        reminders: await remindStaleInvitations(),
-        invitations: await processOnboardingInvitations(null, invitations),
-      }),
+        };
+        return {
+          purge: await purgeCancelledCandidates(maintenance),
+          // ONB-D11: pendaftar link tanpa aktivasi > 7 hari + catatan rate limit > 24 jam.
+          purgeLinkRegistrations: await purgeStaleLinkRegistrations(maintenance),
+          reminders: await remindStaleInvitations(),
+          invitations: await processOnboardingInvitations(null, invitations),
+        };
+      },
       // D-069: perpanjang roster semua crew sampai horizon pengaturan Time Management.
       "roster-extend": () => extendAllRosters(),
       // D-070: hari absen tanpa absen pulang → NO_CHECKOUT + approval; D-013: retensi selfie 12 bulan.
@@ -445,7 +469,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): OpenAPIHono {
       const outdated = new SchemaOutdatedError(gap, getEnv().NODE_ENV !== "production");
       deps.logger.warn("schema outdated", {
         requestId: c.get("requestId"),
-        path: c.req.path,
+        path: redactPath(c.req.path),
         ...gap,
       });
       return errorJson(c, outdated.status, outdated.code, outdated.message, outdated.details);

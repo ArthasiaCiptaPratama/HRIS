@@ -1,0 +1,102 @@
+// Modul external-worker (EXT-D5): tenaga Vendor/Outsourcing, hanya pendataan. Tabel terpisah dari karyawan,
+// di skema Postgres `employee`. FK hanya ke modul inti organization.
+
+enum ExternalWorkerType {
+  VENDOR
+  OUTSOURCING
+
+  @@schema("employee")
+}
+
+enum ExternalWorkerFileKind {
+  KTP
+  PHOTO
+
+  @@schema("employee")
+}
+
+// EXT-D2: `normalized_name` = nama baku (normalizeVendorName, @hris/shared) supaya beda ejaan tidak jadi dua vendor.
+model Vendor {
+  id             String           @id @default(uuid()) @db.Uuid
+  name           String           @db.VarChar(150)
+  normalizedName String           @map("normalized_name") @db.VarChar(150)
+  workers        ExternalWorker[]
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([normalizedName])
+  @@map("vendors")
+  @@schema("employee")
+}
+
+// EXT-D8: satu baris per orang (NIK unik). NIK, kontak, dan alamat = data sensitif (grant employee.personal.*).
+model ExternalWorker {
+  id                           String               @id @default(uuid()) @db.Uuid
+  type                         ExternalWorkerType
+  vendorId                     String               @map("vendor_id") @db.Uuid
+  vendor                       Vendor               @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  // PT grup tempat bertugas = cakupan akses HR (D-040).
+  companyId                    String               @map("company_id") @db.Uuid
+  company                      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  fullName                     String               @map("full_name") @db.VarChar(150)
+  nationalId                   String               @map("national_id") @db.VarChar(16)
+  jobTitle                     String               @map("job_title") @db.VarChar(100)
+  joinDate                     DateTime             @map("join_date") @db.Date
+  isActive                     Boolean              @default(true) @map("is_active")
+  endDate                      DateTime?            @map("end_date") @db.Date
+  exitNote                     String?              @map("exit_note") @db.VarChar(300)
+  email                        String?              @db.VarChar(255)
+  phoneNumber                  String?              @map("phone_number") @db.VarChar(30)
+  birthPlace                   String?              @map("birth_place") @db.VarChar(100)
+  birthDate                    DateTime?            @map("birth_date") @db.Date
+  gender                       Gender?
+  domicileAddress              String?              @map("domicile_address")
+  domicileVillage              String?              @map("domicile_village") @db.VarChar(100)
+  domicileDistrict             String?              @map("domicile_district") @db.VarChar(100)
+  domicileCity                 String?              @map("domicile_city") @db.VarChar(100)
+  domicileProvince             String?              @map("domicile_province") @db.VarChar(100)
+  ktpAddress                   String?              @map("ktp_address")
+  ktpVillage                   String?              @map("ktp_village") @db.VarChar(100)
+  ktpDistrict                  String?              @map("ktp_district") @db.VarChar(100)
+  ktpCity                      String?              @map("ktp_city") @db.VarChar(100)
+  ktpProvince                  String?              @map("ktp_province") @db.VarChar(100)
+  emergencyContactName         String?              @map("emergency_contact_name") @db.VarChar(150)
+  emergencyContactRelationship String?              @map("emergency_contact_relationship") @db.VarChar(50)
+  emergencyPhone               String?              @map("emergency_phone") @db.VarChar(30)
+  files                        ExternalWorkerFile[]
+  createdBy                    String               @map("created_by") @db.Uuid
+  updatedBy                    String               @map("updated_by") @db.Uuid
+  createdAt                    DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([nationalId])
+  @@index([companyId, isActive])
+  @@index([vendorId])
+  @@map("external_workers")
+  @@schema("employee")
+}
+
+// EXT-D9: satu berkas per jenis; baris ini antrean Google Drive sekaligus berkas akhir. Penyelesaian hanya
+// berlaku bila `claimed_at` masih nilai saat diklaim (klaim ulang baru boleh setelah batas klaim lewat).
+model ExternalWorkerFile {
+  id               String                 @id @default(uuid()) @db.Uuid
+  externalWorkerId String                 @map("external_worker_id") @db.Uuid
+  externalWorker   ExternalWorker         @relation(fields: [externalWorkerId], references: [id], onDelete: Cascade)
+  kind             ExternalWorkerFileKind
+  driveFileIds     String[]               @map("drive_file_ids")
+  status           ImportAttachmentStatus @default(PENDING)
+  reason           String?                @db.VarChar(300)
+  attempts         Int                    @default(0) @db.SmallInt
+  claimedAt        DateTime?              @map("claimed_at") @db.Timestamptz(6)
+  processedAt      DateTime?              @map("processed_at") @db.Timestamptz(6)
+  storagePath      String?                @map("storage_path") @db.VarChar(300)
+  contentType      String?                @map("content_type") @db.VarChar(100)
+  createdBy        String                 @map("created_by") @db.Uuid
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([externalWorkerId, kind])
+  @@index([status])
+  @@map("external_worker_files")
+  @@schema("employee")
+}

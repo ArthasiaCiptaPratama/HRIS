@@ -7,6 +7,8 @@ import {
   type OnboardingCandidateInput,
   type OnboardingDecisionInput,
   type OnboardingEmailInviteInput,
+  type OnboardingLinkCreateInput,
+  type OnboardingLinkRegisterInput,
   type OnboardingStatus,
   type OnboardingWorkCheckInput,
   type WizardSaveSection,
@@ -26,10 +28,13 @@ import {
   inviteExistingResultSchema,
   type MyOnboarding,
   myOnboardingSchema,
+  onboardingLinkCreateResultSchema,
+  onboardingLinkSchema,
   onboardingReviewSchema,
   one,
   previewSchema,
   processResultSchema,
+  publicOnboardingLinkSchema,
 } from "./schemas";
 
 // D-045 bagian a: hook Penerimaan Karyawan Baru.
@@ -39,7 +44,67 @@ export const onboardingKeys = {
   list: (params: Record<string, unknown>) => ["onboarding", "list", params] as const,
   batch: (id: string) => ["onboarding", "batch", id] as const,
   review: (employeeId: string) => ["onboarding", "review", employeeId] as const,
+  links: ["onboarding", "links"] as const,
+  publicLink: (token: string) => ["onboarding", "public-link", token] as const,
 };
+
+export function useOnboardingLinks() {
+  return useQuery({
+    queryKey: onboardingKeys.links,
+    queryFn: ({ signal }) =>
+      api("/onboarding-links", { schema: one(z.array(onboardingLinkSchema)), signal }).then(
+        (r) => r.data,
+      ),
+  });
+}
+
+export function useCreateOnboardingLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: OnboardingLinkCreateInput) =>
+      api("/onboarding-links", {
+        method: "POST",
+        body,
+        schema: one(onboardingLinkCreateResultSchema),
+      }).then((r) => r.data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: onboardingKeys.links }),
+  });
+}
+
+export function useCloseOnboardingLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api(`/onboarding-links/${id}/close`, {
+        method: "POST",
+        schema: one(onboardingLinkSchema),
+      }).then((r) => r.data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: onboardingKeys.links }),
+  });
+}
+
+export function usePublicOnboardingLink(token: string) {
+  return useQuery({
+    queryKey: onboardingKeys.publicLink(token),
+    queryFn: ({ signal }) =>
+      api(`/public/onboarding-links/${encodeURIComponent(token)}`, {
+        schema: one(publicOnboardingLinkSchema),
+        signal,
+      }).then((r) => r.data),
+    retry: false,
+  });
+}
+
+export function useRegisterViaLink(token: string) {
+  return useMutation({
+    mutationFn: (body: OnboardingLinkRegisterInput) =>
+      api(`/public/onboarding-links/${encodeURIComponent(token)}/register`, {
+        method: "POST",
+        body,
+        schema: one(z.object({ accepted: z.literal(true) })),
+      }).then((r) => r.data),
+  });
+}
 
 export const CANDIDATE_SORTS = [
   "joinDate:asc",

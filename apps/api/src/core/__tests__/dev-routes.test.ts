@@ -50,6 +50,74 @@ describe("dev routes", () => {
       await server.stop(true);
     }
   });
+  test("lewat tunnel/proxy (peer loopback, asal luar) ditolak; Host lokal tanpa header penerus diterima", async () => {
+    const app = setup();
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    const status = async (headers: Record<string, string>) =>
+      (await fetch(`http://127.0.0.1:${server.port}/api/v1/dev/probe`, { headers })).status;
+    try {
+      const throughProxy: Record<string, string>[] = [
+        { "X-Forwarded-For": "203.0.113.9" },
+        { "X-Forwarded-Host": "abc.ngrok.app" },
+        { "X-Forwarded-Proto": "https" },
+        { Forwarded: "for=203.0.113.9" },
+        { "CF-Connecting-IP": "203.0.113.9" },
+        { "X-Real-IP": "203.0.113.9" },
+        { Via: "1.1 proxy" },
+        { Host: "abc.trycloudflare.com" },
+        { Host: "localhost.evil.com" },
+      ];
+      for (const headers of throughProxy) {
+        expect([headers, await status(headers)]).toEqual([headers, 403]);
+      }
+      // Browser dari web lokal (Vite memanggil API langsung, tanpa proxy) & proses lokal lain.
+      const direct: Record<string, string>[] = [
+        { Host: "localhost:3000", Origin: "http://localhost:5173" },
+        { Host: "127.0.0.1:3000" },
+        { Host: "[::1]:3000" },
+      ];
+      for (const headers of direct) {
+        expect([headers, await status(headers)]).toEqual([headers, 200]);
+      }
+    } finally {
+      await server.stop(true);
+    }
+  });
+  test("permintaan dari situs lain (Origin luar/null) ditolak; web lokal & proses tanpa Origin diterima", async () => {
+    const app = setup();
+    // Target tidak valid: lolos penjaga = 400 (validasi), DB tidak pernah berpindah.
+    const status = async (method: "GET" | "POST", origin?: string) =>
+      (
+        await app.request(
+          "http://localhost:3000/api/v1/dev/db",
+          {
+            method,
+            headers: { "Content-Type": "text/plain", ...(origin ? { Origin: origin } : {}) },
+            ...(method === "POST" ? { body: '{"target":"tidak-valid"}' } : {}),
+          },
+          peer("127.0.0.1"),
+        )
+      ).status;
+    for (const origin of [
+      "https://situs-jahat.example",
+      "http://localhost.evil.com",
+      "http://localhost@evil.com",
+      "null",
+    ]) {
+      expect([origin, await status("GET", origin)]).toEqual([origin, 403]);
+      expect([origin, await status("POST", origin)]).toEqual([origin, 403]);
+    }
+    for (const origin of [
+      "http://localhost:5173",
+      "http://localhost:5180",
+      "http://127.0.0.1:5173",
+      "http://[::1]:5173",
+      undefined,
+    ]) {
+      expect([origin, await status("GET", origin)]).toEqual([origin, 200]);
+      expect([origin, await status("POST", origin)]).toEqual([origin, 400]);
+    }
+  });
   test("production/test menonaktifkan route dev walau peer loopback", async () => {
     for (const mode of ["production", "test"] as const) {
       for (const method of ["GET", "POST"]) {

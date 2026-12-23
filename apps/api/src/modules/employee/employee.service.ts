@@ -12,9 +12,12 @@ import {
   EMPLOYMENT_CATEGORY_LABELS,
   type EmployeeProfile,
   type EmploymentCategory,
+  EXTERNAL_NO_ACCESS_MESSAGE,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   employeeProfileInputSchema,
   employeeProfileUpdateSchema,
   type evaluateThlAttendance,
+  isExternalCategory,
   POSITION_LEVELS,
   thlStreak,
   usesAssignedCompanies,
@@ -27,6 +30,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  UnauthenticatedError,
   ValidationError,
 } from "../../core/errors.ts";
 import type { GoogleDriveReader } from "../../core/google-drive.ts";
@@ -96,6 +100,7 @@ import type {
   UpdateEmployeeInput,
 } from "./employee.schema.ts";
 import * as importRepo from "./employee-import.repository.ts";
+import { assertNotActiveExternal } from "./external-worker-guard.ts";
 import {
   diffScalars,
   diffSnapshots,
@@ -257,6 +262,7 @@ export const employeeScopeForIam = {
           companyId: row.companyId,
           isActive: row.isActive,
           approved: row.onboardingStatus === "APPROVED",
+          external: isExternalCategory(row.employmentStatus.category),
           personalEmail: row.personalEmail,
           workEmail: row.workEmail,
         },
@@ -300,7 +306,12 @@ export const employeeLoginDirectory = {
  */
 export async function scopeRequestActor(actor: Actor): Promise<Actor | null> {
   if (!actor.employeeId) return actor;
-  const employee = await repository.findActorEmployee(actor.employeeId);
+  // IAM-D6: SUPER_ADMIN dikecualikan supaya salah impor/salah kategori tidak mengunci jalur pemulihan.
+  const internalOnly = actor.role !== "SUPER_ADMIN";
+  const employee = await repository.findActorEmployee(actor.employeeId, internalOnly);
+  // Akun selalu menunjuk karyawan yang ada (FK), jadi kosong = eksternal. 401 → klien keluar dari sesi.
+  if (!employee && internalOnly)
+    throw new UnauthenticatedError(`${EXTERNAL_NO_ACCESS_MESSAGE} Hubungi HR.`);
   if (employee && !employee.isActive) return null;
   return scopeWithEmployee(actor, employee);
 }
@@ -1202,6 +1213,13 @@ export function assertRefs(lookup: MasterLookup, input: RefInput) {
   check(lookup.locations, input.workLocationId, "Lokasi kerja");
   check(lookup.grades, input.gradeId, "Grade");
   check(lookup.homebases, input.homebaseId, "Homebase");
+  assertNotExternalStatus(lookup, input.employmentStatusId);
+}
+
+/** EXT-D7: status Outsourcing/Vendor tidak bisa diberikan ke karyawan. */
+function assertNotExternalStatus(lookup: MasterLookup, statusId: string | undefined) {
+  if (statusId && isExternalCategory(lookup.statuses.get(statusId)?.category))
+    throw new BusinessRuleError(EXTERNAL_NOT_EMPLOYEE_MESSAGE);
 }
 
 // PLAN §4.1 + ORG-D9: manager_id menunjuk karyawan aktif (apa pun role akunnya); tanpa siklus.
@@ -1443,6 +1461,7 @@ export async function createEmployee(
         tx,
       );
       if (profile) await writeProfile(tx, created.id, profile);
+      await assertNotActiveExternal(tx, ctx.actor, [created.id]);
       return created.id;
     })
     .catch((error) =>
@@ -1499,12 +1518,15 @@ export async function updateEmployeeProfile(ctx: RequestContext, id: string, raw
   }
   const bankChanged = await repository
     .withTransaction(async (tx) => {
+      // EXT-D7: dikunci supaya NIK baru tidak balapan dengan Aktifkan kembali.
+      await repository.lockEmployee(tx, id);
       const sections = ["PERSONAL", "FAMILY", "BANK"] as const;
       const beforeProfile = await fieldSnapshot(tx, id, sections);
       if (input.personal) {
         await importRepo.upsertPersonal(tx, id, personalRow(input.personal, true));
         if (emailSent)
           await repository.setPersonalEmail(tx, id, input.personal.personalEmail ?? null);
+        await assertNotActiveExternal(tx, ctx.actor, [id]);
       }
       if (input.family) await repository.replaceFamilyMembers(tx, id, input.family.map(familyRow));
       let changed = false;
@@ -1916,6 +1938,7 @@ export async function reactivateEmployee(
     if (before.isActive) throw new ConflictError("Karyawan sudah aktif.");
     assertNotBeforeJoin(input.effectiveDate, before.joinDate);
     const statusId = input.employmentStatusId ?? before.employmentStatusId;
+    assertNotExternalStatus(lookup, statusId);
     const from = lookup.statuses.get(before.employmentStatusId)?.category ?? null;
     const to = lookup.statuses.get(statusId)?.category ?? null;
     // KTR-D4 "tanpa jalan pintas": pindah ke/dari PKWT/Percobaan hanya lewat aksi kontrak (sama dengan changeStatus).
@@ -1941,6 +1964,7 @@ export async function reactivateEmployee(
                   : null,
           }),
     });
+    await assertNotActiveExternal(tx, ctx.actor, [id]);
     await repository.createHistory(tx, {
       employeeId: id,
       changeType: "REACTIVATED",

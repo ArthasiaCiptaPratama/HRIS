@@ -47,7 +47,7 @@ const POSITION_LEVELS_SEED: Record<string, PositionLevel> = {
   "Sales Manager": "L3",
 };
 
-// D-035/D-038: satu status per kategori navigasi. `legacyNames` = nama seed lama yang diganti (DB developer
+// D-035/D-038: satu status per kategori navigasi, kecuali Outsourcing/Vendor (EXT-D7: bukan karyawan). `legacyNames` = nama seed lama yang diganti (DB developer
 // lama). "Masa Percobaan" dulu digabung ke Pegawai Tetap; sejak D-038 menjadi kategori sendiri lagi.
 export const EMPLOYMENT_STATUSES: Array<{
   name: string;
@@ -63,8 +63,6 @@ export const EMPLOYMENT_STATUSES: Array<{
     legacyNames: ["Pekerja Harian", "Daily Worker"],
   },
   { name: "Magang", category: "INTERNSHIP", legacyNames: ["Internship"] },
-  { name: "Outsourcing", category: "OUTSOURCING", legacyNames: [] },
-  { name: "Vendor", category: "VENDOR", legacyNames: [] },
 ];
 // D-039: ACP dibuat migrasi (data referensi); CD2 = perusahaan DUMMY untuk menguji batas akses per PT (D-040).
 export const COMPANIES = [

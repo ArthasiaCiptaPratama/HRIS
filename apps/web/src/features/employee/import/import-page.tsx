@@ -18,8 +18,8 @@ import {
   suggestMapping,
 } from "@hris/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Download, FileSpreadsheet, Loader2, RotateCcw, Users } from "lucide-react";
-import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, Download, Loader2, RotateCcw, Users } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
@@ -41,6 +41,7 @@ import { ApiError } from "@/lib/api-client";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { buildXlsx, downloadBytes } from "@/lib/xlsx-write";
+import { findActiveView, isExternalFilter } from "../active-views";
 import { useCompanyScope, useMasterData } from "../api";
 import { ChoiceCard } from "../components/choice-card";
 import {
@@ -56,7 +57,9 @@ import {
 } from "./api";
 import { AttachmentsPanel, type AttachmentsState } from "./attachments-panel";
 import { CompleteStep, completionState } from "./complete-step";
+import { ExternalImport } from "./external-import";
 import { ImportGuide } from "./import-guide";
+import { type ImportKind, KindSwitch, Stepper, UploadBox } from "./import-parts";
 import { fieldLabel } from "./labels";
 import { MappingStep, mappingHasIdentity, mappingReviewColumns } from "./mapping-step";
 import { OpenAttachments } from "./open-attachments";
@@ -110,55 +113,28 @@ type Choices = {
   chartHolderChoices: Record<string, string>;
 };
 
-function Stepper({
-  current,
-  processing,
-  skipMapping,
-}: {
-  current: Step;
-  processing?: boolean;
-  /** IMP-D5: Pemetaan tidak tampil (belum/tidak perlu) → stepper 4 langkah. */
-  skipMapping?: boolean;
-}) {
-  const steps = skipMapping ? STEPS.filter((s) => s.key !== "mapping") : STEPS;
-  // Sedang memeriksa file (Pemetaan belum/tidak tampil) → masih di langkah Unggah.
-  const shown = skipMapping && current === "mapping" ? "upload" : current;
-  const index = steps.findIndex((s) => s.key === shown);
-  return (
-    <ol className="mb-6 flex flex-wrap items-center gap-2 text-sm" aria-label="Langkah import">
-      {steps.map((step, i) => (
-        <li
-          key={step.key}
-          className="flex items-center gap-2"
-          aria-current={i === index ? "step" : undefined}
-        >
-          <span
-            className={cn(
-              "grid size-6 place-items-center rounded-full border text-xs font-medium",
-              i < index && "bg-brand border-brand text-brand-foreground",
-              i === index && "border-foreground bg-foreground text-background",
-              i > index && "text-muted-foreground",
-            )}
-          >
-            {i + 1}
-          </span>
-          <span className={i === index ? "font-medium" : "text-muted-foreground"}>
-            {step.key === "done" && processing ? "Memproses lampiran" : step.label}
-          </span>
-          {step.key === "done" && processing ? (
-            <Loader2 className="text-brand size-3.5 animate-spin" aria-hidden />
-          ) : null}
-          {i < steps.length - 1 ? (
-            <span className="bg-border mx-1 hidden h-px w-8 sm:block" aria-hidden />
-          ) : null}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
+/** EXT-D1: satu halaman, dua mode. Tiap mode punya alur sendiri; ganti mode memulai alurnya dari awal. */
 export function ImportEmployeesPage() {
-  return <ImportPage population="EMPLOYEE" />;
+  const [params] = useSearchParams();
+  const me = useMe().data as Me | undefined;
+  const view = findActiveView(params.get("dari") ?? "");
+  const canImportExternal = Boolean(me && access.writePersonalOnCreate(me));
+  const [kind, setKind] = useState<ImportKind>(
+    canImportExternal && view && isExternalFilter(view.filter) ? "EXTERNAL" : "INTERNAL",
+  );
+  const kindSwitch = (atUpload: boolean) => (
+    <KindSwitch
+      kind={kind}
+      onChange={setKind}
+      atUpload={atUpload}
+      canImportExternal={canImportExternal}
+    />
+  );
+  return kind === "EXTERNAL" ? (
+    <ExternalImport from={view} kindSwitch={kindSwitch} />
+  ) : (
+    <ImportPage population="EMPLOYEE" kindSwitch={kindSwitch} />
+  );
 }
 
 /** EMP-D13: Import Data Magang — halaman sama, populasi INTERNSHIP (status dipaksa Magang). */
@@ -166,7 +142,14 @@ export function ImportInternsPage() {
   return <ImportPage population="INTERNSHIP" />;
 }
 
-function ImportPage({ population }: { population: EmployeePopulation }) {
+function ImportPage({
+  population,
+  kindSwitch,
+}: {
+  population: EmployeePopulation;
+  /** Pilihan mode Karyawan internal / Vendor-Outsourcing (tidak ada di Import Data Magang). */
+  kindSwitch?: (atUpload: boolean) => ReactNode;
+}) {
   const intern = population === "INTERNSHIP";
   const [params] = useSearchParams();
   const back = params.get("dari") ?? (intern ? "magang" : "semua");
@@ -179,14 +162,12 @@ function ImportPage({ population }: { population: EmployeePopulation }) {
   const canWriteBank = me ? access.writeBankOnCreate(me) : true;
   const previewMutation = usePreviewImport();
   const commitMutation = useCommitImport();
-  const fileInput = useRef<HTMLInputElement>(null);
   // Hanya hasil pratinjau TERAKHIR yang dipakai (pilihan cepat berturut-turut tidak saling menimpa).
   const previewSeq = useRef(0);
 
   const [step, setStep] = useState<Step>("upload");
   const [mode, setMode] = useState<ImportMode>("UPSERT");
   const [companyId, setCompanyId] = useState<string>("");
-  const [dragging, setDragging] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [workbook, setWorkbook] = useState<ParsedWorkbook | null>(null);
@@ -637,7 +618,6 @@ function ImportPage({ population }: { population: EmployeePopulation }) {
     setMappingSkipped(false);
     setEdits({});
     editStamps.current.clear();
-    if (fileInput.current) fileInput.current.value = "";
   }
 
   /** Opsi A: lampiran masih diunduh → konfirmasi dulu; proses dijeda & bisa dilanjutkan nanti. */
@@ -672,12 +652,6 @@ function ImportPage({ population }: { population: EmployeePopulation }) {
     void queryClient.invalidateQueries({ queryKey: importKeys.openAttachments });
   }
 
-  const onDrop = (event: DragEvent) => {
-    event.preventDefault();
-    setDragging(false);
-    void onFile(event.dataTransfer.files[0]);
-  };
-
   return (
     <>
       <PageHeader
@@ -704,7 +678,18 @@ function ImportPage({ population }: { population: EmployeePopulation }) {
           perlu dipilih. Untuk karyawan selain magang, gunakan Import Data Karyawan.
         </p>
       ) : null}
-      <Stepper current={step} processing={attachmentsBusy} skipMapping={!mappingShown} />
+      <Stepper
+        steps={
+          mappingShown
+            ? STEPS
+            : // IMP-D5: Pemetaan tidak tampil (belum/tidak perlu) → stepper 4 langkah.
+              STEPS.filter((s) => s.key !== "mapping")
+        }
+        // Sedang memeriksa file (Pemetaan tidak tampil) → masih di langkah Unggah.
+        current={!mappingShown && step === "mapping" ? "upload" : step}
+        processing={attachmentsBusy}
+      />
+      {step === "done" ? null : kindSwitch?.(step === "upload")}
       {mappingSkipped && (step === "complete" || step === "preview") ? (
         <p className="text-muted-foreground -mt-3 mb-4 text-sm">
           ✔ {mapping.filter(Boolean).length} kolom dikenali ·{" "}
@@ -763,45 +748,7 @@ function ImportPage({ population }: { population: EmployeePopulation }) {
             </div>
           </div>
 
-          <label
-            htmlFor="import-file"
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={onDrop}
-            className={cn(
-              "bg-card focus-within:ring-ring/50 flex min-h-[240px] cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center transition-colors focus-within:ring-[3px]",
-              dragging ? "border-brand bg-brand-soft" : "hover:border-foreground/30",
-            )}
-          >
-            <span className="bg-muted grid size-12 place-items-center rounded-xl">
-              {parsing ? (
-                <Loader2 className="size-6 animate-spin" aria-hidden />
-              ) : (
-                <FileSpreadsheet className="size-6" aria-hidden />
-              )}
-            </span>
-            <span className="text-sm font-medium" aria-live="polite">
-              {parsing
-                ? "Membaca & mengenali struktur file…"
-                : "Tarik file ke sini atau klik untuk memilih"}
-            </span>
-            <span className="text-muted-foreground text-xs">
-              .xlsx atau .csv · maks 5 MB · maks {IMPORT_MAX_ROWS.toLocaleString("id-ID")} baris
-            </span>
-            <input
-              ref={fileInput}
-              id="import-file"
-              type="file"
-              accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              className="sr-only"
-              aria-label="Pilih file import"
-              onChange={(e) => void onFile(e.target.files?.[0])}
-              disabled={parsing}
-            />
-          </label>
+          <UploadBox parsing={parsing} onFile={(file) => void onFile(file)} />
           {fileError ? (
             <Alert variant="destructive">
               <AlertDescription>{fileError}</AlertDescription>
@@ -866,8 +813,7 @@ function ImportPage({ population }: { population: EmployeePopulation }) {
           mapping={mapping}
           onMappingChange={setMapping}
           savedProfile={savedProfile}
-          saveProfile={saveProfile}
-          onSaveProfileChange={setSaveProfile}
+          profile={{ save: saveProfile, onChange: setSaveProfile }}
           onBack={requestChangeFile}
           onNext={() => void runPreview()}
           busy={previewMutation.isPending}

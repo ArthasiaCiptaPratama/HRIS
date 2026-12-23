@@ -322,6 +322,24 @@ describe.skipIf(!FEATURES.activation)("Pengaktifan Karyawan (menu c)", () => {
     // Status tidak diubah bila tidak dipilih yang berbeda.
     expect(posts[0]?.body).not.toHaveProperty("employmentStatusId");
   });
+  it("EXT-D7: karyawan Vendor lama harus memilih status internal dulu", async () => {
+    const posts = mockBackend(
+      detail({
+        isActive: false,
+        exitReason: "RESIGNATION" as never,
+        employmentStatus: { id: "s-vendor", name: "Vendor", category: "VENDOR" },
+      }),
+    );
+    renderAt("/personal/pengaktifan?pegawai=e1");
+    const dialog = await screen.findByRole("dialog");
+    const submit = within(dialog).getByRole("button", { name: /Aktifkan kembali/ });
+    expect(submit).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Status kepegawaian" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Karyawan Tetap" }));
+    await userEvent.click(submit);
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.body).toMatchObject({ employmentStatusId: "s-tetap" });
+  });
   it("KTR-D4: karyawan Percobaan/PKWT nonaktif hanya bisa diaktifkan dengan status semula", async () => {
     mockBackend(detail({ isActive: false, exitReason: "RESIGNATION" as never }));
     renderAt("/personal/pengaktifan?pegawai=e1");

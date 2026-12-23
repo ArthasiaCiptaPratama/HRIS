@@ -10,10 +10,10 @@ import {
   EDUCATION_LEVELS,
   FAMILY_EDUCATION_OPTIONS,
   type IdentityCheckMethod,
+  linkJoinDateRange,
   MARITAL_STATUS_LABELS,
   MARITAL_STATUSES,
   ONBOARDING_WORK_NOTE_MAX,
-  type OnboardingSection,
   RELIGION_LABELS,
   RELIGIONS,
   REQUIRED_DOCUMENTS,
@@ -57,6 +57,7 @@ import { toast } from "sonner";
 import { AccountLengthHint } from "@/components/account-length-hint";
 import { BrandLogo } from "@/components/brand-logo";
 import { FormSelect } from "@/components/form-select";
+import { LazySelect } from "@/components/lazy-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -95,6 +96,7 @@ import {
   useVerifyIdentity,
 } from "../api";
 import { fingerprint } from "../draft-vault";
+import { positionOption } from "../master-options";
 import type { MyOnboarding } from "../schemas";
 import { WilayahFields } from "../wilayah-fields";
 import {
@@ -110,7 +112,7 @@ import {
 // D-045 bagian b: wizard isi data karyawan oleh pemiliknya sendiri (design §7). Calon baru dikunci ke
 // halaman ini sampai disetujui; karyawan existing hanya mengisi field yang masih kosong (D-046).
 
-type StepKey = OnboardingSection | "documents" | "summary";
+type StepKey = ReviewSection | "summary";
 const STEPS: { key: StepKey; label: string; description: string }[] = [
   {
     key: "personal",
@@ -138,6 +140,12 @@ const STEPS: { key: StepKey; label: string; description: string }[] = [
     key: "professional",
     label: "Pendidikan & pengalaman",
     description: "Pendidikan terakhir wajib diisi; riwayat kerja boleh dikosongkan.",
+  },
+  {
+    key: "employment",
+    label: "Kepegawaian",
+    description:
+      "Perusahaan & status dari link pendaftaran; pilih jabatan dan isi tanggal masuk Anda.",
   },
   {
     key: "documents",
@@ -239,6 +247,7 @@ export function OnboardingWizardPage() {
   if (mine.isPending) return <Shell header={header}>Memuat data…</Shell>;
   if (mine.isError) return <Shell header={header}>{errorMessage(mine.error)}</Shell>;
   const data = mine.data;
+  const viaLink = data.employment !== null;
   // EMP-D11: karyawan existing yang diundang membuktikan identitas dulu; data pribadi belum dikirim API.
   if (data.identityCheck?.required && !data.identityCheck.verified) {
     return (
@@ -285,7 +294,7 @@ export function OnboardingWizardPage() {
         const key = reviewKeyOf(s.key);
         return key === null || Boolean(revision.notes[key]);
       })
-    : STEPS;
+    : STEPS.filter((s) => s.key !== "employment" || viaLink);
   const bankVisible = steps.some((s) => s.key === "bank");
   // Unggah/hapus dokumen dibuka catatan bagian Dokumen saat revisi (API: assertEditable "documents").
   const documentsEditable = !revision || Boolean(revision.notes.documents);
@@ -523,6 +532,9 @@ export function OnboardingWizardPage() {
                       {current === "professional" ? (
                         <ProfessionalStep data={data} onDone={next} onBack={back} />
                       ) : null}
+                      {current === "employment" && data.employment ? (
+                        <EmploymentStep data={data} onDone={next} onBack={back} />
+                      ) : null}
                       {current === "documents" ? (
                         <DocumentsStep
                           data={data}
@@ -539,7 +551,8 @@ export function OnboardingWizardPage() {
                           stepOf={(m) => stepOfMissing(m, bankVisible)}
                           beforeSubmit={async () => {
                             await autosave.settle();
-                            return STEPS.filter((s) => drafts.isDirty(s.key)).map((s) => s.label);
+                            // Hanya langkah yang tampil: yang lain tidak bisa dibuka/disimpan.
+                            return steps.filter((s) => drafts.isDirty(s.key)).map((s) => s.label);
                           }}
                         />
                       ) : null}
@@ -730,6 +743,8 @@ const REQUIRED_FIELDS = new Set([
   "p-domicileDistrict",
   "p-domicileVillage",
   "p-phoneNumber",
+  "e-positionId",
+  "e-joinDate",
   "e-name",
   "e-rel",
   "e-phone",
@@ -923,6 +938,9 @@ function serverSlice(data: MyOnboarding, step: string): unknown {
       return data.bank;
     case "professional":
       return [data.educations, data.workExperiences];
+    case "employment":
+      // Tanpa positionOptions: perubahan master data tidak boleh membuang draf calon.
+      return [data.employment?.positionId, data.employment?.joinDate];
     case "documents":
       return [data.drivingLicenses, data.trainings];
     default:
@@ -2551,6 +2569,79 @@ function BankStep({
               documentsEditable ? null : "Dokumen tidak termasuk bagian yang diminta diperbaiki."
             }
           />
+          <StepActions pending={pending} onBack={onBack} />
+        </fieldset>
+      </form>
+    </FieldErrorsContext.Provider>
+  );
+}
+
+function EmploymentStep({
+  data,
+  onDone,
+  onBack,
+}: {
+  data: MyOnboarding;
+  onDone: () => void;
+  onBack: () => void;
+}) {
+  const employment = data.employment;
+  const [v, setV] = useDraft("employment", () => ({
+    positionId: employment?.positionId ?? "",
+    joinDate: employment?.joinDate ?? "",
+  }));
+  useAutosaveTarget("employment", "employment", () => v);
+  const positionOptions = employment?.positionOptions.map(positionOption) ?? [];
+  const { submit, errors, issues, pending } = useSection("employment", onDone, byMap("e-"));
+  const range = linkJoinDateRange();
+  if (!employment) return null;
+  // Tanggal tersimpan yang sudah lewat rentang tetap boleh dipertahankan (API hanya menilai bila diubah).
+  const joinMin = employment.joinDate < range.min ? employment.joinDate : range.min;
+  return (
+    <FieldErrorsContext.Provider value={errors}>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit(v);
+        }}
+      >
+        <fieldset disabled={pending} className="space-y-5 min-w-0">
+          <ErrorSummary issues={issues} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id="e-companyName" label="Perusahaan">
+              <Input id="e-companyName" value={employment.companyName} disabled />
+            </Field>
+            <Field id="e-employmentStatusName" label="Status kepegawaian">
+              <Input id="e-employmentStatusName" value={employment.employmentStatusName} disabled />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field
+                id="e-positionId"
+                label="Jabatan"
+                hint="Terisi dari link pendaftaran; ganti bila jabatan Anda berbeda."
+              >
+                <LazySelect
+                  id="e-positionId"
+                  value={v.positionId}
+                  onChange={(positionId) => setV({ ...v, positionId })}
+                  options={positionOptions}
+                  placeholder="Pilih jabatan"
+                  searchable
+                />
+              </Field>
+            </div>
+            <Field id="e-joinDate" label="Tanggal masuk">
+              <Input
+                id="e-joinDate"
+                type="date"
+                min={joinMin}
+                max={range.max}
+                value={v.joinDate}
+                onChange={(event) => setV({ ...v, joinDate: event.target.value })}
+              />
+            </Field>
+          </div>
           <StepActions pending={pending} onBack={onBack} />
         </fieldset>
       </form>

@@ -96,7 +96,7 @@ apps/api/
 │   │   ├── image-runner.ts           [done] EMP-D15: `runImageJob(job, prioritas)` — satu worker dipakai ulang, satu gambar per waktu, batas waktu, cadangan di thread utama bila gagal dimuat, crash/macet → gambar ditolak; entrypoint worker `src/image-worker.ts` (build → `dist/image-worker.js`)
 │   │   ├── audit.ts                  [done] `writeAudit(entry, client?)`: bisa ikut transaksi; before/after diredaksi (jaring pengaman); `listAuditLogs(filter)`
 │   │   ├── brand-logo.ts             [done] Logo Arthasia PNG base64 (sama dengan email) untuk kop PDF server: BAST aset & surat peringatan (dipindah dari `asset/bast-logo.ts`, 2026-10-15)
-│   │   ├── dev.ts                    [done] Route DB dev dan middleware `/api/v1/dev/*`: development + peer socket loopback Bun wajib; header proxy tidak dipercaya, metadata kosong → 403. Melindungi juga route akun uji yang didaftarkan sesudahnya
+│   │   ├── dev.ts                    [done] Route DB dev dan middleware `/api/v1/dev/*`: development + peer socket loopback Bun wajib + Host lokal tanpa header penerus (`X-Forwarded-*`, `Forwarded`, `CF-*`, `X-Real-IP`, `Via`) → tunnel ke laptop dev 403; header `Origin` bukan lokal/`null` → 403 (POST lintas situs), tanpa Origin boleh; metadata kosong → 403. Melindungi juga route akun uji yang didaftarkan sesudahnya
 │   │   ├── storage.ts                [done] D-037: antarmuka `StorageAdmin` (signed upload URL, signed URL baca, info objek, hapus, `ensurePrivateBucket`) + `createSupabaseStorage()` (service role) + `UNCONFIGURED_STORAGE`; konstanta bucket `employee-photos` (2 MB, jpeg/png/webp). Test memakai `tests/helpers/storage.ts` (palsu); `NODE_ENV=test` tidak pernah memakai Storage sungguhan
 │   │   ├── supabase-admin.ts         [done] antarmuka `AuthAdmin` (`findUserByEmail`, `inviteUser`, `createConfirmedUser`, `setBanned`) + `createSupabaseAdmin()` (service role; server/script saja) + `UNCONFIGURED_AUTH_ADMIN` (kunci kosong → 422 jelas)
 │   │   ├── openapi.ts                [done] Skema keamanan Bearer, `/api/v1/openapi.json` (OAS 3.1, `getOpenAPI31Document` + `withInputDates` (MOB-D19: tanggal input = string + pola, respons tetap `format: date`) + `withOperationIds`: `APP_OPERATION_IDS` untuk endpoint app, sisanya `operationIdFor`), `/api/v1/docs` (Swagger UI). Aturan kontrak app (test `core/__tests__/openapi.test.ts`): enum `kind/type/status/category/scope` di objek inline/body dan semua enum query pada path app wajib skema bernama (`.openapi("Nama")`), supaya swagger_parser tidak membuat nama polos bernomor (`Kind4`/`Category2`/`Active` sempat tidak dibuat sama sekali)
@@ -156,6 +156,7 @@ apps/web/
 │   ├── lib/
 │   │   ├── env.ts                    [done] Validasi `import.meta.env` (VITE_*); `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY` wajib
 │   │   ├── supabase.ts               [done] supabase-js (sesi persist, auto refresh, `detectSessionInUrl` untuk link undangan/reset)
+│   │   ├── dev-as.ts                 [done] DEV-only: tangkap `?devAs=<email @arthasia.test>` (pindah app HRIS ⇄ HC Service) sebelum router, simpan `hris.dev.pendingDevAs`, hapus parameter; konfirmasi di `features/system/components/dev-app-switch.tsx` (+ tombol Buka HC)
 │   │   ├── api-client.ts             [done] `createApiClient()`: fetch + Bearer + parsing envelope → `ApiError`
 │   │   ├── api.ts                    [done] Instance api client (token dari sesi Supabase)
 │   │   ├── access.ts                 [done] Helper akses UI sejalan dengan `iam.policy.ts` (bukan pengganti cek API)
@@ -298,6 +299,7 @@ Rincian per modul (pohon file api & web, tabel, catatan) ada di **`docs/codemap/
 | Portal Karyawan web + modul `request` (rencana) | [codemap/ess.md](codemap/ess.md) | [ess](features/ess/README.md) |
 | `organization` | [codemap/organization.md](codemap/organization.md) | [organisasi](features/organisasi/README.md) |
 | `employee` | [codemap/employee.md](codemap/employee.md) | [karyawan](features/karyawan/README.md), [import-karyawan](features/import-karyawan/README.md), [onboarding](features/onboarding/README.md), [arsip](features/arsip/README.md), [dashboard](features/dashboard/README.md) |
+| `external-worker` | [codemap/external-worker.md](codemap/external-worker.md) | [tenaga-eksternal](features/tenaga-eksternal/README.md) |
 | `approval` | [codemap/approval.md](codemap/approval.md) | [time-management](features/time-management/README.md) |
 | `attendance` | [codemap/attendance.md](codemap/attendance.md) | [time-management](features/time-management/README.md) |
 | `analytics` | [codemap/analytics.md](codemap/analytics.md) | [dashboard](features/dashboard/README.md) |
