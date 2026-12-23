@@ -103,9 +103,9 @@ const HOUR_MS = 60 * 60 * 1000;
 const UPLOADS_PER_HOUR = 30;
 const SAVE_PER_HOUR = 240;
 const UPLOAD_URL_ACTION = "employee.onboarding.upload_url";
-// Bentrok NIK membocorkan bahwa NIK itu terdaftar: dibatasi supaya tidak bisa ditebak-tebak.
-const NIK_CONFLICT_ACTION = "employee.onboarding.nik_conflict";
-const NIK_CONFLICTS_PER_DAY = 10;
+// Bentrok NIK membocorkan bahwa NIK itu terdaftar: upaya mengganti NIK dibatasi supaya tidak bisa ditebak-tebak.
+const NIK_ATTEMPT_ACTION = "employee.onboarding.nik_attempt";
+const NIK_ATTEMPTS_PER_DAY = 10;
 const documentMaxBytes = (type: DocumentType) => documentMaxSizeMb(type) * 1024 * 1024;
 const EXTENSION: Record<(typeof EMPLOYEE_DOCUMENT_MIME_TYPES)[number], string> = {
   "application/pdf": "pdf",
@@ -715,6 +715,28 @@ export const isUniqueViolation = (error: unknown) =>
 
 // ── Simpan draf per bagian ──────────────────────────────────────────────────────────────────
 
+/**
+ * Catat upaya mengganti NIK di transaksi sendiri SEBELUM menyimpan: tetap terhitung walau simpan dibatalkan,
+ * dan kunci baris karyawan mencegah kiriman serentak melewati batas. NIK-nya tidak dicatat.
+ */
+async function countNikAttempt(ctx: WizardContext, nationalId: string | null | undefined) {
+  const { accountId, employeeId } = ctx.actor;
+  if (!nationalId || !employeeId) return;
+  await employeeRepo.withTransaction(async (tx) => {
+    await employeeRepo.lockEmployee(tx, employeeId);
+    if ((await repo.findStoredNationalId(tx, employeeId)) === nationalId) return;
+    await assertAuditRate(
+      accountId,
+      [NIK_ATTEMPT_ACTION],
+      NIK_ATTEMPTS_PER_DAY,
+      24 * HOUR_MS,
+      new Date(),
+      tx,
+    );
+    await writeAudit({ ...auditBase(ctx, employeeId), action: NIK_ATTEMPT_ACTION }, tx);
+  });
+}
+
 export async function saveSection(ctx: WizardContext, section: WizardSaveSection, body: unknown) {
   await assertAuditRate(
     ctx.actor.accountId,
@@ -722,20 +744,11 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
     SAVE_PER_HOUR,
     HOUR_MS,
   );
-  // Dibaca sebelum transaksi, dilempar di dalamnya hanya bila NIK diganti (bagian lain tetap bisa disimpan).
-  const nikLimit =
-    section === "personal"
-      ? await assertAuditRate(
-          ctx.actor.accountId,
-          [NIK_CONFLICT_ACTION],
-          NIK_CONFLICTS_PER_DAY,
-          24 * HOUR_MS,
-        ).catch((error: unknown) => error)
-      : undefined;
-  let nikConflict = false as boolean;
+  if (section === "personal")
+    await countNikAttempt(ctx, parseSection(personalSectionSchema, body).ktpNumber);
   // Berkas dokumen unggahan sendiri yang ikut terhapus (SIM/sertifikasi dihapus) → dibuang setelah commit.
   const removedPaths: string[] = [];
-  const saving = employeeRepo.withTransaction(async (tx) => {
+  await employeeRepo.withTransaction(async (tx) => {
     // Dibaca & dikunci di dalam transaksi: dua simpan bersamaan (dua tab) tidak saling menimpa hasil cek
     // mode lengkapi / pencocokan baris.
     const state = await loadMine(ctx, tx);
@@ -783,8 +796,6 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
       case "personal": {
         const input = parseSection(personalSectionSchema, body);
         if (completion) assertOnlyEmpty(personalOf(row), input);
-        if (nikLimit && input.ktpNumber && input.ktpNumber !== row.personal?.ktpNumber)
-          throw nikLimit;
         await repo.updateEmployeeBasics(tx, row.id, {
           ...(input.fullName ? { fullName: input.fullName } : {}),
           ...(input.gender !== undefined ? { gender: input.gender } : {}),
@@ -801,18 +812,11 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
         } catch (error) {
           // Jalur swalayan: selalu pesan umum. Status/PT pemilik bentrok adalah data pihak ketiga, hanya untuk
           // HR/SA (rethrowUnique di jalur HR & persetujuan ubah data). Satu-satunya kolom unik di sini = NIK KTP.
-          if (isUniqueViolation(error)) {
-            nikConflict = true;
+          if (isUniqueViolation(error))
             throw new ConflictError("NIK KTP sudah dipakai karyawan lain.");
-          }
           throw error;
         }
-        try {
-          await assertNotActiveExternal(tx, ctx.actor, [row.id]);
-        } catch (error) {
-          if (error instanceof BusinessRuleError) nikConflict = true;
-          throw error;
-        }
+        await assertNotActiveExternal(tx, ctx.actor, [row.id]);
         // ONB-D5: calon yang tidak (lagi) menikah tidak menyimpan suami/istri. Mode lengkapi: data import tetap.
         if (!completion && input.maritalStatus !== undefined && input.maritalStatus !== "MARRIED")
           await repo.deleteSpouses(tx, row.id);
@@ -1320,17 +1324,6 @@ export async function saveSection(ctx: WizardContext, section: WizardSaveSection
       tx,
     );
   });
-  try {
-    await saving;
-  } catch (error) {
-    // Di luar transaksi yang sudah batal, supaya hitungannya tersimpan. NIK-nya tidak dicatat.
-    if (nikConflict)
-      await writeAudit({
-        ...auditBase(ctx, ctx.actor.employeeId as string),
-        action: NIK_CONFLICT_ACTION,
-      });
-    throw error;
-  }
   // Data sudah tersimpan: gagal membuang objek tidak boleh membuat simpan tampak gagal (objek yatim
   // tidak dirujuk baris aktif mana pun).
   if (removedPaths.length > 0)

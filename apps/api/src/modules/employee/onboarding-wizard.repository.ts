@@ -190,6 +190,14 @@ export interface PersonalData {
   bpjsHealthAbsent?: boolean;
 }
 
+export async function findStoredNationalId(tx: EmployeeTx, employeeId: string) {
+  const row = await tx.employeePersonal.findUnique({
+    where: { employeeId },
+    select: { ktpNumber: true },
+  });
+  return row?.ktpNumber ?? null;
+}
+
 export async function upsertPersonal(tx: EmployeeTx, employeeId: string, data: PersonalData) {
   return tx.employeePersonal.upsert({
     where: { employeeId },

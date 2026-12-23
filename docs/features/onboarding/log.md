@@ -13,7 +13,7 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 ### 2026-12-23 — Lima perbaikan dari review isi rilis gelombang 61 (Oatse)
 
-- **Dikerjakan (persetujuan supervisor atas nama pengguna):** (1) bentrok NIK di wizard dibatasi 10 per 24 jam per akun, dihitung dari audit `employee.onboarding.nik_conflict` (tanpa NIK-nya) di luar transaksi yang batal; (2) undangan yang user Auth-nya milik akun lain → `FAILED`, undangan lain tetap jalan; pendaftaran publik menolak alamat `LOGIN_EMAIL_DOMAIN` dengan 202 yang sama; (3) email terpakai tidak menambah hitungan gagal; (4) pembersihan 7 hari mengunci dan memeriksa ulang calon sebelum menghapus; (5) token link disamarkan di log `SCHEMA_OUTDATED`.
+- **Dikerjakan (persetujuan supervisor atas nama pengguna):** (1) upaya mengganti NIK di wizard dibatasi 10 per 24 jam per akun, bentrok atau tidak; dicatat lebih dulu di audit `employee.onboarding.nik_attempt` (tanpa NIK-nya) di bawah kunci baris, jadi kiriman serentak dan transaksi batal tetap terhitung; (2) undangan yang user Auth-nya milik akun lain → `FAILED`, undangan lain tetap jalan; pendaftaran publik menolak alamat `LOGIN_EMAIL_DOMAIN` dengan 202 yang sama; (3) email terpakai tidak menambah hitungan gagal; (4) pembersihan 7 hari mengunci dan memeriksa ulang calon sebelum menghapus; (5) token link disamarkan di log `SCHEMA_OUTDATED`.
 - **Verifikasi:** tiap test baru gagal di kode lama dan lulus sekarang.
 - **Susulan (belum dikerjakan):** calon bisa membaca seluruh `/master-data`; batas IP dan kuota email bisa terlampaui sedikit oleh permintaan paralel; roster hari ini berubah setelah absen masuk (TM-D110, sudah live).
 

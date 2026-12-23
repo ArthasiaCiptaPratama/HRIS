@@ -459,7 +459,7 @@ describe("calon: draf, dokumen, kirim", () => {
     }
   });
 
-  test("menebak NIK: setelah 10 bentrok, NIK baru ditolak 429; bagian lain tetap bisa disimpan", async () => {
+  test("menebak NIK: 10 upaya per hari juga bila serentak; isian lain tetap bisa disimpan", async () => {
     const { id } = await prisma.employee.create({
       data: {
         companyId: await acpCompanyId(),
@@ -475,14 +475,18 @@ describe("calon: draf, dokumen, kirim", () => {
     const save = (body: unknown) => call("PUT", "/onboarding/me/personal", guesser.headers, body);
     try {
       expect((await save({ ktpNumber: "6271010101000777" })).status).toBe(200);
-      for (let i = 0; i < 10; i++)
-        expect((await save({ ktpNumber: "6271010101000099" })).status).toBe(409);
+      // Upaya pertama di atas sudah terhitung: 9 dari 15 kiriman serentak masih dijawab, sisanya 429.
+      const burst = await Promise.all(
+        Array.from({ length: 15 }, () => save({ ktpNumber: "6271010101000099" })),
+      );
+      expect(burst.filter((r) => r.status === 409)).toHaveLength(9);
+      expect(burst.filter((r) => r.status === 429)).toHaveLength(6);
       // Bentrok maupun tidak, jawabannya kini sama.
       expect((await save({ ktpNumber: "6271010101000099" })).status).toBe(429);
       expect((await save({ ktpNumber: "6271010101000778" })).status).toBe(429);
       expect((await save({ ktpNumber: "6271010101000777", religion: "ISLAM" })).status).toBe(200);
       const audits = await prisma.auditLog.findMany({
-        where: { entityId: id, action: "employee.onboarding.nik_conflict" },
+        where: { entityId: id, action: "employee.onboarding.nik_attempt" },
       });
       expect(audits).toHaveLength(10);
       expect(JSON.stringify(audits)).not.toContain("6271010101000099");
