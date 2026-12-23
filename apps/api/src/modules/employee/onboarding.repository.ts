@@ -191,11 +191,20 @@ export async function markInvitation(
  * Klaim satu undangan antrean sebelum dikirim (ONB-D1 + W3): hanya berhasil bila baris MASIH `QUEUED`
  * dengan jumlah percobaan yang sama seperti saat diambil — pemroses lain (cron, "Kirim antrean", undang
  * lewat email) yang mengambil baris yang sama gagal mengklaim, sehingga email tidak terkirim dua kali.
- * Undangan yang dibatalkan / diganti emailnya juga gagal diklaim.
+ * Undangan yang dibatalkan / diganti emailnya juga gagal diklaim. Baris yang pernah diklaim (attempts > 0)
+ * baru boleh diambil lagi setelah `CLAIM_LEASE_MS`: sebelum itu pemroses pertama mungkin masih mengirim.
+ * Kirim ulang oleh HR membuat baris baru (attempts 0), jadi tidak ikut tertahan.
  */
+export const CLAIM_LEASE_MS = 10 * 60 * 1000;
+
 export async function claimInvitation(id: string, attempts: number) {
   const { count } = await getPrisma().onboardingInvitation.updateMany({
-    where: { id, status: "QUEUED", attempts },
+    where: {
+      id,
+      status: "QUEUED",
+      attempts,
+      OR: [{ attempts: 0 }, { updatedAt: { lt: new Date(Date.now() - CLAIM_LEASE_MS) } }],
+    },
     data: { attempts: attempts + 1 },
   });
   return count === 1;

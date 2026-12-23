@@ -122,6 +122,7 @@ Ringkasan & status. Pertanyaan lengkap + rekomendasi: [decisions.md](decisions.m
 | ONB-OD1 | Jabatan wajib di DB untuk pendaftar link publik ([onboarding](features/onboarding/README.md#onb-od1)) | W4b | Ditutup 2026-12-21 (pengguna): calon memilih jabatan, jabatan link = isian awal |
 | ONB-OD2 | Captcha halaman pendaftaran publik | W4b | Sementara tanpa captcha; Turnstile bila ada spam |
 | ONB-OD3 | "Kontak kerja" = kontrak kerja? | W4c | Ditutup 2026-12-21 (pengguna): kontrak kerja |
+| ONB-OD4 | Email terdaftar terbedakan saat kuota link tinggal satu ([onboarding](features/onboarding/README.md#onb-od4)) | W4b | Terbuka |
 
 ## Backlog
 
