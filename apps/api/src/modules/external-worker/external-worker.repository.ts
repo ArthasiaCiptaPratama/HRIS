@@ -229,7 +229,7 @@ export function listVendors(client: ExternalTx = getPrisma()) {
   });
 }
 
-/** Nama baku yang sudah ada dipakai ulang, juga bila dibuat bersamaan oleh orang lain (EXT-D7). */
+/** Nama baku yang sudah ada dipakai ulang, juga bila dibuat bersamaan oleh orang lain (EXT-D2). */
 export async function findOrCreateVendor(tx: ExternalTx, name: string) {
   const normalizedName = normalizeVendorName(name);
   const { count } = await tx.vendor.createMany({
