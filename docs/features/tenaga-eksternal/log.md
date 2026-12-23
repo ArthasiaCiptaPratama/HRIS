@@ -2,6 +2,10 @@
 
 Terbaru di atas. Format: Dikerjakan · Keputusan · Verifikasi · Masalah/catatan.
 
+### 2026-12-23 — Pindahkan tidak menerima tanggal setelah hari ini (Oatse)
+
+- **Dikerjakan:** PT dan hak akses KTP berubah saat Pindahkan disimpan, jadi tanggal setelah hari ini (WIB) ditolak di skema bersama: API 400, form menampilkan pesan di isian tanggal.
+
 ### 2026-12-23 — Tahap 6–7: pintu lama ditutup dan uji akhir (Oatse)
 
 - **Push:** develop `eca3eb6e`, CI `51288982574` hijau (API 2.384 ✔, 0 ✘). Dua test cuti yang gagal di DB lokal lulus di CI (DB kosong). Celah batas piksel lewat BMP ditutup di `7ff17be6`.

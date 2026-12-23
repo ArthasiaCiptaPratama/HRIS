@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { jakartaToday, shiftIsoDate } from "@hris/shared";
+import { getPrisma } from "../../../src/core/db.ts";
 import { createExternalFixture, type Login } from "./setup.ts";
 
 // EXT-D5/D6: izin, cakupan PT, dan aksi tenaga eksternal.
 const f = createExternalFixture("EW");
 const { ids, call, data, error, worker } = f;
+const prisma = getPrisma();
 const READ = { permission: "EMPLOYEE_PERSONAL_READ" as const };
 const WRITE = { permission: "EMPLOYEE_PERSONAL_WRITE" as const };
 const P = "/external-workers";
@@ -145,6 +148,25 @@ describe("cakupan PT", () => {
       reason: "Uji",
     });
     expect(res.status).toBe(403);
+  });
+
+  test("Pindahkan bertanggal besok ditolak: PT dan akses KTP berubah saat itu juga", async () => {
+    const tomorrow = shiftIsoDate(jakartaToday(), 1);
+    const transfer = (effectiveDate: string) =>
+      call("POST", `${P}/${subject.id}/transfer`, logins.sa, {
+        type: "VENDOR",
+        companyId: ids.other,
+        vendor: { name: `PT Vendor ${f.RUN}` },
+        effectiveDate,
+        reason: "Uji",
+      });
+    const before = await prisma.externalWorker.findUniqueOrThrow({ where: { id: subject.id } });
+    const res = await transfer(tomorrow);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("Tanggal pindah tidak boleh setelah hari ini.");
+    expect(await prisma.externalWorker.findUniqueOrThrow({ where: { id: subject.id } })).toEqual(
+      before,
+    );
   });
 
   test("NIK milik PT lain → pesan umum tanpa nama, PT, atau vendor", async () => {

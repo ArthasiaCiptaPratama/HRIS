@@ -2,6 +2,7 @@ import { z } from "zod";
 import { genderSchema } from "./employee.ts";
 import { profilePersonalInputSchema } from "./employee-profile.ts";
 import { EXTERNAL_WORKER_TYPES, type ExternalWorkerType } from "./import/external.ts";
+import { jakartaToday } from "./onboarding.ts";
 
 // EXT-D5/D6: isian tenaga Vendor/Outsourcing. Wajib hanya nama, NIK, vendor, jabatan, dan tanggal masuk.
 
@@ -75,7 +76,11 @@ export type ExternalWorkerUpdate = z.infer<typeof externalWorkerUpdateSchema>;
 
 export const externalWorkerTransferSchema = z.object({
   ...placement,
-  effectiveDate: isoDate,
+  // PT langsung berubah saat disimpan, termasuk hak akses KTP-nya; jadi tidak bisa dijadwalkan.
+  effectiveDate: isoDate.refine(
+    (date) => date <= jakartaToday(),
+    "Tanggal pindah tidak boleh setelah hari ini.",
+  ),
   reason: note.min(1, "Alasan wajib diisi."),
 });
 export type ExternalWorkerTransfer = z.infer<typeof externalWorkerTransferSchema>;

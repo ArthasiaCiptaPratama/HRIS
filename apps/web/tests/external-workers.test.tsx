@@ -275,6 +275,27 @@ describe("daftar tenaga eksternal", () => {
     );
   });
 
+  it("Pindahkan: tanggal setelah hari ini ditolak di form", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-10T03:00:00Z") });
+    try {
+      const api = backend();
+      renderAt(`/personal/pegawai-aktif/vendor?tenaga=${worker.id}`);
+      const sheet = await screen.findByRole("dialog", { name: "Ani Contoh" });
+      await userEvent.click(within(sheet).getByRole("button", { name: "Pindahkan" }));
+      const dialog = await screen.findByRole("dialog", { name: "Pindahkan Ani Contoh" });
+      await userEvent.click(within(dialog).getByLabelText(/Berlaku mulai/));
+      await userEvent.click(screen.getByRole("button", { name: /^Jumat, 20 November 2026/ }));
+      await userEvent.type(within(dialog).getByLabelText(/Alasan/), "Uji");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Pindahkan" }));
+      expect(
+        await within(dialog).findByText("Tanggal pindah tidak boleh setelah hari ini."),
+      ).toBeInTheDocument();
+      expect(api.last("POST", `/external-workers/${worker.id}/transfer`)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("detail lewat ?tenaga=: tiga tab, data pribadi terkunci tanpa izin, Kembali menutup", async () => {
     backend();
     renderAt(`/personal/pegawai-aktif/vendor?tenaga=${worker.id}`);
