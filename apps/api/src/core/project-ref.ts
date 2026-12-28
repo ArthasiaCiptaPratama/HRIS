@@ -1,5 +1,8 @@
 // Menentukan project Supabase pemilik sebuah URL. Dipakai env.ts (penjaga target) dan script.
 
+/** Keputusan pengguna 2026-11-23: `Arthasia Main Database` (Singapura) = produksi. */
+export const PRODUCTION_PROJECT_REF = "olhoflvrweegmygbeezg";
+
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"]);
 
 /** True bila hostname jelas lokal (localhost/loopback). Tak terurai → dianggap lokal (tidak memblokir). */

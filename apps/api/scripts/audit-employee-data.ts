@@ -18,7 +18,9 @@ import {
   type XlsxCell,
 } from "@hris/shared";
 import pg from "pg";
-import { hostOf, isLocalHostname } from "./db-target.ts";
+import { databaseProjectRef } from "../src/core/project-ref.ts";
+import { SUPABASE_SSL } from "../src/core/supabase-ca.ts";
+import { hostOf, isLocalHostname, PRODUCTION_PROJECT_REF } from "./db-target.ts";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -242,7 +244,14 @@ SELECT e.id, c.code AS company, e.employee_number AS "employeeNumber", e.full_na
  ORDER BY c.code, e.full_name`;
 
 async function main() {
-  const client = new pg.Client({ connectionString: url });
+  const production = databaseProjectRef(url) === PRODUCTION_PROJECT_REF;
+  // Parameter URL bisa membuat `pg` membuang verifikasi TLS.
+  if (production && /[?#]/.test(url ?? ""))
+    throw new Error("URL produksi tidak boleh berparameter.");
+  const client = new pg.Client({
+    connectionString: url,
+    ...(production && { ssl: SUPABASE_SSL }),
+  });
   await client.connect();
   let rows: AuditRow[];
   try {

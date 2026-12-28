@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseEnv } from "../../env.ts";
+import { PRODUCTION_PROJECT_REF } from "../project-ref.ts";
 
 const BASE = {
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/hris",
@@ -34,6 +35,15 @@ describe("parseEnv", () => {
       expect(() => parseEnv({ ...good, ...wrong })).not.toThrow("rahasia");
       expect(() => parseEnv({ ...good, ...wrong, EXPECTED_PROJECT_REF: "" })).not.toThrow();
     }
+    // Database produksi tanpa EXPECTED_PROJECT_REF = tanpa TLS, jadi ditolak di mana pun dijalankan.
+    expect(() => parseEnv({ ...BASE, DATABASE_URL: db(PRODUCTION_PROJECT_REF) })).toThrow(
+      "EXPECTED_PROJECT_REF: required for the production database",
+    );
+    // sslmode di URL membuat `pg` membuang CA, jadi parameter apa pun ditolak.
+    for (const query of ["?sslmode=disable", "?sslmode=no-verify", "?pgbouncer=true"])
+      expect(() => parseEnv({ ...good, DATABASE_URL: db("prodref") + query })).toThrow(
+        "DATABASE_URL: must not have parameters",
+      );
   });
 
   test("D-045: ONBOARDING_INVITES_PER_HOUR kosong → 25; angka dipakai; 0/bukan angka ditolak", () => {

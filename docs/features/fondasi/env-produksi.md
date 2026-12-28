@@ -9,7 +9,7 @@
 | Nama | Wajib | Baru? | Cara membuat |
 |---|---|---|---|
 | `DATABASE_URL` (Secret) | ya | **baru** | Supabase produksi › Connect › *Transaction pooler*, port 6543, **tanpa parameter** (`?…`), setelah password DB diganti |
-| `EXPECTED_PROJECT_REF` | ya | **baru** | `olhoflvrweegmygbeezg`. Api menolak start bila `DATABASE_URL` atau `SUPABASE_URL` milik project lain |
+| `EXPECTED_PROJECT_REF` | ya | **baru** | `olhoflvrweegmygbeezg`. Api menolak start bila `DATABASE_URL` atau `SUPABASE_URL` milik project lain, dan menyambung hanya lewat TLS terverifikasi |
 | `SUPABASE_URL` | ya | **baru** | URL project produksi |
 | `SUPABASE_SERVICE_ROLE_KEY` (Secret) | ya | **baru** | Supabase produksi › Project Settings › API Keys, buat kunci secret baru |
 | `CRON_SECRET` (Secret) | ya | **baru** | `openssl rand -hex 32` |
@@ -58,4 +58,4 @@ Secret staging (`VERCEL_PROJECT_ID_API`, `VERCEL_PROJECT_ID_WEB`) hanya dibaca s
 
 ## Supabase produksi (dashboard, bukan env)
 
-SMTP Auth dengan akun pengirim yang sama · pendaftaran mandiri mati · Redirect URL = domain web produksi · OTP paling lama 1 jam · *leaked password protection* menyala · *Exposed schemas* hanya `public` dan `graphql_public` · kunci S3 khusus cadangan Storage (runbook §5).
+*Enforce SSL on incoming connections* menyala (Database Settings › SSL Configuration) · SMTP Auth dengan akun pengirim yang sama · pendaftaran mandiri mati · Redirect URL = domain web produksi · OTP paling lama 1 jam · *leaked password protection* menyala · *Exposed schemas* hanya `public` dan `graphql_public` · kunci S3 khusus cadangan Storage (runbook §5).

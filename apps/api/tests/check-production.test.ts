@@ -235,6 +235,9 @@ describe("check-production CLI: keluaran tanpa nilai", () => {
       pooler(STAGING, 5432),
       pooler(PROD, 6543),
       `${pooler(PROD, 5432)}?schema=lain`,
+      `${pooler(PROD, 5432)}?`,
+      `${pooler(PROD, 5432)}#`,
+      `${pooler(PROD, 5432)} `,
     ]) {
       const result = run(
         "check-production.ts",

@@ -356,7 +356,7 @@ Validasi: api di `apps/api/src/env.ts`, web di `apps/web/src/lib/env.ts`. Variab
 | `HRIS_ALLOW_REMOTE_DB` | `db:reset`/`db:seed`/test | Opsional. `1`/`true` → lewati guard yang menolak DB non-lokal pada perintah destruktif & test |
 | `SUPABASE_URL` | api | URL project Supabase (JWKS & Admin API). **Wajib** kecuali `NODE_ENV=test`. Lokal: project **staging** `https://iwgzuwcxsxnbjibhbqgh.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | api | **Rahasia**. Hanya di server/script (`bootstrap:super-admin`), tidak pernah ke frontend |
-| `EXPECTED_PROJECT_REF` | api | Hanya produksi: ref project Supabase. Terisi = api menolak start bila `DATABASE_URL`/`SUPABASE_URL` milik project lain. Kosong = tidak diperiksa (lokal, staging) |
+| `EXPECTED_PROJECT_REF` | api | Hanya produksi: ref project Supabase. Terisi = api menolak start bila `DATABASE_URL`/`SUPABASE_URL` milik project lain, dan koneksi database wajib TLS terverifikasi (`core/supabase-ca.ts`). Kosong = tidak diperiksa (lokal, staging) |
 | `CORS_ORIGINS` | api | Origin web yang diizinkan |
 | `CRON_SECRET` | api | **Rahasia** untuk endpoint `/api/cron/*` (Vercel Cron mengirimnya otomatis sebagai Bearer). Kosong → endpoint cron selalu 401 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | api | SMTP Google Workspace (D-025): `smtp.gmail.com`, port `587`, user = alamat akun pengirim, password = **App Password** (**rahasia**). Kosong di lokal → email aplikasi hanya dicatat ke log |

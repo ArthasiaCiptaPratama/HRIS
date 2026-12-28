@@ -105,10 +105,16 @@ jobs:
           DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
           MODE: ${{ inputs.mode }}
         run: bun run check:production db --mode "$MODE"
+      - name: Siapkan CA Supabase untuk migrasi
+        run: >-
+          bun -e 'import { SUPABASE_CA } from "./apps/api/src/core/supabase-ca.ts";
+          await Bun.write(process.env.RUNNER_TEMP + "/supabase-ca.crt", SUPABASE_CA)'
       - name: Terapkan migrasi dan cocokkan skema
         env:
           DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        # Bawaan Prisma: sslmode=prefer tanpa cek sertifikat. Di sini TLS wajib dan sertifikat diverifikasi.
         run: |
+          export DIRECT_URL="$DIRECT_URL?sslmode=require&sslaccept=strict&sslcert=$RUNNER_TEMP/supabase-ca.crt"
           jalankan() {
             bun run "$1" > "$RUNNER_TEMP/prisma.log" 2>&1 && { echo "$1: berhasil"; return; }
             kode=$(grep -oE '\bP[0-9]{4}\b' "$RUNNER_TEMP/prisma.log" | sort -u | tr '\n' ' ')

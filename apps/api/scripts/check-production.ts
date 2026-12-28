@@ -14,6 +14,7 @@ import {
   isLocalHostname,
   supabaseProjectRef,
 } from "../src/core/project-ref.ts";
+import { SUPABASE_SSL } from "../src/core/supabase-ca.ts";
 import { parseEnv } from "../src/env.ts";
 import { PRODUCTION_PROJECT_REF } from "./db-target.ts";
 
@@ -68,8 +69,9 @@ function webUrlProblem(value: string): string | null {
 function postgresProblem(value: string | undefined, port: string): string | null {
   if (databaseProjectRef(value) !== PRODUCTION_PROJECT_REF) return "bukan project produksi";
   const url = new URL(value as string);
-  // `pg` dan Prisma membaca parameter secara berbeda (mis. ?host=, ?schema=, ?sslmode=).
-  if (url.search || url.hash) return "tidak boleh memakai parameter URL";
+  // `pg` dan Prisma membaca parameter secara berbeda (mis. ?host=, ?schema=); TLS diatur di db.ts dan workflow.
+  // Teks mentah, bukan url.search: "?" atau "#" di ujung terbaca kosong tetapi menghapus opsi TLS migrasi.
+  if (/[?#\s]/.test(value as string)) return "tidak boleh memakai parameter URL atau spasi";
   if (url.pathname !== "/postgres") return "nama database harus postgres";
   return url.port === port ? null : `port harus ${port}`;
 }
@@ -338,8 +340,7 @@ async function runDatabase(mode: string | undefined): Promise<Check[]> {
   if (target.status !== "ok") return [target];
   const client = new Client({
     connectionString: process.env.DIRECT_URL,
-    // CA Supabase tidak ada di trust store runner; koneksi tetap terenkripsi.
-    ssl: { rejectUnauthorized: false },
+    ssl: SUPABASE_SSL,
     connectionTimeoutMillis: 15_000,
     statement_timeout: 30_000,
   });

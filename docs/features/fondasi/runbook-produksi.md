@@ -28,7 +28,7 @@ Syarat: database utama sudah dikosongkan (Tahap 0), semua env terisi, kode sudah
    - Bukti target: api menolak start bila `DATABASE_URL` bukan milik `EXPECTED_PROJECT_REF`, jadi tidak ada permintaan atau cron yang sampai ke database lain. Workflow lalu mewajibkan health api = 200 sebelum web di-deploy. Batasnya: ini membuktikan project dan koneksi, bukan kebenaran `CRON_SECRET`, SMTP, atau kunci service role; itu dibuktikan uji asap.
    - Domain api harus sudah aktif, karena health dibaca lewat `VITE_API_BASE_URL`.
 5. Hapus variabel `PRODUCTION_DEPLOY_ENABLED` segera setelah selesai, dan batalkan run lain yang masih menunggu persetujuan (saklar tidak dibaca ulang setelah antre).
-6. 🔑 Dari laptop, dengan env produksi hanya di sesi shell itu (env shell mengalahkan `.env`; jangan menulisnya ke file):
+6. 🔑 Dari laptop, dengan env produksi (termasuk `EXPECTED_PROJECT_REF`) hanya di sesi shell itu (env shell mengalahkan `.env`; jangan menulisnya ke file):
    - `bun run --cwd apps/api storage:setup`
    - `bun run bootstrap:super-admin -- --email <email> --dry-run`, lalu tanpa `--dry-run`.
    - Keduanya mencetak project dan menolak bila database dan Supabase berbeda project. **Berhenti bila yang tercetak bukan `olhoflvrweegmygbeezg`**: env yang lupa diisi jatuh ke `.env` lokal. Tutup shell itu setelah selesai.
@@ -39,6 +39,22 @@ Deploy berikutnya sama, dengan mode `lanjutan`, tanpa langkah 6. Pastikan ada ba
 **Wajib sebelum mode `lanjutan`:** di Vercel, domain api dan web sudah menunjuk versi produksi terbaru. Bila belum (biasanya setelah Instant Rollback), *Promote* dulu dan jangan deploy sebelum itu beres. Health yang dibaca workflow lewat domain bisa dijawab versi lama, sehingga bukti target api menjadi palsu.
 
 `pertama` mewajibkan database kosong. `lanjutan` membolehkan migrasi yang belum diterapkan, tetapi menolak migrasi gagal, migrasi yang tidak dikenal repo, dan checksum berbeda.
+
+### TLS ke database
+- Bila `EXPECTED_PROJECT_REF` terisi, api hanya menyambung lewat TLS dengan sertifikat dan hostname terverifikasi; tidak ada jalan mundur ke koneksi polos. `check:production` dan langkah migrasi juga begitu.
+- Tanpa env itu, koneksi `pg` tidak memakai TLS dan Supabase menerimanya. Karena itu api dan skrip yang memakai `env.ts` menolak database produksi bila `EXPECTED_PROJECT_REF` kosong. `audit-employee-data.ts` selalu memakai TLS terverifikasi untuk produksi.
+- **Prisma CLI dari laptop tidak membaca `EXPECTED_PROJECT_REF`.** Untuk perintah apa pun ke produksi (mis. `migrate resolve`), siapkan dulu di sesi shell itu, dari akar repo:
+  ```bash
+  bun -e 'import { SUPABASE_CA } from "./apps/api/src/core/supabase-ca.ts"; await Bun.write("/tmp/supabase-ca.crt", SUPABASE_CA)'
+  read -rs PROD_URL   # tempel URL Session pooler tanpa parameter; tidak tampil dan tidak masuk riwayat
+  export DIRECT_URL="$PROD_URL?sslmode=require&sslaccept=strict&sslcert=/tmp/supabase-ca.crt"
+  cd apps/api && bunx prisma migrate status
+  ```
+  (bash). `sslaccept=strict` wajib: tanpa itu Prisma mengenkripsi tetapi tidak memeriksa sertifikat.
+- CA: "Supabase Root 2021 CA", dari tautan resmi di [Database token access](https://supabase.com/docs/guides/integrations/build-a-supabase-oauth-integration/database-token-access-for-trusted-partners) (`prod-ca-2021.crt`), diunduh 2026-12-28, disimpan di `apps/api/src/core/supabase-ca.ts`. Berlaku sampai **2031-04-26**. SHA-256 `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`. Cocokkan dengan sertifikat di dashboard (Database Settings › SSL Configuration) sebelum deploy pertama.
+- Dicek 2026-12-28 tanpa login: pooler `aws-0` dan `aws-1` Singapura, port 5432 dan 6543, lolos verifikasi CA dan hostname. Host langsung `db.<ref>.supabase.co` belum dicek.
+- 🔑 Nyalakan *Enforce SSL on incoming connections* di project **produksi**. Jangan di staging sebelum api staging memakai TLS: koneksinya bisa langsung putus.
+- Galat TLS tampil sebagai `P1011` di log api dan migrasi, sebagai kode sertifikat (mis. `UNABLE_TO_VERIFY_LEAF_SIGNATURE`) atau "tanpa kode" di `check:production db`, dan hanya sebagai health bukan 200 dari luar. Bila Supabase mengganti CA, api berhenti menyambung. Ganti konstanta CA lalu deploy; jangan mematikan verifikasi.
 
 ## 2. Bila deploy gagal
 
@@ -63,7 +79,7 @@ Belum ada data asli, jadi jalan lanjutnya mengulang dari kosong. Pemeriksaan **t
 ### 2.2 Mode `lanjutan` gagal di tengah migrasi
 Sudah ada data asli: jangan mengosongkan.
 1. Bandingkan isi `migration.sql` dengan keadaan database; tentukan pernyataan mana yang sudah jalan.
-2. 🔑 Pilih satu, setelah dicoba di project pemulihan (§4): (a) batalkan bagian yang sudah jalan dengan SQL, lalu `prisma migrate resolve --rolled-back <nama>`; atau (b) selesaikan sisanya dengan SQL, lalu `prisma migrate resolve --applied <nama>`.
+2. 🔑 Pilih satu, setelah dicoba di project pemulihan (§4): (a) batalkan bagian yang sudah jalan dengan SQL, lalu `prisma migrate resolve --rolled-back <nama>`; atau (b) selesaikan sisanya dengan SQL, lalu `prisma migrate resolve --applied <nama>`. Dari laptop, siapkan `DIRECT_URL` ber-TLS dulu (§1 "TLS ke database").
 3. Jalankan ulang mode `lanjutan`.
 4. Bila data rusak: pulihkan (§4).
 

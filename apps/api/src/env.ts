@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { databaseProjectRef, supabaseProjectRef } from "./core/project-ref.ts";
+import {
+  databaseProjectRef,
+  PRODUCTION_PROJECT_REF,
+  supabaseProjectRef,
+} from "./core/project-ref.ts";
 
 const optionalString = z
   .string()
@@ -91,8 +95,18 @@ const envSchema = z
       });
     }
     const expected = env.EXPECTED_PROJECT_REF;
+    // Tanpa EXPECTED_PROJECT_REF koneksi tidak memakai TLS (core/db.ts); berlaku juga untuk skrip dari laptop.
+    if (!expected && databaseProjectRef(env.DATABASE_URL) === PRODUCTION_PROJECT_REF)
+      ctx.addIssue({
+        code: "custom",
+        path: ["EXPECTED_PROJECT_REF"],
+        message: "required for the production database",
+      });
     if (expected && databaseProjectRef(env.DATABASE_URL) !== expected)
       ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "not EXPECTED_PROJECT_REF" });
+    // `pg` membuang CA dari db.ts bila URL membawa parameter SSL (mis. sslmode=disable).
+    if (expected && /[?#]/.test(env.DATABASE_URL))
+      ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "must not have parameters" });
     if (expected && supabaseProjectRef(env.SUPABASE_URL) !== expected)
       ctx.addIssue({ code: "custom", path: ["SUPABASE_URL"], message: "not EXPECTED_PROJECT_REF" });
   });

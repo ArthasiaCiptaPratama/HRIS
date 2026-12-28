@@ -4,10 +4,11 @@
 import {
   databaseProjectRef,
   isLocalHostname,
+  PRODUCTION_PROJECT_REF,
   supabaseProjectRef,
 } from "../src/core/project-ref.ts";
 
-export { isLocalHostname };
+export { isLocalHostname, PRODUCTION_PROJECT_REF };
 
 /** Host (`host:port`) untuk ditampilkan. Tidak pernah memuat kredensial (user/password dibuang). */
 export function hostOf(url: string | undefined): string {
@@ -69,9 +70,6 @@ export function realDataTarget(
     return null;
   }
 }
-
-/** Keputusan pengguna 2026-11-23: `Arthasia Main Database` (Singapura) = produksi. */
-export const PRODUCTION_PROJECT_REF = "olhoflvrweegmygbeezg";
 
 /**
  * Target bersama untuk script yang menulis ke database DAN Supabase Auth/Storage, atau null bila keduanya
