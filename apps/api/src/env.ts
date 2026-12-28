@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { databaseProjectRef, supabaseProjectRef } from "./core/project-ref.ts";
 
 const optionalString = z
   .string()
@@ -28,6 +29,9 @@ const envSchema = z
     // Wajib di luar NODE_ENV=test (verifikasi JWT via JWKS, core/auth). Test memakai verifier pengganti.
     SUPABASE_URL: optionalString.pipe(z.url().optional()),
     SUPABASE_SERVICE_ROLE_KEY: optionalString,
+    // Produksi: ref project Supabase yang wajib dipakai. Terisi = api menolak start bila DATABASE_URL atau
+    // SUPABASE_URL menunjuk project lain (nilai Secret Vercel tidak bisa diperiksa sebelum deploy).
+    EXPECTED_PROJECT_REF: optionalString,
     CRON_SECRET: optionalString,
     SMTP_HOST: optionalString,
     SMTP_PORT: optionalString
@@ -86,6 +90,11 @@ const envSchema = z
         message: "required outside NODE_ENV=test",
       });
     }
+    const expected = env.EXPECTED_PROJECT_REF;
+    if (expected && databaseProjectRef(env.DATABASE_URL) !== expected)
+      ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "not EXPECTED_PROJECT_REF" });
+    if (expected && supabaseProjectRef(env.SUPABASE_URL) !== expected)
+      ctx.addIssue({ code: "custom", path: ["SUPABASE_URL"], message: "not EXPECTED_PROJECT_REF" });
   });
 
 export type Env = z.infer<typeof envSchema>;

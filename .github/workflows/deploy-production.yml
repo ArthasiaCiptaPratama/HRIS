@@ -1,0 +1,157 @@
+# Deploy PRODUKSI (D-030). Hanya manual, hanya dari `main`, dan hanya selama saklar repo menyala.
+# Panduan: docs/features/fondasi/runbook-produksi.md · nama env: docs/features/fondasi/env-produksi.md
+# Repo dan log ini PUBLIK: jangan mencetak env, URL database, atau pesan galat mentah.
+name: Deploy produksi
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "pertama = database masih kosong; lanjutan = sudah pernah dimigrasi"
+        type: choice
+        options: [lanjutan, pertama]
+        default: lanjutan
+        required: true
+      konfirmasi:
+        description: "Ketik persis: DEPLOY PRODUKSI"
+        type: string
+        required: true
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gerbang:
+    name: Periksa izin deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Hanya main, saklar menyala, dan konfirmasi benar
+        env:
+          SAKLAR: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+          KONFIRMASI: ${{ inputs.konfirmasi }}
+        run: |
+          gagal() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = "refs/heads/main" ] || gagal "Deploy produksi hanya dari branch main."
+          [ "$SAKLAR" = "true" ] || gagal "Saklar PRODUCTION_DEPLOY_ENABLED mati."
+          [ "$KONFIRMASI" = "DEPLOY PRODUKSI" ] || gagal "Konfirmasi tidak cocok."
+
+  # Satu job berurutan: persetujuan environment cukup sekali, dan target diperiksa di job yang sama
+  # tepat sebelum migrasi. Secret `PROD_*` hanya ada di environment ini (dibatasi ke branch main).
+  deploy:
+    name: Migrasi → api → web
+    needs: gerbang
+    if: github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOY_ENABLED == 'true' && inputs.konfirmasi == 'DEPLOY PRODUKSI'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Secret lengkap dan project Vercel bukan staging
+        env:
+          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          PROD_VERCEL_TOKEN: ${{ secrets.PROD_VERCEL_TOKEN }}
+          PROD_VERCEL_ORG_ID: ${{ secrets.PROD_VERCEL_ORG_ID }}
+          PROD_VERCEL_PROJECT_ID_API: ${{ secrets.PROD_VERCEL_PROJECT_ID_API }}
+          PROD_VERCEL_PROJECT_ID_WEB: ${{ secrets.PROD_VERCEL_PROJECT_ID_WEB }}
+          VERCEL_PROJECT_ID_API: ${{ secrets.VERCEL_PROJECT_ID_API }}
+          VERCEL_PROJECT_ID_WEB: ${{ secrets.VERCEL_PROJECT_ID_WEB }}
+        run: |
+          for nama in PROD_DIRECT_URL PROD_VERCEL_TOKEN PROD_VERCEL_ORG_ID PROD_VERCEL_PROJECT_ID_API \
+            PROD_VERCEL_PROJECT_ID_WEB VERCEL_PROJECT_ID_API VERCEL_PROJECT_ID_WEB; do
+            [ -n "${!nama}" ] || { echo "::error::Secret $nama belum diisi."; exit 1; }
+          done
+          kembar=$(printf '%s\n' "$PROD_VERCEL_PROJECT_ID_API" "$PROD_VERCEL_PROJECT_ID_WEB" \
+            "$VERCEL_PROJECT_ID_API" "$VERCEL_PROJECT_ID_WEB" | sort | uniq -d)
+          [ -z "$kembar" ] || { echo "::error::Project Vercel produksi sama dengan staging, atau api = web."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+
+      # Folder .vercel yang diperiksa di sini dipakai lagi saat build. Env runtime api tetap dibaca Vercel saat
+      # deploy, jadi jangan mengubah env selama workflow berjalan.
+      - name: Ambil pengaturan dan env Vercel (api, web)
+        env:
+          VERCEL_TOKEN: ${{ secrets.PROD_VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.PROD_VERCEL_ORG_ID }}
+          PROJECT_API: ${{ secrets.PROD_VERCEL_PROJECT_ID_API }}
+          PROJECT_WEB: ${{ secrets.PROD_VERCEL_PROJECT_ID_WEB }}
+        # Keluaran CLI Vercel tidak disalin ke log publik: bisa memuat env hasil pull.
+        run: |
+          ambil() {
+            rm -rf .vercel
+            VERCEL_PROJECT_ID="$2" bunx vercel@61.1.0 pull --yes --environment=production --token "$VERCEL_TOKEN" \
+              > "$RUNNER_TEMP/vercel.log" 2>&1 || { echo "::error::vercel pull $1 gagal."; exit 1; }
+            mv .vercel "$RUNNER_TEMP/vercel-$1"
+          }
+          ambil api "$PROJECT_API"
+          ambil web "$PROJECT_WEB"
+      - name: Periksa env produksi
+        run: >-
+          bun run check:production env
+          --api "$RUNNER_TEMP/vercel-api/.env.production.local"
+          --web "$RUNNER_TEMP/vercel-web/.env.production.local"
+
+      - name: Periksa target dan isi database
+        env:
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          MODE: ${{ inputs.mode }}
+        run: bun run check:production db --mode "$MODE"
+      - name: Terapkan migrasi dan cocokkan skema
+        env:
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: |
+          jalankan() {
+            bun run "$1" > "$RUNNER_TEMP/prisma.log" 2>&1 && { echo "$1: berhasil"; return; }
+            kode=$(grep -oE '\bP[0-9]{4}\b' "$RUNNER_TEMP/prisma.log" | sort -u | tr '\n' ' ')
+            echo "::error::$1 gagal (kode: ${kode:-tidak ada}). Ikuti docs/features/fondasi/runbook-produksi.md §2."
+            exit 1
+          }
+          jalankan db:deploy
+          jalankan db:check
+
+      - name: Build dan deploy api
+        env:
+          VERCEL_TOKEN: ${{ secrets.PROD_VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.PROD_VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.PROD_VERCEL_PROJECT_ID_API }}
+        run: |
+          mv "$RUNNER_TEMP/vercel-api" .vercel
+          vercel() {
+            bunx vercel@61.1.0 "$@" --prod --token "$VERCEL_TOKEN" > "$RUNNER_TEMP/vercel.log" 2>&1 \
+              || { echo "::error::vercel $1 api gagal. Rincian: dashboard Vercel, atau ulangi build di laptop."; exit 1; }
+            echo "api: vercel $1 berhasil"
+          }
+          vercel build
+          vercel deploy --prebuilt
+          rm -rf .vercel
+      # DATABASE_URL (Secret) tidak terbaca di atas. Api menolak start bila project-nya bukan
+      # EXPECTED_PROJECT_REF, jadi health 200 = api memakai database produksi. Web baru di-deploy sesudahnya.
+      - name: Buktikan api memakai database produksi
+        run: bun run check:production api --web "$RUNNER_TEMP/vercel-web/.env.production.local"
+      - name: Build dan deploy web
+        env:
+          VERCEL_TOKEN: ${{ secrets.PROD_VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.PROD_VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.PROD_VERCEL_PROJECT_ID_WEB }}
+        run: |
+          mv "$RUNNER_TEMP/vercel-web" .vercel
+          vercel() {
+            bunx vercel@61.1.0 "$@" --prod --token "$VERCEL_TOKEN" > "$RUNNER_TEMP/vercel.log" 2>&1 \
+              || { echo "::error::vercel $1 web gagal. Rincian: dashboard Vercel, atau ulangi build di laptop."; exit 1; }
+            echo "web: vercel $1 berhasil"
+          }
+          vercel build
+          vercel deploy --prebuilt
+
+      - name: Hapus env dan log sementara
+        if: always()
+        run: rm -rf .vercel "$RUNNER_TEMP"/vercel* "$RUNNER_TEMP/prisma.log"

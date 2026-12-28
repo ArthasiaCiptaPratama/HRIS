@@ -15,6 +15,27 @@ describe("parseEnv", () => {
     expect(env.SUPABASE_URL).toBe("https://project.supabase.co");
   });
 
+  test("EXPECTED_PROJECT_REF: target lain menolak start tanpa membocorkan URL; kosong = tidak diperiksa", () => {
+    const db = (ref: string) =>
+      `postgresql://postgres.${ref}:rahasia@aws-0-x.pooler.supabase.com:6543/postgres`;
+    const good = {
+      DATABASE_URL: db("prodref"),
+      SUPABASE_URL: "https://prodref.supabase.co",
+      EXPECTED_PROJECT_REF: "prodref",
+    };
+    expect(parseEnv(good).EXPECTED_PROJECT_REF).toBe("prodref");
+    for (const wrong of [
+      { DATABASE_URL: db("stagingref") },
+      { DATABASE_URL: BASE.DATABASE_URL },
+      { DATABASE_URL: `${db("prodref")}?host=db.stagingref.supabase.co` },
+      { SUPABASE_URL: "https://stagingref.supabase.co" },
+    ]) {
+      expect(() => parseEnv({ ...good, ...wrong })).toThrow("not EXPECTED_PROJECT_REF");
+      expect(() => parseEnv({ ...good, ...wrong })).not.toThrow("rahasia");
+      expect(() => parseEnv({ ...good, ...wrong, EXPECTED_PROJECT_REF: "" })).not.toThrow();
+    }
+  });
+
   test("D-045: ONBOARDING_INVITES_PER_HOUR kosong → 25; angka dipakai; 0/bukan angka ditolak", () => {
     expect(parseEnv({ ...BASE }).ONBOARDING_INVITES_PER_HOUR).toBe(25);
     expect(parseEnv({ ...BASE, ONBOARDING_INVITES_PER_HOUR: "" }).ONBOARDING_INVITES_PER_HOUR).toBe(

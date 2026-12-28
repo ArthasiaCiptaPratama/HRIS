@@ -34,6 +34,7 @@
     "auth:local:down": "bun apps/api/scripts/auth-local.ts down",
     "env:share": "bun apps/api/scripts/env-share.ts share",
     "env:pull": "bun apps/api/scripts/env-share.ts pull",
+    "check:production": "bun run --cwd apps/api check:production",
     "bootstrap:super-admin": "bun run --cwd apps/api bootstrap:super-admin",
     "recover:primary-admin": "bun run --cwd apps/api recover:primary-admin",
     "dev:account": "bun run --cwd apps/api dev:account",
