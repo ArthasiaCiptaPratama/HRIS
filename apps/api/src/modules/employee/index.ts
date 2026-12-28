@@ -22,6 +22,8 @@ export {
   listPayslipEmployees,
 } from "./directory.service.ts";
 export { remindExpiringDocuments } from "./document.service.ts";
+// EXT-D7: satu orang hanya aktif di satu tempat (karyawan ↔ tenaga eksternal).
+export { findActiveNationalIdOwners } from "./employee.repository.ts";
 export { type EmployeeRouteDeps, registerEmployeeRoutes } from "./employee.routes.ts";
 export type { EmployeeDetail, EmployeeListItem } from "./employee.schema.ts";
 export {
@@ -39,11 +41,22 @@ export {
   setEmployeeDailyWage,
   withEmployeeCompanyScope,
 } from "./employee.service.ts";
+export { configureEmployee } from "./external-worker-guard.ts";
 // EMP-D6: homebase per tanggal untuk payroll (tanpa FK lintas modul).
 export { getHomebasesOn, type HomebaseOnDate } from "./homebase.service.ts";
+// EXT-D9: olah & periksa berkas yang sama untuk tenaga eksternal.
+export {
+  type PreparedFile,
+  prepareDocument,
+  preparePhoto,
+  SOURCE_MAX_BYTES,
+  sniffMime,
+} from "./import-attachment-files.ts";
 export { processInvitations as processOnboardingInvitations } from "./onboarding.service.ts";
+export { registerOnboardingLinkRoutes } from "./onboarding-link.routes.ts";
 export {
   purgeCancelledCandidates,
+  purgeStaleLinkRegistrations,
   remindStaleInvitations,
 } from "./onboarding-maintenance.service.ts";
 export {
@@ -64,3 +77,13 @@ export {
   type ReportMovement,
   type RequiredDocumentType,
 } from "./report-data.service.ts";
+export {
+  DOCUMENT_MAX_PIXELS,
+  documentUploadRules,
+  imageDimensions,
+  PHOTO_MAX_PIXELS,
+  removeQuietly,
+  sanitizeUpload,
+  UPLOAD_EXTENSION,
+  type UploadRules,
+} from "./upload-sanitize.ts";

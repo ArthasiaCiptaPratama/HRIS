@@ -371,10 +371,23 @@ export function ActiveFilters({ filters }: { filters: TableFilters }) {
 export function FilterToolbar({
   children,
   filters,
+  actions,
 }: {
   children: ReactNode;
   filters: TableFilters;
+  /** Aksi tabel (mis. untuk baris tercentang) di samping Filter; di layar sempit turun ke baris kedua. */
+  actions?: ReactNode;
 }) {
+  if (actions)
+    return (
+      <div className="flex w-full flex-col gap-2 lg:flex-row lg:items-center">
+        <div className="flex min-w-0 lg:flex-1">{children}</div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {actions}
+          <FilterButton filters={filters} />
+        </div>
+      </div>
+    );
   return (
     <div className="flex w-full items-center gap-2">
       {children}

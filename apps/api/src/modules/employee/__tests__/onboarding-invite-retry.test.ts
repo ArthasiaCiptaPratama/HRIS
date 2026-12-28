@@ -83,6 +83,12 @@ describe("saveWithFreshNumber", () => {
     expect(stub.calls()).toBe(2);
   });
 
+  test("pesan bentrok menyebut tombol yang ditekan (Setujui)", async () => {
+    const stub = stubAttempt([new ConflictError(), new ConflictError()]);
+    const error = await saveWithFreshNumber(true, stub.attempt, "Setujui").catch((e: unknown) => e);
+    expect((error as Error).message).toContain("Tekan Setujui sekali lagi");
+  });
+
   test("NIP manual: 409 tidak diulang", async () => {
     const stub = stubAttempt([new ConflictError()]);
     const error = await saveWithFreshNumber(false, stub.attempt).catch((e: unknown) => e);

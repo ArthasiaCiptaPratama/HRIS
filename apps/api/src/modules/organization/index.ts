@@ -48,8 +48,10 @@ export {
   masterIndex,
   masterKey,
   missingMasterData,
+  positionAllowedForCompany,
   positionIdsInDepartment,
   positionKey,
+  positionsForCompany,
   statusIdsForCategories,
 } from "./organization.service.ts";
 export {

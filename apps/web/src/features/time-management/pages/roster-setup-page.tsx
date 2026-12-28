@@ -1006,6 +1006,12 @@ function MembersDialog({ crew, onClose }: { crew: Crew; onClose: () => void }) {
               onChange={(e) => setEffectiveDate(e.target.value)}
             />
           </Field>
+          {effectiveDate && effectiveDate < todayIn() ? (
+            <p className="text-amber-700 text-xs dark:text-amber-300">
+              Tanggal mundur: bagi anggota yang pindah crew, hari lalu tanpa absen yang menjadi hari
+              kerja ditandai Alpha. Anggota yang dikeluarkan berhenti mulai hari ini.
+            </p>
+          ) : null}
           <div className="relative">
             <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" />
             <Input

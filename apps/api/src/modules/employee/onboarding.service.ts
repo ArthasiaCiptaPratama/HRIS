@@ -1,4 +1,6 @@
 import {
+  canOnboardCategory,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   ONBOARDING_STATUSES,
   type OnboardingBatchInput,
   type OnboardingCandidate,
@@ -13,6 +15,7 @@ import type { Actor } from "../../core/access/index.ts";
 import { hiddenFilter, isHiddenEmployee } from "../../core/access/index.ts";
 import { writeAudit } from "../../core/audit.ts";
 import {
+  AppError,
   BusinessRuleError,
   ConflictError,
   ForbiddenError,
@@ -35,6 +38,7 @@ import { diffScalars, recordFieldChanges } from "./field-change.ts";
 import { identityCheckApplies, isIdentityCheckLocked } from "./identity-check.ts";
 import * as repo from "./onboarding.repository.ts";
 import type {
+  BulkResendResult,
   CandidateListQuery,
   InviteExistingBody,
   OnboardingBatchDto,
@@ -59,6 +63,8 @@ export interface InvitationDeps {
   redirectTo: string;
   /** Batas undangan per jam seluruh sistem (di bawah limit email Supabase Auth). */
   perHour: number;
+  /** Domain alamat login internal (LOGIN_EMAIL_DOMAIN); ditolak di pendaftaran publik. */
+  loginEmailDomain?: string | undefined;
   /** W3: mencatat kegagalan kirim yang tidak dilempar ke pengguna. */
   logger?: Logger;
 }
@@ -74,6 +80,7 @@ const ISSUE_MESSAGES: Record<string, string> = {
   COMPANY_OUT_OF_SCOPE: "Perusahaan di luar cakupan akun Anda.",
   COMPANY_INVALID: "Perusahaan tidak ditemukan atau diarsipkan.",
   STATUS_INVALID: "Status kepegawaian tidak ditemukan atau diarsipkan.",
+  STATUS_EXTERNAL: EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   POSITION_INVALID: "Jabatan tidak ditemukan atau diarsipkan.",
   LOCATION_OUT_OF_SCOPE: "Lokasi kerja ini di luar cakupan Anda.",
   LOCATION_INVALID: "Lokasi kerja tidak ditemukan atau diarsipkan.",
@@ -170,6 +177,8 @@ async function analyze(
       push(row, "companyId", "COMPANY_OUT_OF_SCOPE");
     if (!live(lookup.statuses, c.employmentStatusId))
       push(row, "employmentStatusId", "STATUS_INVALID");
+    else if (!canOnboardCategory(lookup.statuses.get(c.employmentStatusId)?.category))
+      push(row, "employmentStatusId", "STATUS_EXTERNAL");
     if (!live(lookup.positions, c.positionId)) push(row, "positionId", "POSITION_INVALID");
     if (!live(lookup.locations, c.workLocationId)) push(row, "workLocationId", "LOCATION_INVALID");
     if (
@@ -413,7 +422,11 @@ export async function processInvitations(
   let sent = 0;
   let failed = 0;
   for (const item of queue) {
-    const outcome = await deliverInvitation(item, deps, now);
+    // Galat sebelum pengiriman dimulai (DB sesaat bermasalah): tetap QUEUED, dan antrean lain tetap jalan.
+    const outcome = await deliverInvitation(item, deps, now).catch((error: unknown) => {
+      logInvitationError(item, deps, error);
+      return "skipped" as const;
+    });
     if (outcome === "sent") sent += 1;
     else if (outcome === "failed") failed += 1;
   }
@@ -438,6 +451,33 @@ async function deliverInvitation(
   // ONB-D1: undangan bisa dibatalkan / diganti emailnya setelah diambil dari antrean; W3: pemroses lain
   // bisa mengambil baris yang sama → klaim atomik dulu.
   if (!(await repo.claimInvitation(item.id, item.attempts))) return "skipped";
+  try {
+    return await sendClaimed(item, deps, now);
+  } catch (error) {
+    // Setelah klaim, email mungkin sudah terkirim: tidak diulang sendiri; HR melihatnya gagal dan bisa kirim ulang.
+    logInvitationError(item, deps, error);
+    await repo.markInvitation(item.id, {
+      status: "FAILED",
+      attempts: item.attempts + 1,
+      lastErrorCode: "INVITE_FAILED",
+    });
+    return "failed";
+  }
+}
+
+function logInvitationError(item: QueuedInvitation, deps: InvitationDeps, error: unknown) {
+  deps.logger?.error("onboarding invitation failed", {
+    invitationId: item.id,
+    // Nama galat saja: pesan dari Auth bisa memuat alamat email.
+    error: error instanceof Error ? error.name : "unknown",
+  });
+}
+
+async function sendClaimed(
+  item: QueuedInvitation,
+  deps: InvitationDeps,
+  now: Date,
+): Promise<"sent" | "failed"> {
   const outcome = await inviteEmployeeAccount({
     email: item.email,
     employeeId: item.employeeId,
@@ -595,7 +635,7 @@ async function currentInvitationStatus(employeeId: string): Promise<"SENT" | "QU
 }
 
 /** Coba kirim undangan antrean milik satu calon sekarang (dalam kuota per jam seluruh sistem). */
-async function sendNow(
+export async function sendNow(
   employeeId: string,
   deps: InvitationDeps,
   now: Date,
@@ -608,37 +648,122 @@ async function sendNow(
   return outcome === "sent" ? "SENT" : outcome === "failed" ? "FAILED" : "QUEUED";
 }
 
+type ResendBlock = NonNullable<OnboardingCandidateDto["resendBlocked"]>;
+
+const RESEND_BLOCKS = {
+  CANCELLED: { code: "CANCELLED", message: "Penerimaan ini dibatalkan." },
+  ACTIVATED: { code: "ACTIVATED", message: "Sudah aktivasi; undangan tidak perlu dikirim ulang." },
+  LOGGED_IN: { code: "LOGGED_IN", message: "Akun sudah pernah login; arahkan ke Lupa password." },
+  QUEUED: { code: "QUEUED", message: "Undangan masih dalam antrean." },
+  NO_EMAIL: { code: "NO_EMAIL", message: "Belum punya email." },
+  EMAIL_MISMATCH: {
+    code: "EMAIL_MISMATCH",
+    message: "Email karyawan berbeda dengan email akun. Pakai Ubah email undangan.",
+  },
+} as const satisfies Record<string, ResendBlock>;
+
+/** Satu-satunya aturan kelayakan kirim ulang: dipakai daftar, kirim satu orang, dan kirim massal. */
+function resendBlock(
+  row: {
+    onboardingStatus: OnboardingStatus;
+    completionRequired: boolean;
+    personalEmail: string | null;
+    workEmail: string | null;
+  },
+  account: { hasLoggedIn: boolean; authEmail: string } | undefined,
+  queued: boolean,
+): ResendBlock | null {
+  if (row.onboardingStatus === "CANCELLED") return RESEND_BLOCKS.CANCELLED;
+  if (account?.hasLoggedIn) return RESEND_BLOCKS.LOGGED_IN;
+  const existingInvite = row.onboardingStatus === "APPROVED" && row.completionRequired;
+  if (!["NOT_INVITED", "INVITED"].includes(row.onboardingStatus) && !existingInvite) {
+    return RESEND_BLOCKS.ACTIVATED;
+  }
+  if (queued) return RESEND_BLOCKS.QUEUED;
+  const email = row.personalEmail ?? row.workEmail;
+  if (!email) return RESEND_BLOCKS.NO_EMAIL;
+  if (account && account.authEmail.toLowerCase() !== email.toLowerCase()) {
+    return RESEND_BLOCKS.EMAIL_MISMATCH;
+  }
+  return null;
+}
+
+function resendError(block: ResendBlock) {
+  return block.code === "QUEUED" || block.code === "EMAIL_MISMATCH"
+    ? new ConflictError(block.message)
+    : new BusinessRuleError(block.message);
+}
+
+/**
+ * Kirim ulang massal (masuk antrean). Izin, PT, dan kelayakan diperiksa per orang; tiap orang punya
+ * transaksi sendiri, jadi satu yang gagal tidak membatalkan yang lain.
+ */
+export async function resendInvitations(
+  ctx: OnboardingContext,
+  employeeIds: string[],
+  deps: Pick<InvitationDeps, "perHour" | "logger">,
+): Promise<BulkResendResult> {
+  assertCanRun(ctx.actor);
+  const result: BulkResendResult = {
+    queued: [],
+    alreadyQueued: [],
+    failed: [],
+    sendLimits: { perRun: PROCESS_BATCH, perHour: deps.perHour },
+  };
+  for (const employeeId of employeeIds) {
+    try {
+      const blocked = await queueResend(ctx, employeeId);
+      if (!blocked) result.queued.push(employeeId);
+      else if (blocked.code === "QUEUED") result.alreadyQueued.push(employeeId);
+      else result.failed.push({ employeeId, ...blocked, retryable: false });
+    } catch (error) {
+      const known = error instanceof AppError;
+      if (!known) {
+        deps.logger?.error("onboarding bulk resend failed", {
+          employeeId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      result.failed.push({
+        employeeId,
+        code: known ? error.code : "INTERNAL_ERROR",
+        message: known ? error.message : "Terjadi kesalahan. Coba lagi.",
+        retryable: !known,
+      });
+    }
+  }
+  return result;
+}
+
 /** Kirim ulang / undang sekarang (status Belum diundang, Diundang, atau undangan gagal). */
 export async function resendInvitation(ctx: OnboardingContext, employeeId: string) {
+  const blocked = await queueResend(ctx, employeeId);
+  if (blocked) throw resendError(blocked);
+  return { employeeId, queued: true };
+}
+
+/** Masukkan undangan ke antrean; mengembalikan alasan bila orangnya tidak bisa dikirimi (null = masuk). */
+async function queueResend(
+  ctx: OnboardingContext,
+  employeeId: string,
+): Promise<ResendBlock | null> {
   assertCanRun(ctx.actor);
-  const candidate = await repo.findCandidate(employeeId);
-  if (
-    !candidate ||
-    isHiddenEmployee(ctx.actor, employeeId) ||
-    !policy.canOnboardInCompany(ctx.actor, candidate.companyId)
-  ) {
-    throw new NotFoundError("Calon tidak ditemukan.");
-  }
-  const reinvitable: OnboardingStatus[] = ["NOT_INVITED", "INVITED"];
-  const existingInvite = candidate.onboardingStatus === "APPROVED" && candidate.completionRequired;
-  if (!reinvitable.includes(candidate.onboardingStatus) && !existingInvite) {
-    throw new BusinessRuleError("Calon ini sudah aktivasi; undangan tidak perlu dikirim ulang.");
-  }
-  const [account] = await getEmployeeAccountStates([employeeId]);
-  if (account?.hasLoggedIn) {
-    throw new BusinessRuleError("Akun sudah pernah login; minta calon memakai Lupa password.");
-  }
-  if (await repo.hasOpenInvitation(employeeId)) {
-    throw new ConflictError("Undangan untuk calon ini masih dalam antrean.");
-  }
-  const email = candidate.personalEmail ?? candidate.workEmail;
-  if (!email) throw new BusinessRuleError("Calon belum punya email.");
-  if (account && account.authEmail.toLowerCase() !== email.toLowerCase()) {
-    throw new ConflictError(
-      "Email karyawan berbeda dengan email akun undangan. Pakai Ubah email undangan.",
-    );
-  }
-  await employeeRepo.withTransaction(async (tx) => {
+  return employeeRepo.withTransaction(async (tx) => {
+    // Kunci dulu, baru baca: pembatalan, ganti email, atau kirim ulang lain yang serentak sudah terlihat.
+    await employeeRepo.lockEmployee(tx, employeeId);
+    const candidate = await repo.findCandidate(employeeId, tx);
+    if (
+      !candidate ||
+      isHiddenEmployee(ctx.actor, employeeId) ||
+      !policy.canOnboardInCompany(ctx.actor, candidate.companyId)
+    ) {
+      throw new NotFoundError("Calon tidak ditemukan.");
+    }
+    const [account] = await getEmployeeAccountStates([employeeId], tx);
+    const queued = await repo.hasOpenInvitation(employeeId, tx);
+    const blocked = resendBlock(candidate, account, queued);
+    if (blocked) return blocked;
+    const email = (candidate.personalEmail ?? candidate.workEmail) as string;
     await repo.queueInvitation(tx, { employeeId, email, queuedBy: ctx.actor.accountId });
     if (candidate.onboardingStatus === "NOT_INVITED") {
       await repo.setStatus(tx, employeeId, "INVITED");
@@ -658,8 +783,8 @@ export async function resendInvitation(ctx: OnboardingContext, employeeId: strin
       },
       tx,
     );
+    return null;
   });
-  return { employeeId, queued: true };
 }
 
 // ── ONB-D1: batalkan / ubah email undangan (akun belum pernah login) ─────────────────────────────
@@ -711,6 +836,8 @@ export async function cancelInvitation(
     throw new BusinessRuleError("Tidak ada undangan untuk dibatalkan.");
   }
   const retired = await employeeRepo.withTransaction(async (tx) => {
+    // Antre serentak dengan kirim ulang (queueResend).
+    await employeeRepo.lockEmployee(tx, employeeId);
     const released = await retireUnusedEmployeeAccount(employeeId, deps, tx);
     const closed = await repo.closeOpenInvitations(tx, employeeId, "CANCELLED");
     if (candidate.onboardingStatus === "INVITED") {
@@ -767,6 +894,8 @@ export async function changeInvitationEmail(
   const syncPersonal = personal === null || personal === current;
   try {
     const retired = await employeeRepo.withTransaction(async (tx) => {
+      // Antre serentak dengan kirim ulang (queueResend).
+      await employeeRepo.lockEmployee(tx, employeeId);
       const released = await retireUnusedEmployeeAccount(employeeId, deps, tx);
       await repo.closeOpenInvitations(tx, employeeId, "EMAIL_CHANGED");
       if (syncPersonal && personal !== email) {
@@ -847,6 +976,12 @@ export async function inviteExisting(ctx: OnboardingContext, body: InviteExistin
       skip(employeeId, "NOT_FOUND", "Karyawan tidak ditemukan.");
     } else if (row.onboardingStatus !== "APPROVED" || !row.isActive) {
       skip(employeeId, "NOT_ELIGIBLE", "Hanya karyawan aktif yang sudah terdaftar.");
+    } else if (!canOnboardCategory(row.employmentStatus.category)) {
+      skip(
+        employeeId,
+        "STATUS_EXTERNAL",
+        "Karyawan Outsourcing/Vendor tidak bisa diundang melengkapi data: onboarding hanya untuk Internal & Magang.",
+      );
     } else if (hasAccount.has(employeeId)) {
       skip(employeeId, "HAS_ACCOUNT", "Karyawan ini sudah punya akun login.");
     } else if (seen.has(email)) {
@@ -897,13 +1032,76 @@ export async function inviteExisting(ctx: OnboardingContext, body: InviteExistin
 
 // ── Daftar calon (menu Penerimaan) ──────────────────────────────────────────────────────────────
 
+/** Urutan kelompok tanpa tanggal kirim di kolom Undangan (selalu setelah yang bertanggal). */
+const UNDATED_ORDER = { FAILED: 1, NONE: 2, QUEUED: 3, LOGGED_IN: 4 } as const;
+
+/**
+ * Halaman daftar urut kolom Undangan, sesuai yang TAMPIL di sel: hanya "Terkirim <tanggal>" yang punya
+ * tanggal. Dihitung di sini karena status login milik modul iam.
+ */
+async function listByInvitation(
+  where: repo.CandidateWhere,
+  direction: "asc" | "desc",
+  skip: number,
+  take: number,
+) {
+  const all = await repo.listCandidateKeys(where);
+  const ids = all.map((r) => r.id);
+  const [invitations, accounts] = await Promise.all([
+    repo.latestInvitations(ids),
+    getEmployeeAccountStates(ids),
+  ]);
+  const latest = new Map<string, (typeof invitations)[number]>();
+  for (const inv of invitations) if (!latest.has(inv.employeeId)) latest.set(inv.employeeId, inv);
+  const loggedIn = new Set(accounts.filter((a) => a.hasLoggedIn).map((a) => a.employeeId));
+  const keyed = all.map((r) => {
+    const inv = latest.get(r.id);
+    const sentAt = inv?.status === "SENT" && !loggedIn.has(r.id) ? inv.sentAt : null;
+    const group = sentAt
+      ? 0
+      : loggedIn.has(r.id)
+        ? UNDATED_ORDER.LOGGED_IN
+        : inv?.status === "FAILED" || inv?.status === "QUEUED"
+          ? UNDATED_ORDER[inv.status]
+          : UNDATED_ORDER.NONE;
+    return { ...r, group, time: sentAt?.getTime() ?? 0 };
+  });
+  const sign = direction === "asc" ? 1 : -1;
+  keyed.sort(
+    (a, b) =>
+      a.group - b.group ||
+      sign * (a.time - b.time) ||
+      a.fullName.localeCompare(b.fullName, "id") ||
+      a.id.localeCompare(b.id),
+  );
+  const pageIds = keyed.slice(skip, skip + take).map((r) => r.id);
+  const { rows } = await repo.listCandidates({ id: { in: pageIds } }, 0, pageIds.length);
+  const position = new Map(pageIds.map((id, i) => [id, i]));
+  rows.sort((a, b) => (position.get(a.id) as number) - (position.get(b.id) as number));
+  return { rows, total: all.length };
+}
+
+/** Id semua baris yang lolos `resendBlock` (mode pilih kirim ulang undangan). */
+async function resendableIds(where: repo.CandidateWhere): Promise<string[]> {
+  const rows = await repo.listCandidateKeys(where);
+  const ids = rows.map((r) => r.id);
+  const [queued, accounts] = await Promise.all([
+    repo.employeesWithOpenInvitation(ids),
+    getEmployeeAccountStates(ids),
+  ]);
+  const accountOf = new Map(accounts.map((a) => [a.employeeId, a]));
+  return rows
+    .filter((r) => !resendBlock(r, accountOf.get(r.id), queued.has(r.id)))
+    .map((r) => r.id);
+}
+
 export async function listCandidates(ctx: OnboardingContext, query: CandidateListQuery) {
   assertCanRun(ctx.actor);
   const scope = companyScope(ctx.actor);
   if (query.companyId && scope !== null && !scope.includes(query.companyId)) {
     return { rows: [] as OnboardingCandidateDto[], total: 0, counts: emptyCounts() };
   }
-  const base: repo.CandidateWhere = {
+  const scoped: repo.CandidateWhere = {
     ...hiddenFilter(ctx.actor, "id"),
     // Calon (belum APPROVED) + karyawan existing yang diundang melengkapi data (D-045 poin 9).
     OR: [{ onboardingStatus: { not: "APPROVED" } }, { completionRequired: true }],
@@ -924,11 +1122,24 @@ export async function listCandidates(ctx: OnboardingContext, query: CandidateLis
         }
       : {}),
   };
+  // Disaring sebelum hitungan & paginasi, jadi total dan angka filter status ikut benar.
+  const base: repo.CandidateWhere = query.resendable
+    ? { id: { in: await resendableIds(scoped) } }
+    : scoped;
   const where: repo.CandidateWhere = query.status
     ? { AND: [base, { onboardingStatus: query.status }] }
     : base;
+  const skip = (query.page - 1) * query.pageSize;
+  const [sortField, direction] = (query.sort ?? "").split(":") as [string, "asc" | "desc"];
   const [{ rows, total }, grouped] = await Promise.all([
-    repo.listCandidates(where, (query.page - 1) * query.pageSize, query.pageSize),
+    sortField === "invitation"
+      ? listByInvitation(where, direction, skip, query.pageSize)
+      : repo.listCandidates(
+          where,
+          skip,
+          query.pageSize,
+          sortField === "joinDate" ? direction : undefined,
+        ),
     repo.countCandidatesByStatus(base),
   ]);
   const ids = rows.map((r) => r.id);
@@ -943,6 +1154,9 @@ export async function listCandidates(ctx: OnboardingContext, query: CandidateLis
     if (!cancelledAt.has(c.employeeId)) cancelledAt.set(c.employeeId, c.occurredAt);
   const latest = new Map<string, (typeof invitations)[number]>();
   for (const inv of invitations) if (!latest.has(inv.employeeId)) latest.set(inv.employeeId, inv);
+  const queuedIds = new Set(
+    invitations.filter((i) => i.status === "QUEUED").map((i) => i.employeeId),
+  );
   const accountOf = new Map(accounts.map((a) => [a.employeeId, a]));
   const counts = emptyCounts();
   for (const g of grouped) counts[g.onboardingStatus] = g._count._all;
@@ -971,6 +1185,7 @@ export async function listCandidates(ctx: OnboardingContext, query: CandidateLis
           : null,
         account: account ? { hasLoggedIn: account.hasLoggedIn } : null,
         identityCheck: identityCheckOf(r),
+        resendBlocked: resendBlock(r, account, queuedIds.has(r.id)),
         cancellation: cancelledAt.has(r.id)
           ? {
               cancelledAt: (cancelledAt.get(r.id) as Date).toISOString(),

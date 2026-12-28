@@ -1,6 +1,7 @@
 # Rancangan — Rekrutmen / Talent Acquisition
 
-> Status: **rencana, menunggu persetujuan pengguna** (belum ada kode). Keputusan: [README](README.md#keputusan) ·
+> Status: rencana **disetujui pengguna** 2026-11-24; **direvisi 2026-12-15** (FPTK, SLA, Offering Letter, dokumen
+> pasca-OL: §15–§18, REC-D17–D26). Kode R0 ada di branch lokal `HRIS/Oatse/rekrutmen-r0`. Keputusan: [README](README.md#keputusan) ·
 > riset & sumber: [research.md](research.md) · log: [log.md](log.md).
 > Bagian bertanda **(usulan)** belum dikunci; bertanda **REC-ODn** menunggu jawaban pengguna.
 
@@ -40,6 +41,15 @@ kandidat ke sana ([REC-D10](README.md#rec-d10)). Menu Penerimaan pindah ke **Per
 
 ## 3. Peran & alur besar
 
+Sejak revisi 2026-12-15 alurnya diawali FPTK dan diakhiri dokumen pasca-OL (§15–§17):
+```
+Atasan: FPTK → N+1 mengetahui → HRD verifikasi → Pak Marco (HO) / Operation (Site)      [R0b, §15]
+ → Lowongan dari FPTK → Seleksi Adm (7 hr) → Interview HR (7 hr) → Tes DISC → Interview User (7 hr)   [R1–R3, SLA §16]
+ → Form hasil interview / data calon → Offering Letter (Pak Marco → Pak Dhanit; jawab ≤ 7 hr)        [R4, §17]
+ → Diterima → Penerimaan (D-045) + PKWT/PKWTT (Pak Seifal), SPPD/Surat tugas, IM level ≥ 2        [R4, R6]
+```
+
+Rincian alur di dalam lowongan (rancangan awal, tetap berlaku):
 ```
 HR: buat Lowongan (pilih Template alur → alur disalin ke lowongan)
  → tambah Kandidat (manual / unggah CV / impor CSV / URL LinkedIn sebagai tautan; tanpa scraping, REC-D7)
@@ -123,6 +133,10 @@ Aktor (jawaban Q2 = a):
 
 Guard tidak memblokir mutlak: HR boleh **melewati** guard dengan alasan (tercatat), kecuali `HIRED` yang butuh
 data minimum untuk Penerimaan.
+
+Revisi 2026-12-15: setiap blok tahap punya **SLA** (`slaDays`, bawaan 7 hari kalender, REC-D20, §16). Tes DISC =
+blok `ASSESSMENT` dengan lampiran dokumen form yang diunduh kandidat lalu diunggah kembali (REC-D23). Blok `OFFER`
+menjadi Offering Letter lengkap (§17).
 
 ### 4.3 Perpindahan (tabel transisi = aturan kode, bukan konfigurasi)
 | Perpindahan | Diizinkan | Catatan |
@@ -296,9 +310,12 @@ Galat: 400 validasi, 401, 403 policy, 404, 409 (`version` bentrok / tahap berisi
 
 ## 11. Batas cakupan (fase awal)
 - Tidak ada scraping LinkedIn (riset §5).
-- Gaji penawaran **tidak** disimpan nominalnya di modul ini (nominal gaji hanya SUPER_ADMIN, PLAN §4.1). Tahap
-  Penawaran hanya mencatat status + lampiran surat bila ada (REC-D14). Surat PDF otomatis + approval = fase lanjut.
-- Tidak ada halaman lowongan publik, AI parsing CV, Zoom, MPP + approval: fase lanjut.
+- ~~Gaji penawaran tidak disimpan nominalnya~~ → **direvisi REC-D22 (2026-12-15):** nominal gaji OL disimpan, hanya
+  untuk SA, peran Penyetuju OL (Pak Marco, Pak Dhanit), dan HR pengelola lowongan (§17). Approval OL masuk R4
+  (REC-D21).
+- Tidak ada halaman lowongan publik, AI parsing CV, Zoom: fase lanjut. MPP + approval menjadi FPTK di R0b (REC-D17).
+- Di luar Rekrutmen, dicatat sebagai fitur selanjutnya (REC-D26): PAR (Mutasi, Demosi, Kenaikan gaji), Cuti (sudah
+  ada di Time Management), WLKP.
 
 ## 12. Struktur folder
 
@@ -330,12 +347,14 @@ apps/api/tests/integration/recruitment/        alur + matriks akses (skill hris-
 | Fase | Isi | Ukuran | Bergantung |
 |---|---|---|---|
 | **R0 Fondasi** | skema + migrasi, lowongan, kandidat (manual, unggah CV, URL LinkedIn), grup nav "Rekrutmen" + saklar, policy + matriks akses, audit | M | – |
-| **R1 Alur** | template alur + blok tahap, salin ke lowongan, papan kanban, maju/lompat/mundur + riwayat, tolak/mundur/buka lagi | M | R0 |
-| **R2 Form + portal** | definisi form + versi, builder dnd, renderer, tautan bertoken, unggah file, minta data tambahan, persetujuan PDP | L | R1 |
-| **R3 Wawancara** | jadwal, provider manual → Google Meet, undangan & pengingat, penilaian, tampilan pewawancara | M | R1; Meet butuh REC-OD2 |
-| **R4 Diterima → Penerimaan** | dialog "Terima & kirim ke Penerimaan" (§3.1), chip status + pintasan di papan, tautan balik di Penerimaan; **pindah menu Penerimaan ke Personalia** (boleh dikerjakan lebih awal, tidak bergantung saklar; screenshot dulu) | S | R1, ONB |
+| **R0b FPTK + persetujuan** (2026-12-15) | form FPTK, rantai persetujuan berurutan, peran penyetuju per PT, lowongan dari FPTK (§15) | M | R0; jenis langkah baru di modul approval |
+| **R1 Alur** | template alur + blok tahap, salin ke lowongan, papan kanban, maju/lompat/mundur + riwayat, tolak/mundur/buka lagi; **+ SLA tahap** (§16) | M | R0 |
+| **R2 Form + portal** | definisi form + versi, builder dnd, renderer, tautan bertoken, unggah file, minta data tambahan, persetujuan PDP; **+ Tes DISC unduh/unggah** | L | R1; dokumen DISC (REC-OD12) |
+| **R3 Wawancara** | jadwal, provider manual → Google Meet, undangan & pengingat, penilaian, tampilan pewawancara; **+ cek bentrok & geser jadwal** (REC-D25) | M | R1; Meet & free/busy butuh REC-OD2 |
+| **R4 Penawaran → Diterima → Penerimaan** | **Offering Letter** (gaji, persetujuan, batas 7 hari, terminated otomatis, §17); dialog "Terima & kirim ke Penerimaan" (§3.1), chip status + pintasan di papan, tautan balik di Penerimaan; **pindah menu Penerimaan ke Personalia** (boleh dikerjakan lebih awal, tidak bergantung saklar; screenshot dulu) | S | R1, ONB |
 | **R5 PDP & talent pool** | retensi + anonimisasi otomatis (cron), hapus atas permintaan, talent pool | S–M | R2 |
-| R6 lanjut (opsional) | impor CSV kandidat, MPP + approval, lowongan publik + CAPTCHA, isi otomatis CV (AI), Zoom, laporan (time-to-hire, sumber) | – | per keputusan |
+| **R6 Dokumen pasca-OL** (2026-12-15) | PKWT/PKWTT (persetujuan Pak Seifal → tahap kontrak di modul Kontrak), SPPD/Surat tugas, IM level ≥ 2; template dari data contoh (§17.3) | M | R4; data contoh REC-OD11 |
+| R7 lanjut (opsional) | laporan funnel/historis lintas lowongan (REC-OD14), impor CSV kandidat, lowongan publik + CAPTCHA, isi otomatis CV (AI), Zoom | – | per keputusan |
 
 Setiap fase: backend + web + test (policy, integration sukses/400/401/403/409) + docs, di balik `FEATURES.recruitment`.
 
@@ -349,3 +368,104 @@ Setiap fase: backend + web + test (policy, integration sukses/400/401/403/409) +
 | Retensi PDP terlupa | Cron anonimisasi + tes; tampilan "akan dianonimkan pada …" |
 | Mengganggu antrean Rilis 1 | Saklar mati di rilis; implementasi setelah Paket 1 (Q5 = a) |
 | Unggahan berbahaya (tanpa antivirus) | Batas MIME/ukuran + magic bytes + bucket private + signed URL; ClamAV dicatat sebagai backlog |
+
+## 15. FPTK (Permintaan Tenaga Kerja, REC-D17–D19)
+
+Lanjutan: REC-D27 (ditolak = gugur, Operation = Pak Dhanit, tanpa batas waktu).
+
+Masukan pengguna 2026-12-15 (papan tulis + teks, handoff `.handoff/2026-12-15-1402-…-rekrutmen-fptk-revisi-plan.md`).
+
+**Isi form** (usulan, dirinci saat R0b): PT, jabatan (posisi master), lokasi kerja, jumlah orang, **alasan**
+(posisi baru · pengganti resign · pengganti mutasi · pengganti cuti panjang/melahirkan · lainnya), karyawan yang
+diganti (bila pengganti), tanggal dibutuhkan, status kepegawaian yang diusulkan (PKWT/PKWTT/magang/harian),
+kualifikasi & alasan kebutuhan, lampiran opsional.
+
+**Rantai persetujuan berurutan (REC-D18):**
+```
+Pemohon (atasan unit yang butuh orang; HR boleh mengajukan atas nama, TM-D24)
+ → N+1 pemohon: "mengetahui" (atasan langsung pemohon, D-009/D-053)
+ → HRD: verifikasi (HR_ADMIN PT tsb)
+ → penyetuju akhir: zona HO → peran "Penyetuju akhir FPTK HO" (Pak Marco)
+                    zona Site → peran "Penyetuju akhir FPTK Site" (Operation = Pak Dhanit, REC-D27)
+ → DISETUJUI → HR membuat lowongan dari FPTK (data terisi otomatis)
+```
+- Zona HO/Site = `OrgZone` unit organisasi (ORG-D5) dari posisi yang diminta; HRD bisa mengoreksi saat verifikasi
+  (usulan, REC-OD9).
+- Ditolak di langkah mana pun → FPTK **gugur** (status `REJECTED`, final; REC-D27). Pemohon diberi tahu dan membuat
+  FPTK baru bila masih butuh (tombol "Ajukan ulang" boleh menyalin isian lama ke draf baru, usulan).
+- Persetujuan FPTK tanpa batas waktu dan tanpa pengingat (REC-D27).
+- Pemohon tanpa N+1 → langkah "mengetahui" dilewati dan tercatat (seperti approval tanpa atasan → SA).
+
+**Peran penyetuju (REC-D19):** tabel kecil `approver_roles` per PT: `code` (FPTK_FINAL_HO, FPTK_FINAL_SITE,
+OFFER_1, OFFER_2, PKWT) → `employee_id`; dikelola SA di Master Data. Langkah approval menyimpan **snapshot**
+penyetuju saat dibuat (pola TM-D48), jadi pergantian orang tidak mengubah riwayat.
+
+**Mesin approval:** pakai modul `approval` yang ada (`ApprovalRequest`/`ApprovalStep`) dengan subjek baru `FPTK`
+dan `OFFER_LETTER`, jenis langkah baru `ACKNOWLEDGE` (mengetahui) dan `ROLE` (peran penyetuju, `approver_employee_id`
+snapshot), mode `SEQUENTIAL`. Alternatif bila perluasan approval terlalu besar: tabel langkah sendiri di skema
+recruitment (diputus saat rencana R0b).
+
+## 16. SLA tahap (REC-D20)
+
+- `job_opening_stages.sla_days` (bawaan 7, dari template alur) + `applications.stage_entered_at`.
+- Tenggat = `stage_entered_at + sla_days` (hari kalender, zona Asia/Jakarta). Cron harian: pengingat H-2 dan hari H ke
+  HR pemilik lowongan (+ pewawancara di tahap wawancara) lewat `notify` dengan `dedupeKey` per lamaran×tahap×jenis.
+- Papan: chip "Sisa n hari" / **"Terlambat n hari"**; filter "Terlambat". Tidak ada gugur otomatis.
+- Mundur ke tahap lama (REC-D12) memulai hitungan baru. Persetujuan FPTK tidak punya batas waktu (REC-D27);
+  batas penyetuju OL belum ditentukan (REC-OD10).
+
+## 17. Offering Letter & dokumen pasca-OL (REC-D21, D22, D24)
+
+### 17.1 Alur OL
+```
+HR menyusun OL (gaji, tanggal mulai, status kepegawaian, lampiran surat)   status DRAFT
+ → Penyetuju OL 1 (Pak Marco) → Penyetuju OL 2 (Pak Dhanit)                 PENDING_APPROVAL
+ → dikirim ke kandidat (email + tautan bertoken: terima / tolak)            SENT, expires_at = sent_at + 7 hari
+ → diterima kandidat                                                         ACCEPTED → Diterima → Penerimaan (§3.1)
+ → batas 7 hari lewat tanpa "diterima" (tidak menjawab atau menolak)        TERMINATED (cron) → lamaran ditutup
+```
+- Selama 7 hari, penolakan kandidat dicatat (`DECLINED`) tetapi HR masih bisa nego dan mengirim revisi OL (versi
+  baru, perlu persetujuan ulang; batas 7 hari **tidak** di-reset, usulan). Pada batas waktu, OL yang belum
+  `ACCEPTED` → `TERMINATED`, lamaran `REJECTED` dengan alasan sistem "OL kedaluwarsa/ditolak".
+- Penyetuju menolak OL → kembali ke HR (DRAFT) dengan catatan.
+
+### 17.2 Akses nominal gaji (REC-D22)
+| Data | SA | Penyetuju OL (Marco, Dhanit) | HR_ADMIN pengelola lowongan | Pewawancara / lainnya |
+|---|---|---|---|---|
+| Nominal gaji OL | ✔ lihat & kelola | ✔ lihat & ubah saat menyetujui | ✔ dengan grant `recruitment.offer.salary` (usulan) | ✘ |
+| Status OL & tanggal | ✔ | ✔ | ✔ | – |
+
+Nominal disaring di serializer per aktor, **diredaksi di audit** (`recruitment.offer.*`), tidak ikut ekspor umum.
+Ini pengecualian ketiga PLAN §4.1 "gaji hanya SUPER_ADMIN"; perlu dicatat di PLAN §4.1 saat R4 digabung.
+
+### 17.3 Dokumen pasca-OL (R6, REC-D24)
+| Dokumen | Kapan | Persetujuan | Tujuan data |
+|---|---|---|---|
+| PKWT / PKWTT | setelah OL diterima | peran PKWT (Pak Seifal) | membuat tahap kontrak di modul Kontrak (KTR) lewat `index.ts`, bukan dokumen lepas |
+| SPPD / Surat tugas | setelah OL diterima, bila ada penugasan | (REC-OD9) | arsip dokumen karyawan |
+| Internal Memo | setelah OL diterima, **level jabatan ≥ 2** (diduga L2 Foreman ke atas, D-050; dikonfirmasi REC-OD11) | (REC-OD9) | arsip dokumen karyawan |
+
+Template disusun setelah pengguna memberi **≥ 10 pasang data contoh per jenis** (REC-OD11): pelajari field yang
+berubah per orang vs teks tetap → template + daftar field. Data contoh berisi data pribadi: disimpan di luar repo
+(mis. folder lokal yang tidak di-commit), dihapus setelah template selesai; repo hanya memuat template + simpulan.
+
+## 18. Dampak ke branch `rekrutmen-r0`
+
+Branch lokal `HRIS/Oatse/rekrutmen-r0` (249e1df7, 23 file, belum di-push) **tidak diubah** di revisi ini. Yang perlu
+disesuaikan saat R0 dilanjutkan:
+
+| Area di r0 | Sekarang | Perubahan yang dibutuhkan | Kapan |
+|---|---|---|---|
+| Basis branch | bercabang dari develop 3e5f9cd0 (Nov) | rebase ke develop terbaru; cek urutan timestamp migrasi `recruitment_foundation` | sebelum lanjut |
+| `job_openings` | lowongan dibuat bebas oleh HR | + `fptk_id` (FK ke `fptk_requests`, unik); headcount/posisi/lokasi terisi dari FPTK. Lowongan tanpa FPTK (mis. impor lama) boleh? → diputus di rencana R0b | R0b (migrasi baru) |
+| Tabel baru | – | `fptk_requests` (company, position, work_location, zone snapshot, headcount, reason enum, replaced_employee_id?, needed_by, employment_category, justification, requester_employee_id, status DRAFT/SUBMITTED/APPROVED/REJECTED(final, REC-D27)/CANCELLED); `approver_roles` (company, code, employee) | R0b |
+| Modul `approval` | subjek LEAVE…ROSTER_EDIT; langkah MANAGER/HR | + subjek `FPTK`, `OFFER_LETTER`; langkah `ACKNOWLEDGE`, `ROLE`; mode `SEQUENTIAL` → migrasi di skema approval (di luar r0) | R0b / R4 |
+| `recruitment.policy.ts` | SA + HR_ADMIN PT-nya; lainnya ditolak | + pemohon FPTK (atasan) buat/lihat FPTK miliknya; penyetuju lihat FPTK/OL yang ia putus; aturan gaji §17.2 | R0b, R4 |
+| Enum bersama `packages/shared/src/recruitment/enums.ts` | status lowongan/kandidat/lamaran | + `FPTK_STATUSES`, `FPTK_REASONS`, `OFFER_STATUSES`, kode peran penyetuju; `ApplicationStatus` tetap (terminated OL = `REJECTED` + alasan sistem) | R0b, R4 |
+| `job_opening_stages` (belum ada di r0, R1) | – | + `sla_days`; `applications` + `stage_entered_at` | R1 |
+| Penawaran (belum ada) | REC-D14: status saja | tabel `offers`: application_id, versi, salary_amount (Decimal, disaring), start_date, employment_category, status DRAFT/PENDING_APPROVAL/SENT/ACCEPTED/DECLINED/TERMINATED/CANCELLED, sent_at, expires_at, responded_at, terminated_at, letter file; cron terminate | R4 |
+| `permissions.ts` | – | + grant `recruitment.offer.salary` (usulan) | R4 |
+| Test r0 (policy 103 baris, integration 621 baris) | lulus untuk alur lama | tetap berlaku; ditambah test FPTK/peran penyetuju; skenario "lowongan tanpa FPTK" mungkin berubah | R0b |
+
+Saran urutan: selesaikan R0 apa adanya (fondasi tetap valid), lalu R0b sebagai migrasi terpisah
+`recruitment_fptk` di atasnya, supaya r0 tidak perlu ditulis ulang.

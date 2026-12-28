@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ErrorBody } from "@hris/shared";
+import { type ErrorBody, EXTERNAL_NOT_EMPLOYEE_MESSAGE } from "@hris/shared";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
@@ -265,6 +265,37 @@ describe("arsip, pulihkan, hapus", () => {
     expect(
       await code(await call("POST", `/employment-statuses/${categorized.id}/archive`, sa.headers)),
     ).toBe("BUSINESS_RULE_VIOLATION");
+  });
+
+  test("EXT-D7: kategori eksternal tidak bisa dipasang, diubah, atau jadi tujuan gabung", async () => {
+    let vendor = await prisma.employmentStatus.findUnique({ where: { category: "VENDOR" } });
+    if (!vendor) {
+      vendor = await prisma.employmentStatus.create({
+        data: { name: N("Status Vendor"), category: "VENDOR" },
+      });
+      ids.statuses.push(vendor.id);
+    }
+    const plain = await create("/employment-statuses", { name: N("Status polos") }, "statuses");
+    const path = (id: string) => `/employment-statuses/${id}`;
+    const refused = async (res: Response) => {
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as ErrorBody).error.message).toBe(EXTERNAL_NOT_EMPLOYEE_MESSAGE);
+    };
+    for (const category of ["VENDOR", "OUTSOURCING"]) {
+      await refused(
+        await call("POST", "/employment-statuses", sa.headers, { name: N("Baru"), category }),
+      );
+      await refused(await call("PATCH", path(plain), sa.headers, { category }));
+    }
+    for (const category of [null, "INTERNSHIP"])
+      await refused(await call("PATCH", path(vendor.id), sa.headers, { category }));
+    await refused(await call("POST", `${path(plain)}/merge`, sa.headers, { targetId: vendor.id }));
+    // Form selalu mengirim kategori: mengganti nama saja tetap boleh.
+    const same = { name: vendor.name, category: "VENDOR" };
+    expect((await call("PATCH", path(vendor.id), sa.headers, same)).status).toBe(200);
+    await prisma.auditLog.deleteMany({
+      where: { entityId: vendor.id, actorAccountId: sa.account.id },
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import { type EmploymentCategory, EXIT_REASON_LABELS } from "@hris/shared";
+import { type EmploymentCategory, EXIT_REASON_LABELS, isExternalCategory } from "@hris/shared";
 import { Info, RotateCcw } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -43,7 +43,10 @@ export function ReactivateDialog({
   useEffect(() => {
     if (employee) {
       setEffectiveDate(todayIso());
-      setStatusId(employee.employmentStatus.id);
+      // EXT-D7: karyawan eksternal lama harus memilih status internal.
+      setStatusId(
+        isExternalCategory(employee.employmentStatus.category) ? "" : employee.employmentStatus.id,
+      );
       setNote("");
     }
   }, [employee]);
@@ -149,7 +152,7 @@ export function ReactivateDialog({
               <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
                 Batal
               </Button>
-              <Button type="submit" variant="brand" disabled={mutation.isPending}>
+              <Button type="submit" variant="brand" disabled={mutation.isPending || !statusId}>
                 <RotateCcw /> {mutation.isPending ? "Memproses…" : "Aktifkan kembali"}
               </Button>
             </DialogFooter>

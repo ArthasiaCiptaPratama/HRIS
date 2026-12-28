@@ -33,6 +33,26 @@ function targetOfHost(host: string): Target {
   return LOCAL_HOSTNAMES.has(bare) || bare.endsWith(".localhost") ? "local" : "supabase";
 }
 
+/** Jejak proxy/tunnel (ngrok, cloudflared, tailscale, …): tersambung dari loopback, tetapi asalnya luar. */
+const FORWARDED_HEADER = /^(?:x-forwarded-.+|forwarded|cf-.+|x-real-ip|via)$/;
+
+/** Permintaan langsung dari mesin ini: Host lokal (juga menahan DNS rebinding) dan tanpa header penerus. */
+function isDirectLocal(req: Request): boolean {
+  const host = req.headers.get("host") ?? new URL(req.url).host;
+  if (targetOfHost(host) !== "local") return false;
+  return ![...req.headers.keys()].some((name) => FORWARDED_HEADER.test(name));
+}
+
+/**
+ * Halaman situs lain di browser dev bisa mengirim POST sederhana (text/plain, tanpa preflight) ke localhost;
+ * CORS hanya menahan jawabannya. Tanpa Origin = bukan halaman web lain (proses lokal) → boleh.
+ */
+function isLocalOrigin(origin: string | undefined): boolean {
+  if (origin === undefined) return true;
+  // "null" (iframe sandbox, file://) bukan URL → ditolak.
+  return URL.canParse(origin) && targetOfHost(new URL(origin).host) === "local";
+}
+
 const switchBody = z.object({ target: z.enum(["local", "supabase"]) });
 
 const filled = (value: string | undefined) => value !== undefined && value.trim() !== "";
@@ -90,6 +110,16 @@ export function registerDevRoutes(
     const ipv4 = address?.replace(/^::ffff:/, "");
     if (address !== "::1" && !/^127(?:\.(?:[0-9]{1,3})){3}$/.test(ipv4 ?? "")) {
       return c.json(errorBody("FORBIDDEN", "Route dev hanya untuk koneksi loopback."), 403);
+    }
+    // Tunnel di laptop dev juga tampak loopback → periksa asal sebenarnya.
+    if (!isDirectLocal(c.req.raw)) {
+      return c.json(
+        errorBody("FORBIDDEN", "Route dev tidak bisa dipakai lewat proxy/tunnel."),
+        403,
+      );
+    }
+    if (!isLocalOrigin(c.req.header("origin"))) {
+      return c.json(errorBody("FORBIDDEN", "Route dev hanya untuk web lokal."), 403);
     }
     await next();
   });

@@ -30,6 +30,9 @@ export const ERROR_RESPONSES = {
   403: errorContent("FORBIDDEN: tidak berhak"),
   404: errorContent("NOT_FOUND: data tidak ada atau tidak boleh diketahui"),
   409: errorContent("CONFLICT: duplikat atau bentrok status"),
+  410: errorContent(
+    "GONE: sumber tidak berlaku lagi (mis. link pendaftaran ditutup/kedaluwarsa/penuh)",
+  ),
   422: errorContent("BUSINESS_RULE_VIOLATION: melanggar aturan bisnis"),
   429: errorContent(
     "RATE_LIMITED: terlalu sering; coba lagi setelah `details[0].retryAfterSeconds`",

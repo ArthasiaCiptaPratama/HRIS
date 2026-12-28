@@ -11,7 +11,89 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-23 — Paket susulan gelombang 61: NIK tidak ikut simpan otomatis, undangan ganda, galat sementara (Oatse)
+
+- **Dikerjakan (persetujuan supervisor atas nama pengguna):** (1) wizard tidak mengirim NIK yang berubah lewat simpan otomatis, hanya lewat Simpan/Lanjut, supaya jatah 10 upaya tidak habis diam-diam; (2) undangan yang sudah diklaim baru bisa diambil pemroses lain setelah 10 menit (`CLAIM_LEASE_MS`, dari `updated_at`, tanpa migrasi); kirim ulang HR membuat baris baru jadi tidak tertahan; (3) galat saat klaim tetap `QUEUED`, galat setelah klaim `FAILED`.
+- **Konsekuensi (1):** salinan di perangkat memang tidak menyimpan NIK, jadi NIK yang belum disimpan harus diketik ulang bila halaman dimuat ulang.
+- **Test lama yang maksudnya diubah:** `onboarding.test.ts` "klaim undangan atomik" (klaim kedua menunggu masa klaim); web `onboarding-wizard-w0` "isian tidak hilang saat pindah langkah…" (kiriman otomatis tanpa NIK).
+- **Verifikasi:** tiap test baru gagal di kode lama dan lulus sekarang.
+- **Terbuka:** ONB-OD4.
+
+### 2026-12-23 — Lima perbaikan dari review isi rilis gelombang 61 (Oatse)
+
+- **Dikerjakan (persetujuan supervisor atas nama pengguna):** (1) upaya mengganti NIK di wizard dibatasi 10 per 24 jam per akun, bentrok atau tidak; dicatat lebih dulu di audit `employee.onboarding.nik_attempt` (tanpa NIK-nya) di bawah kunci baris, jadi kiriman serentak dan transaksi batal tetap terhitung; (2) undangan yang user Auth-nya milik akun lain → `FAILED`, undangan lain tetap jalan; pendaftaran publik menolak alamat `LOGIN_EMAIL_DOMAIN` dengan 202 yang sama; (3) email terpakai tidak menambah hitungan gagal; (4) pembersihan 7 hari mengunci dan memeriksa ulang calon sebelum menghapus; (5) token link disamarkan di log `SCHEMA_OUTDATED`.
+- **Verifikasi:** tiap test baru gagal di kode lama dan lulus sekarang.
+- **Susulan (belum dikerjakan):** calon bisa membaca seluruh `/master-data`; batas IP dan kuota email bisa terlampaui sedikit oleh permintaan paralel; roster hari ini berubah setelah absen masuk (TM-D110, sudah live).
+
+### 2026-12-22 — Onboarding hanya untuk Internal & Magang (ONB-D13) (Oatse)
+
+- **Dikerjakan:** item ONB-D13 (README): eksternal ditolak di undang email, impor calon, undang karyawan terdaftar (juga lewat Akun › Undang akun), buat link, link lama, dan Setujui; pilihan status web disaring. Dihapus: profil isian W4a (`ONBOARDING_PROFILES` dkk.) dan tanggal akhir kontrak calon W4c. Wizard kembali sama dengan sebelum W4a + langkah Kepegawaian (dicek lewat diff ke `6d3b4dcf~1`).
+- **Keputusan:** ONB-D13 baru; ONB-D10 diganti; ONB-D12 tanpa tanggal kontrak.
+- **Verifikasi:** test penolakan gagal dulu (5 gagal), lulus sesudahnya · typecheck, biome ci, boundaries (759 modul) ✔ · shared 655 ✔ · api 2301 ✔, 2 ✘ test cuti lama (hari ke-7; keterangan & berkas) · web 955 ✔ (+1 skip). Impor data karyawan Outsourcing/Vendor: test `import.test.ts` "ONB-D13…" ✔, `employee-import*` tidak berubah. E2E lokal sesi palsu 10/10 (`QA/2026-12-22-onb-d13/`, desktop + 390 px).
+- **/code-review high (5 temuan):** 1 diperbaiki (Akun › Undang akun untuk Vendor menjawab 404 "tidak ditemukan" → 422 berpesan jelas, + test). 4 tidak diubah karena hanya menyangkut data eksternal lama yang tidak ada di staging: mode lengkapi eksternal lama kini dinilai dengan syarat internal; akhir kontrak yang terlanjur diisi calon eksternal lokal tetap tersimpan bila disetujui sebagai internal; kirim ulang undangan calon eksternal lama masih bisa (Setujui tetap menolak); link eksternal lama aktif lagi bila kategori statusnya dikosongkan.
+- **Masalah / catatan:** akibat aturan ini, karyawan Outsourcing/Vendor terdaftar tidak punya jalur untuk mendapat akun login role Karyawan (satu-satunya jalur = Undang Karyawan Terdaftar, ONB-D2); ~~perlu keputusan bila mereka harus bisa login~~ dijawab pengguna 2026-12-22 10:46 WIB: tidak perlu, mereka hanya data (ONB-D13). Dialog Setujui untuk calon eksternal tidak dicek di browser (tombol nonaktif karena data uji belum lengkap; aturan 422 dicek test api). Data uji E2E sempat tertinggal karena salah nama kolom di skrip pembersih; sudah dihapus.
+- **Perapian (no-sloppy-code):** kategori status dibaca lewat relasi (bukan memuat seluruh master data), tiga saringan web yang mengulang aturan API dihapus.
+- **Commit:** `39873d1d` (lokal).
+- **Berikutnya:** tinjauan supervisor → push. Rilis W4a–W4c + ONB-D13 satu paket, butuh kata pengguna.
+
+### 2026-12-22 — W4c: tinjauan, perbaikan NIP serentak, commit lokal (ONB-D12) (Oatse)
+
+- **Dikerjakan:** `/code-review high` + `no-sloppy-code` atas diff W4c (README, sub-item "Perbaikan /code-review high"). Perapian: `isLinkCandidate` jadi satu-satunya aturan "pendaftar link" di API, `OnboardingProfile.contractEndDate` menggantikan perbandingan nama kelompok, `isUniqueViolation` dipakai bersama, pesan bentrok menyebut tombol Setujui.
+- **Tidak diubah (temuan review):** pendaftar link versi W4b tanpa tanggal kontrak atau dengan catatan kartu Data kerja; W4b belum pernah dirilis, datanya hanya mungkin ada di DB lokal.
+- **Verifikasi:** typecheck, biome ci, boundaries (759 modul) ✔ · shared 664 ✔ (satu test waktu < 1 dtk sempat 1,009 dtk saat semua suite jalan bersamaan) · api 2304 ✔, 2 ✘ test cuti lama (`quick-report.test.ts` hari ke-7, `leave.test.ts` keterangan & berkas; bukan W4c) · web 959 ✔ (+1 skip). Test Setujui serentak gagal dulu (200+200), lulus sesudah perbaikan. Gulir daftar jabatan dalam dialog dicek di Chromium: 0 px → 300 px.
+- **Masalah / catatan:** jalur undang lewat email/impor belum memakai kunci nomor urut per PT dan belum menghitung NIP karyawan yang pindah PT (di luar cakupan). `modal` di `LazySelect` berlaku juga di halaman impor, bagan organisasi, audit log, dan wilayah; tidak dicek di browser. E2E penuh tidak diulang.
+- **Berikutnya:** tinjauan supervisor (NIP & login NIK) → push. Rilis staging W4b + W4c bersama, butuh kata pengguna.
+
+### 2026-12-21 — W4c Kepegawaian pendaftar link, NIP otomatis, jabatan dipilih calon (ONB-D12, ONB-OD1) (Oatse)
+- **Dikerjakan:** item W4c + sub-item "Jabatan dipilih calon" (README). Inti W4c lewat Codex luna-high (status `partial`, diff diterapkan `--force` karena verifikasi cw gagal di artefak symlink `packages/shared`; seluruh diff dibaca, 3 perbaikan + test HTTP ditulis Claude). Jabatan dipilih calon (Claude): organization `positionAllowedForCompany`/`positionsForCompany` (satu aturan D-052 untuk opsi wizard, simpan Kepegawaian, buat link, koreksi Setujui), `MyOnboarding.employment.positionId/positionOptions` (opsi hanya untuk tampilan calon), web `position-options.ts` + `LazySelect` pencarian di Kepegawaian/Buat link/Setujui, catatan "Dipilih calon" di Setujui. Perapian UI dialog link & Setujui (README).
+- **Keputusan:** ONB-OD1 ditutup (kata pengguna 2026-12-21): calon memilih jabatan, jabatan link = isian awal wajib (karena `position_id` NOT NULL), HR mengoreksi saat Setujui. URL link tetap sekali tampil (kata pengguna: "Tetap sekali tampil"). ONB-OD3 ditutup sebelumnya.
+- **Verifikasi:** typecheck ✔ · biome ci ✔ · boundaries ✔ (759 modul) · shared 664 · api 2298/2300 sebelum perapian (2 gagal = test cuti lama `leave-daily` hari ke-7 & keterangan/berkas izin, bukan W4c), employee 498 ✔ setelah perapian · web 957 (+1 skip). Test baru: api `onboarding-employment` 6 (simpan/400/422, jabatan PT lain 400, eksternal wajib kontrak, NIP otomatis + login NIK + audit, Setujui jabatan PT lain 422, NIP manual tetap, coba ulang sekali), web wizard (cari & ganti jabatan) / review / link (pemilih jabatan awal). E2E lokal sesi palsu (tanpa Supabase): screenshot `QA/2026-12-21-w4c-kepegawaian/` 01–12.
+- **Masalah / catatan:** penghentian server E2E pertama dengan SIGTERM ke pembungkus tidak menjalankan pembersihan → data uji lokal dihapus manual dengan langkah yang sama (link, calon, akun, audit, notifikasi, akun HR fixture). Animasi popover tertahan di tab Zen latar (kendala browser uji). Belum: screenshot 390 px Kepegawaian tanpa lembar langkah; HP fisik. Temuan di luar cakupan: `assertPositionCompany` (org-post-assignment) tidak menolak jabatan/unit diarsipkan; aturan "bagian employment hanya pendaftar link" tersebar di beberapa titik (bisa disatukan lewat `profileCovers`).
+- **Berikutnya:** ~~/code-review high → commit lokal; push menunggu tinjauan~~ ✔ ditinjau, di-push 2026-12-22 `4466d40d` + `aef33b60`, CI 50953885558.
+
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
+
+### 2026-12-21 — W4b link pendaftaran publik (Oatse)
+- **Dikerjakan:** migrasi lokal `onboarding_links` + `onboarding_link_hits` + `employees.onboarding_link_id`; `onboarding-link.{repository,service,routes}.ts`; galat 410 `GONE` (shared `ERROR_CODES`, `GoneError`); `redactPath` di log request; purge 7 hari lewat helper bersama `purgeCandidates` (calon batal & pendaftar link). Web lewat Codex luna-high (seluruh diff dibaca); perbaikan sendiri: galat 500/jaringan tampil di form publik, `joinDate` tanpa variabel render, salin gagal → toast.
+- **Temuan:** log request mencatat path lengkap → token link bocor ke log (diperbaiki); rute lama memakai elemen pertama `x-forwarded-for` untuk audit IP (bisa dipalsukan; di luar cakupan, dilaporkan); `.env` lokal menunjuk Supabase Auth staging → E2E halaman HR tidak dijalankan.
+- **Tinjauan supervisor (catatan 1–3, butir 1 diralat):** rate limit register = sukses hanya dibatasi kuota link, percobaan gagal/mencurigakan 10/jam per IP+link (validasi body dihitung lewat hook rute), semua percobaan 100/jam per IP, lihat 300/jam per IP (design §17.3); tanggal masuk −30 s.d. +180 hari (shared `linkJoinDateRange`); log galat kirim hanya nama galat. **/code-review high:** purge dihitung dari `sentAt` undangan terakhir (bukan tanggal daftar; antre tidak dihapus), jabatan bawaan unit PT lain ditolak (D-052, opsi web disaring), "Berlaku s.d." tampil hari terakhir.
+- **Simplify/ponytail:** helper bersama `fieldErrors` (`lib/errors.ts`), `shiftIsoDate`/`jakartaToday` (shared), `FormField` & `formatDate` dipakai ulang; service tidak lagi mem-parse ulang body; tanggal masuk bawaan link divalidasi.
+- **Verifikasi:** api 2292 (2 gagal = cuti lama DB lokal; link 18), web 955 (+1 skip), shared 664, typecheck/biome/boundaries ✔, E2E publik lokal.
+- **Berikutnya:** tinjauan supervisor (risiko tinggi) → push; W4c.
+
+### 2026-12-21 — W4a: E2E lokal + test draf perangkat, push (Oatse)
+- **Dikerjakan:** test web draf Rekening yang dipulihkan untuk calon eksternal tidak menahan Kirim (gagal bila perbaikan dibalik); E2E lokal desktop + 390 px Outsourcing & Internal (`QA/2026-12-21-w4a-profil/`, 7 screenshot); keterangan langkah & catatan dokumen opsional diringkas untuk eksternal (teks saja).
+- **Verifikasi:** typecheck ✔, biome ✔, web onboarding 121 ✔; data uji lokal dihapus, akun SA lokal dikembalikan (`employeeId` null), server dev dimatikan.
+- **Berikutnya:** W4b link publik.
+
+### 2026-12-21 — W4a profil isian per kelompok (ONB-D10) (Oatse)
+- **Dikerjakan:** shared profil + kelengkapan per kelompok; API `profile` di respons, 422 `SECTION_NOT_APPLICABLE`/`DOCUMENT_NOT_APPLICABLE`, Setujui menilai profil & menolak ganti status lintas kelompok, field tak ditanyakan dibuang; web wizard/review per profil (Codex luna-high, ronde 1 + ulang karena timeout config Codex; seluruh diff dibaca).
+- **Keputusan:** ONB-D10 diperbarui: ganti status saat Setujui hanya dalam kelompok yang sama (temuan /code-review high — calon buntu bila HR ganti eksternal → internal).
+- **Verifikasi:** typecheck 3 workspace ✔, biome ✔, boundaries ✔, shared 664 ✔, api 2273/2276 (3 gagal cuti/izin lama DB lokal, lulus di CI), web 949/951 (+1 skip; `leave-collective` bergantung tanggal 24–25 Des, gagal juga di HEAD bersih). Regresi: test web review No. KK/kota asal internal, api `onboarding-profile` (internal & existing Vendor). /code-review high 3 temuan + ponytail-review 1 + simplify → diperbaiki.
+- **Masalah / catatan:** belum E2E browser; pemulihan draf perangkat bagian di luar profil diperbaiki tanpa test khusus.
+- **Berikutnya:** tinjauan supervisor → push; E2E lokal; W4b.
+
+### 2026-12-21 — Desain W4: link publik + profil isian per kelompok (ONB-D10–D12) (Oatse)
+- **Dikerjakan:** design §17 (dua cara mengundang, profil INTERNAL/INTERNSHIP/EXTERNAL, link publik + pengaman, urutan terbalik, API, fase W4a–W4c + test) + catatan silang §3/§4.2/§7/§8; README: ONB-D10–D12, ONB-OD1–OD3, checklist W4. Dokumen saja.
+- **Keputusan:** ONB-D10, ONB-D11, ONB-D12 (desain disetujui supervisor atas nama pengguna 2026-12-21 11:4x WIB); OD1 (a) jabatan bawaan di link & OD2 tanpa captcha dipakai sementara; OD3 "kontrak kerja" menunggu pengguna.
+- **Verifikasi:** temuan kode saat desain — `employees.position_id` NOT NULL (→ OD1), `employee_number` nullable tetapi approve menolak NIP kosong (`onboarding-review.service.ts:203`, → NIP otomatis), `contract_end_date` sudah ada, `EmploymentStatus.category` nullable (→ INTERNAL). Rujukan anchor dicek manual.
+- **Masalah / catatan:** password dibuat lewat tautan email, bukan di halaman daftar (beda dari tulisan serah-terima; hasilnya sama, dijelaskan di ONB-D11).
+- **Berikutnya:** W4a setelah supervisor membaca Hasil serah-terima.
+
+### 2026-12-16 — Kirim ulang massal memakai mode pilih (ONB-D9) (Oatse)
+- **Dikerjakan:** kolom centang hanya muncul dalam mode pilih (`?pilih=1`) yang disaring server (`?resendable=true`); bar aksi di footer tabel; tooltip alasan di centang dihapus (menutupi baris lain). Kelayakan diperiksa setelah baris karyawan dikunci, termasuk batalkan/ubah email undangan; status akun dibaca lewat koneksi transaksi yang sama.
+- **Keputusan:** ONB-D9 butir 2, 4, 5 diperbarui (usul pengguna lewat supervisor).
+- **Verifikasi:** lihat §Hasil serah-terima 2026-12-16-1135; screenshot `QA/2026-12-16-tabel-penerimaan/`.
+- **Rilis:** push develop `73be6d77` (CI 49756895588 ✔, api 2242 lulus / 0 gagal). Staging gel. 58 live 16:07:47 WIB: merge rilis `11d2df8f`, PR #153 `231aff89`, PR #154 `7ba448ef`, Deploy staging 49760035757 ✔, RELEASE.md rilis `2b369857`.
+- **Masalah / catatan:** kirim massal sungguhan di staging belum diuji. Dua test cuti (`quick-report.test.ts`, `leave.test.ts`) gagal di DB lokal tetapi lulus di CI (DB kosong); sebabnya belum ditelusuri.
+- **Berikutnya:** uji kirim massal di staging bila pengguna meminta.
+
+### 2026-12-16 — Tabel Penerimaan: sort, kolom Nama, kirim ulang massal (ONB-D9) (Oatse)
+- **Dikerjakan:** sort Tanggal masuk & Undangan di server + URL; judul kolom "Calon" → "Nama"; kolom centang, tombol "Kirim ulang undangan" di toolbar, dialog konfirmasi & hasil per orang; aturan kirim ulang disatukan di server.
+- **Keputusan:** ONB-D9.
+- **Verifikasi:** test baru `onboarding-bulk-resend.test.ts` (sort null/seri/lintas halaman, akses, PT, gagal sebagian, antre ganda serentak) + 5 test web; hasil lengkap di file serah-terima 2026-12-16-1135. QA browser lokal 12/12: urutan terhadap API lokal asli, tampilan memakai data contoh yang dijawab di browser (bukan DB). Bukti: `QA/2026-12-16-tabel-penerimaan/`.
+- **Masalah / catatan:** kata "calon" masih ada di: deskripsi halaman, tombol "Impor calon", label "Cari calon"/"Daftar calon karyawan", teks kosong "Belum ada calon", dialog Batalkan undangan, pesan API "Calon tidak ditemukan." (sengaja tidak diubah). Sort tidak tersedia di HP karena kolomnya disembunyikan.
+- **Berikutnya:** pengguna melihat screenshot → push develop; rilis staging menunggu kata pengguna.
 
 ### 2026-12-14 — Audit docs develop: status disamakan dengan staging gel. 52–54 (Oatse)
 - **Dikerjakan:** kepala status README diperbarui (W0–W3 ✔ develop, W0–W2 staging gel. 52, W3 gel. 53–54); checklist W2/W2a/W2b `[~]`→`[x]` (semua sub-item sudah selesai), W3 + "Commit develop" `[x]` (`cd82162` CI #48497773765, `c088c7f` CI #48735598836). Indeks PLAN §8 ditambah ONB-D7/ONB-D8. Dokumen saja (serah-terima supervisor 2026-12-08-0910 §LANJUTAN 14 Des).

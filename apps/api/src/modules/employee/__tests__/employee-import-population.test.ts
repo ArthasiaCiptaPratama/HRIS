@@ -43,5 +43,6 @@ describe("targetStatusesStale", () => {
     expect(targetStatusesStale(["s"], [], true)).toBe(true);
     expect(targetStatusesStale(["s"], [{ id: "s", category: "PKWT" }], true)).toBe(true);
     expect(targetStatusesStale(["s"], [{ id: "s", category: "INTERNSHIP" }], false)).toBe(true);
+    expect(targetStatusesStale(["s"], [{ id: "s", category: "VENDOR" }], false)).toBe(true);
   });
 });

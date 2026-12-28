@@ -103,7 +103,12 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
 };
 /** Dokumen yang selalu wajib (design §7 langkah 6). */
 export const REQUIRED_DOCUMENTS: readonly DocumentType[] = ["KTP", "KK", "DIPLOMA", "BANK_BOOK"];
-export const DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
+/** Batas ukuran dokumen karyawan (MB); hanya KTP yang lebih besar (EMP-D16). */
+export const DOCUMENT_MAX_SIZE_MB = 5;
+export const KTP_MAX_SIZE_MB = 7;
+/** Batas satu jenis dokumen: kode jenis (master data) atau jenis wizard; KTP sama di keduanya. */
+export const documentMaxSizeMb = (code: string) =>
+  code === "KTP" ? KTP_MAX_SIZE_MB : DOCUMENT_MAX_SIZE_MB;
 export const DOCUMENT_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
 
 // ── Skema per bagian (draf: semua opsional; format tetap divalidasi) ─────────────────────────
@@ -372,7 +377,7 @@ export const ONBOARDING_SECTIONS = [
 ] as const;
 export type OnboardingSection = (typeof ONBOARDING_SECTIONS)[number];
 /** Bagian yang disimpan wizard; `credentials` (SIM & sertifikasi) dinilai HR di bawah "Dokumen". */
-export const WIZARD_SAVE_SECTIONS = [...ONBOARDING_SECTIONS, "credentials"] as const;
+export const WIZARD_SAVE_SECTIONS = [...ONBOARDING_SECTIONS, "employment", "credentials"] as const;
 export type WizardSaveSection = (typeof WIZARD_SAVE_SECTIONS)[number];
 
 // ── Kelengkapan (wajib untuk KIRIM) ────────────────────────────────────────────────────────────

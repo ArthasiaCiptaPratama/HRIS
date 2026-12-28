@@ -2,7 +2,13 @@
 // Dijalankan di web (pratinjau) dan di api (validasi ulang, sumber kebenaran).
 
 import { ACCOUNT_LENGTH_UNUSUAL_MESSAGE, accountLengthWarning } from "../bank-account.ts";
-import type { EducationLevel, EmploymentCategory, Gender, PtkpStatus } from "../employee.ts";
+import {
+  type EducationLevel,
+  type EmploymentCategory,
+  EXTERNAL_NOT_EMPLOYEE_MESSAGE,
+  type Gender,
+  type PtkpStatus,
+} from "../employee.ts";
 import { DRIVING_LICENSE_TYPES, type DrivingLicenseType } from "../personal-fields.ts";
 import {
   ATTACHMENT_FIELD_KEYS,
@@ -706,6 +712,7 @@ export const IMPORT_ISSUE_MESSAGES: Record<string, string> = {
   EXIT_ALREADY_INACTIVE: "Karyawan sudah nonaktif; status keluar tidak diubah",
   EXIT_OWN_ACCOUNT: "Tidak bisa menonaktifkan akun sendiri lewat import",
   EXIT_FORBIDDEN: "Anda tidak berwenang menonaktifkan karyawan ini",
+  STATUS_EXTERNAL: EXTERNAL_NOT_EMPLOYEE_MESSAGE,
   // IMP-D1: melengkapi pemegang bagan bernomor sementara ASLI-.
   CHART_HOLDER_CHOICE_REQUIRED:
     "Namanya mirip orang di Struktur Organisasi yang belum lengkap datanya — pilih: orang yang sama, atau karyawan baru",

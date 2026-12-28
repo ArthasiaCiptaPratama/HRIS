@@ -55,6 +55,7 @@ import {
   rethrowUnique,
   todayInJakarta,
 } from "./employee.service.ts";
+import { assertNotActiveExternal } from "./external-worker-guard.ts";
 import {
   diffRows,
   diffScalars,
@@ -629,6 +630,7 @@ async function apply(
         ...(rest as wizard.PersonalData),
         ...(birthDate !== undefined ? { birthDate: dateOrNull(birthDate) } : {}),
       });
+      await assertNotActiveExternal(tx, ctx.actor, [row.employeeId]);
       return previous;
     }
     case "EMERGENCY": {
@@ -736,6 +738,8 @@ export async function decideDataChange(ctx: RequestContext, id: string, body: un
       }
       if (row.status !== "PENDING") throw new BusinessRuleError("Pengajuan sudah diproses.");
       const approved = input.decision === "APPROVE";
+      // EXT-D7: NIK baru tidak balapan dengan Aktifkan kembali.
+      if (approved) await employees.lockEmployee(tx, row.employeeId);
       const groupId = crypto.randomUUID();
       const previous: Record<string, unknown> | null = approved
         ? await apply(ctx, tx, row, groupId)

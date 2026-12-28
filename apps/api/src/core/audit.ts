@@ -54,9 +54,11 @@ export async function assertAuditRate(
   limit: number,
   windowMs: number,
   now = new Date(),
+  /** Transaksi pemanggil bila hitungan & catatannya harus atomik (di bawah kunci). */
+  client: Prisma.TransactionClient = getPrisma(),
 ): Promise<void> {
   const since = new Date(now.getTime() - windowMs);
-  const recent = await getPrisma().auditLog.findMany({
+  const recent = await client.auditLog.findMany({
     where: { actorAccountId, action: { in: [...actions] }, occurredAt: { gt: since } },
     orderBy: { occurredAt: "desc" },
     skip: limit - 1,

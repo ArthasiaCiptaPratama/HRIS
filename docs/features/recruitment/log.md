@@ -11,6 +11,22 @@ Entri terbaru di **atas**. Format satu entri (salin):
 - **Berikutnya:** …
 ```
 
+### 2026-12-15 — Revisi rencana: FPTK, SLA, Offering Letter, dokumen pasca-OL (Oatse)
+- **Dikerjakan:** handoff `.handoff/2026-12-15-1402-supervisor-ke-HRIS-rekrutmen-fptk-revisi-plan.md` (foto papan tulis
+  + teks pengguna). Bandingkan dengan REC-D1–D16 (sesuai: seleksi adm/interview/tes/penilaian/Penerimaan; mengubah:
+  MPP → FPTK inti, REC-D14 penawaran, laporan funnel; baru: SLA, OL 7 hari, PKWT/SPPD/IM). Cek data HRIS yang ada:
+  level jabatan D-050 (L2 Foreman), zona HO/Site ORG-D5, modul Kontrak (tahap PKWT), modul approval (langkah
+  MANAGER/HR saja). Grill Q15–Q19 + ringkasan Q20–Q24 lewat supervisor. Ditulis: README (status, checklist R0b/R6/R7,
+  keputusan, OD), design §3/§4.2/§11/§13 + §15–§18 (termasuk dampak ke branch `rekrutmen-r0`). Tanpa kode; branch r0 tidak diubah.
+- **Keputusan:** REC-D17–D26 (KUTIPAN PENGGUNA 14:21 WIB), REC-D27 (KUTIPAN 14:27 WIB: FPTK ditolak gugur, Operation =
+  Pak Dhanit, FPTK tanpa batas waktu). REC-D14 bagian penawaran dan REC-D2 (MPP) direvisi. OD baru REC-OD8–OD14;
+  OD8 dan OD13 terjawab, OD10 sebagian; sisa OD9/OD11/OD12/OD14 = isian data, tidak menghambat desain.
+- **Verifikasi:** dokumen saja; rujukan anchor README ↔ design dicek manual.
+- **Masalah / catatan:** REC-D22 menambah pengecualian ketiga "gaji hanya SA" (PLAN §4.1) → dicatat di PLAN saat R4
+  digabung. Data contoh PKWT/SPPD/IM (REC-OD11) berisi data pribadi: tidak boleh masuk repo.
+- **Berikutnya:** data contoh PKWT/SPPD/IM (REC-OD11) dan dasaran form DISC (REC-OD12) dari pengguna;
+  R0/R0b tetap di bawah prioritas go-live absensi.
+
 ### 2026-11-24 — Urutan R0 ditegaskan, rencana R0 disimpan (Oatse)
 - **Dikerjakan:** sesi hris-11 (handoff `.supervisor/PROMPT-REKRUTMEN.md`): orientasi, cek REC-D5 (Paket 1 EMP-D8 belum
   selesai, RELEASE #109–#111 belum staging), rencana rinci R0 ditulis dan disimpan di checklist README. Tanpa kode.

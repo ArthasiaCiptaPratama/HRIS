@@ -33,6 +33,7 @@ export function finalCheckError(issues: InviteIssue[], suggested: boolean): Erro
 export async function saveWithFreshNumber<T>(
   autoNumber: boolean,
   attempt: () => Promise<T>,
+  button = "Undang",
 ): Promise<T> {
   for (let i = 0; ; i++) {
     try {
@@ -42,8 +43,8 @@ export async function saveWithFreshNumber<T>(
       if (autoNumber && i === 0) continue;
       throw new ConflictError(
         autoNumber
-          ? "NIP usulan atau email baru saja dipakai data lain. Tekan Undang sekali lagi."
-          : "NIP atau email baru saja dipakai data lain. Periksa lalu tekan Undang lagi.",
+          ? `NIP usulan atau email baru saja dipakai data lain. Tekan ${button} sekali lagi.`
+          : `NIP atau email baru saja dipakai data lain. Periksa lalu tekan ${button} lagi.`,
       );
     }
   }

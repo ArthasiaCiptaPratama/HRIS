@@ -142,6 +142,22 @@ export async function isDateClosed(companyId: string, date: string) {
   return (await closedMonths([companyId], date, date)).has(`${companyId}|${date.slice(0, 7)}`);
 }
 
+/** TM-D24 (Mat 2026-10-28): tanggal berlaku boleh mundur selama periode bulan-bulan itu belum ditutup. */
+export async function assertPeriodsOpen(
+  companyId: string,
+  from: string,
+  today: string,
+  tx?: Prisma.TransactionClient,
+) {
+  if (from >= today) return;
+  const [closed] = [...(await closedMonths([companyId], from, today, tx))].sort();
+  if (closed) {
+    throw new BusinessRuleError(
+      `Periode ${closed.split("|")[1]} sudah ditutup; tanggal berlaku tidak boleh di periode tertutup.`,
+    );
+  }
+}
+
 // ── Rekap bulanan ──────────────────────────────────────────────────────────────
 
 interface DayCell {

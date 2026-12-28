@@ -13,6 +13,22 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-28 — Fondasi produksi, bahan lokal (Oatse)
+- **Dikerjakan:** item README "Fondasi produksi, bahan lokal": workflow `deploy-production.yml`, `check:production` (env, db, api), penjaga start api `EXPECTED_PROJECT_REF`, pengaman target pada bootstrap dan `storage:setup`, [env-produksi.md](env-produksi.md), [runbook-produksi.md](runbook-produksi.md).
+- **Keputusan:** tidak ada keputusan baru; OD-5, OD-8, OD-9, OD-12 tetap terbuka.
+- **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · db:check ✔ · actionlint ✔ · api 2425 ✔ · shared 675 ✔ · web 977 ✔ (1 skip). Dua tinjauan kode independen, temuannya ditindaklanjuti.
+- **Tambahan TLS (sama hari):** pemindai keamanan menemukan koneksi `pg` tanpa `sslmode` berjalan polos. Produksi kini wajib TLS dengan sertifikat dan hostname terverifikasi di api, `check:production`, `audit-employee-data`, dan migrasi, dan database produksi ditolak bila `EXPECTED_PROJECT_REF` kosong. Satu peninjau khusus; diuji lokal dengan sertifikat benar, CA salah, hostname salah, dan server tanpa TLS. Staging tidak diubah.
+- **Masalah / catatan:** belum pernah dijalankan di GitHub, Vercel, atau project produksi; perintah rclone belum diuji.
+- **Berikutnya:** aksi keluar satu per satu dengan izin pengguna, mulai dari pagar GitHub (runbook §0).
+
+### 2026-12-17 — Merge pindah app HRIS ⇄ HC (Mat `8a4f9f98`) + 3 perbaikan review (Oatse)
+- **Sumber:** KUTIPAN PENGGUNA 15:52 WIB: "1 aja. Untuk HC jangan sentuh sebelum saya minta" (1 = gabungkan commit Mat ke develop + perbaiki 3 catatan ringan) via supervisor.
+- **Dikerjakan:** merge tanpa konflik; perbaikan (a)–(c) di item README "Perbaikan review": `core/dev.ts` `isDirectLocal`, `dev-account-switcher.tsx` `fetchTestAccounts` (null = tidak bisa dibaca), `dev-app-switch.tsx` `hcDevBase`, `.env.example`.
+- **Keputusan:** tidak ada keputusan baru (dev tooling).
+- **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · shared 647 ✔ · api 2259/2261 ⚠ (2 gagal lama, data jenis cuti DB lokal) · web 947 ✔ (1 skip). Server dev sungguhan: permintaan seperti browser 200, lewat header tunnel/Host luar 403 (termasuk `POST /dev/db`), endpoint biasa tidak terdampak.
+- **Lanjutan (tinjauan keamanan otomatis, persetujuan supervisor atas nama pengguna):** POST lintas situs ke `/dev/db` terbukti lolos penjaga (400 validasi, target tidak valid) → `isLocalOrigin` di `core/dev.ts`, kini 403; test baru gagal di kode lama, lulus sesudahnya. Temuan kedua (header bisa tidak dikirim/dipalsukan): batas yang diterima — tunnel yang menulis ulang Host dan tidak menambah header penerus (mis. `ssh -R`) tetap tampak lokal; yang terbuka: daftar & sesi akun uji lokal serta pemindah DB (`/dev/db`), dan hanya bila pemilik laptop membuka tunnel seperti itu ke API dev.
+- **Masalah / catatan:** alur lintas app dengan HC belum diuji (repo HC tidak boleh disentuh). HC yang memanggil endpoint dev dari prosesnya tetap jalan selama tidak meneruskan header penerus.
+
 ### 2026-12-17 — DEV-only: pindah app lokal HRIS ⇄ HC Service (Mat/Claude)
 - **Dikerjakan:** item README "DEV-only: pindah app lokal HRIS ⇄ HC Service": tombol Buka HC di panel DB dev, penerima `?devAs=` (tangkap dini di `lib/supabase.ts` → `lib/dev-as.ts`, konfirmasi, sesi akun uji per tab), `fullName` opsional di `GET /dev/test-accounts` (repository `listActiveAccountsByEmailSuffix` + `listTestAccounts`), `startTestSession`/`fetchTestAccounts` diekstrak dari `dev-account-switcher.tsx`.
 - **Keputusan:** tidak ada keputusan baru (dev tooling); tanpa skema/migrasi, tanpa CORS baru, `supabase/config.toml` tetap.

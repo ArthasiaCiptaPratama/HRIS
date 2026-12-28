@@ -19,7 +19,7 @@ import {
 import * as policy from "./attendance.policy.ts";
 import { type RequestContext, readTimeSettings, settingsToday } from "./calendar.service.ts";
 import * as directory from "./directory.ts";
-import { isDateClosed } from "./period.service.ts";
+import { assertPeriodsOpen } from "./period.service.ts";
 import * as repository from "./roster.repository.ts";
 import {
   audit,
@@ -525,18 +525,7 @@ async function planAssignment(ctx: RequestContext, id: string, input: RosterTemp
   );
   if (!location) throw new BusinessRuleError("Lokasi kerja tidak ditemukan.");
   const today = await settingsToday();
-  // TM-D24 (Mat 2026-10-28): boleh mundur selama periode bulan-bulan itu belum ditutup.
-  if (input.effectiveDate < today) {
-    for (let month = input.effectiveDate.slice(0, 7); month <= today.slice(0, 7); ) {
-      if (await isDateClosed(template.companyId, `${month}-01`)) {
-        throw new BusinessRuleError(
-          `Periode ${month} sudah ditutup; tanggal berlaku tidak boleh di periode tertutup.`,
-        );
-      }
-      const [y, m] = month.split("-").map(Number) as [number, number];
-      month = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
-    }
-  }
+  await assertPeriodsOpen(template.companyId, input.effectiveDate, today);
   const installation = template.patterns.find((p) =>
     p.crews.some((c) => c.workLocationId === input.workLocationId),
   );

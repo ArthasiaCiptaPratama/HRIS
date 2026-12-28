@@ -1,3 +1,4 @@
+import { KTP_MAX_SIZE_MB } from "@hris/shared";
 import { createClient } from "@supabase/supabase-js";
 import { BusinessRuleError } from "./errors.ts";
 
@@ -10,7 +11,8 @@ export const EMPLOYEE_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 export const EMPLOYEE_PHOTO_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 // D-045 b: dokumen karyawan (KTP, KK, ijazah, buku rekening, …) — bucket private terpisah.
 export const EMPLOYEE_DOCUMENT_BUCKET = "employee-documents";
-export const EMPLOYEE_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
+/** Batas bucket = jenis terbesar (KTP, EMP-D16); batas per jenis ditegakkan saat konfirmasi unggahan. */
+export const EMPLOYEE_DOCUMENT_BUCKET_MAX_BYTES = KTP_MAX_SIZE_MB * 1024 * 1024;
 export const EMPLOYEE_DOCUMENT_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
 
 /** Only accept the single UUID filename issued by the upload URL endpoint. */

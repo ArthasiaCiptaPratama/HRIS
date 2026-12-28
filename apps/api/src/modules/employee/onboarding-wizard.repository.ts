@@ -82,8 +82,10 @@ export async function loadSelf(employeeId: string, db: EmployeeTx = getPrisma())
       // ONB W3: kartu "Data kerja" di Ringkasan wizard (calon) + jawaban pemeriksaannya.
       onboardingWorkCheckedAt: true,
       onboardingWorkNote: true,
-      company: { select: { name: true } },
-      employmentStatus: { select: { name: true } },
+      company: { select: { name: true, code: true } },
+      onboardingLinkId: true,
+      onboardingLink: { select: { name: true, positionId: true } },
+      employmentStatus: { select: { name: true, category: true } },
       position: { select: { name: true, department: { select: { name: true } } } },
       personal: true,
       bankAccount: true,
@@ -186,6 +188,14 @@ export interface PersonalData {
   npwpAbsent?: boolean;
   bpjsEmploymentAbsent?: boolean;
   bpjsHealthAbsent?: boolean;
+}
+
+export async function findStoredNationalId(tx: EmployeeTx, employeeId: string) {
+  const row = await tx.employeePersonal.findUnique({
+    where: { employeeId },
+    select: { ktpNumber: true },
+  });
+  return row?.ktpNumber ?? null;
 }
 
 export async function upsertPersonal(tx: EmployeeTx, employeeId: string, data: PersonalData) {

@@ -58,6 +58,8 @@ const ISSUE_HINTS: Record<string, string> = {
   STATUS_INVALID: "Pilih status lain di kolom Status baris ini.",
   CHART_HOLDER_CHOICE_REQUIRED:
     "Pilih di bawah nama karyawan: orang yang sama, atau karyawan baru.",
+  STATUS_EXTERNAL:
+    "Impor baris ini lewat pilihan Vendor / Outsourcing, atau pilih status lain di kolom Status.",
   EXIT_FUTURE_DATE:
     "Isi tanggal keluar paling lambat hari ini, atau hapus status keluar dan import lagi pada harinya.",
   HOMEBASE_FUTURE_DATE:
@@ -91,6 +93,7 @@ const SHORT_ISSUES: Record<string, string> = {
   CATEGORY_REQUIRED: "status belum dipilih",
   JOIN_DATE_REQUIRED: "tanggal masuk belum diisi",
   POSITION_REQUIRED: "jabatan/departemen belum diisi",
+  STATUS_EXTERNAL: "vendor/outsourcing, bukan karyawan",
   DUPLICATE_IN_FILE: "NIP dobel di file",
   DUPLICATE_KTP_IN_FILE: "No. KTP dobel di file",
   KTP_TAKEN: "No. KTP sudah dipakai",
@@ -112,3 +115,12 @@ export function issueShort(issue: Pick<ImportRowIssue, "field" | "code">): strin
   const label = fieldLabel(issue.field).replace(/\s*\([^)]*\)$/, "");
   return `${label} ${short}`;
 }
+
+/** Status berkas Google Drive (lampiran karyawan & berkas tenaga eksternal). */
+export const ATTACHMENT_STATUS = {
+  PENDING: { label: "Menunggu", variant: "muted" },
+  PROCESSING: { label: "Diproses", variant: "brand" },
+  DONE: { label: "Masuk", variant: "success" },
+  SKIPPED: { label: "Dilewati", variant: "warning" },
+  FAILED: { label: "Gagal", variant: "destructive" },
+} as const;

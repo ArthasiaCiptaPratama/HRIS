@@ -329,7 +329,7 @@ describe("Ekspor karyawan (EMP-D7)", () => {
       },
       { fail: true },
     );
-    renderAt("/personal/pegawai-aktif/eksternal");
+    renderAt("/personal/pegawai-aktif/internal");
     await userEvent.click(await screen.findByRole("button", { name: "Ekspor" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Data pribadi" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Rekening" }));
@@ -339,7 +339,7 @@ describe("Ekspor karyawan (EMP-D7)", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(posts).toEqual([
       {
-        filter: { active: true, group: "EXTERNAL", companyId: "co-acp", sort: "fullName:asc" },
+        filter: { active: true, group: "INTERNAL", companyId: "co-acp", sort: "fullName:asc" },
         sections: ["identity", "personal", "bank"],
         population: "EMPLOYEE",
         locationGroups: ["HEAD_OFFICE", "SITE"],

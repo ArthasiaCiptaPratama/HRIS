@@ -1,6 +1,7 @@
 import {
   identityCheckStateSchema,
   ONBOARDING_DECISIONS,
+  ONBOARDING_LINK_STATES,
   onboardingInvitationStatusSchema,
   onboardingStatusSchema,
   ptkpStatusSchema,
@@ -75,8 +76,24 @@ export const candidateSchema = z.object({
     .object({ verified: z.boolean(), locked: z.boolean(), failures: z.number() })
     .nullable()
     .default(null),
+  // ONB-D9: alasan undangan tidak bisa dikirim ulang (null = bisa). Aturannya hanya di server.
+  resendBlocked: z.object({ code: z.string(), message: z.string() }).nullable().default(null),
 });
 export type OnboardingCandidateRow = z.infer<typeof candidateSchema>;
+
+export const bulkResendResultSchema = z.object({
+  queued: z.array(z.string()),
+  alreadyQueued: z.array(z.string()),
+  failed: z.array(
+    z.object({
+      employeeId: z.string(),
+      code: z.string(),
+      message: z.string(),
+      retryable: z.boolean(),
+    }),
+  ),
+  sendLimits: z.object({ perRun: z.number(), perHour: z.number() }),
+});
 
 export const candidatePageSchema = z.object({
   data: z.array(candidateSchema),
@@ -98,6 +115,32 @@ export const emailInviteResultSchema = z.object({
 export const inviteExistingResultSchema = z.object({
   queued: z.number(),
   skipped: z.array(z.object({ employeeId: z.string(), code: z.string(), message: z.string() })),
+});
+
+export const onboardingLinkSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  companyId: z.string(),
+  companyName: z.string(),
+  employmentStatusId: z.string(),
+  employmentStatusName: z.string(),
+  positionId: z.string(),
+  positionName: z.string(),
+  defaultJoinDate: z.string().nullable(),
+  maxRegistrations: z.number(),
+  registrationCount: z.number(),
+  expiresAt: z.string(),
+  closedAt: z.string().nullable(),
+  createdAt: z.string(),
+  state: z.enum(ONBOARDING_LINK_STATES),
+});
+export const publicOnboardingLinkSchema = z.object({
+  companyName: z.string(),
+  employmentStatusName: z.string(),
+  defaultJoinDate: z.string().nullable(),
+});
+export const onboardingLinkCreateResultSchema = onboardingLinkSchema.extend({
+  url: z.string().url(),
 });
 
 export const one = <T extends z.ZodType>(item: T) => z.object({ data: item });
@@ -248,6 +291,16 @@ export const myOnboardingSchema = z.object({
     })
     .nullable()
     .default(null),
+  employment: z
+    .object({
+      companyName: z.string(),
+      employmentStatusName: z.string(),
+      positionId: z.string(),
+      positionOptions: z.array(z.object({ id: z.string(), name: z.string(), unit: z.string() })),
+      joinDate: z.string(),
+    })
+    .nullable()
+    .default(null),
 });
 export type MyOnboarding = z.infer<typeof myOnboardingSchema>;
 
@@ -265,6 +318,7 @@ export const onboardingReviewSchema = myOnboardingSchema.extend({
     managerId: ns,
     joinDate: z.string(),
   }),
+  link: z.object({ name: z.string(), positionId: z.string() }).nullable().default(null),
   ptkpStatus: ptkpStatusSchema.nullable(),
   canDecide: z.boolean(),
   reviews: z.array(

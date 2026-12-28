@@ -162,15 +162,20 @@ export function useEmployeeDocumentMutations(employeeId: string) {
 }
 
 /** Tautan baca 5 menit; dibuka di tab baru (jenis sensitif tercatat di audit log). */
-export async function openEmployeeDocument(employeeId: string, documentId: string) {
+export const openEmployeeDocument = (employeeId: string, documentId: string) =>
+  openInNewTab(() =>
+    api(`/employees/${employeeId}/documents/${documentId}/url`, {
+      schema: z.object({ data: z.object({ url: z.string() }) }),
+    }).then((r) => r.data.url),
+  );
+
+export async function openInNewTab(getUrl: () => Promise<string>) {
   // Buka tab dulu (sinkron dengan klik) supaya tidak diblokir popup blocker.
   const tab = window.open("", "_blank");
   try {
-    const { data } = await api(`/employees/${employeeId}/documents/${documentId}/url`, {
-      schema: z.object({ data: z.object({ url: z.string() }) }),
-    });
-    if (tab) tab.location.href = data.url;
-    else window.open(data.url, "_blank", "noopener");
+    const url = await getUrl();
+    if (tab) tab.location.href = url;
+    else window.open(url, "_blank", "noopener");
   } catch (error) {
     tab?.close();
     throw error;

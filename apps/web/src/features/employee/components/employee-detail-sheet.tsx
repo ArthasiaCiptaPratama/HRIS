@@ -17,7 +17,6 @@ import {
   ROLE_LABELS,
 } from "@hris/shared";
 import {
-  ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
   BriefcaseBusiness,
@@ -44,15 +43,8 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { FEATURES, tmOn } from "@/app/feature-flags";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import {
   DECREE_CODES,
   EducationSection,
@@ -84,53 +76,25 @@ import { EmployeePhotoControl } from "./employee-photo-control";
 import { EmployeeContractHistory, EmploymentContractSection } from "./employment-contract-section";
 import { HrLevelChip } from "./hr-level-chip";
 import { PrintEmployeeButton } from "./print-employee-button";
+import {
+  addressText,
+  Field,
+  FieldGrid,
+  Locked,
+  ProfileCard,
+  ProfileLayout,
+  ProfileName,
+  ProfileRow,
+  ProfileSheet,
+  ProfileTabBar,
+  ProfileTabBody,
+  SectionTitle,
+  useDetailParam,
+} from "./profile-panel";
 import { profilePlacement } from "./profile-placement";
 
-const PARAM = "pegawai";
-/** Kolom isi detail: lebar baca terbatas & di tengah layar. */
-const CONTAINER = "mx-auto w-full max-w-5xl px-4 sm:px-8";
-
 /** Detail dibuka lewat ?pegawai=<id>: bisa dibagikan, tombol Back menutup panel. */
-export function useEmployeeSheet() {
-  const [params, setParams] = useSearchParams();
-  const openId = params.get(PARAM);
-  return {
-    openId,
-    open: (id: string) =>
-      setParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.set(PARAM, id);
-        return next;
-      }),
-    close: () =>
-      setParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete(PARAM);
-          return next;
-        },
-        { replace: true },
-      ),
-  };
-}
-
-/** Tombol "Kembali" di kiri atas panel detail (menutup sheet; Esc juga menutup). */
-function BackButton({ className }: { className?: string }) {
-  return (
-    <SheetClose asChild>
-      <Button
-        size="sm"
-        variant="ghost"
-        className={cn(
-          "bg-background/80 text-foreground hover:bg-accent absolute top-1 left-3 z-20 font-semibold lg:top-4 lg:left-4",
-          className,
-        )}
-      >
-        <ArrowLeft strokeWidth={2.5} /> Kembali
-      </Button>
-    </SheetClose>
-  );
-}
+export const useEmployeeSheet = () => useDetailParam("pegawai");
 
 export function EmployeeDetailSheet({
   onEdit,
@@ -145,55 +109,26 @@ export function EmployeeDetailSheet({
   const edit = onEdit ?? setEditing;
 
   return (
-    <Sheet open={openId !== null} onOpenChange={(open) => !open && close()}>
-      {/* Layar penuh: isi dipusatkan dengan lebar baca terbatas supaya tetap nyaman di layar lebar. */}
-      <SheetContent className="border-l-0 sm:max-w-none" aria-describedby={undefined} hideClose>
-        {/* Panel layar penuh terasa seperti halaman. Saat detail tampil, tombol Kembali ada di dalam area gulir
-            DetailBody (ikut tergulir bersama banner, tidak menimpa bar tab); di sini hanya saat memuat / galat. */}
-        {detail.isPending || detail.isError || !employee ? <BackButton /> : null}
-        {detail.isPending ? (
-          <DetailSkeleton />
-        ) : detail.isError || !employee ? (
-          <div className="p-6 pt-16">
-            <SheetTitle className="sr-only">Detail karyawan</SheetTitle>
-            <EmptyState
-              icon={CircleUser}
-              title="Data karyawan tidak dapat ditampilkan"
-              description={errorMessage(detail.error)}
-            />
-          </div>
-        ) : (
-          <DetailBody key={employee.id} employee={employee} onEdit={edit} />
-        )}
-      </SheetContent>
-      {onEdit ? null : (
-        <EmployeeFormDialog
-          open={editing !== null}
-          onOpenChange={(open) => (open ? null : setEditing(null))}
-          employee={editing}
-        />
+    <ProfileSheet
+      open={openId !== null}
+      onClose={close}
+      subject="karyawan"
+      loading={detail.isPending}
+      error={detail.error}
+      dialogs={
+        onEdit ? null : (
+          <EmployeeFormDialog
+            open={editing !== null}
+            onOpenChange={(open) => (open ? null : setEditing(null))}
+            employee={editing}
+          />
+        )
+      }
+    >
+      {detail.isError || !employee ? null : (
+        <DetailBody key={employee.id} employee={employee} onEdit={edit} />
       )}
-    </Sheet>
-  );
-}
-
-function DetailSkeleton() {
-  return (
-    <div className={cn(CONTAINER, "space-y-8 py-10")}>
-      <SheetTitle className="sr-only">Memuat detail karyawan</SheetTitle>
-      <div className="flex flex-col items-center gap-3">
-        <Skeleton className="size-24 rounded-full sm:size-28" />
-        <Skeleton className="h-6 w-56" />
-        <Skeleton className="h-3.5 w-72 max-w-full" />
-      </div>
-      <Skeleton className="h-9 w-full" />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-        {Array.from({ length: 8 }, (_, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: kerangka statis
-          <Skeleton key={i} className="h-10" />
-        ))}
-      </div>
-    </div>
+    </ProfileSheet>
   );
 }
 
@@ -202,9 +137,8 @@ function ProfileHeader({ employee, actions }: { employee: EmployeeDetail; action
   const master = useMasterData();
   const placement = profilePlacement(employee, master.data);
   return (
-    // Kartu header di atas pita banner warna logo (2026-10-15); susunan foto | 2 kolom | aksi tetap.
-    <div className="bg-card relative rounded-xl border p-5 shadow-sm sm:p-6">
-      <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-start">
+    <ProfileCard
+      photo={
         <EmployeePhotoControl
           employeeId={employee.id}
           name={employee.fullName}
@@ -217,78 +151,69 @@ function ProfileHeader({ employee, actions }: { employee: EmployeeDetail; action
           subtitle={employee.employeeNumber}
           className="shrink-0 sm:-mt-14"
         />
-        {/* Tombol aksi sejajar dengan kolom info (bukan di bawah foto). */}
-        <div className="w-full min-w-0 flex-1">
-          <div className="grid gap-x-8 gap-y-2.5 md:grid-cols-2">
-            <dl className="space-y-2.5">
-              <ProfileRow label="Nama Karyawan">
-                <SheetTitle className="text-logo-green dark:text-foreground text-lg leading-snug font-semibold break-words">
-                  {employee.fullName}
-                </SheetTitle>
-              </ProfileRow>
-              <ProfileRow label="Nomor Induk Pegawai">
-                {employee.employeeNumber ? (
-                  <span className="bg-muted rounded-md px-1.5 py-0.5 font-mono text-[13px]">
-                    {employee.employeeNumber}
-                  </span>
-                ) : null}
-              </ProfileRow>
-              <ProfileRow label="Jabatan">{employee.position.name}</ProfileRow>
-              <ProfileRow label="Divisi">{placement.division}</ProfileRow>
-              <ProfileRow label="Departemen">{placement.department}</ProfileRow>
-            </dl>
-            <dl className="space-y-2.5">
-              <ProfileRow label="Level" narrow>
-                {placement.level}
-                <HrLevelChip code={employee.hrLevelCode} level={placement.levelCode} />
-              </ProfileRow>
-              <ProfileRow label="Tanggal Masuk" narrow>
-                {formatDate(employee.joinDate)}
-              </ProfileRow>
-              <ProfileRow label="Masa Kerja" narrow>
-                {tenure(employee.joinDate, employee.endDate)}
-              </ProfileRow>
-              {/* Dipisah (2026-10-15): masih bekerja di perusahaan ≠ bisa login ke aplikasi. */}
-              <ProfileRow label="Status Karyawan" narrow>
-                {/* "PKWT 1 | Masih bekerja" (masukan pemilik projek 2026-10-15; tahap PKWT 2026-11-26). */}
-                <span>
-                  {employee.employmentStatus.category
-                    ? employmentStatusShort(
-                        employee.employmentStatus.category,
-                        employee.isActive ? employee.contractStage : undefined,
-                      )
-                    : employee.employmentStatus.name}
-                  <span aria-hidden className="text-muted-foreground mx-2 font-normal">
-                    |
-                  </span>
-                  {employee.isActive ? (
-                    "Masih bekerja"
-                  ) : (
-                    <span className="text-muted-foreground">
-                      Sudah keluar
-                      {employee.exitReason ? ` · ${EXIT_REASON_LABELS[employee.exitReason]}` : ""}
-                    </span>
-                  )}
+      }
+      left={
+        <>
+          <ProfileRow label="Nama Karyawan">
+            <ProfileName>{employee.fullName}</ProfileName>
+          </ProfileRow>
+          <ProfileRow label="Nomor Induk Pegawai">
+            {employee.employeeNumber ? (
+              <span className="bg-muted rounded-md px-1.5 py-0.5 font-mono text-[13px]">
+                {employee.employeeNumber}
+              </span>
+            ) : null}
+          </ProfileRow>
+          <ProfileRow label="Jabatan">{employee.position.name}</ProfileRow>
+          <ProfileRow label="Divisi">{placement.division}</ProfileRow>
+          <ProfileRow label="Departemen">{placement.department}</ProfileRow>
+        </>
+      }
+      right={
+        <>
+          <ProfileRow label="Level" narrow>
+            {placement.level}
+            <HrLevelChip code={employee.hrLevelCode} level={placement.levelCode} />
+          </ProfileRow>
+          <ProfileRow label="Tanggal Masuk" narrow>
+            {formatDate(employee.joinDate)}
+          </ProfileRow>
+          <ProfileRow label="Masa Kerja" narrow>
+            {tenure(employee.joinDate, employee.endDate)}
+          </ProfileRow>
+          {/* Dipisah (2026-10-15): masih bekerja di perusahaan ≠ bisa login ke aplikasi. */}
+          <ProfileRow label="Status Karyawan" narrow>
+            {/* "PKWT 1 | Masih bekerja" (masukan pemilik projek 2026-10-15; tahap PKWT 2026-11-26). */}
+            <span>
+              {employee.employmentStatus.category
+                ? employmentStatusShort(
+                    employee.employmentStatus.category,
+                    employee.isActive ? employee.contractStage : undefined,
+                  )
+                : employee.employmentStatus.name}
+              <span aria-hidden className="text-muted-foreground mx-2 font-normal">
+                |
+              </span>
+              {employee.isActive ? (
+                "Masih bekerja"
+              ) : (
+                <span className="text-muted-foreground">
+                  Sudah keluar
+                  {employee.exitReason ? ` · ${EXIT_REASON_LABELS[employee.exitReason]}` : ""}
                 </span>
-              </ProfileRow>
-              <ProfileRow label="Akses Aplikasi" narrow>
-                <AccountStatus account={employee.account} />
-              </ProfileRow>
-            </dl>
-          </div>
-          {actions ? (
-            <div className="mt-5 flex flex-wrap justify-center gap-2 border-t pt-4 sm:justify-start">
-              {actions}
-            </div>
-          ) : null}
-        </div>
-      </div>
-      <SheetDescription className="sr-only">
-        {[employee.employeeNumber, employee.position.name, employee.department?.name]
-          .filter(Boolean)
-          .join(" · ")}
-      </SheetDescription>
-    </div>
+              )}
+            </span>
+          </ProfileRow>
+          <ProfileRow label="Akses Aplikasi" narrow>
+            <AccountStatus account={employee.account} />
+          </ProfileRow>
+        </>
+      }
+      actions={actions}
+      description={[employee.employeeNumber, employee.position.name, employee.department?.name]
+        .filter(Boolean)
+        .join(" · ")}
+    />
   );
 }
 
@@ -305,140 +230,6 @@ function AccountStatus({ account }: { account: EmployeeDetail["account"] }) {
     >
       Tidak bisa login
     </span>
-  );
-}
-
-/** Tetesan api (bentuk dari logo Arthasia) untuk pola banner; titik pusat (x, y), skala, putaran. */
-const FLAMES: {
-  x: number;
-  y: number;
-  s: number;
-  r: number;
-  o: number;
-  fill: boolean;
-  /** Api tengah: disembunyikan di layar < sm (SVG terpotong ke tengah → jatuh di belakang teks). */
-  mid?: boolean;
-}[] = [
-  // Ruang kosong tengah-atas (di atas kartu, jauh dari teks banner di kanan).
-  { mid: true, x: 520, y: 34, s: 0.5, r: -14, o: 0.55, fill: true },
-  { mid: true, x: 610, y: 58, s: 0.3, r: 20, o: 0.45, fill: false },
-  { mid: true, x: 705, y: 26, s: 0.38, r: 8, o: 0.4, fill: false },
-  { mid: true, x: 800, y: 52, s: 0.6, r: -6, o: 0.5, fill: true },
-  { mid: true, x: 905, y: 30, s: 0.28, r: 28, o: 0.4, fill: false },
-  // Tepi kanan (di luar kolom teks) & kiri.
-  { x: 1300, y: 40, s: 0.45, r: 14, o: 0.45, fill: false },
-  { x: 1380, y: 92, s: 0.7, r: -10, o: 0.4, fill: true },
-  { x: 150, y: 96, s: 0.32, r: -26, o: 0.35, fill: false },
-  { x: 60, y: 40, s: 0.26, r: 16, o: 0.3, fill: true },
-];
-/** Tetesan api: lengkung bawah bulat, ujung atas meruncing ke kanan (siluet api logo). */
-const FLAME_PATH =
-  "M0 -26 C10 -14 18 -4 18 8 C18 20 9 28 0 28 C-9 28 -18 20 -18 8 C-18 -6 -6 -14 0 -26 Z";
-
-/**
- * Pita banner warna logo Arthasia di atas kartu header (2026-10-15). Pola dari logo: garis cakrawala
- * hijau daun, tetesan api oranye, tekstur titik, watermark logo. Blok warna solid tanpa gradien (D-035),
- * statis tanpa animasi (permintaan pemilik projek).
- */
-function ProfileBanner({ companyName }: { companyName: string | null }) {
-  return (
-    <div className="bg-logo-green text-logo-green-foreground relative h-32 overflow-hidden">
-      <svg
-        aria-hidden
-        className="absolute inset-0 size-full"
-        viewBox="0 0 1440 128"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <defs>
-          <pattern id="profile-dots" width="18" height="18" patternUnits="userSpaceOnUse">
-            <circle cx="2" cy="2" r="1.2" className="fill-logo-green-foreground" opacity="0.09" />
-          </pattern>
-        </defs>
-        <rect width="1440" height="128" fill="url(#profile-dots)" />
-        {/* Watermark logo: mangkuk hijau daun + api oranye, besar & samar di kanan. */}
-        <g transform="translate(1385 78)" opacity="0.14">
-          <path d="M-70 4 A70 70 0 0 0 70 4 Z" className="fill-logo-leaf" />
-          <path
-            d="M-66 -2 C-66 -60 -20 -84 6 -112 C10 -96 22 -86 14 -70 L28 -84 L36 -74 L24 -58 L46 -74 C64 -52 70 -30 66 -2 Z"
-            className="fill-logo-orange"
-          />
-        </g>
-        {/* Garis cakrawala seperti sapuan hijau di logo. */}
-        <path
-          d="M-20 96 C 260 70, 520 112, 760 92 S 1180 58, 1460 78"
-          className="stroke-logo-leaf"
-          strokeWidth="2.5"
-          fill="none"
-          opacity="0.55"
-        />
-        <path
-          d="M-20 110 C 300 92, 560 124, 820 106 S 1220 80, 1460 96"
-          className="stroke-logo-leaf"
-          strokeWidth="1.2"
-          fill="none"
-          opacity="0.3"
-        />
-        <g>
-          {FLAMES.map((f) => (
-            <path
-              key={`${f.x}-${f.y}`}
-              d={FLAME_PATH}
-              transform={`translate(${f.x} ${f.y}) rotate(${f.r}) scale(${f.s})`}
-              fill={f.fill ? undefined : "none"}
-              strokeWidth={f.fill ? undefined : 2.5 / f.s}
-              opacity={f.o}
-              className={cn(
-                f.fill ? "fill-logo-orange" : "stroke-logo-orange",
-                f.mid && "max-sm:hidden",
-              )}
-            />
-          ))}
-        </g>
-      </svg>
-      <div className={cn(CONTAINER, "relative flex h-full items-start justify-end pt-4")}>
-        <div className="text-right">
-          <p className="text-[11px] font-semibold tracking-[0.18em] uppercase opacity-80">
-            Profil Karyawan
-          </p>
-          {companyName ? <p className="text-sm font-medium">{companyName}</p> : null}
-          <p className="text-logo-orange text-xs font-medium tracking-wide">
-            energy for the future
-          </p>
-        </div>
-      </div>
-      <div className="bg-logo-orange absolute inset-x-0 bottom-0 h-1" />
-    </div>
-  );
-}
-
-function ProfileRow({
-  label,
-  mono,
-  narrow,
-  children,
-}: {
-  label: string;
-  mono?: boolean;
-  /** Kolom kanan: label lebih pendek → kolom nilai lebih lebar (badge + keterangan satu baris). */
-  narrow?: boolean;
-  children: ReactNode;
-}) {
-  const empty = children === null || children === undefined || children === "";
-  return (
-    <div
-      className={cn(
-        "grid items-baseline text-sm",
-        narrow ? "grid-cols-[7.5rem_0.75rem_1fr]" : "grid-cols-[9.5rem_0.75rem_1fr]",
-      )}
-    >
-      <dt className="text-muted-foreground">{label}</dt>
-      <span aria-hidden className="text-muted-foreground">
-        :
-      </span>
-      <dd className={cn("min-w-0 font-medium break-words", mono && "font-mono text-[13px]")}>
-        {empty ? <span className="text-muted-foreground font-normal">—</span> : children}
-      </dd>
-    </div>
   );
 }
 
@@ -467,11 +258,10 @@ function DetailBody({
   const full = useEmployee(employee.id, "full", wantsSensitive);
   const sensitive = full.data;
   return (
-    // Satu area gulir: header & tombol Kembali ikut tergulir, baris tab menempel di atas (sticky).
-    <div className="relative h-full min-h-0 overflow-y-auto">
-      <BackButton />
-      <ProfileBanner companyName={employee.company.name} />
-      <header className={cn(CONTAINER, "-mt-12 pb-6")}>
+    <ProfileLayout
+      title="Profil Karyawan"
+      companyName={employee.company.name}
+      header={
         <ProfileHeader
           employee={employee}
           actions={
@@ -529,8 +319,8 @@ function DetailBody({
             ) : null
           }
         />
-      </header>
-
+      }
+    >
       <Tabs
         value={tab}
         onValueChange={(value) => {
@@ -539,57 +329,49 @@ function DetailBody({
         }}
         className="gap-0"
       >
-        {/* Bar tab menempel & opak: isi yang tergulir tidak tembus. */}
-        <div className="bg-background sticky top-0 z-10 border-b">
-          <TabsList
-            className={cn(
-              CONTAINER,
-              "justify-center-safe border-b-0 [&_[data-state=active]]:after:bg-logo-leaf",
-            )}
-          >
-            <TabsTrigger value="work">
-              <BriefcaseBusiness /> Kepegawaian
-            </TabsTrigger>
-            {workOnly ? null : (
-              <>
-                <TabsTrigger value="personal">
-                  <CircleUser /> Pribadi
+        <ProfileTabBar>
+          <TabsTrigger value="work">
+            <BriefcaseBusiness /> Kepegawaian
+          </TabsTrigger>
+          {workOnly ? null : (
+            <>
+              <TabsTrigger value="personal">
+                <CircleUser /> Pribadi
+              </TabsTrigger>
+              <TabsTrigger value="family">
+                <HeartHandshake /> Keluarga
+              </TabsTrigger>
+              <TabsTrigger value="education">
+                <GraduationCap /> Pendidikan
+              </TabsTrigger>
+              <TabsTrigger value="documents">
+                <FolderArchive /> Dokumen
+              </TabsTrigger>
+              {FEATURES.assets ? (
+                <TabsTrigger value="assets">
+                  <Package /> Aset
                 </TabsTrigger>
-                <TabsTrigger value="family">
-                  <HeartHandshake /> Keluarga
+              ) : null}
+              {FEATURES.discipline && canSeeWarningLetters ? (
+                <TabsTrigger value="warnings">
+                  <ShieldAlert /> SP
                 </TabsTrigger>
-                <TabsTrigger value="education">
-                  <GraduationCap /> Pendidikan
+              ) : null}
+              {tmOn("tmAttendanceDays") ? (
+                <TabsTrigger value="attendance">
+                  <CalendarX2 /> Absensi
                 </TabsTrigger>
-                <TabsTrigger value="documents">
-                  <FolderArchive /> Dokumen
-                </TabsTrigger>
-                {FEATURES.assets ? (
-                  <TabsTrigger value="assets">
-                    <Package /> Aset
-                  </TabsTrigger>
-                ) : null}
-                {FEATURES.discipline && canSeeWarningLetters ? (
-                  <TabsTrigger value="warnings">
-                    <ShieldAlert /> SP
-                  </TabsTrigger>
-                ) : null}
-                {tmOn("tmAttendanceDays") ? (
-                  <TabsTrigger value="attendance">
-                    <CalendarX2 /> Absensi
-                  </TabsTrigger>
-                ) : null}
-                <TabsTrigger value="bank">
-                  <Landmark /> Rekening
-                </TabsTrigger>
-              </>
-            )}
-            <TabsTrigger value="history">
-              <History /> Riwayat
-            </TabsTrigger>
-          </TabsList>
-        </div>
-        <div className={cn(CONTAINER, "py-8 pb-16")}>
+              ) : null}
+              <TabsTrigger value="bank">
+                <Landmark /> Rekening
+              </TabsTrigger>
+            </>
+          )}
+          <TabsTrigger value="history">
+            <History /> Riwayat
+          </TabsTrigger>
+        </ProfileTabBar>
+        <ProfileTabBody>
           <TabsContent value="work">
             <WorkTab
               employee={employee}
@@ -647,38 +429,9 @@ function DetailBody({
           <TabsContent value="history">
             <HistoryTab employee={employee} initialFilter={historyFilter} />
           </TabsContent>
-        </div>
+        </ProfileTabBody>
       </Tabs>
-    </div>
-  );
-}
-
-function Field({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
-  return (
-    <div className="space-y-1">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className={cn("text-sm font-medium break-words", mono && "font-mono text-[13px]")}>
-        {children === null || children === undefined || children === "" ? (
-          <span className="text-muted-foreground font-normal">—</span>
-        ) : (
-          children
-        )}
-      </dd>
-    </div>
-  );
-}
-
-function FieldGrid({ children }: { children: ReactNode }) {
-  return (
-    <dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">{children}</dl>
-  );
-}
-
-function SectionTitle({ children }: { children: ReactNode }) {
-  return (
-    <h3 className="text-muted-foreground mb-4 text-[11px] font-medium tracking-wider uppercase">
-      {children}
-    </h3>
+    </ProfileLayout>
   );
 }
 
@@ -815,16 +568,6 @@ function SensitiveGate({
   );
 }
 
-function Locked({ what }: { what: string }) {
-  return (
-    <EmptyState
-      icon={Lock}
-      title={`${what} dilindungi`}
-      description="Data ini sensitif. Hanya Super Admin atau akun yang diberi grant izin yang dapat melihatnya. Setiap akses tercatat di audit log."
-    />
-  );
-}
-
 function PersonalTab({ employee }: { employee: EmployeeDetail }) {
   if (!employee.access.personal || employee.personal === undefined)
     return <Locked what="Data pribadi" />;
@@ -890,14 +633,6 @@ function PersonalTab({ employee }: { employee: EmployeeDetail }) {
       <Field label="Alamat kontak darurat 2">{p.emergencyContact2Address ?? null}</Field>
     </FieldGrid>
   );
-}
-
-/** D-061: alamat jalan + rincian wilayah (kelurahan, kecamatan, kab/kota, provinsi) bila ada. */
-function addressText(
-  street: string | null | undefined,
-  parts: (string | null | undefined)[],
-): string | null {
-  return [street, ...parts].filter(Boolean).join(", ") || null;
 }
 
 /** "A: 1234 · C: 5678"; jenis tanpa nomor tetap ditampilkan. */

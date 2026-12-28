@@ -591,6 +591,13 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [ONB-D6](features/onboarding/README.md#onb-d6) | Paket UX wizard: gol. darah & bank dari daftar (nilai tersimpan tetap teks/pola lama), langkah dihitung 6 bagian, HP: tombol "n/6 ▾" + lembar daftar langkah pengganti kartu progres, nama wilayah dicocokkan longgar (kandidat tunggal) |
 | [ONB-D7](features/onboarding/README.md#onb-d7) | Wizard W2: isi unggahan diperiksa server (magic-byte), gambar disimpan ulang tanpa EXIF, batas unggah per akun (429); SIM & sertifikasi di langkah Dokumen, buku rekening di Rekening; autosave server + salinan draf terenkripsi di perangkat | [ONB](features/onboarding/README.md) |
 | [ONB-D8](features/onboarding/README.md#onb-d8) | Undang calon lewat email dari Penerimaan (NIP otomatis, dicoba ulang sekali saat bentrok) + calon wajib memeriksa data kerja di Ringkasan wizard sebelum Kirim (422) | [ONB](features/onboarding/README.md) |
+| [ONB-D9](features/onboarding/README.md#onb-d9) | Tabel Penerimaan: sort Tanggal masuk & Undangan di server, mode pilih (hanya yang layak) + kirim ulang undangan massal (masuk antrean, maks. 100, hasil per orang), satu aturan kelayakan dari server | [ONB](features/onboarding/README.md) |
+| [ONB-D10](features/onboarding/README.md#onb-d10) | (Diganti ONB-D13) Profil isian onboarding per kelompok status (INTERNAL / INTERNSHIP / EXTERNAL): langkah, field & dokumen wajib dari satu fungsi bersama; eksternal tanpa keluarga/rekening/pendidikan, dokumen KTP saja | [ONB](features/onboarding/README.md) |
+| [ONB-D11](features/onboarding/README.md#onb-d11) | Link pendaftaran publik (1 PT + 1 status + jabatan bawaan, kuota, kedaluwarsa, tutup): calon daftar → undangan email = verifikasi, respons tanpa enumerasi, rate limit, purge 7 hari | [ONB](features/onboarding/README.md) |
+| [ONB-D12](features/onboarding/README.md#onb-d12) | Pendaftar link: langkah Kepegawaian (jabatan, tanggal masuk), HR melengkapi data kerja saat Setujui, NIP kosong diusulkan otomatis saat Setujui | [ONB](features/onboarding/README.md) |
+| [ONB-D13](features/onboarding/README.md#onb-d13) | Onboarding hanya untuk Internal & Magang; Outsourcing/Vendor ditolak di semua pintu dan dibuat lewat Tambah karyawan / Impor data karyawan (mengganti ONB-D10) | [ONB](features/onboarding/README.md) |
+| [IAM-D6](features/iam/README.md) | Karyawan Outsourcing/Vendor tanpa akses aplikasi: ditolak di setiap permintaan (kecuali SUPER_ADMIN), di menu Akun, dan akunnya dinonaktifkan saat Ubah Status | [IAM](features/iam/README.md) |
+| [EXT-D1–D10](features/tenaga-eksternal/README.md#keputusan) | Tenaga Vendor/Outsourcing dicatat di tabel sendiri (pendataan saja), diimpor lewat mode di halaman Import, dan tidak bisa lagi menjadi karyawan (mengganti sebagian IAM-D6 & ONB-D13) | [EXT](features/tenaga-eksternal/README.md) |
 | [ONB-D3](features/onboarding/README.md#onb-d3) | Wizard menyimpan per baris (id), bukan ganti semua; mode lengkapi hanya menambah & mengisi kolom kosong; pelatihan bersertifikat tidak dihapus diam-diam; error per field & draf antar langkah | [ONB](features/onboarding/README.md) |
 | [ONB-D2](features/onboarding/README.md#onb-d2) | Akun Karyawan/Manager wajib tertaut karyawan: undang pilih karyawan (Karyawan = Undang Karyawan Terdaftar), Tautkan ke karyawan + saran email, badge/filter Belum tertaut; login tidak diubah | [ONB](features/onboarding/README.md) |
 | [ONB-D1](features/onboarding/README.md#onb-d1) | Ubah email / batalkan undangan akun belum pernah login: akun dilepas, user Auth buatan undangan di-ban + anonim (bersama tidak disentuh), antrean `EMAIL_MISMATCH` alih-alih SENT palsu | [ONB](features/onboarding/README.md) |
@@ -622,6 +629,10 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [EMP-D10](features/karyawan/README.md#keputusan) | Rekrut ulang: satu orang = satu identitas tetap dalam satu domain identitas, boleh banyak periode kerja; opsi B bertahap (B0 pesan 409, B1/B2 backlog) — [desain](features/karyawan/rekrut-ulang-design.md) | [EMP](features/karyawan/README.md) |
 | [EMP-D11](features/karyawan/README.md#keputusan) | Audit PM Paket 3: karyawan existing yang diundang dikunci ke wizard sampai lolos verifikasi NIP/tanggal lahir (maks 5, audit tanpa nilai, HR buka kunci); kartu Data belum lengkap + filter (cakupan PT, tanpa jadwal = NO_ROSTER); 409 karyawan nonaktif PT ini/lain tanpa id/nama | [EMP](features/karyawan/README.md) |
 | [EMP-D12](features/karyawan/README.md#keputusan) | Magang tidak dihitung di Semua Karyawan Aktif, tampil di Data Arsip → Data Magang (mengubah D-038 untuk total aktif) | [EMP](features/karyawan/README.md) |
+| [EMP-D13](features/karyawan/README.md#keputusan) | Magang dipisah penuh dari ekspor & impor karyawan aktif (`population`, Import/Ekspor Data Magang); mengganti catatan ekspor EMP-D12 | [EMP](features/karyawan/README.md) |
+| [EMP-D16](features/karyawan/README.md#keputusan) | Batas unggah KTP 7 MB, jenis dokumen lain tetap 5 MB (ditegakkan API; bucket 7 MB) | [EMP](features/karyawan/README.md) |
+| [EMP-D15](features/karyawan/README.md#keputusan) | Gambar unggahan & lampiran impor diolah di worker (event loop API tidak terblokir); worker gagal dimuat → diolah di thread utama, worker crash/macet → gambar ditolak | [EMP](features/karyawan/README.md) |
+| [EMP-D14](features/karyawan/README.md#keputusan) | Ekspor karyawan dikelompokkan Head Office / Site (`locationGroups`, bawaan dua sheet terpisah) | [EMP](features/karyawan/README.md) |
 | [HRD-D1](features/hardening/README.md#keputusan) | Lupa password akun SUPER_ADMIN/HR_ADMIN/HR_PERSONNEL hanya ke email akun, bukan email pribadi | [HRD](features/hardening/README.md) |
 | [HRD-D2](features/hardening/README.md#keputusan) | Larangan ubah data diri sendiri lewat jalur HR berlaku untuk HR_ADMIN; SUPER_ADMIN dikecualikan | [HRD](features/hardening/README.md) |
 | [HRD-D3](features/hardening/README.md#keputusan) | CSP web mulai Report-Only, enforce setelah dicek di staging | [HRD](features/hardening/README.md) |
@@ -731,6 +742,8 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [TM-D106](features/time-management/README.md#tm-d106) | Cron cuti bersama memakai tanggal liburnya sebagai acuan | [TM](features/time-management/README.md) |
 | [TM-D107](features/time-management/README.md#tm-d107) | Pembatalan potongan cron cuti bersama hanya oleh pengajuan kategori cuti tahunan | [TM](features/time-management/README.md) |
 | [TM-D108](features/time-management/README.md#tm-d108) | TM-D104 = satu saklar kode `LEAVE_CARRY_UNTIL_MARCH` | [TM](features/time-management/README.md) |
+| [TM-D109](features/time-management/README.md#tm-d109) | Tanpa pemberitahuan saldo cuti minus di tampilan karyawan (web); aturan saldo tidak berubah | [TM](features/time-management/README.md) |
+| [TM-D110](features/time-management/README.md#tm-d110) | Perubahan crew oleh Super Admin langsung berlaku tanpa persetujuan (mengubah TM-D24, hanya jenis CREW) | [TM](features/time-management/README.md) |
 | [ESS-D1](features/ess/README.md#ess-d1) | Satu Portal Karyawan: PWA `/absen` diperluas (Beranda/Absen/Pengajuan/Slip/Profil), isi `/ess` → Profil; app mengikuti; mockup sebelum commit (mengubah TM-D30, saklar `selfService`) | [ESS](features/ess/README.md) |
 | [ESS-D2](features/ess/README.md#ess-d2) | "Pengajuan gaji" = Reimbursement multi-item, bukti wajib per item, total otomatis, tanpa batas nominal | [ESS](features/ess/README.md) |
 | [ESS-D3](features/ess/README.md#ess-d3) | Reimbursement: Atasan → HR_ADMIN PT/SA via mesin approval, lalu tandai Dibayar; tanpa grant baru | [ESS](features/ess/README.md) |
@@ -767,6 +780,14 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [PK-D5](features/penilaian-kinerja/README.md#keputusan) | Data karyawan dari HRIS (jabatan, grade, divisi baca-saja); templat dari grade | [PK](features/penilaian-kinerja/README.md) |
 | [PK-D6](features/penilaian-kinerja/README.md#keputusan) | Penilai = atasan langsung, Superior = atasan penilai; bisa diganti | [PK](features/penilaian-kinerja/README.md) |
 | [PK-D7](features/penilaian-kinerja/README.md#keputusan) | Saklar dev-only `FEATURES.appraisalPrototype`; prototipe menyimpan di localStorage, akses SA & HR_ADMIN | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D8](features/penilaian-kinerja/README.md#pk-d8) | Ratifikasi cakupan: penilaian kinerja jadi fitur sungguhan dengan alur lengkap (mengganti PK-D1, PK-D7) | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D9](features/penilaian-kinerja/README.md#pk-d9) | Alur: HR membuat draf → Penilai mengisi & mengajukan → Superior menyetujui/menolak | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D10](features/penilaian-kinerja/README.md#pk-d10) | Karyawan melihat hasil final lengkap setelah disetujui Superior, tanpa tanda terima | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D11](features/penilaian-kinerja/README.md#pk-d11) | Terkunci setelah disetujui; HR/SA buka ulang dengan alasan wajib, revisi +1 | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D12](features/penilaian-kinerja/README.md#pk-d12) | Rilis 1 web/PWA saja; saklar `FEATURES.appraisal`, rilis `false` | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D13](features/penilaian-kinerja/README.md#pk-d13) | Tolak wajib catatan (API 400 + CHECK) | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D14](features/penilaian-kinerja/README.md#pk-d14) | Notifikasi PK tanpa push | [PK](features/penilaian-kinerja/README.md) |
+| [PK-D15](features/penilaian-kinerja/README.md#pk-d15) | Selama dibuka ulang karyawan tidak melihat hasil | [PK](features/penilaian-kinerja/README.md) |
 
 ## 9. Keputusan Terbuka
 

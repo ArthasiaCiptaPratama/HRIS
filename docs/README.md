@@ -40,6 +40,7 @@ Dokumen disusun **induk → anak**: induk memberi gambaran besar dan tautan, ana
 | [karyawan](features/karyawan/README.md) | EMP | Oatse |
 | [import-karyawan](features/import-karyawan/README.md) | IMP | Oatse |
 | [onboarding](features/onboarding/README.md) | ONB | Oatse |
+| [tenaga-eksternal](features/tenaga-eksternal/README.md) | EXT | Oatse |
 | [arsip](features/arsip/README.md) | ARS | Oatse |
 | [dashboard](features/dashboard/README.md) | DSB | Mat |
 | [time-management](features/time-management/README.md) | TM | Mat |

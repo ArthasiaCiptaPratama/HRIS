@@ -4,6 +4,7 @@ export * from "./chart-holder.ts";
 export * from "./contract-columns.ts";
 export * from "./detect.ts";
 export * from "./edits.ts";
+export * from "./external.ts";
 export * from "./fields.ts";
 export * from "./groups.ts";
 export * from "./normalize.ts";

@@ -5,8 +5,9 @@ import { NavLink, useLocation } from "react-router";
 import { activeTrail, type NavGroup, type NavItem, type SummaryKey } from "@/app/navigation";
 import { preloadRoute } from "@/app/route-preload";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ACTIVE_BASE, activeCount } from "@/features/employee/active-views";
+import { ACTIVE_BASE, activeCount, isExternalFilter } from "@/features/employee/active-views";
 import { prefetchEmployees, useCompanyScope, useEmployeeSummary } from "@/features/employee/api";
+import { type ExternalCounts, useExternalCounts } from "@/features/employee/external/api";
 import type { EmployeeSummary } from "@/features/employee/schemas";
 import { useHealth } from "@/features/system/api";
 import {
@@ -23,12 +24,16 @@ function queueCount(queue: TimeQueue | undefined, key: TimeQueueKey | TimeQueueK
   return total || undefined;
 }
 
-function summaryCount(summary: EmployeeSummary | undefined, key: SummaryKey | undefined) {
-  if (!summary || !key) return undefined;
+function summaryCount(
+  summary: EmployeeSummary | undefined,
+  external: ExternalCounts | undefined,
+  key: SummaryKey | undefined,
+) {
+  if (!key) return undefined;
+  if (typeof key !== "string") return activeCount(summary, external, key);
+  if (!summary) return undefined;
   if (key === "INACTIVE") return summary.inactive;
-  if (key === "CONTRACTS_ENDING")
-    return summary.active.contractsEnding.soon + summary.active.contractsEnding.overdue;
-  return activeCount(summary, key);
+  return summary.active.contractsEnding.soon + summary.active.contractsEnding.overdue;
 }
 
 function Count({ value, active }: { value: number | undefined; active?: boolean }) {
@@ -61,13 +66,19 @@ export function SidebarContent({
   const queryClient = useQueryClient();
   const trail = activeTrail(groups, pathname);
   const summary = useEmployeeSummary(group.id === "personal").data;
+  const external = useExternalCounts(group.id === "personal").data;
   const { selectedId: companyId } = useCompanyScope(group.id === "personal");
 
   // Prefetch kode halaman + halaman pertama data saat kursor/fokus di atas menu.
   const warm = (item: NavItem) => {
     preloadRoute(item.to);
     const filter = item.summaryKey;
-    if (item.to.startsWith(`${ACTIVE_BASE}/`) && filter && typeof filter !== "string") {
+    if (
+      item.to.startsWith(`${ACTIVE_BASE}/`) &&
+      filter &&
+      typeof filter !== "string" &&
+      !isExternalFilter(filter)
+    ) {
       void prefetchEmployees(queryClient, {
         page: 1,
         pageSize: 20,
@@ -110,6 +121,7 @@ export function SidebarContent({
                 activeId={trail?.child?.id ?? trail?.item.id}
                 parentActive={trail?.item.id === item.id}
                 summary={summary}
+                external={external}
                 onWarm={warm}
                 onNavigate={onNavigate}
               />
@@ -127,6 +139,7 @@ function SidebarItem({
   activeId,
   parentActive,
   summary,
+  external,
   onWarm,
   onNavigate,
 }: {
@@ -135,6 +148,7 @@ function SidebarItem({
   activeId: string | undefined;
   parentActive: boolean;
   summary: EmployeeSummary | undefined;
+  external: ExternalCounts | undefined;
   onWarm: (item: NavItem) => void;
   onNavigate?: (() => void) | undefined;
 }) {
@@ -192,7 +206,7 @@ function SidebarItem({
           value={
             item.queueKey
               ? queueCount(queue, item.queueKey)
-              : summaryCount(summary, item.summaryKey)
+              : summaryCount(summary, external, item.summaryKey)
           }
           active={selfActive}
         />
@@ -281,7 +295,10 @@ function SidebarItem({
                       Segera
                     </span>
                   ) : (
-                    <Count value={summaryCount(summary, child.summaryKey)} active={active} />
+                    <Count
+                      value={summaryCount(summary, external, child.summaryKey)}
+                      active={active}
+                    />
                   )}
                 </NavLink>
               </li>

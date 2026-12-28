@@ -160,7 +160,8 @@ export const LazySelect = memo(function LazySelect({
   const [open, setOpen] = useState(false);
   const selected = useMemo(() => options.find((o) => o.value === value), [options, value]);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    // modal: tanpa ini Dialog mengunci gulir roda/sentuh pada daftar (popover di-portal ke luar dialog).
+    <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"

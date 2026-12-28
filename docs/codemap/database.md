@@ -47,12 +47,14 @@ apps/api/
 │   │   ├── 20261021092441_punch_channel_version_idempotency/  [done] MOB-D3/D7: enum `attendance.PunchChannel` (APP/PWA), kolom `attendance_punches.channel` (bawaan PWA), `app_version`, `idempotency_key` (unik)
 │   │   └── 20261111022710_org_unit_zone/  [done] ORG-D5: enum `organization.OrgZone` + `departments.zone?` + backfill SITE untuk unit bernama "Site…" (migrasi 2026-10-21…11-10 lihat `prisma/migrations/`)
 │   │   ├── 20261125065315_ktr_k1_employment_contracts/  [done] kontrak, constraint ACTIVE/tanggal/tahap, rename status + backfill pkwtt_start_date; tanpa kontrak data lama
+│   │   ├── 20261221055112_onboarding_links/  [done] ONB-D11 (W4b): `employee.onboarding_links` (hash token unik, CHECK kuota 1–500 & hitungan ≤ batas), `employee.onboarding_link_hits` (rate limit rute publik), `employees.onboarding_link_id` (hanya menambah)
+│   │   ├── 20261223070454_external_workers/  [done lokal] EXT-D5: `employee.vendors`, `external_workers` (NIK unik, CHECK 16 digit/tanggal/nonaktif), `external_worker_files` (unik per jenis) + enum `ExternalWorkerType`, `ExternalWorkerFileKind` (hanya menambah)
 │   │   ├── 20261130090000_tm_d47_tiered_approval/  [done lokal] TM-D46–D48: `ApprovalMode` + TIERED, `approval_steps.level` (bawaan 0, CHECK 0–3) + `approver_employee_id?`, unik `(request_id, kind, level)`, index `(approver_employee_id, decision)`; `departments.approval_levels?` (CHECK 1–3); tanpa backfill
 │   │   ├── 20261130090100_tm_d38_leave_quick_reports/  [done lokal] TM-D38–D44: enum `LeaveReportStatus`, `LeaveRejectConsequence`; tabel `leave_reports` (CHECK 1–7 hari & rentang tanggal, `leave_request_id` unik), `leave_request_nudges` (cascade); `leave_requests.reject_consequence*` nullable
 │   └── seed/                         [done] Idempoten (upsert), menolak NODE_ENV=production · `org-chart.ts` (D-051; sejak 2026-11-10 bentuk PDF "Orgchart Site 06.11.2026": 89 pos ACP + 3 pos CD2, level ORG-D1, pemegang `DMY-` nama fiktif; nama asli hanya lewat `org:import-local` dari file di luar repo)
 │       ├── index.ts                  Runner: organization → employee → contract → org-chart
-│       ├── organization.ts           5 departemen, 12 jabatan, 7 status berkategori (KTR-D2: PKWTT – Permanen, PKWTT – Masa Percobaan, PKWT, THL, Magang, Outsourcing, Vendor; alias lama tetap dikenali), 5 grade, 2 lokasi
-│       └── employee.ts               23 karyawan dummy (5 manajer, 2 nonaktif; + Nadia Putri Percobaan & Yusuf Hidayat Vendor, D-038) + data pribadi/rekening/keluarga/pendidikan/pelatihan fiktif + riwayat HIRED/DEACTIVATED; `work_email` dari SEED_EMAIL_BASE
+│       ├── organization.ts           5 departemen, 12 jabatan, 5 status berkategori (KTR-D2: PKWTT – Permanen, PKWTT – Masa Percobaan, PKWT, THL, Magang; tanpa Outsourcing/Vendor, EXT-D7; alias lama tetap dikenali), 5 grade, 2 lokasi
+│       └── employee.ts               23 karyawan dummy (5 manajer, 2 nonaktif; + Nadia Putri Percobaan, D-038) + data pribadi/rekening/keluarga/pendidikan/pelatihan fiktif + riwayat HIRED/DEACTIVATED; `work_email` dari SEED_EMAIL_BASE
 ```
 
 KTR-K1: `seed/contract.ts` menambah empat karyawan dummy khusus kontrak (idempoten); label status PERMANENT/PROBATION/DAILY_WORKER menjadi PKWTT – Permanen/PKWTT – Masa Percobaan/THL. `employee.prisma` menambah `pkwtt_start_date`, `PROBATION_FAILED`, `CONTRACT_STAGE_CHANGED`.

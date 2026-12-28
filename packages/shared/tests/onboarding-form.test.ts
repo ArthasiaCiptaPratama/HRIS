@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { canOnboardCategory } from "../src/onboarding.ts";
 import {
   emergencySectionSchema,
   familySectionSchema,
@@ -292,5 +293,21 @@ describe("personalSectionSchema", () => {
     expect(personalSectionSchema.safeParse({ bloodType: "X" }).success).toBe(false);
     expect(personalSectionSchema.safeParse({ ethnicity: "x".repeat(51) }).success).toBe(false);
     expect(personalSectionSchema.safeParse({ ktpProvince: "x".repeat(101) }).success).toBe(false);
+  });
+});
+
+// ONB-D13: onboarding hanya untuk Internal & Magang.
+describe("canOnboardCategory (ONB-D13)", () => {
+  test.each([
+    ["PERMANENT", true],
+    ["PROBATION", true],
+    ["PKWT", true],
+    ["DAILY_WORKER", true],
+    ["INTERNSHIP", true],
+    [null, true],
+    ["OUTSOURCING", false],
+    ["VENDOR", false],
+  ] as const)("kategori %p → %p", (category, allowed) => {
+    expect(canOnboardCategory(category)).toBe(allowed);
   });
 });

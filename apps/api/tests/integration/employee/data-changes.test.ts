@@ -536,6 +536,21 @@ describe("rekening & dokumen", () => {
     expect(plain.documents.some((d) => d.documentType.code === "BANK_BOOK")).toBe(false);
   });
 
+  test("EMP-D16: pengajuan KTP sampai 7 MB; lebih 1 byte ditolak & file dibuang", async () => {
+    const documentTypeId = await typeId("KTP");
+    const MB = 1024 * 1024;
+    const submitSize = async (size: number) => {
+      const { path } = await uploadMine(emp, "DOCUMENT", documentTypeId);
+      fake.putObject(BUCKET, path, { size, contentType: "application/pdf" });
+      return { res: await submit(emp, "DOCUMENT", { documentTypeId, path }), path };
+    };
+    const over = await submitSize(7 * MB + 1);
+    expect(over.res.status).toBe(422);
+    expect(((await over.res.json()) as ErrorBody).error.message).toContain("maksimal 7 MB");
+    expect(fake.has(BUCKET, over.path)).toBe(false);
+    expect((await submitSize(7 * MB)).res.status).toBe(201);
+  });
+
   test("dokumen: hanya jenis yang boleh diunggah karyawan; kedaluwarsa wajib; tolak → file dihapus", async () => {
     const simper = await uploadMine(emp, "DOCUMENT", await typeId("SIMPER"));
     expect(await code(simper.res)).toBe("BUSINESS_RULE_VIOLATION");

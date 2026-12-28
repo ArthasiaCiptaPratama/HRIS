@@ -1,12 +1,14 @@
 import {
-  DOCUMENT_MAX_BYTES,
   DOCUMENT_MIME_TYPES,
   type DocumentType,
+  documentMaxSizeMb,
   type IdentityCheckInput,
   type OnboardingBatchInput,
   type OnboardingCandidateInput,
   type OnboardingDecisionInput,
   type OnboardingEmailInviteInput,
+  type OnboardingLinkCreateInput,
+  type OnboardingLinkRegisterInput,
   type OnboardingStatus,
   type OnboardingWorkCheckInput,
   type WizardSaveSection,
@@ -19,16 +21,20 @@ import { prepareDocumentFile } from "@/lib/image";
 import { supabase } from "@/lib/supabase";
 import {
   batchSchema,
+  bulkResendResultSchema,
   candidatePageSchema,
   documentUploadUrlSchema,
   emailInviteResultSchema,
   inviteExistingResultSchema,
   type MyOnboarding,
   myOnboardingSchema,
+  onboardingLinkCreateResultSchema,
+  onboardingLinkSchema,
   onboardingReviewSchema,
   one,
   previewSchema,
   processResultSchema,
+  publicOnboardingLinkSchema,
 } from "./schemas";
 
 // D-045 bagian a: hook Penerimaan Karyawan Baru.
@@ -38,9 +44,80 @@ export const onboardingKeys = {
   list: (params: Record<string, unknown>) => ["onboarding", "list", params] as const,
   batch: (id: string) => ["onboarding", "batch", id] as const,
   review: (employeeId: string) => ["onboarding", "review", employeeId] as const,
+  links: ["onboarding", "links"] as const,
+  publicLink: (token: string) => ["onboarding", "public-link", token] as const,
 };
 
+export function useOnboardingLinks() {
+  return useQuery({
+    queryKey: onboardingKeys.links,
+    queryFn: ({ signal }) =>
+      api("/onboarding-links", { schema: one(z.array(onboardingLinkSchema)), signal }).then(
+        (r) => r.data,
+      ),
+  });
+}
+
+export function useCreateOnboardingLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: OnboardingLinkCreateInput) =>
+      api("/onboarding-links", {
+        method: "POST",
+        body,
+        schema: one(onboardingLinkCreateResultSchema),
+      }).then((r) => r.data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: onboardingKeys.links }),
+  });
+}
+
+export function useCloseOnboardingLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api(`/onboarding-links/${id}/close`, {
+        method: "POST",
+        schema: one(onboardingLinkSchema),
+      }).then((r) => r.data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: onboardingKeys.links }),
+  });
+}
+
+export function usePublicOnboardingLink(token: string) {
+  return useQuery({
+    queryKey: onboardingKeys.publicLink(token),
+    queryFn: ({ signal }) =>
+      api(`/public/onboarding-links/${encodeURIComponent(token)}`, {
+        schema: one(publicOnboardingLinkSchema),
+        signal,
+      }).then((r) => r.data),
+    retry: false,
+  });
+}
+
+export function useRegisterViaLink(token: string) {
+  return useMutation({
+    mutationFn: (body: OnboardingLinkRegisterInput) =>
+      api(`/public/onboarding-links/${encodeURIComponent(token)}/register`, {
+        method: "POST",
+        body,
+        schema: one(z.object({ accepted: z.literal(true) })),
+      }).then((r) => r.data),
+  });
+}
+
+export const CANDIDATE_SORTS = [
+  "joinDate:asc",
+  "joinDate:desc",
+  "invitation:asc",
+  "invitation:desc",
+] as const;
+export type CandidateSort = (typeof CANDIDATE_SORTS)[number];
+
 export interface CandidateListParams {
+  sort?: CandidateSort | undefined;
+  /** Hanya yang bisa dikirimi ulang undangan (mode pilih). */
+  resendable?: boolean | undefined;
   status?: OnboardingStatus | undefined;
   batchId?: string | undefined;
   q?: string | undefined;
@@ -54,12 +131,19 @@ export function useOnboardingCandidates(params: CandidateListParams) {
     pageSize: String(params.pageSize),
   });
   if (params.status) search.set("status", params.status);
+  if (params.sort) search.set("sort", params.sort);
+  if (params.resendable) search.set("resendable", "true");
   if (params.batchId) search.set("batchId", params.batchId);
   if (params.q?.trim()) search.set("q", params.q.trim());
   return useQuery({
     queryKey: onboardingKeys.list({ ...params }),
     queryFn: ({ signal }) => api(`/onboarding?${search}`, { schema: candidatePageSchema, signal }),
-    placeholderData: (previous) => previous,
+    // Masuk/keluar mode pilih: jangan menahan baris mode sebelumnya (bisa memuat yang tidak layak).
+    placeholderData: (previous, query) =>
+      Boolean((query?.queryKey[2] as CandidateListParams | undefined)?.resendable) ===
+      Boolean(params.resendable)
+        ? previous
+        : undefined,
   });
 }
 
@@ -122,6 +206,19 @@ export function useResendInvitation() {
         method: "POST",
         schema: one(z.object({ employeeId: z.string(), queued: z.boolean() })),
       }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useResendInvitations() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (employeeIds: string[]) =>
+      api("/onboarding/resend-invitations", {
+        method: "POST",
+        body: { employeeIds },
+        schema: one(bulkResendResultSchema),
+      }).then((r) => r.data),
     onSuccess: invalidate,
   });
 }
@@ -331,8 +428,9 @@ export function useUploadDocument() {
           error instanceof Error ? error.message : "Gambar tidak dapat dibaca.",
         );
       });
-      if (file.size > DOCUMENT_MAX_BYTES) {
-        throw new DocumentUploadError("Ukuran maksimal 5 MB.");
+      const maxSizeMb = documentMaxSizeMb(licenseType || trainingId ? "OTHER" : type);
+      if (file.size > maxSizeMb * 1024 * 1024) {
+        throw new DocumentUploadError(`Ukuran maksimal ${maxSizeMb} MB.`);
       }
       const { data: upload } = await api("/onboarding/me/documents/upload-url", {
         method: "POST",

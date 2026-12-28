@@ -141,6 +141,54 @@ describe("isi unggahan wizard diperiksa (magic-byte, encode ulang)", () => {
   });
 });
 
+describe("batas ukuran per jenis (EMP-D16: KTP 7 MB, lainnya 5 MB)", () => {
+  const MB = 1024 * 1024;
+  const save = async (type: string, size: number, extra: Record<string, unknown> = {}) => {
+    const path = await uploadUrl(type, "application/pdf");
+    storage.putObject(BUCKET, path, { size, contentType: "application/pdf" });
+    const res = await call("POST", "/onboarding/me/documents", candidate.headers, {
+      type,
+      path,
+      ...extra,
+    });
+    return { res, path };
+  };
+  const rejected = async ({ res, path }: Awaited<ReturnType<typeof save>>, maxMb: number) => {
+    expect(res.status).toBe(422);
+    expect((await errorOf(res)).message).toBe(
+      `Dokumen harus PDF, JPG, atau PNG maksimal ${maxMb} MB.`,
+    );
+    expect(storage.has(BUCKET, path)).toBe(false);
+  };
+
+  test("URL unggah menyebut batas jenisnya", async () => {
+    for (const [type, maxMb] of [
+      ["KTP", 7],
+      ["KK", 5],
+    ] as const) {
+      const res = await call("POST", "/onboarding/me/documents/upload-url", candidate.headers, {
+        type,
+        contentType: "application/pdf",
+      });
+      expect((await data(res)).maxBytes).toBe(maxMb * MB);
+    }
+  });
+
+  test("KTP tepat 7 MB masuk, lebih 1 byte ditolak; KK tepat 5 MB masuk, lebih 1 byte ditolak", async () => {
+    expect((await save("KTP", 7 * MB)).res.status).toBe(201);
+    await rejected(await save("KTP", 7 * MB + 1), 7);
+    expect((await save("KK", 5 * MB)).res.status).toBe(201);
+    await rejected(await save("KK", 5 * MB + 1), 5);
+  });
+
+  test("berkas sertifikat yang mengaku KTP tetap dibatasi 5 MB", async () => {
+    const training = await prisma.training.create({
+      data: { employeeId: ids.candidate, trainingField: "Sertifikat Las" },
+    });
+    await rejected(await save("KTP", 5 * MB + 1, { trainingId: training.id }), 5);
+  });
+});
+
 describe("batas frekuensi per akun (audit log)", () => {
   const seed = (action: string, count: number, minutesAgo: number) =>
     prisma.auditLog.createMany({

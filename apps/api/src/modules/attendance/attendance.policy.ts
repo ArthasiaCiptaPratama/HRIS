@@ -32,6 +32,9 @@ export function canManageRoster(actor: Actor, companyId: string): boolean {
   return isHr(actor) && (actor.companyIds?.has(companyId) ?? false);
 }
 
+/** TM-D110: pindah / keluar crew oleh SA langsung berlaku; HR tetap lewat persetujuan (TM-D24). */
+export const canMoveCrewDirectly = (actor: Actor) => isSa(actor);
+
 /** TM-D1: atur lokasi absen per karyawan PT tertentu: SA semua; HR PT ditugaskan (sama dengan kelola roster). */
 export function canManageAttendanceLocation(actor: Actor, companyId: string): boolean {
   return canManageRoster(actor, companyId);

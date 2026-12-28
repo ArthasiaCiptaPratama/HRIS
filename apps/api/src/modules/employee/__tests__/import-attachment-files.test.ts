@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Jimp } from "jimp";
 import { PDFDocument } from "pdf-lib";
+import { processImage } from "../../../core/image-ops.ts";
 import { prepareDocument, preparePhoto, sniffMime } from "../import-attachment-files.ts";
 
 // D-060: file dari Drive → sesuai aturan unggah (foto JPEG ≤ 1024 px, dokumen ≤ batas jenis, gabung PDF).
@@ -83,4 +84,32 @@ describe("prepareDocument", () => {
       skip: expect.stringContaining("melebihi"),
     });
   });
+});
+
+// EMP-D15: olah gambar di worker. Sebelumnya foto besar menahan semua request lain di instance yang sama
+// sampai transaksi baca Prisma kedaluwarsa (500 di staging 15 & 16 Des 2026).
+describe("event loop", () => {
+  async function longestStall(work: () => Promise<unknown>) {
+    let longest = 0;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now();
+      longest = Math.max(longest, now - last);
+      last = now;
+    }, 5);
+    await work();
+    await Bun.sleep(10);
+    clearInterval(timer);
+    return longest;
+  }
+
+  test("foto besar diolah tanpa menahan request lain", async () => {
+    const photo = await image(4000, 3000, "image/jpeg");
+    const direct = await longestStall(() =>
+      processImage({ bytes: photo, maxSide: 1024, maxBytes: null, qualities: [85] }),
+    );
+    await preparePhoto(await image(10, 10, "image/jpeg"), MB); // worker sudah hangat
+    const viaWorker = await longestStall(() => preparePhoto(photo, 2 * MB));
+    expect(viaWorker).toBeLessThan(direct / 3);
+  }, 30_000);
 });

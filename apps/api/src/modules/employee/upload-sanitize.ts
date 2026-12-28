@@ -6,8 +6,8 @@
 // - WebP (foto profil) tidak bisa didekode Jimp → struktur RIFF diperiksa dan chunk EXIF/XMP dibuang;
 // - PDF cukup magic-byte (K5).
 import { createHash } from "node:crypto";
-import { Jimp } from "jimp";
 import { BusinessRuleError, ConflictError } from "../../core/errors.ts";
+import { runImageJob } from "../../core/image-runner.ts";
 import type { StorageAdmin } from "../../core/storage.ts";
 import { findDocumentByStoragePath } from "./document.repository.ts";
 import { sniffMime } from "./import-attachment-files.ts";
@@ -43,7 +43,7 @@ export interface SanitizedUpload {
   rollback(): Promise<void>;
 }
 
-const EXTENSION: Record<string, string> = {
+export const UPLOAD_EXTENSION: Record<string, string> = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -53,7 +53,7 @@ const EXTENSION: Record<string, string> = {
 export const DOCUMENT_MAX_PIXELS = 25_000_000;
 export const PHOTO_MAX_PIXELS = 16_000_000;
 
-async function removeQuietly(storage: StorageAdmin, bucket: string, path: string) {
+export async function removeQuietly(storage: StorageAdmin, bucket: string, path: string) {
   await storage.removeObjects(bucket, [path]).catch(() => undefined);
 }
 
@@ -66,20 +66,23 @@ export function derivedPath(path: string, contentType: string): string {
   const dir = path.slice(0, path.lastIndexOf("/") + 1);
   const h = createHash("sha256").update(`onb-d7:${path}`).digest("hex");
   const uuid = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
-  return `${dir}${uuid}.${EXTENSION[contentType]}`;
+  return `${dir}${uuid}.${UPLOAD_EXTENSION[contentType]}`;
 }
 
 /**
- * Lebar × tinggi dari header JPEG/PNG tanpa mendekode piksel; null bila header tidak terbaca atau
+ * Lebar × tinggi dari header JPEG/PNG tanpa mendekode piksel; null untuk format lain, header tidak terbaca, atau
  * PNG berkedalaman > 8 bit per kanal (memori dekode berlipat; dokumen/foto tidak memerlukannya).
  */
 export function imageDimensions(bytes: Uint8Array): { width: number; height: number } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (sniffMime(bytes) === "image/png") {
+  const mime = sniffMime(bytes);
+  if (mime === "image/png") {
     if (bytes.byteLength < 25) return null;
     if ((bytes[24] ?? 0) > 8) return null;
     return { width: view.getUint32(16), height: view.getUint32(20) };
   }
+  // BMP/GIF/TIFF bisa memuat byte yang menyerupai penanda JPEG dengan ukuran palsu.
+  if (mime !== "image/jpeg") return null;
   let offset = 2;
   while (offset + 9 < bytes.byteLength) {
     if (bytes[offset] !== 0xff) return null;
@@ -104,25 +107,17 @@ async function reencode(
   if (!size || size.width <= 0 || size.height <= 0 || size.width * size.height > rules.maxPixels) {
     return null;
   }
-  let image: Awaited<ReturnType<typeof Jimp.read>>;
-  try {
-    image = await Jimp.read(Buffer.from(bytes));
-  } catch {
-    return null;
-  }
-  if (image.width > rules.maxSide || image.height > rules.maxSide) {
-    image.scaleToFit({ w: rules.maxSide, h: rules.maxSide });
-  }
-  if (mime === "image/png" && !rules.forceJpeg) {
-    const png = new Uint8Array(await image.getBuffer("image/png"));
-    if (png.byteLength <= rules.maxBytes) return { bytes: png, contentType: "image/png" };
-    // PNG hasil encode ulang bisa lebih besar dari aslinya → JPEG (format yang juga diizinkan).
-  }
-  for (const quality of [88, 75, 60]) {
-    const jpeg = new Uint8Array(await image.getBuffer("image/jpeg", { quality }));
-    if (jpeg.byteLength <= rules.maxBytes) return { bytes: jpeg, contentType: "image/jpeg" };
-  }
-  return null;
+  const result = await runImageJob(
+    {
+      bytes,
+      maxSide: rules.maxSide,
+      maxBytes: rules.maxBytes,
+      preferPng: mime === "image/png" && !rules.forceJpeg,
+      qualities: [88, 75, 60],
+    },
+    "interactive",
+  );
+  return result.status === "ok" ? result : null;
 }
 
 /** Chunk WebP yang dipertahankan (gambar, alfa, animasi, profil warna); selebihnya dibuang. */
@@ -192,7 +187,9 @@ export async function sanitizeUpload(
   // Unggahan yang sama sudah tersimpan (konfirmasi ulang/token dipakai ulang) → 409 tanpa unduh/dekode.
   if (rules.isClaimed) {
     const isClaimed = rules.isClaimed;
-    const candidates = rules.allowed.filter((t) => EXTENSION[t]).map((t) => derivedPath(path, t));
+    const candidates = rules.allowed
+      .filter((t) => UPLOAD_EXTENSION[t])
+      .map((t) => derivedPath(path, t));
     const claimed = await Promise.all(candidates.map((c) => isClaimed(c)));
     if (claimed.some(Boolean)) {
       await discardRaw();
@@ -209,7 +206,7 @@ export async function sanitizeUpload(
   // Dipakai apa adanya hanya bila tipe tersimpan & ekstensi path cocok dengan isi; selain itu isinya
   // disalin ke path turunan dengan tipe yang benar (Storage tidak menyajikan PDF sebagai image/jpeg).
   const keep = (contentType: string): SanitizedUpload | null =>
-    info.contentType === contentType && path.endsWith(`.${EXTENSION[contentType]}`)
+    info.contentType === contentType && path.endsWith(`.${UPLOAD_EXTENSION[contentType]}`)
       ? {
           path,
           contentType,
@@ -260,7 +257,7 @@ const DOCUMENT_MAX_SIDE = 3000;
 export function documentUploadRules(
   allowed: readonly string[],
   maxBytes: number,
-  invalid = "Dokumen harus PDF, JPG, atau PNG maksimal 5 MB.",
+  invalid = `Dokumen harus PDF, JPG, atau PNG maksimal ${maxBytes / (1024 * 1024)} MB.`,
 ): UploadRules {
   return {
     allowed,

@@ -14,6 +14,8 @@ import { FALLBACK_ANONYMOUS_AUTH_DOMAIN } from "../../core/supabase-admin.ts";
 import {
   batchIdParamSchema,
   batchSchema,
+  bulkResendBodySchema,
+  bulkResendResultSchema,
   candidateListQuerySchema,
   candidateSchema,
   decisionResultSchema,
@@ -148,6 +150,19 @@ const routes = {
     responses: {
       200: json("Antre", dataEnvelope(z.object({ employeeId: z.uuid(), queued: z.boolean() }))),
       ...errors(401, 403, 404, 409, 422, 500),
+    },
+  }),
+  resendMany: createRoute({
+    method: "post",
+    path: `${P}/onboarding/resend-invitations`,
+    operationId: "resendOnboardingInvitations",
+    tags: TAGS,
+    summary: "Kirim ulang undangan massal (masuk antrean; hasil per orang)",
+    security,
+    request: body(bulkResendBodySchema),
+    responses: {
+      200: json("Hasil per orang", dataEnvelope(bulkResendResultSchema)),
+      ...errors(400, 401, 403, 500),
     },
   }),
   changeInvitationEmail: createRoute({
@@ -442,6 +457,14 @@ export function registerOnboardingRoutes(
   });
   app.openapi(guard(routes.resend), async (c) =>
     c.json(ok(await service.resendInvitation(ctx(c), c.req.valid("param").employeeId)), 200),
+  );
+  app.openapi(guard(routes.resendMany), async (c) =>
+    c.json(
+      ok(
+        await service.resendInvitations(ctx(c), c.req.valid("json").employeeIds, deps.invitations),
+      ),
+      200,
+    ),
   );
   const adminDeps: service.InvitationAdminDeps = {
     authAdmin: deps.invitations.authAdmin,

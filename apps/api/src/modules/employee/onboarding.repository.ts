@@ -17,6 +17,25 @@ export async function employeeNumbersInCompanies(companyIds: string[]) {
   );
 }
 
+/**
+ * NIP yang menentukan nomor urut berikutnya satu PT, dibaca di bawah kunci per PT (dua Setujui bersamaan tidak
+ * mendapat urut yang sama). NIP berkode PT ini milik karyawan yang sudah pindah PT ikut dihitung (unik lintas PT).
+ */
+export async function lockEmployeeNumbers(tx: EmployeeTx, companyId: string, companyCode: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`employee-number:${companyId}`}))`;
+  const rows = await tx.employee.findMany({
+    where: {
+      employeeNumber: { not: null },
+      OR: [
+        { companyId },
+        { employeeNumber: { contains: `.${companyCode}.`, mode: "insensitive" } },
+      ],
+    },
+    select: { employeeNumber: true },
+  });
+  return rows.flatMap((row) => (row.employeeNumber ? [row.employeeNumber] : []));
+}
+
 export async function findTakenNumbers(numbers: string[]) {
   if (numbers.length === 0) return [];
   const rows = await getPrisma().employee.findMany({
@@ -172,19 +191,28 @@ export async function markInvitation(
  * Klaim satu undangan antrean sebelum dikirim (ONB-D1 + W3): hanya berhasil bila baris MASIH `QUEUED`
  * dengan jumlah percobaan yang sama seperti saat diambil — pemroses lain (cron, "Kirim antrean", undang
  * lewat email) yang mengambil baris yang sama gagal mengklaim, sehingga email tidak terkirim dua kali.
- * Undangan yang dibatalkan / diganti emailnya juga gagal diklaim.
+ * Undangan yang dibatalkan / diganti emailnya juga gagal diklaim. Baris yang pernah diklaim (attempts > 0)
+ * baru boleh diambil lagi setelah `CLAIM_LEASE_MS`: sebelum itu pemroses pertama mungkin masih mengirim.
+ * Kirim ulang oleh HR membuat baris baru (attempts 0), jadi tidak ikut tertahan.
  */
+export const CLAIM_LEASE_MS = 10 * 60 * 1000;
+
 export async function claimInvitation(id: string, attempts: number) {
   const { count } = await getPrisma().onboardingInvitation.updateMany({
-    where: { id, status: "QUEUED", attempts },
+    where: {
+      id,
+      status: "QUEUED",
+      attempts,
+      OR: [{ attempts: 0 }, { updatedAt: { lt: new Date(Date.now() - CLAIM_LEASE_MS) } }],
+    },
     data: { attempts: attempts + 1 },
   });
   return count === 1;
 }
 
-export async function hasOpenInvitation(employeeId: string) {
+export async function hasOpenInvitation(employeeId: string, tx?: EmployeeTx) {
   return (
-    (await getPrisma().onboardingInvitation.count({
+    (await (tx ?? getPrisma()).onboardingInvitation.count({
       where: { employeeId, status: "QUEUED" },
     })) > 0
   );
@@ -226,12 +254,45 @@ export async function setPersonalEmail(tx: EmployeeTx, id: string, personalEmail
 
 export type CandidateWhere = Prisma.EmployeeWhereInput;
 
-export async function listCandidates(where: CandidateWhere, skip: number, take: number) {
+/** Semua baris tersaring, kolom seperlunya untuk urutan & kelayakan yang dihitung di service. */
+export async function listCandidateKeys(where: CandidateWhere) {
+  return getPrisma().employee.findMany({
+    where,
+    select: {
+      id: true,
+      fullName: true,
+      personalEmail: true,
+      workEmail: true,
+      onboardingStatus: true,
+      completionRequired: true,
+    },
+  });
+}
+
+/** Karyawan yang undangannya masih dalam antrean. */
+export async function employeesWithOpenInvitation(employeeIds: string[]): Promise<Set<string>> {
+  const rows = await getPrisma().onboardingInvitation.findMany({
+    where: { employeeId: { in: employeeIds }, status: "QUEUED" },
+    select: { employeeId: true },
+  });
+  return new Set(rows.map((r) => r.employeeId));
+}
+
+export async function listCandidates(
+  where: CandidateWhere,
+  skip: number,
+  take: number,
+  joinDate?: "asc" | "desc",
+) {
   const prisma = getPrisma();
   const [rows, total] = await prisma.$transaction([
     prisma.employee.findMany({
       where,
-      orderBy: [{ createdAt: "desc" }, { fullName: "asc" }],
+      orderBy: [
+        joinDate ? { joinDate } : { createdAt: "desc" as const },
+        { fullName: "asc" },
+        { id: "asc" },
+      ],
       skip,
       take,
       select: {
@@ -267,8 +328,8 @@ export async function countCandidatesByStatus(where: CandidateWhere) {
   });
 }
 
-export async function findCandidate(id: string) {
-  return getPrisma().employee.findUnique({
+export async function findCandidate(id: string, tx?: EmployeeTx) {
+  return (tx ?? getPrisma()).employee.findUnique({
     where: { id },
     select: {
       id: true,
@@ -323,6 +384,7 @@ export async function findEmployeesForInvite(ids: string[]) {
       personalEmail: true,
       workEmail: true,
       companyId: true,
+      employmentStatus: { select: { category: true } },
       isActive: true,
       onboardingStatus: true,
     },

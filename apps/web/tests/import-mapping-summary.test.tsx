@@ -42,8 +42,7 @@ function Fixture({
       mapping={mapping}
       onMappingChange={setMapping}
       savedProfile={false}
-      saveProfile={true}
-      onSaveProfileChange={vi.fn()}
+      profile={{ save: true, onChange: vi.fn() }}
       onBack={vi.fn()}
       onNext={vi.fn()}
       busy={false}

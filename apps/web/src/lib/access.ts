@@ -72,6 +72,9 @@ export const access = {
   /** Data Karyawan Tidak Aktif: pengelola (SA/HR) & HR Kepegawaian (lihat saja). */
   viewInactiveEmployees: (me: Me) =>
     isSuperAdmin(me) || isHrAdmin(me) || me.role === ROLE.HR_PERSONNEL,
+  /** EXT: daftar tenaga Vendor/Outsourcing (external-worker.policy canView). MANAGER tidak termasuk. */
+  viewExternalWorkers: (me: Me) =>
+    isSuperAdmin(me) || isHrAdmin(me) || me.role === ROLE.HR_PERSONNEL,
   /** Tambah/ubah, ubah status, aktifkan/nonaktifkan, arsip & laporan. */
   manageEmployees: (me: Me) => isSuperAdmin(me) || isHrAdmin(me),
   /** EMP-D2 (employee.policy canWriteSensitiveOnCreate): isi data pribadi/keluarga & rekening saat tambah. */

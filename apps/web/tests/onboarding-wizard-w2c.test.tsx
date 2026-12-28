@@ -304,6 +304,35 @@ describe("Wizard onboarding W2c — salinan draf di perangkat", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it("W4c: daftar jabatan berubah → draf Kepegawaian tetap dipulihkan", async () => {
+    const user = userEvent.setup();
+    const employment = {
+      companyName: "PT ACP",
+      employmentStatusName: "Kontrak",
+      positionId: "pos-1",
+      positionOptions: [{ id: "pos-1", name: "Operator", unit: "Produksi" }],
+      joinDate: "2026-12-01",
+    };
+    mockFetch(candidateMe, mine({ employment }), reject);
+    const first = renderAt("/onboarding");
+    await user.click(await screen.findByRole("button", { name: /Kepegawaian/ }));
+    await user.clear(screen.getByLabelText("Tanggal masuk"));
+    await user.type(screen.getByLabelText("Tanggal masuk"), "2026-12-15");
+    await waitForVault((entries) =>
+      expect(entries.employment).toMatchObject({ joinDate: "2026-12-15" }),
+    );
+    first.unmount();
+
+    const positionOptions = [
+      ...employment.positionOptions,
+      { id: "pos-2", name: "Mekanik", unit: "Perawatan" },
+    ];
+    mockFetch(candidateMe, mine({ employment: { ...employment, positionOptions } }), reject);
+    renderAt("/onboarding");
+    await user.click(await screen.findByRole("button", { name: /Kepegawaian/ }));
+    expect(screen.getByLabelText("Tanggal masuk")).toHaveValue("2026-12-15");
+  });
+
   it("akun lain di browser yang sama tidak memulihkan draf akun sebelumnya", async () => {
     const user = userEvent.setup();
     mockFetch(candidateMe, mine(), reject);
@@ -525,6 +554,27 @@ describe("Wizard onboarding W2c — reviewer supervisor", () => {
     await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
     await waitFor(() => expect(puts(calls)).toHaveLength(2));
     expect(puts(calls)[1]?.body).toMatchObject({ maritalStatus: "SINGLE" });
+  });
+
+  it("NIK baru tidak dikirim otomatis (jatah upaya terbatas); isian lain tersimpan, Simpan manual mengirim NIK", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(candidateMe, mine());
+    renderAt("/onboarding");
+    const nik = await screen.findByLabelText(/NIK/);
+    await user.type(nik, "6271010101000099");
+    await user.type(screen.getByLabelText("Tempat lahir"), "Sampit");
+    setVisibility("hidden");
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    setVisibility("visible");
+    const body = puts(calls)[0]?.body as Record<string, unknown>;
+    expect(body.birthPlace).toBe("Sampit");
+    expect("ktpNumber" in body).toBe(false);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(nik).toHaveValue("6271010101000099");
+    expect(navButton(/Data pribadi/)).toHaveTextContent("Belum disimpan");
+    await user.click(screen.getByRole("button", { name: "Simpan & lanjut" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(2));
+    expect(puts(calls)[1]?.body).toMatchObject({ ktpNumber: "6271010101000099" });
   });
 
   it("isian Dokumen dikembalikan seperti tersimpan → bukan belum disimpan, Kirim tidak tertahan", async () => {

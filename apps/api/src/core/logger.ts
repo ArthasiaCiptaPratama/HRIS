@@ -59,6 +59,10 @@ export function createLogger(
 }
 
 // Hanya method, path (tanpa query string yang bisa berisi pencarian nama), status, durasi.
+/** ONB-D11: token link pendaftaran publik = rahasia; jangan sampai tercatat di log lewat path. */
+export const redactPath = (path: string) =>
+  path.replace(/(\/public\/onboarding-links\/)[^/]+/, "$1[token]");
+
 export function requestLogger(logger: Logger): MiddlewareHandler {
   return async (c, next) => {
     const startedAt = performance.now();
@@ -68,7 +72,7 @@ export function requestLogger(logger: Logger): MiddlewareHandler {
     logger[level]("request", {
       requestId: c.get("requestId"),
       method: c.req.method,
-      path: c.req.path,
+      path: redactPath(c.req.path),
       status,
       durationMs: Math.round(performance.now() - startedAt),
     });

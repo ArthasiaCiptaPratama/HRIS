@@ -269,4 +269,40 @@ describe("IMP-D1 Simpan", () => {
     expect(remaining).not.toContain(ids.bdm);
     expect(remaining).not.toContain(ids.arif);
   });
+
+  test("IAM-D6: pemegang bagan ber-akun Super Admin tetap terlindungi (status eksternal & email pribadi)", async () => {
+    const locked = await holder("LCK", `Terkunci ${RUN}`);
+    await auth.loginAs("SUPER_ADMIN", { employeeId: locked });
+    const hr = await auth.loginAs("HR_ADMIN", { companies: [ids.company] });
+    // Status kategori sudah ada di DB developer; di DB kosong (CI) dibuat sementara.
+    const existing = await prisma.employmentStatus.findUnique({ where: { category: "VENDOR" } });
+    const created = existing
+      ? null
+      : await prisma.employmentStatus.create({
+          data: { name: `Vendor ${RUN}`, category: "VENDOR" },
+        });
+    try {
+      const result = await preview(
+        body(
+          [
+            fileRow(
+              2,
+              base("LCK", `Terkunci ${RUN}`, {
+                employmentStatusText: "Vendor",
+                personalEmail: `ich-${RUN.toLowerCase()}@example.test`,
+              }),
+            ),
+          ],
+          { chartHolderChoices: { "2": locked } },
+        ),
+        hr.headers,
+      );
+      expect(result.rows[0].action).toBe("ERROR");
+      expect(result.rows[0].issues.map((i: { code: string }) => i.code)).toEqual(
+        expect.arrayContaining(["STATUS_EXTERNAL", "PERSONAL_EMAIL_PROTECTED_ACCOUNT"]),
+      );
+    } finally {
+      if (created) await prisma.employmentStatus.delete({ where: { id: created.id } });
+    }
+  });
 });

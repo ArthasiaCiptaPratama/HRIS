@@ -144,6 +144,10 @@ describe("HR Kepegawaian: data kerja saja", () => {
 // Semua endpoint di spec OpenAPI: selain allowlist, HR Kepegawaian tidak boleh mendapat 2xx.
 // Ditinjau 2026-10-23 (IAM-D1): selain kepegawaian, hanya data akun sendiri & referensi nama tanpa data karyawan.
 const ALLOWED = new Set<string>([
+  // EXT-D5: data kerja tenaga eksternal di PT-nya (tanpa NIK/kontak; lihat external-worker/workers.test).
+  "GET /api/v1/external-workers",
+  "GET /api/v1/external-workers/counts",
+  "GET /api/v1/external-workers/vendors",
   // Kepegawaian (data kerja, lihat saja)
   "GET /api/v1/employees",
   "GET /api/v1/employees/summary",

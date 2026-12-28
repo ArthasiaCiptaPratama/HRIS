@@ -1,7 +1,14 @@
 // Alat bantu klasifikasi target database (dipakai use-db, guard-local-db, dan preload test).
 // Hanya tooling: tidak di-import oleh runtime aplikasi (src/), jadi tidak melanggar batas modul.
 
-const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"]);
+import {
+  databaseProjectRef,
+  isLocalHostname,
+  PRODUCTION_PROJECT_REF,
+  supabaseProjectRef,
+} from "../src/core/project-ref.ts";
+
+export { isLocalHostname, PRODUCTION_PROJECT_REF };
 
 /** Host (`host:port`) untuk ditampilkan. Tidak pernah memuat kredensial (user/password dibuang). */
 export function hostOf(url: string | undefined): string {
@@ -20,13 +27,6 @@ function hostnameOf(url: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** True bila hostname jelas lokal (localhost/loopback). Tak terurai → dianggap lokal (tidak memblokir). */
-export function isLocalHostname(hostname: string | undefined): boolean {
-  if (hostname === undefined) return true;
-  const bare = hostname.replace(/^\[/, "").replace(/\]$/, "");
-  return LOCAL_HOSTNAMES.has(bare) || bare.endsWith(".localhost");
 }
 
 /** True hanya bila URL terisi DAN host-nya terbukti non-lokal. Dipakai jaring pengaman destruktif. */
@@ -70,3 +70,21 @@ export function realDataTarget(
     return null;
   }
 }
+
+/**
+ * Target bersama untuk script yang menulis ke database DAN Supabase Auth/Storage, atau null bila keduanya
+ * bukan pasangan sah. DB lokal boleh memakai Auth/Storage staging (D-023), tidak pernah produksi.
+ */
+export function pairedProjectTarget(
+  databaseUrl: string | undefined,
+  supabaseUrl: string | undefined,
+): string | null {
+  const database = databaseProjectRef(databaseUrl);
+  const supabase = supabaseProjectRef(supabaseUrl);
+  if (database === null || supabase === null) return null;
+  if (database === supabase) return database;
+  return database === "local" && supabase === STAGING_PROJECT_REF ? database : null;
+}
+
+export const PAIR_REFUSED =
+  "DATABASE_URL dan SUPABASE_URL menunjuk project yang berbeda atau tidak dikenal. Tidak ada yang diubah.";

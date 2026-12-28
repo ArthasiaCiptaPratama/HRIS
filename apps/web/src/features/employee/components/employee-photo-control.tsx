@@ -27,67 +27,82 @@ const photoError = (error: unknown) =>
     ? error.message
     : errorMessage(error);
 
+type PhotoProps = {
+  name: string;
+  photoUrl: string | null;
+  inactive?: boolean;
+  canEdit: boolean;
+  className?: string;
+  /** "portrait" = kotak pas foto 3:4 (header detail). */
+  shape?: "circle" | "portrait";
+  /** Klik foto → pop-up foto besar (header detail). */
+  zoomable?: boolean;
+  /** Teks kecil di bawah nama pada pop-up (mis. NIP). */
+  subtitle?: string | null;
+};
+
+/** Foto profil karyawan: unggah & hapus lewat API karyawan (D-037). */
+export function EmployeePhotoControl({
+  employeeId,
+  toastPosition,
+  ...props
+}: PhotoProps & { employeeId: string; toastPosition?: "bottom-center" }) {
+  const upload = useUploadPhoto();
+  const remove = useDeletePhoto();
+  const toastOptions = toastPosition ? { position: toastPosition } : {};
+  const onError = (error: unknown) => toast.error(photoError(error), toastOptions);
+  return (
+    <PhotoControl
+      {...props}
+      busy={upload.isPending || remove.isPending}
+      onFile={(file) =>
+        upload.mutate(
+          { id: employeeId, file },
+          { onSuccess: () => toast.success("Foto profil diperbarui.", toastOptions), onError },
+        )
+      }
+      onDelete={(done) =>
+        remove.mutate(
+          { id: employeeId },
+          {
+            onSuccess: () => {
+              done();
+              toast.success("Foto profil dihapus.", toastOptions);
+            },
+            onError,
+          },
+        )
+      }
+    />
+  );
+}
+
 /**
  * Avatar besar + tombol kamera untuk mengganti/menghapus foto profil (D-037).
  * Tanpa hak ubah (`canEdit` false) hanya menampilkan avatar. `zoomable`: klik area foto (bukan tombol
  * kamera) membuka foto ukuran besar di pop-up (2026-10-15); tanpa foto = tidak bisa diklik.
  */
-export function EmployeePhotoControl({
-  employeeId,
+export function PhotoControl({
   name,
   photoUrl,
   inactive = false,
   canEdit,
-  toastPosition,
   className,
   shape = "circle",
   zoomable = false,
   subtitle,
-}: {
-  employeeId: string;
-  name: string;
-  photoUrl: string | null;
-  inactive?: boolean;
-  canEdit: boolean;
-  toastPosition?: "bottom-center";
-  className?: string;
-  /** "portrait" = kotak pas foto 3:4 (header detail karyawan). */
-  shape?: "circle" | "portrait";
-  /** Klik foto → pop-up foto besar (header detail karyawan). */
-  zoomable?: boolean;
-  /** Teks kecil di bawah nama pada pop-up (mis. NIP). */
-  subtitle?: string | null;
+  busy,
+  onFile,
+  onDelete,
+}: PhotoProps & {
+  busy: boolean;
+  onFile: (file: File) => void;
+  /** Tanpa prop ini foto hanya bisa diganti. `done` menutup konfirmasi. */
+  onDelete?: (done: () => void) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [zoomed, setZoomed] = useState(false);
-  const upload = useUploadPhoto();
-  const remove = useDeletePhoto();
-  const busy = upload.isPending || remove.isPending;
-  const toastOptions = toastPosition ? { position: toastPosition } : {};
-
-  const onFile = (file: File | undefined) => {
-    if (!file) return;
-    upload.mutate(
-      { id: employeeId, file },
-      {
-        onSuccess: () => toast.success("Foto profil diperbarui.", toastOptions),
-        onError: (error) => toast.error(photoError(error), toastOptions),
-      },
-    );
-  };
-
-  const onDelete = () =>
-    remove.mutate(
-      { id: employeeId },
-      {
-        onSuccess: () => {
-          setConfirmDelete(false);
-          toast.success("Foto profil dihapus.", toastOptions);
-        },
-        onError: (error) => toast.error(photoError(error), toastOptions),
-      },
-    );
 
   const image = (
     <EmployeeAvatar
@@ -137,7 +152,7 @@ export function EmployeePhotoControl({
         <DialogHeader className="px-1 pb-1">
           <DialogTitle className="text-base">{name}</DialogTitle>
           <DialogDescription className={cn(!subtitle && "sr-only", "font-mono text-xs")}>
-            {subtitle || "Foto profil karyawan"}
+            {subtitle || "Foto profil"}
           </DialogDescription>
         </DialogHeader>
       </DialogContent>
@@ -173,7 +188,8 @@ export function EmployeePhotoControl({
         tabIndex={-1}
         aria-label="Pilih file foto profil"
         onChange={(event) => {
-          onFile(event.target.files?.[0]);
+          const file = event.target.files?.[0];
+          if (file) onFile(file);
           event.target.value = "";
         }}
       />
@@ -185,7 +201,13 @@ export function EmployeePhotoControl({
             variant="outline"
             disabled={busy}
             className="bg-background absolute right-0 bottom-0 rounded-full shadow-sm"
-            aria-label={photoUrl ? "Ganti atau hapus foto profil" : "Unggah foto profil"}
+            aria-label={
+              photoUrl
+                ? onDelete
+                  ? "Ganti atau hapus foto profil"
+                  : "Ganti foto profil"
+                : "Unggah foto profil"
+            }
           >
             <Camera />
           </Button>
@@ -194,7 +216,7 @@ export function EmployeePhotoControl({
           <DropdownMenuItem onSelect={() => input.current?.click()}>
             <ImageUp /> {photoUrl ? "Ganti foto" : "Unggah foto"}
           </DropdownMenuItem>
-          {photoUrl ? (
+          {photoUrl && onDelete ? (
             <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
               <Trash2 /> Hapus foto
             </DropdownMenuItem>
@@ -215,8 +237,13 @@ export function EmployeePhotoControl({
             <Button type="button" variant="ghost" onClick={() => setConfirmDelete(false)}>
               Batal
             </Button>
-            <Button type="button" variant="destructive" onClick={onDelete} disabled={busy}>
-              {remove.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Hapus foto
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => onDelete?.(() => setConfirmDelete(false))}
+              disabled={busy}
+            >
+              {busy ? <Loader2 className="animate-spin" /> : <Trash2 />} Hapus foto
             </Button>
           </DialogFooter>
         </DialogContent>

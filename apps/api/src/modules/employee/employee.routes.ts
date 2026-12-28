@@ -447,7 +447,7 @@ const routes = {
   }),
   changeStatus: mutation(
     `${P}/employees/{id}/status-change`,
-    "Ubah status kepegawaian; PKWT/percobaan melalui tab Kepegawaian",
+    "Ubah status kepegawaian; PKWT/percobaan melalui tab Kepegawaian; Outsourcing/Vendor ditolak",
     changeStatusBodySchema,
     employeeStatusChangeResultSchema,
   ),

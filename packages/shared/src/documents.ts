@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DOCUMENT_MIME_TYPES } from "./onboarding-form.ts";
+import { DOCUMENT_MIME_TYPES, documentMaxSizeMb } from "./onboarding-form.ts";
 
 // D-055 (Arsip gelombang 1b, docs/features/arsip/design.md §4, §6.1, §7.2): jenis dokumen = master data SA;
 // dokumen karyawan berversi + bermasa berlaku; pengingat kedaluwarsa harian. Aturan dipakai API & web.
@@ -50,8 +50,6 @@ export const DOCUMENT_FILE_LABELS: Record<(typeof DOCUMENT_MIME_TYPES)[number], 
   "image/jpeg": "JPG",
   "image/png": "PNG",
 };
-/** Batas bucket `employee-documents` (5 MB); jenis dokumen boleh lebih kecil. */
-export const DOCUMENT_MAX_SIZE_MB = 5;
 export const DEFAULT_REMINDER_DAYS = [60, 30, 7] as const;
 /** "Akan kedaluwarsa" di tabel & lencana = sisa ≤ 60 hari (pengingat tetap per jenis). */
 export const EXPIRY_WARN_DAYS = 60;
@@ -102,11 +100,7 @@ export const documentTypeInputSchema = z
     multiple: z.boolean(),
     employeeCanUpload: z.boolean(),
     sensitive: z.boolean(),
-    maxSizeMb: z
-      .number()
-      .int()
-      .min(1, `Ukuran 1–${DOCUMENT_MAX_SIZE_MB} MB.`)
-      .max(DOCUMENT_MAX_SIZE_MB, `Ukuran 1–${DOCUMENT_MAX_SIZE_MB} MB.`),
+    maxSizeMb: z.number().int(),
     allowedMimeTypes: z
       .array(z.enum(DOCUMENT_MIME_TYPES))
       .min(1, "Pilih minimal satu format file.")
@@ -115,6 +109,13 @@ export const documentTypeInputSchema = z
   .refine((v) => v.requiredScope !== "POSITIONS" || v.requiredPositionIds.length > 0, {
     message: "Pilih minimal satu jabatan.",
     path: ["requiredPositionIds"],
+  })
+  // EMP-D16: batas atas per jenis (KTP 7 MB, lainnya 5 MB) — bucket mengikuti yang terbesar.
+  .superRefine((v, ctx) => {
+    const max = documentMaxSizeMb(v.code);
+    if (v.maxSizeMb < 1 || v.maxSizeMb > max) {
+      ctx.addIssue({ code: "custom", message: `Ukuran 1–${max} MB.`, path: ["maxSizeMb"] });
+    }
   })
   .transform((v) => ({
     ...v,

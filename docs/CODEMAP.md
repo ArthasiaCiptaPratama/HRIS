@@ -39,6 +39,7 @@ HRIS/
 │   └── qa/                           [wip] Dokumentasi QA (skill hris-qa-docs): README (indeks), plans/, cases/, runs/, bugs/
 ├── .github/workflows/ci.yml          [done] Job `quality` (typecheck, biome ci, boundaries, test shared & web, build) + job `api-db` (service Postgres 17: db:deploy dari DB kosong, db:check drift, test api). Hijau di GitHub
 ├── .github/workflows/deploy-staging.yml [done] D-030: push ke `HRIS/debug/fe-be` → `db:deploy` + `db:check` ke Supabase staging (secret `STAGING_DIRECT_URL`), lalu job `vercel-api` → `vercel-web` (D-036: Vercel CLI `pull/build/deploy --prebuilt --prod`; urutan dijamin `needs`, 2026-09-29). Migrasi pertama sukses 2026-09-28 (run #36385730691); deploy Vercel pertama yang berfungsi 2026-09-29 (run #36531510460)
+├── .github/workflows/deploy-production.yml [done, belum pernah dijalankan] D-030: hanya manual dari `main` + saklar `PRODUCTION_DEPLOY_ENABLED` + konfirmasi; periksa → migrasi → api → bukti target → web
 ├── .claude/skills/                    Skill Claude Code projek (dimuat otomatis)
 │   ├── hris-workflow/                [done] Aturan alur kerja & laporan untuk setiap tugas (hasil grill 2026-09-28)
 │   ├── hris-db-schema/               [done] Alur skema Prisma, ERD → Prisma, batas Supabase MCP
@@ -92,9 +93,11 @@ apps/api/
 │   │   ├── push.ts                   [done] MOB-D6: `PushSender` + `createFcmSender` (FCM HTTP v1, env `FCM_SERVICE_ACCOUNT_JSON`) + `UNCONFIGURED_PUSH`; test tidak pernah mengirim push sungguhan
 │   │   ├── email.ts                  [done] `EmailSender`: `createSmtpSender` (nodemailer, 587 STARTTLS/465 TLS) & `createLogSender` (lokal, hanya penerima+subjek, D-025)
 │   │   ├── logger.ts                 [done] Log JSON satu baris ke stdout, `redact()` field sensitif (jaring pengaman), `requestLogger()` (tanpa query string)
+│   │   ├── image-ops.ts              [done] EMP-D15: `processImage(job)` — satu-satunya pemakai Jimp (dekode → kecilkan → encode ulang); dipakai worker & jalur cadangan
+│   │   ├── image-runner.ts           [done] EMP-D15: `runImageJob(job, prioritas)` — satu worker dipakai ulang, satu gambar per waktu, batas waktu, cadangan di thread utama bila gagal dimuat, crash/macet → gambar ditolak; entrypoint worker `src/image-worker.ts` (build → `dist/image-worker.js`)
 │   │   ├── audit.ts                  [done] `writeAudit(entry, client?)`: bisa ikut transaksi; before/after diredaksi (jaring pengaman); `listAuditLogs(filter)`
 │   │   ├── brand-logo.ts             [done] Logo Arthasia PNG base64 (sama dengan email) untuk kop PDF server: BAST aset & surat peringatan (dipindah dari `asset/bast-logo.ts`, 2026-10-15)
-│   │   ├── dev.ts                    [done] Route DB dev dan middleware `/api/v1/dev/*`: development + peer socket loopback Bun wajib; header proxy tidak dipercaya, metadata kosong → 403. Melindungi juga route akun uji yang didaftarkan sesudahnya
+│   │   ├── dev.ts                    [done] Route DB dev dan middleware `/api/v1/dev/*`: development + peer socket loopback Bun wajib + Host lokal tanpa header penerus (`X-Forwarded-*`, `Forwarded`, `CF-*`, `X-Real-IP`, `Via`) → tunnel ke laptop dev 403; header `Origin` bukan lokal/`null` → 403 (POST lintas situs), tanpa Origin boleh; metadata kosong → 403. Melindungi juga route akun uji yang didaftarkan sesudahnya
 │   │   ├── storage.ts                [done] D-037: antarmuka `StorageAdmin` (signed upload URL, signed URL baca, info objek, hapus, `ensurePrivateBucket`) + `createSupabaseStorage()` (service role) + `UNCONFIGURED_STORAGE`; konstanta bucket `employee-photos` (2 MB, jpeg/png/webp). Test memakai `tests/helpers/storage.ts` (palsu); `NODE_ENV=test` tidak pernah memakai Storage sungguhan
 │   │   ├── supabase-admin.ts         [done] antarmuka `AuthAdmin` (`findUserByEmail`, `inviteUser`, `createConfirmedUser`, `setBanned`) + `createSupabaseAdmin()` (service role; server/script saja) + `UNCONFIGURED_AUTH_ADMIN` (kunci kosong → 422 jelas)
 │   │   ├── openapi.ts                [done] Skema keamanan Bearer, `/api/v1/openapi.json` (OAS 3.1, `getOpenAPI31Document` + `withInputDates` (MOB-D19: tanggal input = string + pola, respons tetap `format: date`) + `withOperationIds`: `APP_OPERATION_IDS` untuk endpoint app, sisanya `operationIdFor`), `/api/v1/docs` (Swagger UI). Aturan kontrak app (test `core/__tests__/openapi.test.ts`): enum `kind/type/status/category/scope` di objek inline/body dan semua enum query pada path app wajib skema bernama (`.openapi("Nama")`), supaya swagger_parser tidak membuat nama polos bernomor (`Kind4`/`Category2`/`Active` sempat tidak dibuat sama sekali)
@@ -115,6 +118,7 @@ apps/api/
 │   └── jobs/cron.ts                  [done] `GET /api/cron/grant-expiry`, `GET /api/cron/email-retry`, `GET /api/cron/document-expiry` (D-055: pengingat dokumen kedaluwarsa), `GET /api/cron/onboarding-maintenance` (D-045 d: hapus calon batal > 30 hari, pengingat undangan > 14 hari, sisa antrean undangan; dirakit di app.ts lewat `extraJobs`); `Authorization: Bearer ${CRON_SECRET}` (timing-safe; secret kosong → selalu 401)
 ├── scripts/
 │   ├── setup-storage.ts              [done] `bun run storage:setup`: buat/selaraskan bucket private (idempoten) di project Supabase dari `.env`; staging dijalankan 2026-09-29 (D-037)
+│   ├── check-production.ts           [done] `bun run check:production env|db|api`: pemeriksaan baca-saja sebelum/sesudah deploy produksi, tanpa mencetak nilai
 │   ├── migrate-login-nik.ts          [done] D-048: `bun run auth:migrate-login-nik` — pindahkan akun tertaut karyawan APPROVED ke login NIK; dry-run default, `--apply --domain=<LOGIN_EMAIL_DOMAIN>` (+ `--only=`). **Belum pernah dijalankan** (Auth staging dipakai bersama — izin per lingkungan)
 │   ├── import-org-local.ts           [done] D-051: `bun run org:import-local -- --file=<JSON di luar repo> [--apply]` — isi bagan dengan nama asli di DB lokal, atau staging dengan `--remote=<ref staging>` (D-066), karyawan `ASLI-<kode>-<n>`, hapus dummy `DMY-` di pos yang sama; seed ulang mengembalikan dummy · **D-066:** juga staging dengan `--remote=<ref staging>` (penjaga `realDataTarget` di `db-target.ts`; project lain ditolak), transaksi `timeout` 120 dtk
 │   ├── bootstrap-super-admin.ts      [done] `--email <e> [--dry-run]`: cari/buat user Auth (password diketik tersembunyi), lalu `bootstrapPrimarySuperAdmin` di DB target. Jalan nyata ✔ (Utama `admin.arthasia@gmail.com` di DB lokal & DB staging)
@@ -297,6 +301,7 @@ Rincian per modul (pohon file api & web, tabel, catatan) ada di **`docs/codemap/
 | Portal Karyawan web + modul `request` (rencana) | [codemap/ess.md](codemap/ess.md) | [ess](features/ess/README.md) |
 | `organization` | [codemap/organization.md](codemap/organization.md) | [organisasi](features/organisasi/README.md) |
 | `employee` | [codemap/employee.md](codemap/employee.md) | [karyawan](features/karyawan/README.md), [import-karyawan](features/import-karyawan/README.md), [onboarding](features/onboarding/README.md), [arsip](features/arsip/README.md), [dashboard](features/dashboard/README.md) |
+| `external-worker` | [codemap/external-worker.md](codemap/external-worker.md) | [tenaga-eksternal](features/tenaga-eksternal/README.md) |
 | `approval` | [codemap/approval.md](codemap/approval.md) | [time-management](features/time-management/README.md) |
 | `attendance` | [codemap/attendance.md](codemap/attendance.md) | [time-management](features/time-management/README.md) |
 | `analytics` | [codemap/analytics.md](codemap/analytics.md) | [dashboard](features/dashboard/README.md) |
@@ -351,6 +356,7 @@ Validasi: api di `apps/api/src/env.ts`, web di `apps/web/src/lib/env.ts`. Variab
 | `HRIS_ALLOW_REMOTE_DB` | `db:reset`/`db:seed`/test | Opsional. `1`/`true` → lewati guard yang menolak DB non-lokal pada perintah destruktif & test |
 | `SUPABASE_URL` | api | URL project Supabase (JWKS & Admin API). **Wajib** kecuali `NODE_ENV=test`. Lokal: project **staging** `https://iwgzuwcxsxnbjibhbqgh.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | api | **Rahasia**. Hanya di server/script (`bootstrap:super-admin`), tidak pernah ke frontend |
+| `EXPECTED_PROJECT_REF` | api | Hanya produksi: ref project Supabase. Terisi = api menolak start bila `DATABASE_URL`/`SUPABASE_URL` milik project lain, dan koneksi database wajib TLS terverifikasi (`core/supabase-ca.ts`). Kosong = tidak diperiksa (lokal, staging) |
 | `CORS_ORIGINS` | api | Origin web yang diizinkan |
 | `CRON_SECRET` | api | **Rahasia** untuk endpoint `/api/cron/*` (Vercel Cron mengirimnya otomatis sebagai Bearer). Kosong → endpoint cron selalu 401 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | api | SMTP Google Workspace (D-025): `smtp.gmail.com`, port `587`, user = alamat akun pengirim, password = **App Password** (**rahasia**). Kosong di lokal → email aplikasi hanya dicatat ke log |
@@ -377,6 +383,8 @@ Validasi: api di `apps/api/src/env.ts`, web di `apps/web/src/lib/env.ts`. Variab
 | `VERCEL_TOKEN` | `deploy-staging.yml` | **Rahasia**. Token akun Vercel `oatse` untuk CLI (D-036) |
 | `VERCEL_ORG_ID` | `deploy-staging.yml` | `team_xDA1pGujNeVtv8qdSzzYoTqJ` (team Pro "Arthasia Akselerasi", FND-D1; sebelum 2026-10-16: `team_LT9rBNwfha3zcvHfBB85LEXk` akun `oatse`) |
 | `VERCEL_PROJECT_ID_API`, `VERCEL_PROJECT_ID_WEB` | `deploy-staging.yml` | `prj_YikNSEXpoKlOMC6Jli7a0MPjk0vu` (`hris-staging-api`), `prj_YZVG4UA4Ug5vhAPkbZBaA4e1tm7W` (`hris-staging-web`) |
+
+Env dan secret **produksi** (nama saja): [env-produksi.md](features/fondasi/env-produksi.md). Urutan deploy, mundur, dan pemulihan: [runbook-produksi.md](features/fondasi/runbook-produksi.md).
 
 Port lokal: api `3000`, web `5173`, PostgreSQL `5432`. Auth & Storage lokal memakai Supabase staging (tidak ada port lokal).
 
