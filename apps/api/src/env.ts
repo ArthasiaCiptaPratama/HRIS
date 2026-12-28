@@ -96,7 +96,8 @@ const envSchema = z
     }
     const expected = env.EXPECTED_PROJECT_REF;
     // Tanpa EXPECTED_PROJECT_REF koneksi tidak memakai TLS (core/db.ts); berlaku juga untuk skrip dari laptop.
-    if (!expected && databaseProjectRef(env.DATABASE_URL) === PRODUCTION_PROJECT_REF)
+    // Teks mentah: URL dengan ?host= dll. tidak dikenali databaseProjectRef, tetapi tetap menuju produksi.
+    if (!expected && env.DATABASE_URL.includes(PRODUCTION_PROJECT_REF))
       ctx.addIssue({
         code: "custom",
         path: ["EXPECTED_PROJECT_REF"],

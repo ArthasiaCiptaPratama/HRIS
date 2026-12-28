@@ -36,9 +36,10 @@ describe("parseEnv", () => {
       expect(() => parseEnv({ ...good, ...wrong, EXPECTED_PROJECT_REF: "" })).not.toThrow();
     }
     // Database produksi tanpa EXPECTED_PROJECT_REF = tanpa TLS, jadi ditolak di mana pun dijalankan.
-    expect(() => parseEnv({ ...BASE, DATABASE_URL: db(PRODUCTION_PROJECT_REF) })).toThrow(
-      "EXPECTED_PROJECT_REF: required for the production database",
-    );
+    for (const query of ["", "?host=db.lain.test", "?options=x"])
+      expect(() => parseEnv({ ...BASE, DATABASE_URL: db(PRODUCTION_PROJECT_REF) + query })).toThrow(
+        "EXPECTED_PROJECT_REF: required for the production database",
+      );
     // sslmode di URL membuat `pg` membuang CA, jadi parameter apa pun ditolak.
     for (const query of ["?sslmode=disable", "?sslmode=no-verify", "?pgbouncer=true"])
       expect(() => parseEnv({ ...good, DATABASE_URL: db("prodref") + query })).toThrow(
