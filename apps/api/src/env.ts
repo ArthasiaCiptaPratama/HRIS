@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  databaseProjectRef,
+  PRODUCTION_PROJECT_REF,
+  supabaseProjectRef,
+} from "./core/project-ref.ts";
 
 const optionalString = z
   .string()
@@ -28,6 +33,9 @@ const envSchema = z
     // Wajib di luar NODE_ENV=test (verifikasi JWT via JWKS, core/auth). Test memakai verifier pengganti.
     SUPABASE_URL: optionalString.pipe(z.url().optional()),
     SUPABASE_SERVICE_ROLE_KEY: optionalString,
+    // Produksi: ref project Supabase yang wajib dipakai. Terisi = api menolak start bila DATABASE_URL atau
+    // SUPABASE_URL menunjuk project lain (nilai Secret Vercel tidak bisa diperiksa sebelum deploy).
+    EXPECTED_PROJECT_REF: optionalString,
     CRON_SECRET: optionalString,
     SMTP_HOST: optionalString,
     SMTP_PORT: optionalString
@@ -86,6 +94,22 @@ const envSchema = z
         message: "required outside NODE_ENV=test",
       });
     }
+    const expected = env.EXPECTED_PROJECT_REF;
+    // Tanpa EXPECTED_PROJECT_REF koneksi tidak memakai TLS (core/db.ts); berlaku juga untuk skrip dari laptop.
+    // Teks mentah: URL dengan ?host= dll. tidak dikenali databaseProjectRef, tetapi tetap menuju produksi.
+    if (!expected && env.DATABASE_URL.includes(PRODUCTION_PROJECT_REF))
+      ctx.addIssue({
+        code: "custom",
+        path: ["EXPECTED_PROJECT_REF"],
+        message: "required for the production database",
+      });
+    if (expected && databaseProjectRef(env.DATABASE_URL) !== expected)
+      ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "not EXPECTED_PROJECT_REF" });
+    // `pg` membuang CA dari db.ts bila URL membawa parameter SSL (mis. sslmode=disable).
+    if (expected && /[?#]/.test(env.DATABASE_URL))
+      ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "must not have parameters" });
+    if (expected && supabaseProjectRef(env.SUPABASE_URL) !== expected)
+      ctx.addIssue({ code: "custom", path: ["SUPABASE_URL"], message: "not EXPECTED_PROJECT_REF" });
   });
 
 export type Env = z.infer<typeof envSchema>;

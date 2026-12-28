@@ -5,7 +5,7 @@
 
 Monorepo Bun, Prisma 7 multi-skema, CI GitHub Actions, staging Supabase + Vercel (D-029, D-030, D-036), jalur develop/rilis (D-043), tooling lokal (Docker Postgres, `db:use`), skill projek.
 
-Dokumen fitur ini: **README** (status, checklist, keputusan) · [log.md](log.md) · [pindah-akun-vercel.md](pindah-akun-vercel.md) (panduan pindah deployment ke akun Vercel Pro). Induk: [PROGRESS](../../PROGRESS.md).
+Dokumen fitur ini: **README** (status, checklist, keputusan) · [log.md](log.md) · [pindah-akun-vercel.md](pindah-akun-vercel.md) (panduan pindah deployment ke akun Vercel Pro) · [env-produksi.md](env-produksi.md) (nama env/rahasia produksi) · [runbook-produksi.md](runbook-produksi.md) (deploy pertama, mundur, backup, pemulihan). Induk: [PROGRESS](../../PROGRESS.md).
 
 ## Checklist
 
@@ -69,6 +69,14 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 
 - [x] **DEV-only: pindah app lokal HRIS ⇄ HC Service** (tambahan 2026-12-17: tugas 0c-H, keputusan Mat "HRIS boleh diubah minimal & khusus dev"). Kontrak: app asal membuka app tujuan dengan `?devAs=<email akun uji>` (hanya `@arthasia.test`, tak pernah token); app tujuan konfirmasi lalu membuat sesinya sendiri lewat `/api/v1/dev/test-session` miliknya. Web: tombol **Buka HC** di panel "DB (dev)" (`features/system/components/dev-app-switch.tsx`, tab baru `noopener`, `VITE_HC_DEV_URL` bawaan `http://localhost:5180`, `devAs` hanya bila tab memakai akun uji); `?devAs=` ditangkap `lib/dev-as.ts` dari `lib/supabase.ts` sebelum router mengalihkan, disimpan `hris.dev.pendingDevAs` di sessionStorage, parameter dihapus (`history.replaceState`); kartu "Masuk sebagai <nama>?" (tampil walau panel terlipat; ditolak bila DB/Auth bukan lokal atau bukan akun uji aktif; dilewati bila tab sudah memakai akun itu) memakai sesi akun uji per tab yang sudah ada (`startTestSession`). API: `GET /api/v1/dev/test-accounts` + field opsional `fullName` (nama karyawan tertaut / null; guard development + loopback + DB/Auth lokal tidak berubah). HC API memanggil endpoint itu dari proses lokal (peer loopback) → tanpa CORS baru; `supabase/config.toml` tidak diubah. Build produksi: panel lazy `import.meta.env.DEV`, `captureDevAs` hanya dipanggil di DEV. Test web `tests/dev-app-switch.test.tsx` (17, termasuk regresi review Codex: email non-uji tak dikirim, path `//`, devAs tak valid membatalkan permintaan lama), test api `dev-accounts.test.ts` (+`fullName`).
   - [x] Perbaikan review (tambahan 2026-12-17): (a) route `/api/v1/dev/*` ditolak 403 lewat tunnel/proxy (header penerus atau Host bukan lokal), karena tunnel di laptop dev tampak loopback; web lokal memanggil API langsung tanpa proxy Vite, jadi `bun run dev` tidak terdampak; pemanggil lokal lain jangan meneruskan header penerus; (b) API dev mati/menolak → pesan "Daftar akun uji tidak bisa dibaca", bukan "bukan akun uji aktif"; (c) `VITE_HC_DEV_URL` salah isi → alamat bawaan, variabel ditambahkan ke `.env.example`; (d) `/api/v1/dev/*` menolak 403 bila `Origin` bukan lokal atau `null` (situs lain di browser dev bisa mengirim POST sederhana ke localhost, mis. memindah DB; celah lama); port lokal mana pun dan permintaan tanpa Origin tetap diterima
+
+- [~] **Fondasi produksi, bahan lokal** (tambahan 2026-12-28: KUTIPAN PENGGUNA 11:06 WIB "Atur saja fondasinya …", lewat supervisor). Tanpa tulis ke layanan luar.
+  - [x] Daftar nama env dan rahasia produksi
+  - [x] Runbook deploy pertama, mundur, backup, dan pemulihan (usulan untuk OD-8)
+  - [x] Skrip pemeriksaan `check:production` (baca saja) + penjaga start api `EXPECTED_PROJECT_REF`
+  - [x] Pengaman target pada `bootstrap:super-admin` dan `storage:setup`
+  - [x] Workflow `deploy-production.yml` (manual, hanya `main`, saklar mati); belum pernah dijalankan di GitHub
+  - [ ] Aksi keluar (Supabase, Vercel, GitHub, `main`), satu izin per aksi
 
 ## Keputusan
 
