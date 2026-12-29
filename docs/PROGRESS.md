@@ -25,6 +25,7 @@
 | [payroll](features/payroll/README.md) | E1 slip impor → 8 hitung | Oatse (E1 impor); Mat (Fase 8 hitung) | `HRIS/Oatse/Linux-Windows` (E1); `HRIS/Mat/Mac` (hitung) | Rencana — dua jalur satu skema (PAY-D24): Slip Gaji **impor** E1 (Oatse, PAY-D1–D12, D21–D23; rumus di [rumus.md](features/payroll/rumus.md)) + **hitung** Fase 8 (PIC Mat, rancangan di `HRIS/Mat/Mac` `4cbd60f`; keputusan Mat → PAY-D13–D20 saat merge; OD-1–OD-3) | – |
 | [hardening](features/hardening/README.md) | 9 | Oatse | `fix/keamanan-*`, `chore/keamanan-*` (digabung) | Berjalan — perbaikan audit keamanan 2026-11-02 A–D ✔ develop 2026-11-03 `eb82348` + ✔ staging gel. 18 (HRD-D1–D3; header web + CSP Report-Only aktif); evaluasi pelanggaran CSP sebelum enforce; gelombang E ditunda | ✔ gel. 18 |
 | [recruitment](features/recruitment/README.md) | setelah Rilis 1 (REC-D5) | Oatse | `HRIS/Oatse/Linux-Windows` | Rencana — riset + rancangan + grill 2026-11-24 (REC-D1–D14; terbuka REC-OD2 Workspace, REC-OD3 Zoom); syarat REC-D15 terpenuhi 2026-11-24 (Paket 1 + rilis staging gel. 36); **R0 Fondasi sedang dikerjakan** (skema + migrasi, zod, policy, kontrak, API lokal; belum commit; Codex kena batas pemakaian → dikerjakan sendiri, persetujuan supervisor); REC-D16 | – |
+| [hc-switch](features/hc-switch/README.md) | – | Mat | `HRIS/Mat/Mac` | Khusus lokal (HCS-D9) — pemilih aplikasi HRIS / HC Service setelah login; rutenya tidak ikut build staging/produksi. ✔ develop 2026-12-29 (`ba829937`) | – |
 | [mobile](features/mobile/README.md) | – | Oatse | BE `HRIS/mobile-app` (worktree `HRIS-mobile`); app repo `Arthasia-Mobile` | Berjalan — **(per 2026-12-14) app M6 Rilis v1 tertahan sejak 18 Nov (APK 1.0.0+1 staging, 2 pengguna; absen nyata 16 Des lewat PWA); spec staging 417 op vs app 369 (aditif); dampak tinggi: foto lokasi cuti wajib di staging (422) & EMP-D11 403 bila kunci dinyalakan lagi — [mobile §Titik lanjut](features/mobile/README.md)**; MOB-D1–D19; BE tahap 1–3 (versi minimum, push FCM, 87 operasi TM/Cuti bertipe, punch app, target notifikasi) + `operationId` ✔ develop 2026-10-21; kontrak M2 (`Idempotency-Key` di spec punch, tanggal input string+pola MOB-D19) ✔ develop 2026-10-22; app M0–M2 ✔ (M2 teruji di staging 2026-10-26), M3 Jadwal berjalan — kontrak & aturan roster M3 (`/me.employeeCompanyId`, `operationId` roster/shift/crew, skema `EmployeeRosterDay`, cek hari terkunci di tukar shift, skema `TodayOvertimeOrder`) ✔ develop 2026-10-26, ✔ BE gel. 14; data uji staging M3 ditahan (2026-10-27); M5a keputusan perubahan jadwal dari app (`/roster-edits`, notifikasi ROSTER_EDIT/APPROVAL_QUEUE) ✔ develop 2026-10-29, app di develop app `a9bfd79`; BE `ROSTER_EDIT` ✔ staging gel. 15 → APK staging `a9bfd79`, uji S3 di staging ✔ 2026-10-29 (E1 APPLIED, E2 REJECTED, E3 keluar crew APPLIED; push di depan/latar/app mati); BE M4 (cuti/izin/sakit, koreksi, pernyataan + lampiran storage, Idempotency-Key retry aman) & M5 (approval atasan M5a–c, SPL atasan + pemilih karyawan `listEmployees` M5d) ✔ develop `1dd69ed`/`974d659` + staging gel. 18–19, app M4–M5 teruji di HP terhadap staging 2026-11-03; MOB-OD1 terjawab (APK lewat Google Drive, tanpa Play Store); backlog BE (langkah approval batal → `CANCELLED`, log `push sent`) + operasi verifikasi Alpha app ✔ develop `7ccae28` + staging gel. 20, tab Alpha app `d5d41d2` (2026-11-04); **berikutnya M6 Rilis v1** | ✔ BE gel. 13, 14, 15, 18, 19, 20 |
 
 Fase (PLAN §7) → fitur: 0–1 fondasi · 2 iam · 3 organisasi · 4 karyawan, import, onboarding, arsip, dashboard · 5–6 time-management · 7 kontrak · E Portal Karyawan: ess + payroll E1 · 8 payroll hitung · 9 hardening · Rilis 1–3 → [RELEASE.md](RELEASE.md).
@@ -71,7 +72,7 @@ Urutan kerja (supervisor `supervisor-5d`, selaras kutipan pengguna 2026-11-03 10
 3. **Audit daya app M2b** — tidak sebelum 16 Nov 2026 (repo app).
 4. **Sisa TM web** — TM-D23 fase 3, OD-13 (format Excel roster site), OD-15 (batas waktu approval absen), nyalakan + QA Lembur dan Rekap & Tutup Periode (saklar `tmOvertime`/`tmRecap`, kata pengguna); QA Absen HP & Cuti dengan akun karyawan.
 5. **Organisasi** — profil perusahaan, pengaturan sistem.
-6. **Persiapan produksi — PALING AKHIR** — OD-4/OD-5 (akun Supabase & email kantor), rotasi rahasia ([RELEASE §6](RELEASE.md#6-wajib-sebelum-produksi)), repo private + proteksi `main` (OD-9/OD-12).
+6. **Persiapan produksi — PALING AKHIR** — OD-5 (akun email kantor; OD-4 ✔ FND-D1/FND-D2), rotasi rahasia ([RELEASE §6](RELEASE.md#6-wajib-sebelum-produksi)), repo private + proteksi `main` (OD-9/OD-12).
 
 **Tindak lanjut bagan & import (2026-11-10):**
 - Import file data asli di staging memakai IMP-D1 (gabung pemegang `ASLI-`) — menunggu file dari pengguna.
@@ -79,7 +80,7 @@ Urutan kerja (supervisor `supervisor-5d`, selaras kutipan pengguna 2026-11-03 10
 
 ## Blocker & wajib sebelum produksi
 
-- OD-9 (proteksi `main`), OD-4 (akun Vercel/Supabase kantor), OD-5 (akun email produksi), OD-11 (masa simpan data keluar), OD-12 (repo public).
+- OD-9 (proteksi `main`), OD-5 (akun email produksi), OD-11 (masa simpan data keluar), OD-12 (repo public).
 - **Rotasi rahasia & keamanan** (password DB staging, token Vercel, akun uji, akun Google/Cloudflare, folder Drive, rclone) — ditunda pemilik projek, **wajib** sebelum data asli/produksi: [RELEASE §6](RELEASE.md#6-wajib-sebelum-produksi).
 - `node_modules` dipasang dari Linux → di Windows typecheck/biome/test gagal EPERM; verifikasi dilakukan di Linux.
 
@@ -92,7 +93,7 @@ Ringkasan & status. Pertanyaan lengkap + rekomendasi: [decisions.md](decisions.m
 | OD-1 | Metode PPh 21 (gross/gross-up/net)          | Fase 8    | Menunggu keputusan  |
 | OD-2 | THR dihitung sistem?                        | Fase 8    | Menunggu keputusan  |
 | OD-3 | Verifikator golden cases payroll            | Fase 8    | Menunggu keputusan  |
-| OD-4 | Kepemilikan akun Vercel/Supabase & paket     | Rilis 1   | Sebagian: Vercel → FND-D1 (team Pro "Arthasia Akselerasi", staging sudah pindah 2026-10-16); Supabase produksi menunggu |
+| OD-4 | Kepemilikan akun Vercel/Supabase & paket     | Rilis 1   | ✔ Terjawab: Vercel → FND-D1 (team Pro "Arthasia Akselerasi", staging sudah pindah 2026-10-16); Supabase produksi → FND-D2 (`Arthasia Main Database`, 2026-12-28) |
 | OD-5 | Email: penyedia = Google Workspace (D-025); akun pengirim final (produksi) | Rilis 1   | Sebagian: staging `admin.arthasia@gmail.com` (D-032) |
 | OD-6 | Ubah data sensitif/gaji milik sendiri       | Fase 4    | Terjawab → D-054 (lewat pengajuan; saat onboarding D-046) |
 | OD-7 | Cara `db:deploy` & env per environment      | Fase 1    | Terjawab → D-030 (GitHub Actions) |
@@ -204,6 +205,8 @@ Ide atau fitur di luar fase aktif dicatat di sini dulu, **tidak langsung dikerja
 
 Satu baris per sesi (terbaru di atas); rincian di `features/<fitur>/log.md`. Log sebelum 2026-10-13: [archive/log-2026-10.md](archive/log-2026-10.md) · [archive/log-2026-09.md](archive/log-2026-09.md).
 
+- **2026-12-29** — Gabung branch Mat `ba829937` ke develop (fast-forward, 4 commit): pemilih aplikasi khusus lokal (HCS-D1–D9) dan endpoint `GET /employees/{id}/account-ref` untuk HC. Belum diuji: login asli HR/Manager/Karyawan dan pindah ke HC. (Mat, digabung Oatse) → [hc-switch/log](features/hc-switch/log.md), [karyawan/log](features/karyawan/log.md)
+- **2026-12-28** — Supabase produksi ditetapkan: `Arthasia Main Database` (FND-D2, OD-4 terjawab). (Oatse) → [fondasi/log](features/fondasi/log.md)
 - **2026-12-23** — Tenaga Eksternal (EXT-D1–D10): registri, import, berkas, dan detail sendiri; Vendor/Outsourcing tidak bisa lagi menjadi karyawan; develop `eca3eb6e` ([log](features/tenaga-eksternal/log.md)).
 - **2026-12-22** — Karyawan Outsourcing/Vendor tanpa akses aplikasi (IAM-D6): ditolak di setiap permintaan, menu Akun, dan Ubah Status menonaktifkan akunnya; ✔ develop `ea16830e`. (Oatse) → [iam/log](features/iam/log.md)
 - **2026-12-22** — Onboarding hanya untuk Internal & Magang (ONB-D13): eksternal ditolak di semua pintu, profil isian & akhir kontrak calon dihapus; ✔ develop `39873d1d`. (Oatse) → [onboarding/log](features/onboarding/log.md)

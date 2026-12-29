@@ -13,6 +13,11 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-28 — Supabase produksi ditetapkan (Oatse)
+- **Keputusan:** FND-D2 (Supabase produksi = `Arthasia Main Database`; OD-4 terjawab penuh bersama FND-D1).
+- **Dikerjakan:** docs saja: README fondasi, decisions, PLAN, PROGRESS, RELEASE. Tidak ada yang ditulis ke project produksi.
+- **Berikutnya:** OD-5, OD-8, OD-9, OD-12 tetap terbuka; aksi keluar mengikuti runbook, satu izin per aksi.
+
 ### 2026-12-28 — Fondasi produksi, bahan lokal (Oatse)
 - **Dikerjakan:** item README "Fondasi produksi, bahan lokal": workflow `deploy-production.yml`, `check:production` (env, db, api), penjaga start api `EXPECTED_PROJECT_REF`, pengaman target pada bootstrap dan `storage:setup`, [env-produksi.md](env-produksi.md), [runbook-produksi.md](runbook-produksi.md).
 - **Keputusan:** tidak ada keputusan baru; OD-5, OD-8, OD-9, OD-12 tetap terbuka.

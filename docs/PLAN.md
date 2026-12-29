@@ -152,7 +152,7 @@ Catatan untuk Vercel:
 - Upload selfie dan dokumen dilakukan **langsung dari browser ke Supabase Storage** memakai signed upload URL dari API, jadi file tidak melewati function.
 - Bun runtime di Vercel masih **Public Beta**. Kode api tidak boleh memakai API khusus Vercel di logika bisnis, dan `Dockerfile` api tetap dirawat supaya bisa pindah ke VPS.
 - **Staging (D-036):** project `hris-staging-api` & `hris-staging-web` di team Vercel **Pro "Arthasia Akselerasi"** (FND-D1, pindah 2026-10-16 dari akun pribadi `oatse` Hobby), dideploy oleh GitHub Actions lewat Vercel CLI setelah migrasi. Api dibundel `bun build` (`hono` external) ke `apps/api/dist/index.js` sebelum diunggah; builder Vercel tidak mengompilasi TS per file.
-- Paket Vercel **Hobby hanya untuk non-komersial**. Sebelum ada data karyawan sungguhan, projek harus berada di **akun/team milik kantor dengan paket berbayar** (lihat OD-4). ✔ Vercel sudah di team Pro kantor (FND-D1); Supabase produksi masih menunggu OD-4.
+- Paket Vercel **Hobby hanya untuk non-komersial**. Sebelum ada data karyawan sungguhan, projek harus berada di **akun/team milik kantor dengan paket berbayar** (lihat OD-4). ✔ Vercel sudah di team Pro kantor (FND-D1); ✔ Supabase produksi = `Arthasia Main Database`, organisasi `Work` paket Pro (FND-D2, 2026-12-28).
 
 ---
 
@@ -435,7 +435,7 @@ Setiap fase harus memenuhi **kriteria selesai** sebelum fase berikutnya dimulai.
 | 4 | Employee | Data karyawan, `manager_id`, data sensitif (grant), rekening, dokumen, kontak darurat, riwayat, undangan dari data karyawan, import CSV/Excel, seed dummy | Karyawan dibuat end-to-end dari UI; akses data sensitif sesuai matriks (teruji) |
 | 5 | Attendance | Tahap A–D & F [time-management.md](features/time-management/design.md): approval, roster tambang (D-069), absen PWA (D-067, D-070), approval hari absen (D-068), koreksi, lembur, rekap, tutup periode + surat pernyataan (D-071), retensi selfie | Rekap bulanan akurat untuk skenario roster (termasuk shift malam), libur & cuti (teruji) |
 | 6 | Leave | Tahap E: cuti tahunan (jatah Januari + prorata, sisa s.d. 31 Maret, hutang, hold — D-072), izin & sakit, approval paralel, integrasi roster | Skenario saldo (prorata, hangus, hutang, cuti bersama) & approve/tolak/batal benar (teruji) |
-| — | **Rilis 1** | Fase 1–6 ke produksi | Setelah OD-4 & OD-5 terjawab |
+| — | **Rilis 1** | Fase 1–6 ke produksi | Setelah OD-5 terjawab (OD-4 ✔ FND-D1, FND-D2) |
 | R | Rekrutmen (Talent Acquisition) | R0–R5 [recruitment/design §13](features/recruitment/design.md): lowongan, kandidat, alur tahap modular maju/mundur, form kustom + tautan kandidat bertoken, wawancara + Meet, diterima → Penerimaan, retensi PDP | Per fase: test policy + integration + matriks akses lulus; di balik `FEATURES.recruitment` (REC-D4/D5) |
 | 7 | Contract | Jenis kontrak, kontrak, perpanjangan, terminasi, pengingat habis | Aturan 1 kontrak aktif per karyawan, overlap, perpanjangan teruji |
 | — | **Rilis 2** | Kontrak ke produksi | – |
@@ -617,6 +617,7 @@ Isi lengkap D-001–D-073 (alasan, rincian, riwayat penggantian): **[decisions.m
 | [DSB-D1](features/dashboard/README.md#keputusan) | Dashboard analitik SDM & biaya: aktif awal/akhir bulan, masuk/keluar per alasan, turnover 12 bulan, gender, masa kerja | [DSB](features/dashboard/README.md) |
 | MOB-D1–MOB-D16 | App mobile Flutter (Android, paritas PWA, push FCM, versi minimum, branch BE `HRIS/mobile-app`) — **isi di repo `Arthasia-Mobile/docs/decisions.md`** (MOB-D13) | [MOB](features/mobile/README.md) |
 | [FND-D1](features/fondasi/README.md#keputusan) | Akun Vercel produksi & staging = team Pro "Arthasia Akselerasi" (staging ditransfer 2026-10-16) | [FND](features/fondasi/README.md) |
+| [FND-D2](features/fondasi/README.md#keputusan) | Supabase produksi = project `Arthasia Main Database` (Singapura, organisasi `Work` Pro); OD-4 terjawab | [FND](features/fondasi/README.md) |
 | [EMP-D1](features/karyawan/README.md#keputusan) | Formulir Aplikasi dari template Word bertanda (docxtemplater) + PDF lewat Gotenberg/LibreOffice (layanan terpisah); tahap 1 template tersemat, tahap 2 halaman pengelolaan template; fitur lokal dulu | [EMP](features/karyawan/README.md) |
 | [EMP-D2](features/karyawan/README.md#keputusan) | Tambah karyawan manual = form bertahap urutan Google Form, profil opsional disimpan sekali (satu transaksi), grant tulis per bagian | [EMP](features/karyawan/README.md) |
 | [EMP-D3](features/karyawan/README.md#keputusan) | Print data = PDF dari template PDF HR "Formulir Data Karyawan" (pdf-lib, posisi tetap); Excel & Formulir Aplikasi Word (EMP-D1, Gotenberg) dihapus | [EMP](features/karyawan/README.md) |

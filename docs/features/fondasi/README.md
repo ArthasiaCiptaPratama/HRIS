@@ -100,6 +100,7 @@ Isi lengkap di [decisions.md](../../decisions.md).
 | ID | Keputusan | Alasan / sumber |
 |---|---|---|
 | FND-D1 | **Akun Vercel = team Pro "Arthasia Akselerasi"** (`team_xDA1pGujNeVtv8qdSzzYoTqJ`, owner `oatse2458@arthasia.com`) untuk **produksi** dan staging (mengubah D-036 (1): staging tidak lagi di akun pribadi Hobby `oatse`). Staging = project `hris-staging-api/web` yang ditransfer (id tetap); produksi = project terpisah di team yang sama saat OD-4 (Supabase produksi) siap. Deploy tetap GitHub Actions + Vercel CLI (migrasi sebelum deploy, D-030/D-036). Menjawab OD-4 bagian Vercel. | Pemilik projek 2026-10-15/16 ("untuk produksi", transfer) |
+| FND-D2 | **Supabase produksi = project `Arthasia Main Database`** (ref `olhoflvrweegmygbeezg`, Singapura, organisasi `Work` paket Pro). Staging tetap `HRIS Project`. Menjawab OD-4 bagian Supabase dan menegaskan D-029 (ralat). Ini penunjukan tempat, **bukan izin menulis**: setiap aksi ke project itu tetap butuh izin tersendiri ([runbook](runbook-produksi.md)). | Pemilik projek 2026-12-28 ("Supabase produksi kita pakai workspace nya yg Main Database Arthasia") |
 
 ## Keputusan terbuka
 
