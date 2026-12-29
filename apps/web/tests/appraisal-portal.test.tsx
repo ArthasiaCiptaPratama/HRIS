@@ -107,9 +107,10 @@ function backend(
     handle?: (call: Call) => Reply | undefined;
     tasks?: [number, unknown];
     events?: unknown[];
+    user?: Parameters<typeof mockPortalBackend>[0];
   } = {},
 ) {
-  mockPortalBackend();
+  mockPortalBackend(options.user);
   const portal = globalThis.fetch;
   const calls: Call[] = [];
   let row = options.row ?? appraisal();
@@ -168,6 +169,10 @@ function backend(
   const of = (method: string) => calls.filter((c) => c.method === method);
   return { calls, of };
 }
+
+/** Jawaban detail; panggilan lain ikut bawaan. */
+const one = (call: Call, row: unknown): Reply | undefined =>
+  call.path === `/appraisals/${ID}` ? [200, { data: row }] : undefined;
 
 /** Isi seluruh cache React Query sebagai teks. */
 const dump = (client: { getQueryCache(): { getAll(): { state: { data: unknown } }[] } }) =>
@@ -334,10 +339,14 @@ describe("PK T3b: form Penilai", () => {
   it("409: pesan jelas, teks bertahan, tidak diulang", async () => {
     const api = await open({
       handle: (call) =>
-        call.method === "PATCH" ? failure(409, "Penilaian ini baru saja berubah.") : undefined,
+        call.method === "PATCH"
+          ? failure(409, "Penilaian ini baru saja berubah. Muat ulang.")
+          : undefined,
     });
     await type("teks penting");
-    expect(await screen.findByText(/Salin isian/, {}, T)).toHaveTextContent("baru saja berubah");
+    expect(await screen.findByText(/Salin isian/, {}, T)).toHaveTextContent(
+      "baru saja berubah. Salin isian",
+    );
     await type("teks penting");
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(api.of("PATCH")).toHaveLength(1);
@@ -885,4 +894,161 @@ describe("PK: paginasi antrean", () => {
     expect(await screen.findByRole("link", { name: /Dewi Lestari/ }, T)).toBeInTheDocument();
     expect(api.of("GET").length).toBeGreaterThan(1);
   });
+});
+
+describe("PK T3c: Penilaian Kinerja Saya", () => {
+  const LIST = "/absen/profil/penilaian";
+  const SELF = "/appraisals?page=1&pageSize=10&scope=self";
+  const MENU = { name: "Penilaian Kinerja Saya" };
+  const approved = () =>
+    appraisal(
+      {
+        status: "APPROVED",
+        totalScore: 33,
+        percentage: 75,
+        rating: "GOOD",
+        notes: "Kerja bagus",
+        developmentAreas: "Komunikasi",
+        can: { ...NO, pdf: true },
+      },
+      codes.length,
+    );
+  const page = (total: number, data: unknown[]): [number, unknown] => [
+    200,
+    { data, meta: { page: 1, pageSize: 10, total } },
+  ];
+
+  it("baris Profil membuka daftar milik sendiri", async () => {
+    const api = backend({ row: approved() });
+    renderAt("/absen/profil");
+    await userEvent.click(await screen.findByRole("link", MENU, T));
+    const link = await screen.findByRole("link", { name: /2026/ }, T);
+    expect(link).toHaveAttribute("href", `/absen/penilaian/${ID}`);
+    expect(link).toHaveTextContent(TEMPLATES.G12.label);
+    expect(link).toHaveTextContent("33 / 44");
+    expect(link).toHaveTextContent("75.00%");
+    expect(link).toHaveTextContent("Good");
+    expect(api.calls.map((c) => c.path)).toContain(SELF);
+  });
+
+  it.each(["HR_ADMIN", "SUPER_ADMIN", "MANAGER"] as const)(
+    "%s tetap meminta scope=self",
+    async (role) => {
+      const api = backend({ row: approved(), user: { role } });
+      renderAt(LIST);
+      await screen.findByRole("link", { name: /2026/ }, T);
+      expect(api.calls.filter((c) => c.path.startsWith("/appraisals?")).map((c) => c.path)).toEqual(
+        [SELF],
+      );
+    },
+  );
+
+  // Seluruh bingkai /absen mensyaratkan karyawan tertaut.
+  it("akun tanpa karyawan: akses ditolak, tanpa panggilan", async () => {
+    const api = backend({ user: { role: "SUPER_ADMIN", employeeId: null } });
+    renderAt(LIST);
+    expect(await screen.findByText("Akses ditolak", {}, T)).toBeInTheDocument();
+    expect(api.calls).toEqual([]);
+  });
+
+  it("saklar mati: baris tersembunyi tanpa panggilan", async () => {
+    const flags = FEATURES as { appraisal: boolean };
+    flags.appraisal = false;
+    try {
+      const api = backend();
+      renderAt("/absen/profil");
+      expect(await screen.findByRole("button", { name: /Keluar/ }, T)).toBeInTheDocument();
+      expect(screen.queryByRole("link", MENU)).not.toBeInTheDocument();
+      expect(api.calls).toEqual([]);
+    } finally {
+      flags.appraisal = true;
+    }
+  });
+
+  it("kosong: dijelaskan hasil muncul setelah disetujui", async () => {
+    backend({ handle: () => page(0, []) });
+    renderAt(LIST);
+    expect(await screen.findByText(/setelah disetujui/, {}, T)).toBeInTheDocument();
+  });
+
+  it("gagal lalu coba lagi", async () => {
+    let down = true;
+    backend({ row: approved(), handle: () => (down ? failure(500, "rusak") : undefined) });
+    renderAt(LIST);
+    expect(await screen.findByText("Gagal memuat penilaian", {}, T)).toBeInTheDocument();
+    down = false;
+    await userEvent.click(screen.getByRole("button", { name: "Coba lagi" }));
+    expect(await screen.findByRole("link", { name: /2026/ }, T)).toBeInTheDocument();
+  });
+
+  it("paginasi", async () => {
+    const api = backend({ handle: () => page(11, [approved()]) });
+    renderAt(LIST);
+    await userEvent.click(await screen.findByRole("button", { name: /berikutnya/i }, T));
+    await waitFor(() =>
+      expect(api.calls.map((c) => c.path)).toContain("/appraisals?page=2&pageSize=10&scope=self"),
+    );
+  });
+
+  it("detail: hasil lengkap + unduh PDF, tanpa riwayat dan tanpa tombol aksi", async () => {
+    const api = backend({ row: approved(), handle: (c) => one(c, approved()) });
+    renderAt(`/absen/penilaian/${ID}`);
+    const result = await screen.findByRole("region", { name: "Hasil" }, T);
+    expect(result).toHaveTextContent("33 / 44");
+    expect(screen.getByText("Kerja bagus")).toBeInTheDocument();
+    expect(screen.getByText("Komunikasi")).toBeInTheDocument();
+    expect(screen.getByText("Budi Atasan")).toBeInTheDocument();
+    expect(screen.getByText("Hendra Kepala")).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.path.endsWith("/events"))).toEqual([]);
+    expect(
+      screen.queryByRole("button", { name: /Ajukan|Setujui|Tolak|Buka ulang/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unduh PDF" })).toBeInTheDocument();
+  });
+
+  it("dibuka ulang: hilang dari daftar, detail 404, data lama tidak tampil", async () => {
+    let open = true;
+    const api = backend({
+      handle: (c) => {
+        if (c.path === SELF) return page(open ? 1 : 0, open ? [approved()] : []);
+        return open ? one(c, approved()) : failure(404, "Data tidak ditemukan.");
+      },
+    });
+    const view = renderAt(LIST);
+    await userEvent.click(await screen.findByRole("link", { name: /2026/ }, T));
+    await screen.findByText("Kerja bagus", {}, T);
+    open = false;
+    await act(() => view.router.navigate(-1));
+    expect(await screen.findByText(/setelah disetujui/, {}, T)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /2026/ })).not.toBeInTheDocument();
+    await act(() => view.router.navigate(`/absen/penilaian/${ID}`));
+    expect(screen.queryByText("Kerja bagus")).not.toBeInTheDocument();
+    expect(await screen.findByText(/Bila sedang dibuka ulang/, {}, T)).toBeInTheDocument();
+    expect(screen.queryByText("Kerja bagus")).not.toBeInTheDocument();
+    expect(api.of("GET").filter((c) => c.path === `/appraisals/${ID}`)).toHaveLength(2);
+  });
+
+  it.each([
+    ["daftar", LIST, /Juli s\/d Desember 2026/, /setelah disetujui/],
+    ["detail", `/absen/penilaian/${ID}`, "Kerja bagus", /Bila sedang dibuka ulang/],
+  ])(
+    "dibuka ulang saat %s masih terbuka: hilang begitu halaman aktif lagi",
+    async (_, path, shown, gone) => {
+      let open = true;
+      backend({
+        handle: (c) => {
+          if (c.path === SELF) return page(open ? 1 : 0, open ? [approved()] : []);
+          return open ? one(c, approved()) : failure(404, "Data tidak ditemukan.");
+        },
+      });
+      renderAt(path);
+      await screen.findByText(shown, {}, T);
+      open = false;
+      act(() => {
+        window.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(await screen.findByText(gone, {}, T)).toBeInTheDocument();
+      expect(screen.queryByText(shown)).not.toBeInTheDocument();
+    },
+  );
 });

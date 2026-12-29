@@ -8,19 +8,23 @@ import {
 } from "@hris/shared";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { toast } from "sonner";
 import { z } from "zod";
 import { useAuth } from "@/features/auth/auth-provider";
 import { employeePageSchema } from "@/features/employee/schemas";
 import { api as sharedApi } from "@/lib/api";
 import { type ApiClient, ApiError, createApiClient } from "@/lib/api-client";
 import { env } from "@/lib/env";
+import { errorMessage } from "@/lib/errors";
 import { supabase } from "@/lib/supabase";
+import { downloadBytes } from "@/lib/xlsx-write";
 import {
   type AppraisalDetail,
   appraisalBulkResultSchema,
   appraisalDetailSchema,
   appraisalEventSchema,
   appraisalPageSchema,
+  appraisalRecapSchema,
   appraisalTasksSchema,
   appraisalTemplateSchema,
   appraisalWithWarningsSchema,
@@ -72,6 +76,10 @@ export const isStale = (error: unknown) =>
   error.status === 409 &&
   (error.details?.[0] as { reason?: unknown } | undefined)?.reason === APPRAISAL_STALE;
 
+/** Akses dicabut, dihapus, atau sesi berakhir: isi yang masih ada di cache tidak boleh ditampilkan lagi. */
+export const isGone = (error: unknown) =>
+  error instanceof ApiError && [401, 403, 404].includes(error.status);
+
 /** Pengganti pesan API ("Muat ulang"): hook di bawah sudah memuat ulang. */
 export const STALE_TEXT = "Penilaian ini baru saja berubah; data terbaru sudah dimuat.";
 
@@ -103,7 +111,17 @@ export type AppraisalListParams = {
   needsReassignment?: string | undefined;
 };
 
-export function useAppraisals(params: AppraisalListParams) {
+/**
+ * PK-D15: hasil Disetujui bisa dibuka ulang dari sesi lain. Halaman yang masih terbuka memeriksa lagi saat
+ * kembali aktif dan tiap menit; tidak disimpan di cache setelah ditutup.
+ */
+export const RECHECK = {
+  gcTime: 0,
+  refetchOnWindowFocus: "always",
+  refetchInterval: 60_000,
+} as const;
+
+export function useAppraisals(params: AppraisalListParams, options?: typeof RECHECK) {
   const { userId, api } = useAppraisalApi();
   return useQuery({
     queryKey: [...appraisalKeys.list(userId), params],
@@ -115,6 +133,7 @@ export function useAppraisals(params: AppraisalListParams) {
       return api(`/appraisals?${search}`, { schema: appraisalPageSchema, signal });
     },
     placeholderData: (previous) => previous,
+    ...options,
   });
 }
 
@@ -136,6 +155,14 @@ export function useAppraisal(id: string) {
     queryKey: appraisalKeys.detail(userId, id),
     queryFn: ({ signal }) =>
       api(`/appraisals/${id}`, { schema: one(appraisalDetailSchema), signal }).then((r) => r.data),
+    gcTime: RECHECK.gcTime,
+    // Hanya yang Disetujui: form Penilai yang sedang diisi tidak dimuat ulang di latar. Berhenti saat ditolak.
+    refetchOnWindowFocus: ({ state }) =>
+      state.data?.status === "APPROVED" && !isGone(state.error)
+        ? RECHECK.refetchOnWindowFocus
+        : false,
+    refetchInterval: ({ state }) =>
+      state.data?.status === "APPROVED" && !isGone(state.error) ? RECHECK.refetchInterval : false,
   });
 }
 
@@ -300,5 +327,47 @@ export function useAppraisalDecision(id: string) {
       error instanceof ApiError && [404, 409, 422].includes(error.status)
         ? queryClient.invalidateQueries({ queryKey: appraisalKeys.all(userId) })
         : undefined,
+  });
+}
+
+// T2b: rekap, ekspor Excel, dan PDF.
+
+/** `query` = companyId + periode (query yang sama dipakai ekspor); `null` = PT belum dipilih. */
+export function useAppraisalRecap(query: string | null) {
+  const { userId, api } = useAppraisalApi();
+  return useQuery({
+    queryKey: [...appraisalKeys.all(userId), "recap", query],
+    queryFn: ({ signal }) =>
+      api(`/appraisal-recaps?${query}`, { schema: one(appraisalRecapSchema), signal }).then(
+        (r) => r.data,
+      ),
+    enabled: query !== null,
+  });
+}
+
+const fileResult = one(z.object({ fileName: z.string(), contentBase64: z.string() }));
+
+/**
+ * Berkas dari API. Mutasi, bukan query: hanya jalan saat tombol ditekan, tanpa prefetch dan tanpa diulang
+ * sendiri (setiap ekspor tercatat di audit).
+ */
+export function useAppraisalDownload(path: string, mime: string) {
+  const queryClient = useQueryClient();
+  const { userId, api } = useAppraisalApi();
+  return useMutation({
+    networkMode,
+    mutationFn: async () => {
+      const { data } = await api(path, { schema: fileResult });
+      const bytes = Uint8Array.from(atob(data.contentBase64), (c) => c.charCodeAt(0));
+      downloadBytes(bytes, data.fileName, mime);
+      return data.fileName;
+    },
+    onSuccess: (fileName) => toast.success(`${fileName} diunduh.`),
+    onError: (error) => {
+      toast.error(errorMessage(error));
+      // Status/akses sudah berubah di server: muat ulang supaya tombolnya ikut benar.
+      if (error instanceof ApiError && [404, 422].includes(error.status))
+        void queryClient.invalidateQueries({ queryKey: appraisalKeys.all(userId) });
+    },
   });
 }

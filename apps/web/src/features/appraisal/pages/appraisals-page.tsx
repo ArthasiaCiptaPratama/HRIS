@@ -6,9 +6,9 @@ import {
   TEMPLATES,
 } from "@hris/shared";
 import { createColumnHelper } from "@tanstack/react-table";
-import { ClipboardList, Plus, SearchX, Users } from "lucide-react";
+import { ChartColumn, ClipboardList, Plus, SearchX, Users } from "lucide-react";
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import {
   type DataColumn,
   DataTable,
@@ -29,12 +29,10 @@ import { type AppraisalListParams, useAppraisals } from "../api";
 import { BulkDialog } from "../components/bulk-dialog";
 import { CreateDialog } from "../components/create-dialog";
 import { appraisalPeriod, ResultCell, StatusBadge } from "../components/display";
-import { SEMESTER_OPTIONS, TEMPLATE_OPTIONS } from "../components/fields";
+import { SEMESTER_OPTIONS, TEMPLATE_OPTIONS, YEARS } from "../components/fields";
 import type { Appraisal } from "../schemas";
 
 // PK-D9: Personal Management › Pengelolaan Karyawan › Penilaian Kinerja (SA & HR_ADMIN, cakupan di API).
-
-const YEARS = Array.from({ length: 6 }, (_, i) => String(new Date().getFullYear() + 1 - i));
 
 const col = createColumnHelper<typeof tableFeaturesNone, Appraisal>();
 const c = (def: Parameters<typeof col.display>[0]) => col.display(def) as DataColumn<Appraisal>;
@@ -202,6 +200,11 @@ export function AppraisalsPage() {
         description="Buat draf penilaian per semester, kirim ke Penilai, dan pantau sampai disetujui Superior."
         actions={
           <>
+            <Button asChild variant="outline">
+              <Link to="/personal/penilaian-kinerja/rekap">
+                <ChartColumn aria-hidden /> Rekap
+              </Link>
+            </Button>
             <Button variant="outline" onClick={() => setDialog("bulk")}>
               <Users aria-hidden /> Draf massal
             </Button>

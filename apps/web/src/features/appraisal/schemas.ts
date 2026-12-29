@@ -146,3 +146,21 @@ export type AppraisalBulkResult = z.infer<typeof appraisalBulkResultSchema>;
 
 /** `GET /appraisals/my-tasks`. */
 export const appraisalTasksSchema = z.object({ toAppraise: z.number(), toApprove: z.number() });
+
+/** Subset GET /appraisal-recaps (T2b). */
+export const appraisalRecapSchema = z.object({
+  activeEmployees: z.number(),
+  notCreated: z.number(),
+  byStatus: z.record(z.enum(APPRAISAL_STATUSES), z.number()),
+  byRating: z.record(z.enum(APPRAISAL_RATINGS), z.number()),
+  averagePercentage: z.number().nullable(),
+  byTemplate: z.array(
+    z.object({
+      templateCode: z.enum(TEMPLATE_CODES),
+      approved: z.number(),
+      averagePercentage: z.number().nullable(),
+    }),
+  ),
+  needsReassignment: z.number(),
+});
+export type AppraisalRecap = z.infer<typeof appraisalRecapSchema>;

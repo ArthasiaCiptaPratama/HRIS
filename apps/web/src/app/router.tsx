@@ -78,6 +78,7 @@ export const routes: RouteObject[] = [
                     ? [
                         { path: "penilaian", lazy: pages.portalAppraisals },
                         { path: "penilaian/:id", lazy: pages.portalAppraisalDetail },
+                        { path: "profil/penilaian", lazy: pages.portalMyAppraisals },
                       ]
                     : []),
                   { path: "riwayat", lazy: pages.mobileHistory },
@@ -196,6 +197,7 @@ export const routes: RouteObject[] = [
                   ...(FEATURES.appraisal
                     ? [
                         { path: "penilaian-kinerja", lazy: pages.appraisals },
+                        { path: "penilaian-kinerja/rekap", lazy: pages.appraisalRecap },
                         { path: "penilaian-kinerja/:id", lazy: pages.appraisalDetail },
                       ]
                     : []),

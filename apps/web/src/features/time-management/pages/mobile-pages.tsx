@@ -16,6 +16,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { FEATURES } from "@/app/feature-flags";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,7 @@ import { useAuth } from "@/features/auth/auth-provider";
 import { useMarkAllRead, useMarkRead, useNotifications } from "@/features/notification/api";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
-import { webLinkClick } from "@/lib/standalone";
+import { isStandalone, webLinkClick } from "@/lib/standalone";
 import { cn } from "@/lib/utils";
 import { tmAccess } from "../access";
 import {
@@ -524,6 +525,13 @@ export function MobileApprovalsPage() {
 
 // ── Notifikasi ────────────────────────────────────────────────────────────────
 
+/** Saat ini hanya tautan Penilaian Kinerja. Halaman HR tidak ada di aplikasi layar utama (TM-D32). */
+const canOpenHere = (link: string | null): link is string =>
+  FEATURES.appraisal &&
+  link !== null &&
+  (/^\/absen\/penilaian[/?]/.test(link) ||
+    (!isStandalone() && link.startsWith("/personal/penilaian-kinerja/")));
+
 export function MobileNotificationsPage() {
   const list = useNotifications(1, 30);
   const markRead = useMarkRead();
@@ -568,6 +576,19 @@ export function MobileNotificationsPage() {
                   <p className="text-muted-foreground mt-1 text-xs">
                     {formatDateTime(n.createdAt)}
                   </p>
+                  {canOpenHere(n.link) ? (
+                    <Button asChild variant="outline" className="mt-2 h-11">
+                      <Link
+                        to={n.link}
+                        aria-label={`Buka: ${n.title}`}
+                        onClick={() => {
+                          if (!n.readAt) markRead.mutate(n.id);
+                        }}
+                      >
+                        Buka
+                      </Link>
+                    </Button>
+                  ) : null}
                 </div>
                 {!n.readAt ? (
                   <Button

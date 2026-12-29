@@ -17,11 +17,17 @@ it("PK-D12: saklar `appraisal` mati → rute Penilaian Kinerja tidak terdaftar",
   const paths = (rs: RouteObject[]): string[] =>
     rs.flatMap((r) => [...(r.path ? [r.path] : []), ...paths(r.children ?? [])]);
   expect(paths(routes).join(" ")).not.toContain("penilaian-kinerja");
-  for (const path of ["/personal/penilaian-kinerja", "/personal/penilaian-kinerja/x"]) {
+  for (const path of [
+    "/personal/penilaian-kinerja",
+    "/personal/penilaian-kinerja/x",
+    "/personal/penilaian-kinerja/rekap",
+  ]) {
     expect(matchRoutes(routes, path)?.at(-1)?.route.path).toBe("*");
   }
   // T3b: rute portal jatuh ke penangkap "*" milik /absen.
   expect(paths(routes)).not.toContain("penilaian");
   expect(matchRoutes(routes, "/absen/penilaian/x")?.at(-1)?.route.path).toBe("*");
+  // T3c: tidak ada rute daftar milik sendiri.
+  expect(paths(routes)).not.toContain("profil/penilaian");
   vi.unstubAllEnvs();
 });

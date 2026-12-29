@@ -22,6 +22,8 @@ export const TEMPLATE_OPTIONS = TEMPLATE_CODES.map((value) => ({
   label: TEMPLATES[value].label,
 }));
 
+export const YEARS = Array.from({ length: 6 }, (_, i) => String(new Date().getFullYear() + 1 - i));
+
 export const validYear = (text: string) =>
   /^\d{4}$/.test(text) && Number(text) >= 2000 && Number(text) <= 2100;
 

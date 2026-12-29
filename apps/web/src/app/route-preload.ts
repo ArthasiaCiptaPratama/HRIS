@@ -26,6 +26,10 @@ export const pages = {
     import("@/features/appraisal/pages/appraisals-page").then((m) => ({
       Component: m.AppraisalsPage,
     })),
+  appraisalRecap: () =>
+    import("@/features/appraisal/pages/recap-page").then((m) => ({
+      Component: m.AppraisalRecapPage,
+    })),
   appraisalDetail: () =>
     import("@/features/appraisal/pages/appraisal-detail-page").then((m) => ({
       Component: m.AppraisalDetailPage,
@@ -33,6 +37,10 @@ export const pages = {
   portalAppraisals: () =>
     import("@/features/appraisal/pages/portal-queue-page").then((m) => ({
       Component: m.PortalQueuePage,
+    })),
+  portalMyAppraisals: () =>
+    import("@/features/appraisal/pages/portal-mine-page").then((m) => ({
+      Component: m.PortalMyAppraisalsPage,
     })),
   portalAppraisalDetail: () =>
     import("@/features/appraisal/pages/portal-detail-page").then((m) => ({

@@ -141,7 +141,8 @@ export function ScoreForm({ row, draft }: { row: AppraisalDetail; draft: ScoreDr
           <AlertDescription className="grid gap-2">
             <p>
               {draft.status === "failed" ? "Penilaian ini tidak bisa disimpan lagi. " : ""}
-              {draft.blocked} Salin isian yang masih Anda perlukan sebelum memuat ulang.
+              {draft.blocked.replace(" Muat ulang.", "")} Salin isian yang masih Anda perlukan
+              sebelum memuat ulang.
             </p>
             <Button type="button" variant="outline" size="sm" onClick={draft.discard}>
               Buang isian & muat ulang

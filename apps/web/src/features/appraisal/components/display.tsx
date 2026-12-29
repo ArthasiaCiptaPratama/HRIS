@@ -25,10 +25,10 @@ const STATUS_TONE: Record<AppraisalStatus, "muted" | "warning" | "brand" | "succ
 export const WARNING_TEXT: Record<AppraisalWarning, string> = {
   APPRAISER_MISSING: "Penilai belum diisi",
   APPRAISER_INACTIVE: "Penilai nonaktif",
-  APPRAISER_NO_ACCOUNT: "Penilai belum punya akun aktif",
+  APPRAISER_NO_ACCOUNT: "Penilai belum punya akun aktif atau tidak punya akses ke karyawan ini",
   SUPERIOR_MISSING: "Superior belum diisi",
   SUPERIOR_INACTIVE: "Superior nonaktif",
-  SUPERIOR_NO_ACCOUNT: "Superior belum punya akun aktif",
+  SUPERIOR_NO_ACCOUNT: "Superior belum punya akun aktif atau tidak punya akses ke karyawan ini",
 };
 export const warningsText = (codes: AppraisalWarning[]) =>
   codes.map((code) => WARNING_TEXT[code]).join(", ");

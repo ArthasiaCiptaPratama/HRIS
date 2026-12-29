@@ -21,6 +21,7 @@ import {
 } from "../api";
 import { FormDialog, SubmitButton } from "../components/dialog-shell";
 import { appraisalPeriod, StatusBadge } from "../components/display";
+import { DownloadButton } from "../components/download-button";
 import { FormError } from "../components/fields";
 import { ScoreForm } from "../components/score-form";
 import { type PendingEdits, readPendingEdits } from "../draft-store";
@@ -232,7 +233,11 @@ function Detail({ id }: { id: string }) {
         <EmptyState
           icon={SearchX}
           title="Penilaian tidak bisa dibuka"
-          description={errorMessage(query.error)}
+          description={
+            gone
+              ? "Penilaian ini sedang tidak tersedia untuk Anda. Bila sedang dibuka ulang, hasilnya muncul lagi setelah disetujui."
+              : errorMessage(query.error)
+          }
           action={
             <Button variant="outline" onClick={() => void query.refetch()}>
               Coba lagi
@@ -281,6 +286,14 @@ function Detail({ id }: { id: string }) {
                 Periksa isi terbaru sebelum memutuskan.
               </AlertDescription>
             </Alert>
+          ) : null}
+          {row.can.pdf ? (
+            <DownloadButton
+              path={`/appraisals/${row.id}/pdf`}
+              mime="application/pdf"
+              label="Unduh PDF"
+              className="h-11"
+            />
           ) : null}
           <Section title="Hasil">
             <Result row={row} />

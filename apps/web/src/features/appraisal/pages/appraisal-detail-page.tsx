@@ -10,9 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useEmployee } from "@/features/employee/api";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
-import { useAppraisal, useAppraisalEvents, useAppraisalTemplates } from "../api";
+import { isGone, useAppraisal, useAppraisalEvents, useAppraisalTemplates } from "../api";
 import { ActionDialog, type ActionKind } from "../components/action-dialogs";
 import { appraisalPeriod, RatingBadge, StatusBadge } from "../components/display";
+import { DownloadButton } from "../components/download-button";
 import type { AppraisalAssignee, AppraisalDetail, AppraisalEvent } from "../schemas";
 
 const LIST = "/personal/penilaian-kinerja";
@@ -173,7 +174,7 @@ export function AppraisalDetailPage() {
     </Button>
   );
 
-  if (!row)
+  if (!row || isGone(query.error))
     return (
       <>
         <PageHeader title="Penilaian Kinerja" leading={backLink} breadcrumb={false} />
@@ -219,6 +220,13 @@ export function AppraisalDetailPage() {
         breadcrumb={false}
         actions={
           <>
+            {can.pdf ? (
+              <DownloadButton
+                path={`/appraisals/${row.id}/pdf`}
+                mime="application/pdf"
+                label="Unduh PDF"
+              />
+            ) : null}
             {can.send ? button("send", "Kirim ke Penilai", Send, "default") : null}
             {can.update ? button("edit", "Ubah draf", Pencil) : null}
             {can.reassignAppraiser || can.reassignSuperior

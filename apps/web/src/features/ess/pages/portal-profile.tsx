@@ -1,6 +1,7 @@
 import {
   ChevronRight,
   CircleUser,
+  ClipboardList,
   ExternalLink,
   FileText,
   KeyRound,
@@ -108,6 +109,11 @@ export function PortalProfilePage() {
             {s.label}
           </Row>
         ))}
+        {FEATURES.appraisal ? (
+          <Row to="/absen/profil/penilaian" icon={<ClipboardList className="size-4" />}>
+            Penilaian Kinerja Saya
+          </Row>
+        ) : null}
       </PortalCard>
       <PortalCard className="divide-y p-0">
         <Row
