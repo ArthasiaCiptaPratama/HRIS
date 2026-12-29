@@ -6,28 +6,11 @@
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { disconnectPrisma, getPrisma } from "../src/core/db.ts";
-import { createSupabaseAdmin } from "../src/core/supabase-admin.ts";
+import { type AuthAdmin, createSupabaseAdmin } from "../src/core/supabase-admin.ts";
 import { bootstrapPrimarySuperAdmin } from "../src/modules/iam/index.ts";
+import { PAIR_REFUSED, pairedProjectTarget } from "./db-target.ts";
 
 const out = (line: string) => process.stdout.write(`${line}\n`);
-
-const { values } = parseArgs({
-  options: { email: { type: "string" }, "dry-run": { type: "boolean", default: false } },
-});
-
-const email = z.email().safeParse(values.email?.trim().toLowerCase());
-if (!email.success) {
-  out("Gunakan: bun run bootstrap:super-admin -- --email nama@kantor.co.id [--dry-run]");
-  process.exit(1);
-}
-
-const env = z
-  .object({
-    DATABASE_URL: z.string().min(1),
-    SUPABASE_URL: z.url(),
-    SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
-  })
-  .safeParse(process.env);
 
 async function readHiddenLine(label: string): Promise<string> {
   process.stdout.write(label);
@@ -59,13 +42,64 @@ async function readHiddenLine(label: string): Promise<string> {
   });
 }
 
-async function main() {
-  const target = email.data as string;
-  const primary = await getPrisma().account.findFirst({
+const findPrimary = () =>
+  getPrisma().account.findFirst({
     where: { isPrimarySuperAdmin: true },
     select: { email: true },
   });
+
+/** Semua penolakan terjadi sebelum user Auth dibuat, supaya tidak ada user yatim di Supabase. */
+export async function runBootstrap({
+  admin,
+  email,
+  readPassword,
+}: {
+  admin: AuthAdmin;
+  email: string;
+  readPassword: () => Promise<string>;
+}) {
+  const primary = await findPrimary();
+  if (primary && primary.email !== email)
+    throw new Error("Sudah ada Super Admin Utama lain (pakai recover-primary-admin)");
+  let user = await admin.findUserByEmail(email);
+  if (user) {
+    out(`User Auth      : ditemukan (${user.id})`);
+  } else {
+    if (await getPrisma().account.findUnique({ where: { email }, select: { id: true } }))
+      throw new Error("Akun HRIS sudah ada, tetapi user Auth-nya tidak ditemukan di Supabase ini");
+    const password = await readPassword();
+    if (password.length < 12) throw new Error("Password terlalu pendek (min. 12 karakter)");
+    user = await admin.createConfirmedUser(email, password);
+    out(`User Auth      : dibuat (${user.id})`);
+  }
+  return bootstrapPrimarySuperAdmin({ authUserId: user.id, email });
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: { email: { type: "string" }, "dry-run": { type: "boolean", default: false } },
+  });
+  const email = z.email().safeParse(values.email?.trim().toLowerCase());
+  if (!email.success) {
+    out("Gunakan: bun run bootstrap:super-admin -- --email nama@kantor.co.id [--dry-run]");
+    process.exitCode = 1;
+    return;
+  }
+  const target = email.data;
+  const env = z
+    .object({
+      DATABASE_URL: z.string().min(1),
+      SUPABASE_URL: z.url(),
+      SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
+    })
+    .safeParse(process.env);
+  const project = pairedProjectTarget(process.env.DATABASE_URL, process.env.SUPABASE_URL);
+  // Dry-run tanpa SUPABASE_URL tetap boleh: env yang kurang dilaporkan di bawah.
+  if (!project && process.env.SUPABASE_URL) throw new Error(PAIR_REFUSED);
+
+  const primary = await findPrimary();
   out(`DB target      : ${new URL(process.env.DATABASE_URL ?? "postgresql://?").host}`);
+  out(`Project        : ${project ?? "(SUPABASE_URL kosong)"}`);
   out(`Email          : ${target}`);
   out(`Utama saat ini : ${primary ? primary.email : "(belum ada)"}`);
 
@@ -92,26 +126,22 @@ async function main() {
     );
   }
   const admin = createSupabaseAdmin(env.data.SUPABASE_URL, env.data.SUPABASE_SERVICE_ROLE_KEY);
-  let user = await admin.findUserByEmail(target);
-  if (user) {
-    out(`User Auth      : ditemukan (${user.id})`);
-  } else {
-    const password = await readHiddenLine("Password baru untuk user Auth (min. 12 karakter): ");
-    if (password.length < 12) throw new Error("Password terlalu pendek (min. 12 karakter)");
-    user = await admin.createConfirmedUser(target, password);
-    out(`User Auth      : dibuat (${user.id})`);
-  }
-
-  const result = await bootstrapPrimarySuperAdmin({ authUserId: user.id, email: target });
+  const result = await runBootstrap({
+    admin,
+    email: target,
+    readPassword: () => readHiddenLine("Password baru untuk user Auth (min. 12 karakter): "),
+  });
   out(`Akun HRIS      : ${result.outcome} (${result.accountId})`);
 }
 
-try {
-  await main();
-} catch (error) {
-  // Pesan saja; tidak mencetak env/kunci.
-  out(`Gagal: ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
-} finally {
-  await disconnectPrisma();
+if (import.meta.main) {
+  try {
+    await main();
+  } catch (error) {
+    // Pesan saja; tidak mencetak env/kunci.
+    out(`Gagal: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  } finally {
+    await disconnectPrisma();
+  }
 }
