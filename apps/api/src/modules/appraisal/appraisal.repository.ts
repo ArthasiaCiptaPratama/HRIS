@@ -11,6 +11,16 @@ export const readSnapshot = <T>(run: (tx: AppraisalTx) => Promise<T>) =>
 export const find = (id: string, tx: AppraisalTx = getPrisma()) =>
   tx.appraisal.findFirst({ where: { id, deletedAt: null } });
 
+/** Kolom untuk cek lihat (policy) atas penilaian yang sudah ada di periode itu. */
+const existingSelect = {
+  id: true,
+  employeeId: true,
+  companyId: true,
+  appraiserId: true,
+  superiorId: true,
+  status: true,
+} as const;
+
 export const findPeriod = (key: Pick<Appraisal, "employeeId" | "periodYear" | "periodSemester">) =>
   getPrisma().appraisal.findFirst({
     where: {
@@ -19,7 +29,7 @@ export const findPeriod = (key: Pick<Appraisal, "employeeId" | "periodYear" | "p
       periodSemester: key.periodSemester,
       deletedAt: null,
     },
-    select: { id: true },
+    select: existingSelect,
   });
 
 export const create = (tx: AppraisalTx, data: Prisma.AppraisalUncheckedCreateInput) =>
@@ -27,28 +37,41 @@ export const create = (tx: AppraisalTx, data: Prisma.AppraisalUncheckedCreateInp
 
 export type AppraisalChanges = Prisma.AppraisalUncheckedUpdateManyInput;
 
-export const updateIfCurrent = (
+/**
+ * N1: update bersyarat yang sekaligus mengunci baris. `matchUpdatedAt: false` hanya untuk simpan Penilai
+ * (autosave paralel, superior diganti HR): status, penilai, revisi, dan hapus tetap dicocokkan.
+ */
+export async function updateIfCurrent(
   tx: AppraisalTx,
   row: Appraisal,
   accountId: string,
   changes: AppraisalChanges,
-) =>
-  tx.appraisal.updateManyAndReturn({
+  matchUpdatedAt: boolean,
+) {
+  let previous = row.updatedAt;
+  if (!matchUpdatedAt) {
+    // `row` may be stale here, so wait for the lock first; otherwise updatedAt could stand still or go back.
+    const [locked] = await tx.$queryRaw<{ updatedAt: Date }[]>`
+      SELECT updated_at AS "updatedAt" FROM appraisal.appraisals WHERE id = ${row.id}::uuid FOR UPDATE`;
+    if (locked) previous = locked.updatedAt;
+  }
+  return tx.appraisal.updateManyAndReturn({
     where: {
       id: row.id,
       status: row.status,
       appraiserId: row.appraiserId,
       revision: row.revision,
-      updatedAt: row.updatedAt,
       deletedAt: null,
+      ...(matchUpdatedAt ? { updatedAt: row.updatedAt } : {}),
     },
     data: {
       ...changes,
       updatedByAccountId: accountId,
       // Advance even when two writes occur in the same millisecond or their clocks disagree.
-      updatedAt: new Date(Math.max(Date.now(), row.updatedAt.getTime() + 2)),
+      updatedAt: new Date(Math.max(Date.now(), previous.getTime() + 2)),
     },
   });
+}
 
 export const finishLockedUpdate = (tx: AppraisalTx, id: string, data: AppraisalChanges) =>
   tx.appraisal.update({ where: { id }, data });
@@ -81,6 +104,13 @@ export async function patchScores(
 
 export const addEvent = (tx: AppraisalTx, data: Prisma.AppraisalEventUncheckedCreateInput) =>
   tx.appraisalEvent.create({ data, select: { id: true } });
+
+/** `createdAt` event = `updatedAt` baris saat itu (`recordEvent`), jadi sebanding dengan versi klien. */
+export const rejectedSince = (tx: AppraisalTx, appraisalId: string, since: Date) =>
+  tx.appraisalEvent.findFirst({
+    where: { appraisalId, action: "REJECT", createdAt: { gt: since } },
+    select: { id: true },
+  });
 
 export const events = (tx: AppraisalTx, appraisalId: string) =>
   tx.appraisalEvent.findMany({
@@ -230,7 +260,7 @@ export async function existingDrafts(
       periodSemester: period.periodSemester,
       deletedAt: null,
     },
-    select: { id: true, employeeId: true },
+    select: existingSelect,
   });
-  return new Map(rows.map(({ id, employeeId }) => [employeeId, id]));
+  return new Map(rows.map((row) => [row.employeeId, row]));
 }

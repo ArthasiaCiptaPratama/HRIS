@@ -1,4 +1,5 @@
 import {
+  APPRAISAL_STALE,
   APPRAISAL_STATUS_LABELS,
   APPRAISAL_TRANSITIONS,
   type AppraisalEventAction,
@@ -44,16 +45,30 @@ export const WARNING_CODES = [
 ] as const;
 export type AppraisalWarning = (typeof WARNING_CODES)[number];
 
-export function enforce(decision: AppraisalDecision, row: Appraisal): void {
+const stale = () =>
+  new ConflictError("Penilaian ini baru saja berubah. Muat ulang.", [{ reason: APPRAISAL_STALE }]);
+
+function assertCurrent(row: Appraisal, expectedUpdatedAt: string | undefined) {
+  if (expectedUpdatedAt && Date.parse(expectedUpdatedAt) !== row.updatedAt.getTime()) throw stale();
+}
+
+/** `expectedUpdatedAt`: konfirmasi atas versi lama → 409 sebelum 422 status, sesudah cek akses. */
+export function enforce(
+  decision: AppraisalDecision,
+  row: Appraisal,
+  expectedUpdatedAt?: string,
+): void {
   switch (decision) {
     case "not_found":
       throw new NotFoundError();
     case "forbidden":
       throw new ForbiddenError();
-    case "invalid_state":
-      throw new BusinessRuleError(
-        `Tindakan ini tidak tersedia pada status ${APPRAISAL_STATUS_LABELS[row.status]}.`,
-      );
+  }
+  assertCurrent(row, expectedUpdatedAt);
+  if (decision === "invalid_state") {
+    throw new BusinessRuleError(
+      `Tindakan ini tidak tersedia pada status ${APPRAISAL_STATUS_LABELS[row.status]}.`,
+    );
   }
 }
 
@@ -100,18 +115,46 @@ export function scoringTemplate(row: Appraisal) {
   return templateCode(row.templateCode);
 }
 
+/**
+ * Bawaan: `updatedAt` harus sama dengan `row`. Transisi, ganti orang, dan PATCH draf bergantung padanya:
+ * superior/skor/susunan orang yang sudah diperiksa pada `row` tidak ada di syarat lain (mis. superior lama
+ * menyetujui setelah diganti). `allowParallelEdits` (simpan Penilai) melepasnya, kecuali klien mengirim
+ * `expectedUpdatedAt`.
+ *
+ * `expectedRevision` + `baseUpdatedAt` = dasar isian Penilai. Buka ulang menaikkan `revision`, yang juga ada
+ * di syarat update; tolak tidak menaikkannya, jadi dicari event REJECT sesudah `baseUpdatedAt`, setelah baris
+ * terkunci. Autosave paralel dan ganti superior tidak mengubah keduanya.
+ */
 export async function lock(
   tx: repo.AppraisalTx,
   ctx: RequestContext,
   row: Appraisal,
   changes: repo.AppraisalChanges = {},
-  expectedUpdatedAt?: string,
+  options: {
+    expectedUpdatedAt?: string | undefined;
+    expectedRevision?: number | undefined;
+    baseUpdatedAt?: string | undefined;
+    allowParallelEdits?: boolean;
+  } = {},
 ) {
-  if (expectedUpdatedAt && Date.parse(expectedUpdatedAt) !== row.updatedAt.getTime()) {
-    throw new ConflictError("Penilaian ini baru saja berubah. Muat ulang.");
-  }
-  const [updated] = await repo.updateIfCurrent(tx, row, ctx.actor.accountId, changes);
-  if (!updated) throw new ConflictError("Penilaian ini baru saja berubah. Muat ulang.");
+  const {
+    expectedUpdatedAt,
+    expectedRevision,
+    baseUpdatedAt,
+    allowParallelEdits = false,
+  } = options;
+  assertCurrent(row, expectedUpdatedAt);
+  if (expectedRevision !== undefined && expectedRevision !== row.revision) throw stale();
+  const [updated] = await repo.updateIfCurrent(
+    tx,
+    row,
+    ctx.actor.accountId,
+    changes,
+    !allowParallelEdits || expectedUpdatedAt !== undefined,
+  );
+  if (!updated) throw stale();
+  if (baseUpdatedAt && (await repo.rejectedSince(tx, row.id, new Date(baseUpdatedAt))))
+    throw stale();
   return updated;
 }
 
@@ -220,12 +263,19 @@ export async function applyTransition(
   ctx: RequestContext,
   row: Appraisal,
   action: FlowAction,
-  options: { note?: string | undefined; warnings?: AppraisalWarning[]; now?: Date } = {},
+  options: {
+    note?: string | undefined;
+    expectedUpdatedAt?: string | undefined;
+    warnings?: AppraisalWarning[];
+    now?: Date;
+  } = {},
 ) {
-  enforce(checkAppraisalAction(ctx.actor, row, simpleActions[action]), row);
+  const note = options.note?.trim() || undefined;
+  const { expectedUpdatedAt } = options;
+  enforce(checkAppraisalAction(ctx.actor, row, simpleActions[action]), row, expectedUpdatedAt);
   const transition = APPRAISAL_TRANSITIONS[action].find((t) => t.fromStatus === row.status);
   if (!transition) throw new BusinessRuleError("Transisi penilaian tidak tersedia.");
-  if (transition.noteRequired && !options.note?.trim()) {
+  if (transition.noteRequired && !note) {
     throw new ValidationError(undefined, "Catatan atau alasan wajib diisi.");
   }
 
@@ -249,7 +299,9 @@ export async function applyTransition(
   }
 
   // SUBMIT locks before reading scores, with the status update deferred until the result is known.
-  let updated = await lock(tx, ctx, row, action === "SUBMIT" ? {} : changes);
+  let updated = await lock(tx, ctx, row, action === "SUBMIT" ? {} : changes, {
+    expectedUpdatedAt,
+  });
   if (action === "SUBMIT") {
     requireReadyPeople(options.warnings ?? []);
     if (
@@ -285,7 +337,7 @@ export async function applyTransition(
         ? resultOf(row)
         : null;
   await recordEvent(tx, ctx, updated, action, row.status, {
-    note: options.note,
+    note,
     ...(result ? { details: { result } } : {}),
   });
   await audit(
@@ -297,7 +349,7 @@ export async function applyTransition(
       ...auditState(updated),
       ...(action === "DELETE" ? { deleted: true } : {}),
       ...(action === "SUBMIT" ? { scoresChanged: true } : {}),
-      ...(options.note ? { decisionNoteChanged: true } : {}),
+      ...(note ? { decisionNoteChanged: true } : {}),
     },
     auditState(row),
   );

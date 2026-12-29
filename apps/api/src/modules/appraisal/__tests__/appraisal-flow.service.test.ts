@@ -189,6 +189,14 @@ describe("alur PK", () => {
     expect(calls).toEqual([]);
   });
 
+  test("catatan opsional berisi spasi saja disimpan sebagai null", async () => {
+    const row = rowOf("AWAITING_SUPERIOR");
+    const { tx, events, audits } = fixture(row);
+    await applyTransition(tx, contextFor("APPROVE"), row, "APPROVE", { note: "  \n " });
+    expect(events[0]?.note).toBeNull();
+    expect(JSON.stringify(audits[0]?.after)).not.toContain("decisionNoteChanged");
+  });
+
   test("submit menolak skor kurang, periode depan dan orang tidak siap", async () => {
     const row = rowOf("AWAITING_APPRAISER");
     for (const [candidate, scores, warnings] of [
@@ -235,7 +243,9 @@ describe("alur PK", () => {
     const row = rowOf("DRAFT");
     const { tx } = fixture(row, { conflict: true });
     const ctx = contextFor("SEND_TO_APPRAISER");
-    await expect(lock(tx, ctx, row, {}, "2024-01-01T00:00:00.000Z")).rejects.toMatchObject({
+    await expect(
+      lock(tx, ctx, row, {}, { expectedUpdatedAt: "2024-01-01T00:00:00.000Z" }),
+    ).rejects.toMatchObject({
       status: 409,
     });
     await expect(lock(tx, ctx, row)).rejects.toMatchObject({ status: 409 });

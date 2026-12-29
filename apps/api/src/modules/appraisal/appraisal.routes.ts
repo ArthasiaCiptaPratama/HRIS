@@ -37,13 +37,21 @@ const errors = (...codes: (keyof typeof ERROR_RESPONSES)[]) =>
   Object.fromEntries(codes.map((code) => [code, ERROR_RESPONSES[code]]));
 const read = errors(400, 401, 404, 500);
 const write = errors(400, 401, 403, 404, 409, 422, 500);
-const empty = z.strictObject({});
+const updatedAt = z.iso.datetime({ offset: true });
+// Versi yang dilihat pengguna saat konfirmasi; wajib untuk setujui/tolak.
+const expected = { expectedUpdatedAt: updatedAt.optional() };
+const flowBody = z.strictObject(expected);
 const reason = z.string().trim().min(1).max(2000);
-const reopenBody = z.strictObject({ reason });
-const deleteBody = z.strictObject({ reason: reason.optional() });
-const rejectBody = appraisalDecisionNoteSchema.extend({ note: reason });
+const reopenBody = z.strictObject({ reason, ...expected });
+const deleteBody = z.strictObject({ reason: reason.optional(), ...expected });
+const approveBody = appraisalDecisionNoteSchema.extend({ expectedUpdatedAt: updatedAt });
+const rejectBody = approveBody.extend({ note: reason });
+const reassignBody = appraisalReassignInputSchema.safeExtend(expected);
+// Dasar isian Penilai: revisi dan versi isi yang sedang disunting (simpan otomatis dari tab lama → 409).
 const patchBody = appraisalUpdateInputSchema.extend({
-  expectedUpdatedAt: z.iso.datetime({ offset: true }).optional(),
+  ...expected,
+  expectedRevision: z.number().int().optional(),
+  baseUpdatedAt: updatedAt.optional(),
 });
 
 const ctxOf = (c: Context): RequestContext => ({
@@ -167,13 +175,13 @@ export function registerAppraisalRoutes(app: OpenAPIHono, deps: AppraisalRouteDe
   );
 
   const decisions = [
-    { path: "send", action: "SEND_TO_APPRAISER", summary: "Kirim ke penilai", schema: empty },
-    { path: "submit", action: "SUBMIT", summary: "Ajukan ke superior", schema: empty },
+    { path: "send", action: "SEND_TO_APPRAISER", summary: "Kirim ke penilai", schema: flowBody },
+    { path: "submit", action: "SUBMIT", summary: "Ajukan ke superior", schema: flowBody },
     {
       path: "approve",
       action: "APPROVE",
       summary: "Setujui penilaian",
-      schema: appraisalDecisionNoteSchema,
+      schema: approveBody,
     },
     {
       path: "reject",
@@ -199,9 +207,10 @@ export function registerAppraisalRoutes(app: OpenAPIHono, deps: AppraisalRouteDe
       }),
       async (c) => {
         const input = c.req.valid("json");
-        const note = "note" in input ? input.note : undefined;
         return c.json(
-          ok(await safe(() => service.transition(ctxOf(c), c.req.valid("param").id, action, note))),
+          ok(
+            await safe(() => service.transition(ctxOf(c), c.req.valid("param").id, action, input)),
+          ),
           200,
         );
       },
@@ -218,9 +227,7 @@ export function registerAppraisalRoutes(app: OpenAPIHono, deps: AppraisalRouteDe
     }),
     async (c) =>
       c.json(
-        await safe(() =>
-          service.reopen(ctxOf(c), c.req.valid("param").id, c.req.valid("json").reason),
-        ),
+        await safe(() => service.reopen(ctxOf(c), c.req.valid("param").id, c.req.valid("json"))),
         200,
       ),
   );
@@ -230,7 +237,7 @@ export function registerAppraisalRoutes(app: OpenAPIHono, deps: AppraisalRouteDe
       method: "post",
       path: `${ID}/reassign`,
       summary: "Ganti penilai atau superior",
-      request: { params, ...body(appraisalReassignInputSchema) },
+      request: { params, ...body(reassignBody) },
       responses: { 200: json("Penugasan diubah", dataEnvelope(s.detail)), ...write },
     }),
     async (c) =>
@@ -255,9 +262,7 @@ export function registerAppraisalRoutes(app: OpenAPIHono, deps: AppraisalRouteDe
     async (c) =>
       c.json(
         ok(
-          await safe(() =>
-            service.remove(ctxOf(c), c.req.valid("param").id, c.req.valid("json")?.reason),
-          ),
+          await safe(() => service.remove(ctxOf(c), c.req.valid("param").id, c.req.valid("json"))),
         ),
         200,
       ),

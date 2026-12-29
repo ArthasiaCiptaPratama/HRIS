@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { TEMPLATES } from "@hris/shared";
+import {
+  APPRAISAL_BULK_MAX,
+  APPRAISAL_PERIOD_EXISTS,
+  APPRAISAL_STALE,
+  TEMPLATES,
+} from "@hris/shared";
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
@@ -8,7 +13,7 @@ import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
 
 // PK T2a, review Oatse (2) atas rancangan §18: akses lewat HTTP (daftar + detail + my-tasks), reassign yang
-// tidak boleh membuat penilaian macet (review (1)), dan satu balapan sungguhan di Postgres (PATCH skor vs submit).
+// tidak boleh membuat penilaian macet (review (1)), N2-N5, dan balapan sungguhan di Postgres (N1).
 // Data bertanda __test + RUN, tanpa nama asli (D-042); dihapus di afterAll.
 const RUN = crypto.randomUUID().slice(0, 6).toUpperCase();
 const TAG = `__test-${RUN}`;
@@ -24,7 +29,13 @@ const BASE = "/api/v1/appraisals";
 const CRITERIA = TEMPLATES.G12.criteria.map(({ code }) => code);
 
 type Headers = Record<string, string>;
-type Detail = { id: string; status: string; superiorId: string | null; appraiserId: string | null };
+type Detail = {
+  id: string;
+  status: string;
+  superiorId: string | null;
+  appraiserId: string | null;
+  updatedAt: string;
+};
 
 async function call(method: string, path: string, headers: Headers, body?: unknown) {
   const res = await app.request(path, {
@@ -34,7 +45,7 @@ async function call(method: string, path: string, headers: Headers, body?: unkno
   });
   const json = (await res.json().catch(() => null)) as {
     data?: unknown;
-    error?: { code?: string };
+    error?: { code?: string; details?: unknown[] };
   } | null;
   return { status: res.status, json };
 }
@@ -43,7 +54,7 @@ const ids = { companyId: "", otherCompanyId: "", departmentId: "", positionId: "
 const employees: string[] = [];
 let seq = 0;
 
-async function person(label: string, role?: "EMPLOYEE" | "MANAGER") {
+async function person(label: string, role?: "EMPLOYEE" | "MANAGER" | "HR_ADMIN") {
   seq += 1;
   const row = await prisma.employee.create({
     data: {
@@ -67,15 +78,18 @@ const p = {} as Record<
   Person
 >;
 
-// Periode harus sudah dimulai (submit) dan unik per karyawan; tiap penilaian memakai tahun sendiri.
-let year = 2000;
+// Periode harus sudah dimulai (submit) dan unik per karyawan; tiap penilaian memakai semester sendiri.
+let drafts = 0;
 async function draft(people: { employee?: Person; appraiser?: Person; superior?: Person } = {}) {
-  year += 1;
+  const period = {
+    periodYear: 2001 + Math.floor(drafts / 2),
+    periodSemester: drafts % 2 ? "S2" : "S1",
+  };
+  drafts += 1;
   const res = await call("POST", BASE, hr.acp, {
     employeeId: (people.employee ?? p.employee).id,
     templateCode: "G12",
-    periodYear: year,
-    periodSemester: "S1",
+    ...period,
     appraiserId: (people.appraiser ?? p.appraiser).id,
     superiorId: (people.superior ?? p.superior).id,
   });
@@ -88,6 +102,16 @@ const scores = (score: number) => CRITERIA.map((criterionCode) => ({ criterionCo
 const fill = (id: string, by: Person, score = 3) =>
   call("PATCH", `${BASE}/${id}`, by.headers, { scores: scores(score) });
 const submit = (id: string, by: Person) => call("POST", `${BASE}/${id}/submit`, by.headers, {});
+/** `updatedAt` seperti yang dilihat klien di dialog konfirmasi (lewat JSON, bukan dari DB). */
+async function version(id: string, headers: Headers) {
+  const res = await call("GET", `${BASE}/${id}`, headers);
+  expect(res.status).toBe(200);
+  return (res.json as { data: Detail }).data.updatedAt;
+}
+const approve = async (id: string, by: Person) =>
+  call("POST", `${BASE}/${id}/approve`, by.headers, {
+    expectedUpdatedAt: await version(id, by.headers),
+  });
 
 /** DRAFT → AWAITING_APPRAISER → (skor) → AWAITING_SUPERIOR [→ APPROVED]. */
 async function advance(
@@ -102,7 +126,7 @@ async function advance(
   expect((await submit(id, appraiser)).status).toBe(200);
   if (to === "AWAITING_SUPERIOR") return;
   const superior = people.superior ?? p.superior;
-  expect((await call("POST", `${BASE}/${id}/approve`, superior.headers, {})).status).toBe(200);
+  expect((await approve(id, superior)).status).toBe(200);
 }
 
 const detailStatus = async (id: string, headers: Headers) =>
@@ -250,7 +274,7 @@ describe("reassign tidak membuat penilaian macet (review Oatse T2a (1))", () => 
 
     expect((await reassign(id, { superiorId: p.spareSuperior.id })).status).toBe(200);
     expect((await row(id)).superiorId).toBe(p.spareSuperior.id);
-    const approved = await call("POST", `${BASE}/${id}/approve`, p.spareSuperior.headers, {});
+    const approved = await approve(id, p.spareSuperior);
     expect(approved.status).toBe(200);
     expect((await row(id)).status).toBe("APPROVED");
   });
@@ -273,58 +297,611 @@ describe("reassign tidak membuat penilaian macet (review Oatse T2a (1))", () => 
   });
 });
 
+describe("N3: HR tidak menunjuk dirinya sendiri (buat, PATCH draf, draf massal, reassign)", () => {
+  let self: Person;
+  let member: Person;
+  const period = (y: number) => ({ templateCode: "G12", periodYear: y, periodSemester: "S1" });
+  const countFor = (employeeId: string) => prisma.appraisal.count({ where: { employeeId } });
+
+  beforeAll(async () => {
+    self = await person("HR Bertindak", "HR_ADMIN");
+    member = await person("Bawahan HR", "EMPLOYEE");
+    await prisma.employee.update({ where: { id: member.id }, data: { managerId: self.id } });
+  });
+
+  test("buat: penilai/superior = diri sendiri 422, tidak ada draf", async () => {
+    for (const people of [{ appraiserId: self.id }, { superiorId: self.id }]) {
+      const res = await call("POST", BASE, self.headers, {
+        employeeId: member.id,
+        ...period(2020),
+        ...people,
+      });
+      expect(res.status).toBe(422);
+    }
+    expect(await countFor(member.id)).toBe(0);
+  });
+
+  test("PATCH draf 422 untuk diri sendiri, orang lain tetap 200", async () => {
+    const id = await draft();
+    for (const people of [{ appraiserId: self.id }, { superiorId: self.id }]) {
+      expect((await call("PATCH", `${BASE}/${id}`, self.headers, people)).status).toBe(422);
+    }
+    const kept = await row(id);
+    expect([kept.appraiserId, kept.superiorId]).toEqual([p.appraiser.id, p.superior.id]);
+    const other = { superiorId: p.spareSuperior.id };
+    expect((await call("PATCH", `${BASE}/${id}`, self.headers, other)).status).toBe(200);
+  });
+
+  test("override draf massal 422, tidak ada draf; tanpa override atasan langsung = HR tetap dibuat", async () => {
+    const bulk = (overrides?: unknown[]) =>
+      call("POST", `${BASE}/bulk-drafts`, self.headers, {
+        companyId: ids.companyId,
+        ...period(2021),
+        employeeIds: [member.id, p.outsider.id],
+        ...(overrides ? { overrides } : {}),
+      });
+    for (const people of [{ appraiserId: self.id }, { superiorId: self.id }]) {
+      expect((await bulk([{ employeeId: p.outsider.id, ...people }])).status).toBe(422);
+    }
+    expect((await countFor(member.id)) + (await countFor(p.outsider.id))).toBe(0);
+
+    const res = await bulk();
+    expect(res.status).toBe(200);
+    expect(res.json?.data).toMatchObject({ created: 2 });
+    const created = await prisma.appraisal.findFirstOrThrow({ where: { employeeId: member.id } });
+    expect(created.appraiserId).toBe(self.id);
+    // Mengirim ulang penilai bawaan yang tidak berubah bukan penunjukan baru.
+    const same = await call("PATCH", `${BASE}/${created.id}`, self.headers, {
+      ...period(2022),
+      appraiserId: self.id,
+    });
+    expect(same.status).toBe(200);
+  });
+
+  test("reassign penilai/superior ke diri sendiri 422", async () => {
+    const id = await draft();
+    await advance(id, "AWAITING_APPRAISER");
+    for (const people of [{ appraiserId: self.id }, { superiorId: self.id }]) {
+      const res = await call("POST", `${BASE}/${id}/reassign`, self.headers, {
+        ...people,
+        reason: "Uji",
+      });
+      expect(res.status).toBe(422);
+    }
+  });
+});
+
+describe("N2, N4, N5", () => {
+  type Item = Detail & { needsReassignment?: boolean; employeeInactive?: boolean };
+  const list = async (query: string) => {
+    const res = await call("GET", `${BASE}?scope=hr${query}`, hr.acp);
+    expect(res.status).toBe(200);
+    return res.json as unknown as { data: Item[]; meta: { total: number } };
+  };
+
+  test("N2: filter needsReassignment dihitung sebelum paginasi, meta.total benar", async () => {
+    const employee = await person("Karyawan N2", "EMPLOYEE");
+    const leaver = await person("Superior N2", "MANAGER");
+    const flagged = [
+      await draft({ employee, superior: leaver }),
+      await draft({ employee, superior: leaver }),
+    ];
+    const healthy = await draft({ employee });
+    for (const id of [...flagged, healthy]) await advance(id, "AWAITING_APPRAISER");
+    await prisma.employee.update({ where: { id: leaver.id }, data: { isActive: false } });
+
+    const query = `&employeeId=${employee.id}&pageSize=1`;
+    expect((await list(query)).meta.total).toBe(3);
+    const pages = [
+      await list(`${query}&needsReassignment=true&page=1`),
+      await list(`${query}&needsReassignment=true&page=2`),
+    ];
+    expect(pages.map(({ meta }) => meta.total)).toEqual([2, 2]);
+    const items = pages.flatMap(({ data }) => data);
+    expect(items.map(({ id }) => id).sort()).toEqual([...flagged].sort());
+    expect(items.every(({ needsReassignment }) => needsReassignment)).toBe(true);
+  });
+
+  test("N4: karyawan nonaktif di tengah alur → tetap sampai disetujui, bertanda di daftar HR", async () => {
+    const employee = await person("Karyawan N4", "EMPLOYEE");
+    const id = await draft({ employee });
+    await advance(id, "AWAITING_APPRAISER");
+    expect((await list(`&employeeId=${employee.id}`)).data[0]?.employeeInactive).toBe(false);
+    await prisma.employee.update({ where: { id: employee.id }, data: { isActive: false } });
+
+    expect((await list(`&employeeId=${employee.id}`)).data[0]?.employeeInactive).toBe(true);
+    expect((await fill(id, p.appraiser)).status).toBe(200);
+    expect((await submit(id, p.appraiser)).status).toBe(200);
+    const approved = await approve(id, p.superior);
+    expect(approved.status).toBe(200);
+  });
+
+  test("N5: draf massal di atas batas → 422", async () => {
+    const res = await call("POST", `${BASE}/bulk-drafts`, hr.acp, {
+      companyId: ids.companyId,
+      templateCode: "G12",
+      periodYear: 2020,
+      periodSemester: "S1",
+      employeeIds: Array.from({ length: APPRAISAL_BULK_MAX + 1 }, () => crypto.randomUUID()),
+    });
+    expect(res.status).toBe(422);
+  });
+});
+
+describe("konfirmasi basi: expectedUpdatedAt pada aksi alur", () => {
+  const stale = {
+    status: 409,
+    json: { error: { code: "CONFLICT", details: [{ reason: APPRAISAL_STALE }] } },
+  };
+  const act = (id: string, path: string, headers: Headers, body: unknown) =>
+    path === "delete"
+      ? call("DELETE", `${BASE}/${id}`, headers, body)
+      : call("POST", `${BASE}/${id}/${path}`, headers, body);
+
+  test.each([
+    ["approve", {}],
+    ["reject", { note: "Perbaiki" }],
+  ] as const)(
+    "%s memakai versi pengajuan A setelah diajukan ulang sebagai B → 409",
+    async (path, body) => {
+      const id = await draft();
+      await advance(id, "AWAITING_SUPERIOR");
+      const seen = await version(id, p.superior.headers);
+      const rejected = await act(id, "reject", p.superior.headers, {
+        note: "Nilai ulang",
+        expectedUpdatedAt: seen,
+      });
+      expect(rejected.status).toBe(200);
+      expect((await fill(id, p.appraiser, 1)).status).toBe(200);
+      expect((await submit(id, p.appraiser)).status).toBe(200);
+      const before = await row(id);
+
+      const res = await act(id, path, p.superior.headers, { ...body, expectedUpdatedAt: seen });
+      expect(res).toMatchObject(stale);
+      expect(await row(id)).toEqual(before);
+      expect(await scoreValues(id)).toEqual(CRITERIA.map(() => 1));
+
+      const expectedUpdatedAt = await version(id, p.superior.headers);
+      expect((await act(id, path, p.superior.headers, { ...body, expectedUpdatedAt })).status).toBe(
+        200,
+      );
+    },
+  );
+
+  test("approve/reject tanpa expectedUpdatedAt → 400, status tidak berubah", async () => {
+    const id = await draft();
+    await advance(id, "AWAITING_SUPERIOR");
+    for (const [path, body] of [
+      ["approve", {}],
+      ["reject", { note: "Perbaiki" }],
+    ] as const) {
+      const res = await act(id, path, p.superior.headers, body);
+      expect(res).toMatchObject({ status: 400, json: { error: { code: "VALIDATION_ERROR" } } });
+    }
+    expect((await row(id)).status).toBe("AWAITING_SUPERIOR");
+  });
+
+  test.each([
+    ["send", "DRAFT", "hr", {}],
+    ["submit", "AWAITING_APPRAISER", "appraiser", {}],
+    ["reopen", "APPROVED", "hr", { reason: "Koreksi" }],
+    ["reassign", "AWAITING_APPRAISER", "hr", { reason: "Pindah" }],
+    ["delete", "AWAITING_APPRAISER", "hr", { reason: "Salah" }],
+  ] as const)("%s: versi basi 409, versi terbaru 200", async (path, from, by, base) => {
+    const id = await draft();
+    if (from !== "DRAFT") await advance(id, from);
+    if (path === "submit") expect((await fill(id, p.appraiser)).status).toBe(200);
+    const headers = by === "hr" ? hr.acp : p.appraiser.headers;
+    const body = path === "reassign" ? { ...base, superiorId: p.spareSuperior.id } : base;
+    const expectedUpdatedAt = await version(id, headers);
+    const before = await row(id);
+    const old = new Date(Date.parse(expectedUpdatedAt) - 1).toISOString();
+
+    expect(await act(id, path, headers, { ...body, expectedUpdatedAt: old })).toMatchObject(stale);
+    expect(await row(id)).toEqual(before);
+    expect((await act(id, path, headers, { ...body, expectedUpdatedAt })).status).toBe(200);
+  });
+
+  test("status sudah berpindah: versi basi 409, bukan 422", async () => {
+    const id = await draft();
+    const expectedUpdatedAt = await version(id, hr.acp);
+    expect((await send(id)).status).toBe(200);
+    expect(await act(id, "send", hr.acp, { expectedUpdatedAt })).toMatchObject(stale);
+    expect((await send(id)).status).toBe(422);
+  });
+
+  test("hapus draf tanpa body tetap 200", async () => {
+    expect((await call("DELETE", `${BASE}/${await draft()}`, hr.acp)).status).toBe(200);
+  });
+
+  test("updatedAt di DB berpresisi milidetik, sama dengan yang dikirim ke klien", async () => {
+    const id = await draft();
+    const check = async () => {
+      const seen = await version(id, hr.acp);
+      const [exact] = await prisma.$queryRaw<{ same: boolean }[]>`
+        SELECT updated_at = ${seen}::timestamptz AS same FROM appraisal.appraisals WHERE id = ${id}::uuid`;
+      expect(exact?.same).toBe(true);
+    };
+    await check(); // baris baru (@updatedAt Prisma)
+    await advance(id, "APPROVED");
+    await check();
+  });
+});
+
+describe("periode ganda", () => {
+  const exists = {
+    status: 409,
+    json: { error: { code: "CONFLICT", details: [{ reason: APPRAISAL_PERIOD_EXISTS }] } },
+  };
+
+  test("buat dan PATCH draf ke periode yang sudah ada → 409 PERIOD_EXISTS", async () => {
+    const first = await draft();
+    const { periodYear, periodSemester } = await row(first);
+    const period = { periodYear, periodSemester };
+    const second = await draft();
+    const created = await call("POST", BASE, hr.acp, {
+      employeeId: p.employee.id,
+      templateCode: "G12",
+      ...period,
+    });
+    expect(created).toMatchObject(exists);
+    expect(JSON.stringify(created.json)).not.toContain(first);
+    const patched = await call("PATCH", `${BASE}/${second}`, hr.acp, period);
+    expect(patched).toMatchObject(exists);
+  });
+
+  test("draf massal EXISTS: appraisalId hanya bila aktor boleh melihatnya", async () => {
+    const employee = await person("Karyawan Pindah PT", "EMPLOYEE");
+    const id = await draft({ employee });
+    const { periodYear, periodSemester } = await row(id);
+    const bulk = (headers: Headers, companyId: string) =>
+      call("POST", `${BASE}/bulk-drafts`, headers, {
+        companyId,
+        templateCode: "G12",
+        periodYear,
+        periodSemester,
+        employeeIds: [employee.id],
+      });
+    const own = await bulk(hr.acp, ids.companyId);
+    expect(own.json?.data).toMatchObject({
+      results: [{ employeeId: employee.id, outcome: "EXISTS", appraisalId: id }],
+    });
+
+    await prisma.employee.update({
+      where: { id: employee.id },
+      data: { companyId: ids.otherCompanyId },
+    });
+    const moved = await bulk(hr.other, ids.otherCompanyId);
+    expect(moved.status).toBe(200);
+    expect(moved.json?.data).toEqual({
+      created: 0,
+      skipped: 1,
+      results: [{ employeeId: employee.id, outcome: "EXISTS" }],
+    });
+  });
+});
+
 describe("balapan sungguhan di Postgres (rancangan §18 N1)", () => {
-  async function lockWaiters() {
+  type Result = Awaited<ReturnType<typeof call>>;
+
+  /** Sesi yang menunggu `holderPid`, langsung atau lewat antrean; sesi lain di DB tidak ikut dihitung. */
+  async function lockWaiters(holderPid: number) {
     const [result] = await prisma.$queryRaw<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      WITH RECURSIVE chain AS (
+        SELECT ${holderPid}::int AS pid
+        UNION
+        SELECT a.pid FROM pg_stat_activity a JOIN chain ON chain.pid = ANY(pg_blocking_pids(a.pid))
+        WHERE a.datname = current_database()
+      )
+      SELECT count(*)::int - 1 AS count FROM chain`;
     return result?.count ?? 0;
   }
-  async function waitForWaiters(n: number) {
+  async function waitForWaiters(holderPid: number, n: number) {
     for (let i = 0; i < 400; i += 1) {
-      if ((await lockWaiters()) >= n) return;
+      if ((await lockWaiters(holderPid)) >= n) return;
       await Bun.sleep(25);
     }
     throw new Error(`Tidak ada ${n} transaksi yang menunggu kunci baris.`);
   }
 
-  test("PATCH skor vs submit: submit menang, PATCH 409, skor tidak berubah", async () => {
-    const id = await draft();
-    await advance(id, "AWAITING_APPRAISER");
-    expect((await fill(id, p.appraiser, 3)).status).toBe(200);
-    const before = await scoreValues(id);
-
-    // Transaksi lain memegang kunci baris; submit lalu PATCH antre di belakangnya (urutan antrean
-    // kunci Postgres = urutan datang), jadi hasilnya pasti, bukan kebetulan waktu.
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let locked = () => {};
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
+  /**
+   * Transaksi lain memegang kunci baris; `first` lalu `second` antre di belakangnya (urutan antrean kunci
+   * Postgres = urutan datang), jadi hasilnya pasti, bukan kebetulan waktu.
+   */
+  async function race(id: string, first: () => Promise<Result>, second: () => Promise<Result>) {
+    const released = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<number>();
     const holder = prisma.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT id FROM appraisal.appraisals WHERE id = ${id}::uuid FOR UPDATE`;
-        locked();
-        await released;
+        const [session] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid FROM appraisal.appraisals WHERE id = ${id}::uuid FOR UPDATE`;
+        locked.resolve(session?.pid ?? 0);
+        await released.promise;
       },
       { timeout: 30_000 },
     );
-    await isLocked;
+    try {
+      const pid = await locked.promise;
+      const a = first();
+      await waitForWaiters(pid, 1);
+      const b = second();
+      await waitForWaiters(pid, 2);
+      released.resolve();
+      return (await Promise.all([a, b])).map(({ status }) => status);
+    } finally {
+      released.resolve();
+      await holder;
+    }
+  }
 
-    const submitting = submit(id, p.appraiser);
-    await waitForWaiters(1);
-    const patching = fill(id, p.appraiser, 4);
-    await waitForWaiters(2);
-    release();
-    await holder;
-    const [submitted, patched] = await Promise.all([submitting, patching]);
+  const patch = (id: string, by: Headers, body: unknown) =>
+    call("PATCH", `${BASE}/${id}`, by, body);
+  const reassign = (id: string, body: { appraiserId?: string; superiorId?: string }) =>
+    call("POST", `${BASE}/${id}/reassign`, hr.acp, { ...body, reason: "Uji balapan" });
 
-    expect(submitted.status).toBe(200);
-    expect(patched.status).toBe(409);
+  async function filled() {
+    const id = await draft();
+    await advance(id, "AWAITING_APPRAISER");
+    expect((await fill(id, p.appraiser, 3)).status).toBe(200);
+    return { id, before: await scoreValues(id) };
+  }
+
+  test("PATCH skor vs submit: submit menang, PATCH 409, skor tidak berubah", async () => {
+    const { id, before } = await filled();
+    const statuses = await race(
+      id,
+      () => submit(id, p.appraiser),
+      () => fill(id, p.appraiser, 4),
+    );
+    expect(statuses).toEqual([200, 409]);
     expect((await row(id)).status).toBe("AWAITING_SUPERIOR");
     expect(await scoreValues(id)).toEqual(before);
+  }, 30_000);
+
+  test("submit vs PATCH skor: PATCH menang, submit 409; submit ulang menghitung skor terbaru", async () => {
+    const { id } = await filled();
+    const statuses = await race(
+      id,
+      () => fill(id, p.appraiser, 4),
+      () => submit(id, p.appraiser),
+    );
+    expect(statuses).toEqual([200, 409]);
+    expect(await row(id)).toMatchObject({ status: "AWAITING_APPRAISER", totalScore: null });
+    expect((await submit(id, p.appraiser)).status).toBe(200);
+    expect((await row(id)).totalScore).toBe(CRITERIA.length * 4);
+  }, 30_000);
+
+  test("PATCH vs reassign penilai: reassign menang, PATCH penilai lama 409, skor tidak berubah", async () => {
+    const { id, before } = await filled();
+    const statuses = await race(
+      id,
+      () => reassign(id, { appraiserId: p.spareAppraiser.id }),
+      () => fill(id, p.appraiser, 4),
+    );
+    expect(statuses).toEqual([200, 409]);
+    expect((await row(id)).appraiserId).toBe(p.spareAppraiser.id);
+    expect(await scoreValues(id)).toEqual(before);
+  }, 30_000);
+
+  test("PATCH vs DELETE: hapus menang, PATCH 409, skor tidak berubah", async () => {
+    const { id, before } = await filled();
+    const statuses = await race(
+      id,
+      () => call("DELETE", `${BASE}/${id}`, hr.acp, { reason: "Uji balapan" }),
+      () => fill(id, p.appraiser, 4),
+    );
+    expect(statuses).toEqual([200, 409]);
+    expect((await row(id)).deletedAt).not.toBeNull();
+    expect(await scoreValues(id)).toEqual(before);
+  }, 30_000);
+
+  test("dua autosave Penilai paralel: keduanya 200 dan tersimpan, updatedAt maju", async () => {
+    const { id } = await filled();
+    const seen: string[] = [];
+    const save = async (body: unknown) => {
+      const res = await patch(id, p.appraiser.headers, body);
+      seen.push((res.json as { data: { updatedAt: string } }).data.updatedAt);
+      return res;
+    };
+    const statuses = await race(
+      id,
+      () => save({ notes: "Catatan __test" }),
+      () => save({ scores: scores(4) }),
+    );
+    expect(statuses).toEqual([200, 200]);
+    const saved = await row(id);
+    expect(saved.notes).toBe("Catatan __test");
+    expect(await scoreValues(id)).toEqual(CRITERIA.map(() => 4));
+    expect(new Set(seen).size).toBe(2);
+    expect(saved.updatedAt.toISOString()).toBe(seen.sort().at(-1) ?? "");
+  }, 30_000);
+
+  test("HR mengganti superior tidak membatalkan PATCH Penilai", async () => {
+    const { id } = await filled();
+    const statuses = await race(
+      id,
+      () => reassign(id, { superiorId: p.spareSuperior.id }),
+      () => fill(id, p.appraiser, 4),
+    );
+    expect(statuses).toEqual([200, 200]);
+    expect((await row(id)).superiorId).toBe(p.spareSuperior.id);
+    expect(await scoreValues(id)).toEqual(CRITERIA.map(() => 4));
+  }, 30_000);
+
+  test("expectedUpdatedAt dikirim: autosave kedua 409, juga bila sudah basi sejak awal", async () => {
+    const { id } = await filled();
+    const expectedUpdatedAt = (await row(id)).updatedAt.toISOString();
+    const save = (score: number) =>
+      patch(id, p.appraiser.headers, { scores: scores(score), expectedUpdatedAt });
+    const statuses = await race(
+      id,
+      () => save(4),
+      () => save(1),
+    );
+    expect(statuses).toEqual([200, 409]);
+    expect((await save(1)).status).toBe(409);
+    expect(await scoreValues(id)).toEqual(CRITERIA.map(() => 4));
+  }, 30_000);
+
+  const STALE = { status: 409, json: { error: { details: [{ reason: APPRAISAL_STALE }] } } };
+  /** Yang dikirim simpan otomatis: revisi dan versi isi yang sedang disunting. */
+  async function based(id: string) {
+    const { revision, updatedAt } = await row(id);
+    return { expectedRevision: revision, baseUpdatedAt: updatedAt.toISOString() };
+  }
+  const reject = async (id: string) =>
+    call("POST", `${BASE}/${id}/reject`, p.superior.headers, {
+      expectedUpdatedAt: await version(id, p.superior.headers),
+      note: "Uji tolak",
+    });
+
+  test("isian revisi lama setelah dibuka ulang → 409, isi baru tidak berubah", async () => {
+    const { id, before } = await filled();
+    const { expectedRevision } = await based(id);
+    expect((await submit(id, p.appraiser)).status).toBe(200);
+    expect((await approve(id, p.superior)).status).toBe(200);
+    const reopened = await call("POST", `${BASE}/${id}/reopen`, hr.acp, { reason: "Koreksi" });
+    expect(reopened.status).toBe(200);
+
+    const save = (revision: number) =>
+      patch(id, p.appraiser.headers, {
+        notes: "Isian lama __test",
+        scores: scores(1),
+        expectedRevision: revision,
+      });
+    expect(await save(expectedRevision)).toMatchObject(STALE);
+    expect((await row(id)).notes).toBe("");
+    expect(await scoreValues(id)).toEqual(before);
+    expect((await save(expectedRevision + 1)).status).toBe(200);
+  }, 30_000);
+
+  test("isian lama setelah ajukan lalu ditolak → 409 walau revisi sama; isi terbaru 200", async () => {
+    const { id, before } = await filled();
+    const old = await based(id);
+    expect((await submit(id, p.appraiser)).status).toBe(200);
+    expect((await reject(id)).status).toBe(200);
+
+    const save = (base: object) => patch(id, p.appraiser.headers, { scores: scores(1), ...base });
+    expect(await save(old)).toMatchObject(STALE);
+    expect(await scoreValues(id)).toEqual(before);
+    const fresh = await based(id);
+    expect(fresh.expectedRevision).toBe(old.expectedRevision);
+    expect((await save(fresh)).status).toBe(200);
+  }, 30_000);
+
+  test("penolakan yang commit saat PATCH menunggu kunci → tetap 409", async () => {
+    const { id, before } = await filled();
+    const old = await based(id);
+    const pending = await prisma.$transaction(
+      async (tx) => {
+        const [session] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid FROM appraisal.appraisals WHERE id = ${id}::uuid FOR UPDATE`;
+        const save = patch(id, p.appraiser.headers, { scores: scores(1), ...old });
+        await waitForWaiters(session?.pid ?? 0, 1);
+        const current = await tx.appraisal.findUniqueOrThrow({ where: { id } });
+        await tx.appraisalEvent.create({
+          data: {
+            appraisalId: id,
+            revision: current.revision,
+            action: "REJECT",
+            fromStatus: "AWAITING_SUPERIOR",
+            toStatus: "AWAITING_APPRAISER",
+            actorAccountId: current.updatedByAccountId,
+            note: "Uji balapan",
+            createdAt: new Date(current.updatedAt.getTime() + 2),
+          },
+        });
+        return { save };
+      },
+      { timeout: 30_000 },
+    );
+    expect(await pending.save).toMatchObject(STALE);
+    expect(await scoreValues(id)).toEqual(before);
+  }, 30_000);
+
+  test("autosave paralel dan ganti superior: dasar isian yang sama tetap 200", async () => {
+    const { id } = await filled();
+    const base = await based(id);
+    const save = (body: object) => patch(id, p.appraiser.headers, { ...body, ...base });
+    const statuses = await race(
+      id,
+      () => save({ notes: "Catatan __test" }),
+      () => save({ scores: scores(4) }),
+    );
+    expect(statuses).toEqual([200, 200]);
+    expect((await reassign(id, { superiorId: p.spareSuperior.id })).status).toBe(200);
+    expect((await save({ developmentAreas: "Area __test" })).status).toBe(200);
+    expect(await row(id)).toMatchObject({
+      superiorId: p.spareSuperior.id,
+      notes: "Catatan __test",
+      developmentAreas: "Area __test",
+    });
+  }, 30_000);
+
+  test("superior lama menyetujui saat superior diganti → 409, belum disetujui", async () => {
+    const id = await draft();
+    await advance(id, "AWAITING_SUPERIOR");
+    const expectedUpdatedAt = await version(id, p.superior.headers);
+    const statuses = await race(
+      id,
+      () => reassign(id, { superiorId: p.spareSuperior.id }),
+      () => call("POST", `${BASE}/${id}/approve`, p.superior.headers, { expectedUpdatedAt }),
+    );
+    expect(statuses).toEqual([200, 409]);
+    expect((await row(id)).status).toBe("AWAITING_SUPERIOR");
+  }, 30_000);
+
+  test("dua PATCH draf HR paralel: yang kedua 409 (aturan orang dicek pada baris lama)", async () => {
+    const id = await draft();
+    const next = p.spareAppraiser.id;
+    const statuses = await race(
+      id,
+      () => patch(id, hr.acp, { superiorId: next }),
+      () => patch(id, hr.acp, { appraiserId: next }),
+    );
+    expect(statuses).toEqual([200, 409]);
+    expect(await row(id)).toMatchObject({ appraiserId: p.appraiser.id, superiorId: next });
+  }, 30_000);
+
+  test("draf massal kalah balapan index unik: EXISTS tanpa appraisalId milik PT lain", async () => {
+    const employee = await person("Karyawan Pindah PT 2", "EMPLOYEE");
+    const template = await row(await draft({ employee }));
+    await prisma.employee.update({
+      where: { id: employee.id },
+      data: { companyId: ids.otherCompanyId },
+    });
+    const periodYear = 2099;
+    const inserted = Promise.withResolvers<number>();
+    const released = Promise.withResolvers<void>();
+    const holder = prisma.$transaction(
+      async (tx) => {
+        const { id: _, createdAt: __, updatedAt: ___, ...copy } = template;
+        await tx.appraisal.create({ data: { ...copy, periodYear, periodSemester: "S1" } });
+        const [session] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        inserted.resolve(session?.pid ?? 0);
+        await released.promise;
+      },
+      { timeout: 30_000 },
+    );
+    try {
+      const pid = await inserted.promise;
+      const bulk = call("POST", `${BASE}/bulk-drafts`, hr.other, {
+        companyId: ids.otherCompanyId,
+        templateCode: "G12",
+        periodYear,
+        periodSemester: "S1",
+        employeeIds: [employee.id],
+      });
+      await waitForWaiters(pid, 1);
+      released.resolve();
+      expect((await bulk).json?.data).toEqual({
+        created: 0,
+        skipped: 1,
+        results: [{ employeeId: employee.id, outcome: "EXISTS" }],
+      });
+    } finally {
+      released.resolve();
+      await holder;
+    }
   }, 30_000);
 });

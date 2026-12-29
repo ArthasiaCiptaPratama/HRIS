@@ -246,22 +246,40 @@ export function appraisalPeopleViolation(
   return null;
 }
 
+/** Orang yang ditunjuk aktor lewat body. `undefined` = tidak ditunjuk (tidak dikirim atau tidak berubah). */
+export type AppraisalAssignment = {
+  [K in "appraiserId" | "superiorId"]?: string | null | undefined;
+};
+
 /**
- * Validasi `POST /:id/reassign` (T6): aturan orang §2.4 atas susunan orang SETELAH diganti + N3 (HR yang
- * mengganti superior tidak boleh menunjuk dirinya sendiri). Semua argumen wajib supaya jalur reassign
- * tidak bisa melewatkan N3. `superiorChanged` = body mengganti superior.
+ * N3 (konsisten di buat, PATCH draf, override draf massal, dan reassign): HR/SA tidak boleh menunjuk dirinya
+ * sendiri sebagai penilai/superior. Hanya untuk penunjukan eksplisit; penilai/superior bawaan dari struktur
+ * atasan yang kebetulan aktor tidak ditolak, supaya draf massal satu PT tidak gagal seluruhnya.
+ */
+export function appraisalSelfAssignViolation(
+  actorEmployeeId: string | null,
+  assigned: AppraisalAssignment,
+): string | null {
+  if (actorEmployeeId === null) return null;
+  if (assigned.appraiserId === actorEmployeeId) {
+    return "Anda tidak bisa menunjuk diri sendiri sebagai penilai.";
+  }
+  if (assigned.superiorId === actorEmployeeId) {
+    return "Anda tidak bisa menunjuk diri sendiri sebagai superior.";
+  }
+  return null;
+}
+
+/**
+ * Validasi `POST /:id/reassign` (T6): aturan orang §2.4 atas susunan orang SETELAH diganti + N3. Semua
+ * argumen wajib supaya jalur reassign tidak bisa melewatkan N3. `assigned` = hanya peran yang diganti.
  */
 export function appraisalReassignViolation(
   next: AppraisalPeople,
   actorEmployeeId: string | null,
-  superiorChanged: boolean,
+  assigned: AppraisalAssignment,
 ): string | null {
-  const people = appraisalPeopleViolation(next);
-  if (people) return people;
-  if (superiorChanged && actorEmployeeId !== null && actorEmployeeId === next.superiorId) {
-    return "Anda tidak bisa menunjuk diri sendiri sebagai superior.";
-  }
-  return null;
+  return appraisalPeopleViolation(next) ?? appraisalSelfAssignViolation(actorEmployeeId, assigned);
 }
 
 export type AppraisalListScopeParam = "hr" | "appraiser" | "superior" | "self";

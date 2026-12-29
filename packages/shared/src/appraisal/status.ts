@@ -13,6 +13,11 @@ export const APPRAISAL_STATUS_LABELS: Record<AppraisalStatus, string> = {
   APPROVED: "Disetujui",
 };
 
+/** 409 `CONFLICT` `details[0].reason`: penilaian berubah sejak dibaca klien (muat ulang). */
+export const APPRAISAL_STALE = "APPRAISAL_STALE";
+/** 409 `CONFLICT` `details[0].reason`: karyawan sudah punya penilaian aktif di periode itu. */
+export const APPRAISAL_PERIOD_EXISTS = "APPRAISAL_PERIOD_EXISTS";
+
 export const APPRAISAL_EVENT_ACTIONS = [
   "CREATE",
   "SEND_TO_APPRAISER",

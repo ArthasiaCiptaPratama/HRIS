@@ -8,6 +8,7 @@ import {
   appraisalListScope,
   appraisalPeopleViolation,
   appraisalReassignViolation,
+  appraisalSelfAssignViolation,
   canViewAppraisal,
   canViewAppraisalEvents,
   canViewAppraisalPdf,
@@ -390,12 +391,42 @@ describe("aturan orang §2.4 (PK-OD25 a, N3)", () => {
     const next = { employeeId: "emp-target", appraiserId: "emp-appraiser", superiorId: "emp-hr" };
     // Policy aksi hanya menilai peran & status; N3 wajib lewat appraisalReassignViolation.
     expect(checkAppraisalAction(HR_A, target("AWAITING_SUPERIOR"), "reassignSuperior")).toBe("ok");
-    expect(appraisalReassignViolation(next, "emp-hr", true)).toBeString();
-    expect(appraisalReassignViolation(next, "emp-other", true)).toBeNull();
+    const superior = { superiorId: "emp-hr" };
+    expect(appraisalReassignViolation(next, "emp-hr", superior)).toBe(
+      "Anda tidak bisa menunjuk diri sendiri sebagai superior.",
+    );
+    expect(appraisalReassignViolation(next, "emp-other", superior)).toBeNull();
     // Superior lama yang kebetulan aktor tidak dihalangi bila superior tidak sedang diganti.
-    expect(appraisalReassignViolation(next, "emp-hr", false)).toBeNull();
+    expect(appraisalReassignViolation(next, "emp-hr", { appraiserId: "emp-appraiser" })).toBeNull();
     // SA Utama tanpa employeeId tidak bisa menunjuk dirinya.
-    expect(appraisalReassignViolation(next, null, true)).toBeNull();
+    expect(appraisalReassignViolation(next, null, superior)).toBeNull();
+  });
+
+  test("N3 konsisten: reassign penilai ke diri sendiri juga ditolak", () => {
+    const next = { employeeId: "emp-target", appraiserId: "emp-hr", superiorId: "emp-superior" };
+    expect(appraisalReassignViolation(next, "emp-hr", { appraiserId: "emp-hr" })).toBe(
+      "Anda tidak bisa menunjuk diri sendiri sebagai penilai.",
+    );
+    expect(appraisalReassignViolation(next, "emp-hr", { superiorId: "emp-superior" })).toBeNull();
+  });
+
+  test("N3 konsisten: penunjukan diri sendiri (buat, PATCH draf, override massal) → pesan", () => {
+    expect(appraisalSelfAssignViolation("emp-hr", { appraiserId: "emp-hr" })).toBe(
+      "Anda tidak bisa menunjuk diri sendiri sebagai penilai.",
+    );
+    expect(appraisalSelfAssignViolation("emp-hr", { superiorId: "emp-hr" })).toBe(
+      "Anda tidak bisa menunjuk diri sendiri sebagai superior.",
+    );
+    expect(
+      appraisalSelfAssignViolation("emp-hr", { appraiserId: "e2", superiorId: "e3" }),
+    ).toBeNull();
+    // Tidak dikirim (penilai/superior bawaan dari struktur atasan) atau dikosongkan = bukan penunjukan.
+    expect(appraisalSelfAssignViolation("emp-hr", {})).toBeNull();
+    expect(
+      appraisalSelfAssignViolation("emp-hr", { appraiserId: null, superiorId: null }),
+    ).toBeNull();
+    // SA Utama tanpa employeeId.
+    expect(appraisalSelfAssignViolation(null, { appraiserId: null, superiorId: "e3" })).toBeNull();
   });
 
   test("reassign juga menegakkan §2.4 atas susunan baru (PK-OD25 a, ≠ karyawan)", () => {
@@ -403,14 +434,14 @@ describe("aturan orang §2.4 (PK-OD25 a, N3)", () => {
       appraisalReassignViolation(
         { employeeId: "e1", appraiserId: "e2", superiorId: "e2" },
         "emp-hr",
-        true,
+        { superiorId: "e2" },
       ),
     ).toBeString();
     expect(
       appraisalReassignViolation(
         { employeeId: "e1", appraiserId: "e1", superiorId: "e3" },
         "emp-hr",
-        false,
+        { appraiserId: "e1" },
       ),
     ).toBeString();
   });

@@ -1,5 +1,6 @@
 import {
   APPRAISAL_BULK_MAX,
+  APPRAISAL_PERIOD_EXISTS,
   type AppraisalBulkDraftInput,
   type AppraisalCreateInput,
   type AppraisalListQuery,
@@ -56,7 +57,9 @@ type PeopleDirectory = {
 type PersonIds = Pick<Appraisal, "employeeId" | "appraiserId" | "superiorId">;
 type Score = { criterionCode: string; score: number };
 type ScoredAppraisal = { row: Appraisal; scores: Score[] };
-type UpdateInput = AppraisalUpdateInput & { expectedUpdatedAt?: string | undefined };
+type Expected = { expectedUpdatedAt?: string | undefined };
+type UpdateInput = AppraisalUpdateInput &
+  Expected & { expectedRevision?: number | undefined; baseUpdatedAt?: string | undefined };
 
 const uniqueIds = (ids: (string | null | undefined)[]) => [
   ...new Set(ids.filter((id): id is string => Boolean(id))),
@@ -328,6 +331,8 @@ function draftPlan(
       : input.superiorId;
   const people = { employeeId: employee.id, appraiserId, superiorId };
   enforcePeople(policy.appraisalPeopleViolation(people, { actorEmployeeId: ctx.actor.employeeId }));
+  // N3: `input`, bukan `people`; penilai/superior bawaan yang kebetulan aktor tetap boleh.
+  enforcePeople(policy.appraisalSelfAssignViolation(ctx.actor.employeeId, input));
   const job = position(lookup, employee);
   const department = lookup.departments.get(job.departmentId);
   if (!department) throw new BusinessRuleError("Data divisi tidak tersedia.");
@@ -386,7 +391,10 @@ async function insertDraft(
 
 const isUniqueViolation = (error: unknown) =>
   typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
-const duplicate = () => new ConflictError("Penilaian untuk periode ini sudah ada.");
+const duplicate = () =>
+  new ConflictError("Penilaian untuk periode ini sudah ada.", [
+    { reason: APPRAISAL_PERIOD_EXISTS },
+  ]);
 
 export async function create(ctx: RequestContext, input: AppraisalCreateInput) {
   assertHr(ctx);
@@ -443,6 +451,17 @@ type BulkResult = {
   appraisalId?: string;
   warnings?: AppraisalWarning[];
 };
+
+/** PT snapshot bisa di luar cakupan HR (karyawan pindah PT): id hanya bila aktor boleh melihatnya. */
+const existsResult = (
+  ctx: RequestContext,
+  employeeId: string,
+  row: Awaited<ReturnType<typeof repo.findPeriod>>,
+): BulkResult => ({
+  employeeId,
+  outcome: "EXISTS",
+  ...(row && policy.canViewAppraisal(ctx.actor, row) ? { appraisalId: row.id } : {}),
+});
 
 export async function bulkDrafts(ctx: RequestContext, input: AppraisalBulkDraftInput) {
   assertHr(ctx);
@@ -503,9 +522,9 @@ export async function bulkDrafts(ctx: RequestContext, input: AppraisalBulkDraftI
     input,
   );
   const pending = candidates.filter(({ employee, index }) => {
-    const appraisalId = existing.get(employee.id);
-    if (appraisalId) results[index] = { employeeId: employee.id, appraisalId, outcome: "EXISTS" };
-    return !appraisalId;
+    const row = existing.get(employee.id);
+    if (row) results[index] = existsResult(ctx, employee.id, row);
+    return !row;
   });
   const [directory, lookup] = await Promise.all([
     draftDirectory(
@@ -550,12 +569,7 @@ export async function bulkDrafts(ctx: RequestContext, input: AppraisalBulkDraftI
           };
         } catch (error) {
           if (!isUniqueViolation(error)) throw error;
-          const current = await repo.findPeriod(plan);
-          results[index] = {
-            employeeId,
-            outcome: "EXISTS",
-            ...(current ? { appraisalId: current.id } : {}),
-          };
+          results[index] = existsResult(ctx, employeeId, await repo.findPeriod(plan));
         }
       }),
     );
@@ -596,6 +610,10 @@ function assigneeChanges(
   return {
     next,
     changed,
+    assigned: {
+      appraiserId: changed.appraiser ? next.appraiserId : undefined,
+      superiorId: changed.superior ? next.superiorId : undefined,
+    },
     snapshot: async (employees: Map<string, EmployeeBrief>) => {
       if (!changed.appraiser && !changed.superior) return {};
       await assertAssignable(ctx, employees, [
@@ -624,7 +642,7 @@ function assigneeChanges(
 }
 
 export async function patch(ctx: RequestContext, id: string, input: UpdateInput) {
-  const { expectedUpdatedAt, ...body } = input;
+  const { expectedUpdatedAt, expectedRevision, baseUpdatedAt, ...body } = input;
   const row = await loadVisible(ctx, id);
   const fields = Object.keys(body);
   enforce(policy.checkAppraisalPatch(ctx.actor, row, fields), row);
@@ -634,6 +652,7 @@ export async function patch(ctx: RequestContext, id: string, input: UpdateInput)
   if (row.status === "DRAFT") {
     const people = assigneeChanges(ctx, row, body);
     enforcePeople(policy.appraisalPeopleViolation(people.next));
+    enforcePeople(policy.appraisalSelfAssignViolation(ctx.actor.employeeId, people.assigned));
     if (people.changed.appraiser || people.changed.superior) {
       const directory = await getEmployeeBriefs(assignees([people.next]));
       Object.assign(changes, await people.snapshot(directory));
@@ -655,7 +674,12 @@ export async function patch(ctx: RequestContext, id: string, input: UpdateInput)
   let snapshot: ScoredAppraisal;
   try {
     snapshot = await repo.transaction(async (tx) => {
-      const updated = await lock(tx, ctx, row, changes, expectedUpdatedAt);
+      const updated = await lock(tx, ctx, row, changes, {
+        expectedUpdatedAt,
+        expectedRevision,
+        baseUpdatedAt,
+        allowParallelEdits: row.status === "AWAITING_APPRAISER",
+      });
       if (scores?.length) await repo.patchScores(tx, id, scores);
       if (row.status === "DRAFT") {
         await audit(
@@ -687,8 +711,7 @@ export async function transition(
   ctx: RequestContext,
   id: string,
   action: Exclude<FlowAction, "DELETE">,
-  note?: string,
-  now?: Date,
+  options: Expected & { note?: string | undefined; now?: Date } = {},
 ) {
   const row = await loadVisible(ctx, id);
   const ready =
@@ -697,9 +720,8 @@ export async function transition(
       : undefined;
   const snapshot = await repo.transaction(async (tx) => {
     const updated = await applyTransition(tx, ctx, row, action, {
-      note,
+      ...options,
       ...(ready ? { warnings: ready } : {}),
-      ...(now ? { now } : {}),
     });
     return withScores(tx, updated);
   });
@@ -707,20 +729,39 @@ export async function transition(
   return detail(ctx, snapshot);
 }
 
-export async function reopen(ctx: RequestContext, id: string, reason: string) {
+export async function reopen(
+  ctx: RequestContext,
+  id: string,
+  { reason, expectedUpdatedAt }: Expected & { reason: string },
+) {
   const snapshot = await repo.transaction(async (tx) => {
     const row = await loadVisible(ctx, id, tx);
-    return withScores(tx, await applyTransition(tx, ctx, row, "REOPEN", { note: reason }));
+    return withScores(
+      tx,
+      await applyTransition(tx, ctx, row, "REOPEN", { note: reason, expectedUpdatedAt }),
+    );
   });
   return withWarnings(ctx, snapshot);
 }
 
-export async function reassign(ctx: RequestContext, id: string, input: AppraisalReassignInput) {
+export async function reassign(
+  ctx: RequestContext,
+  id: string,
+  { expectedUpdatedAt, ...input }: AppraisalReassignInput & Expected,
+) {
   const row = await loadVisible(ctx, id);
   if (input.appraiserId !== undefined)
-    enforce(policy.checkAppraisalAction(ctx.actor, row, "reassignAppraiser"), row);
+    enforce(
+      policy.checkAppraisalAction(ctx.actor, row, "reassignAppraiser"),
+      row,
+      expectedUpdatedAt,
+    );
   if (input.superiorId !== undefined)
-    enforce(policy.checkAppraisalAction(ctx.actor, row, "reassignSuperior"), row);
+    enforce(
+      policy.checkAppraisalAction(ctx.actor, row, "reassignSuperior"),
+      row,
+      expectedUpdatedAt,
+    );
   const people = assigneeChanges(ctx, row, input);
   if (
     (input.appraiserId && !people.changed.appraiser) ||
@@ -729,7 +770,7 @@ export async function reassign(ctx: RequestContext, id: string, input: Appraisal
     throw new BusinessRuleError("Pilih penilai atau superior yang berbeda.");
   }
   enforcePeople(
-    policy.appraisalReassignViolation(people.next, ctx.actor.employeeId, people.changed.superior),
+    policy.appraisalReassignViolation(people.next, ctx.actor.employeeId, people.assigned),
   );
   const directory = await readPeople([people.next]);
   const changes = await people.snapshot(directory.employees);
@@ -742,7 +783,7 @@ export async function reassign(ctx: RequestContext, id: string, input: Appraisal
     ),
   );
   const snapshot = await repo.transaction(async (tx) => {
-    const updated = await lock(tx, ctx, row, changes);
+    const updated = await lock(tx, ctx, row, changes, { expectedUpdatedAt });
 
     if (people.changed.appraiser)
       await recordEvent(tx, ctx, updated, "REASSIGN_APPRAISER", row.status, {
@@ -761,10 +802,14 @@ export async function reassign(ctx: RequestContext, id: string, input: Appraisal
   return detail(ctx, snapshot);
 }
 
-export async function remove(ctx: RequestContext, id: string, reason?: string) {
+export async function remove(
+  ctx: RequestContext,
+  id: string,
+  { reason, expectedUpdatedAt }: Expected & { reason?: string | undefined } = {},
+) {
   await repo.transaction(async (tx) => {
     const row = await loadVisible(ctx, id, tx);
-    await applyTransition(tx, ctx, row, "DELETE", { note: reason });
+    await applyTransition(tx, ctx, row, "DELETE", { note: reason, expectedUpdatedAt });
   });
   return { id };
 }

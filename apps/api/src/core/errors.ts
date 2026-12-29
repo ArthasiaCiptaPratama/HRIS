@@ -42,8 +42,8 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message = "Data bentrok dengan data yang sudah ada.") {
-    super(409, "CONFLICT", message);
+  constructor(message = "Data bentrok dengan data yang sudah ada.", details?: unknown[]) {
+    super(409, "CONFLICT", message, details);
   }
 }
 
