@@ -380,6 +380,9 @@ describe("kontrak OpenAPI penilaian kinerja", () => {
         (action) => [`/appraisals/{id}/${action}`, ["post"]] as const,
       ),
       ["/appraisals/{id}/events", ["get"]],
+      ["/appraisals/{id}/pdf", ["get"]],
+      ["/appraisal-recaps", ["get"]],
+      ["/appraisal-recaps/export", ["get"]],
     ] as const) {
       for (const method of methods) {
         expect(doc.paths[`/api/v1${suffix}`]?.[method]).toBeDefined();
@@ -394,6 +397,8 @@ describe("kontrak OpenAPI penilaian kinerja", () => {
       "AppraisalEvent",
       "AppraisalBulkResult",
       "AppraisalDeleted",
+      "AppraisalFile",
+      "AppraisalRecap",
     ]) {
       expect(doc.components.schemas[name]).toBeDefined();
     }

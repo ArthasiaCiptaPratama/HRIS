@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   APPRAISAL_BULK_MAX,
   APPRAISAL_PERIOD_EXISTS,
@@ -8,6 +8,7 @@ import {
 import { createApp } from "../../../src/app.ts";
 import { disconnectPrisma, getPrisma } from "../../../src/core/db.ts";
 import { createLogger } from "../../../src/core/logger.ts";
+import * as appraisalRepository from "../../../src/modules/appraisal/appraisal.repository.ts";
 import { createAuthFixture, testVerifier } from "../../helpers/auth.ts";
 import { createFakeAuthAdmin } from "../../helpers/auth-admin.ts";
 import { acpCompanyId, createTestCompany } from "../../helpers/company.ts";
@@ -295,6 +296,25 @@ describe("reassign tidak membuat penilaian macet (review Oatse T2a (1))", () => 
     expect((await submit(id, p.spareAppraiser)).status).toBe(200);
     expect((await row(id)).status).toBe("AWAITING_SUPERIOR");
   });
+
+  test("pengganti aktif tanpa akun, atau akunnya nonaktif → 422, susunan orang tetap", async () => {
+    const noAccount = await person("Tanpa Akun");
+    const disabled = await person("Akun Nonaktif", "MANAGER");
+    await prisma.account.updateMany({
+      where: { employeeId: disabled.id },
+      data: { isActive: false },
+    });
+    const id = await draft();
+    await advance(id, "AWAITING_APPRAISER");
+    for (const next of [noAccount, disabled]) {
+      expect((await reassign(id, { appraiserId: next.id })).status).toBe(422);
+      expect((await reassign(id, { superiorId: next.id })).status).toBe(422);
+    }
+    expect(await row(id)).toMatchObject({
+      appraiserId: p.appraiser.id,
+      superiorId: p.superior.id,
+    });
+  });
 });
 
 describe("N3: HR tidak menunjuk dirinya sendiri (buat, PATCH draf, draf massal, reassign)", () => {
@@ -581,6 +601,66 @@ describe("periode ganda", () => {
   });
 });
 
+describe("draf massal: error di tengah (review Oatse T2a (5))", () => {
+  test("yang sudah commit tetap tercatat di audit bulk_create; diulang = EXISTS", async () => {
+    const members: Person[] = [];
+    for (let i = 0; i < 6; i += 1) members.push(await person(`Massal ${i}`, "EMPLOYEE"));
+    const employeeIds = members.map(({ id }) => id);
+    const broken = employeeIds[1];
+    const actor = await auth.loginAs("HR_ADMIN");
+    const bulk = () =>
+      call("POST", `${BASE}/bulk-drafts`, actor.headers, {
+        companyId: ids.companyId,
+        templateCode: "G12",
+        periodYear: 2024,
+        periodSemester: "S1",
+        employeeIds,
+      });
+    const create = appraisalRepository.create;
+    const spy = spyOn(appraisalRepository, "create").mockImplementation(((tx, data) => {
+      if (data.employeeId === broken) throw new Error("uji error di tengah");
+      return create(tx, data);
+    }) as typeof create);
+    try {
+      expect((await bulk()).status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    const committed = await prisma.appraisal.findMany({
+      where: { employeeId: { in: employeeIds } },
+      select: { id: true },
+    });
+    expect(committed.length).toBeGreaterThan(0);
+    const audits = () =>
+      prisma.auditLog.findMany({
+        where: {
+          action: "appraisal.appraisal.bulk_create",
+          actorAccountId: actor.account.id,
+        },
+        orderBy: { occurredAt: "asc" },
+      });
+    const [first] = await audits();
+    const after = first?.after as { appraisalIds: string[]; incomplete?: boolean };
+    expect(after.appraisalIds.sort()).toEqual(committed.map(({ id }) => id).sort());
+    expect(after.incomplete).toBe(true);
+    expect(after).toMatchObject({ periodYear: 2024, periodSemester: "S1", templateCode: "G12" });
+    // Tiap draf punya event CREATE dari transaksi yang sama, jadi asalnya tetap terlacak.
+    expect(
+      await prisma.appraisalEvent.count({
+        where: { action: "CREATE", appraisalId: { in: after.appraisalIds } },
+      }),
+    ).toBe(committed.length);
+
+    const again = await bulk();
+    expect(again.status).toBe(200);
+    expect(again.json?.data).toMatchObject({
+      created: members.length - committed.length,
+      skipped: committed.length,
+    });
+    expect(await audits()).toHaveLength(2);
+  });
+});
+
 describe("balapan sungguhan di Postgres (rancangan §18 N1)", () => {
   type Result = Awaited<ReturnType<typeof call>>;
 
@@ -787,6 +867,18 @@ describe("balapan sungguhan di Postgres (rancangan §18 N1)", () => {
     const fresh = await based(id);
     expect(fresh.expectedRevision).toBe(old.expectedRevision);
     expect((await save(fresh)).status).toBe(200);
+  }, 30_000);
+
+  test("Penilai A→B→A: isian lama A → 409, isi yang dibaca setelah kembali 200", async () => {
+    const { id, before } = await filled();
+    const old = await based(id);
+    expect((await reassign(id, { appraiserId: p.spareAppraiser.id })).status).toBe(200);
+    expect((await reassign(id, { appraiserId: p.appraiser.id })).status).toBe(200);
+
+    const save = (base: object) => patch(id, p.appraiser.headers, { scores: scores(1), ...base });
+    expect(await save(old)).toMatchObject(STALE);
+    expect(await scoreValues(id)).toEqual(before);
+    expect((await save(await based(id))).status).toBe(200);
   }, 30_000);
 
   test("penolakan yang commit saat PATCH menunggu kunci → tetap 409", async () => {

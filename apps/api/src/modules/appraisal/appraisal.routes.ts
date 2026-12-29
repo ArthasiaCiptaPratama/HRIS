@@ -5,6 +5,7 @@ import {
   appraisalDecisionNoteSchema,
   appraisalListQuerySchema,
   appraisalReassignInputSchema,
+  appraisalRecapQuerySchema,
   appraisalUpdateInputSchema,
 } from "@hris/shared";
 import type { Context, MiddlewareHandler } from "hono";
@@ -16,6 +17,7 @@ import { detectSchemaGap } from "../../core/schema-drift.ts";
 import * as s from "./appraisal.contract.ts";
 import * as service from "./appraisal.service.ts";
 import type { FlowAction, RequestContext } from "./appraisal-flow.service.ts";
+import * as recapService from "./appraisal-recap.service.ts";
 
 export interface AppraisalRouteDeps {
   protect: MiddlewareHandler[];
@@ -85,6 +87,37 @@ export function registerAppraisalRoutes(app: OpenAPIHono, deps: AppraisalRouteDe
       responses: { 200: json("Templat", dataEnvelope(z.array(s.template))), ...errors(401, 500) },
     }),
     async (c) => c.json(ok(await safe(() => service.templates(ctxOf(c)))), 200),
+  );
+
+  const recapQuery = { query: appraisalRecapQuerySchema.strict() };
+  app.openapi(
+    route({
+      method: "get",
+      path: `${API_BASE_PATH}/appraisal-recaps`,
+      summary: "Rekap penilaian per perusahaan dan periode",
+      request: recapQuery,
+      responses: {
+        200: json("Rekap", dataEnvelope(s.recap)),
+        ...errors(400, 401, 403, 404, 500),
+      },
+    }),
+    async (c) =>
+      c.json(ok(await safe(() => recapService.recap(ctxOf(c), c.req.valid("query")))), 200),
+  );
+
+  app.openapi(
+    route({
+      method: "get",
+      path: `${API_BASE_PATH}/appraisal-recaps/export`,
+      summary: "Ekspor rekap penilaian ke Excel",
+      request: recapQuery,
+      responses: {
+        200: json("Berkas xlsx", dataEnvelope(s.file)),
+        ...errors(400, 401, 403, 404, 422, 500),
+      },
+    }),
+    async (c) =>
+      c.json(ok(await safe(() => recapService.exportRecap(ctxOf(c), c.req.valid("query")))), 200),
   );
 
   app.openapi(
@@ -266,6 +299,17 @@ export function registerAppraisalRoutes(app: OpenAPIHono, deps: AppraisalRouteDe
         ),
         200,
       ),
+  );
+
+  app.openapi(
+    route({
+      method: "get",
+      path: `${ID}/pdf`,
+      summary: "PDF formulir penilaian yang sudah disetujui",
+      request: { params },
+      responses: { 200: json("Berkas PDF", dataEnvelope(s.file)), ...read, ...errors(422) },
+    }),
+    async (c) => c.json(ok(await safe(() => service.pdf(ctxOf(c), c.req.valid("param").id))), 200),
   );
 
   app.openapi(

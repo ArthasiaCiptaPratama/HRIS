@@ -1,4 +1,4 @@
-import type { AppraisalListQuery, AppraisalScorePatch } from "@hris/shared";
+import type { AppraisalListQuery, AppraisalRecapQuery, AppraisalScorePatch } from "@hris/shared";
 import { getPrisma } from "../../core/db.ts";
 import { type Appraisal, Prisma } from "../../generated/prisma/client.ts";
 
@@ -105,10 +105,17 @@ export async function patchScores(
 export const addEvent = (tx: AppraisalTx, data: Prisma.AppraisalEventUncheckedCreateInput) =>
   tx.appraisalEvent.create({ data, select: { id: true } });
 
-/** `createdAt` event = `updatedAt` baris saat itu (`recordEvent`), jadi sebanding dengan versi klien. */
-export const rejectedSince = (tx: AppraisalTx, appraisalId: string, since: Date) =>
+/**
+ * Putaran isian baru sesudah `since`: ditolak, atau penilai diganti (juga bila kembali ke orang yang sama).
+ * `createdAt` event = `updatedAt` baris saat itu (`recordEvent`), jadi sebanding dengan versi klien.
+ */
+export const restartedSince = (tx: AppraisalTx, appraisalId: string, since: Date) =>
   tx.appraisalEvent.findFirst({
-    where: { appraisalId, action: "REJECT", createdAt: { gt: since } },
+    where: {
+      appraisalId,
+      action: { in: ["REJECT", "REASSIGN_APPRAISER"] },
+      createdAt: { gt: since },
+    },
     select: { id: true },
   });
 
@@ -135,7 +142,9 @@ export type AppraisalListScope =
 
 type Scope = Exclude<AppraisalListScope, { kind: "empty" }>;
 
-function filters(scope: Scope, query: AppraisalListQuery) {
+type Filters = Partial<Omit<AppraisalListQuery, "page" | "pageSize" | "sort">>;
+
+function filters(scope: Scope, query: Filters) {
   const conditions = [
     Prisma.sql`deleted_at IS NULL`,
     Prisma.sql`employee_id <> ALL(${scope.excludedEmployeeIds}::uuid[])`,
@@ -168,31 +177,43 @@ function filters(scope: Scope, query: AppraisalListQuery) {
   return Prisma.join(conditions, " AND ");
 }
 
+/** Bahan `needsReassignment`: siapa yang siap, dan siapa yang tidak bisa membuka karyawan HO (IAM-D3). */
+export interface Assignability {
+  /** Aktif + punya akun aktif. */
+  readyIds: string[];
+  restrictedIds: string[];
+  headOfficeEmployeeIds: string[];
+}
+
 export const listPeople = (scope: Scope, query: AppraisalListQuery) =>
   getPrisma().$queryRaw<Pick<Appraisal, "employeeId" | "appraiserId" | "superiorId">[]>`
     SELECT DISTINCT employee_id AS "employeeId", appraiser_id AS "appraiserId", superior_id AS "superiorId"
     FROM appraisal.appraisals WHERE ${filters(scope, query)}
   `;
 
+/** Peran yang sedang ditunggu tidak bisa bertindak. Dipakai daftar dan rekap. */
+function needsReassignmentSql(people: Assignability) {
+  const blocked = (person: Prisma.Sql) => Prisma.sql`(
+        NOT COALESCE(${person} = ANY(${people.readyIds}::uuid[]), false)
+        OR (${person} = ANY(${people.restrictedIds}::uuid[])
+            AND employee_id = ANY(${people.headOfficeEmployeeIds}::uuid[]))
+      )`;
+  return Prisma.sql`(
+        (status = 'AWAITING_APPRAISER' AND ${blocked(Prisma.sql`appraiser_id`)})
+        OR (status IN ('AWAITING_APPRAISER', 'AWAITING_SUPERIOR')
+            AND ${blocked(Prisma.sql`superior_id`)})
+      )`;
+}
+
 type DirectoryFilters = {
   matchedEmployeeIds?: string[];
   orderedEmployeeIds?: string[];
-  readyAssigneeIds?: string[];
+  assignability?: Assignability;
 };
 
 export async function list(scope: Scope, query: AppraisalListQuery, directory: DirectoryFilters) {
-  const {
-    matchedEmployeeIds: matches,
-    orderedEmployeeIds: names,
-    readyAssigneeIds: ready,
-  } = directory;
-  const needsReassignment = ready
-    ? Prisma.sql`(
-        (status = 'AWAITING_APPRAISER' AND NOT COALESCE(appraiser_id = ANY(${ready}::uuid[]), false))
-        OR (status IN ('AWAITING_APPRAISER', 'AWAITING_SUPERIOR')
-            AND NOT COALESCE(superior_id = ANY(${ready}::uuid[]), false))
-      )`
-    : Prisma.sql`false`;
+  const { matchedEmployeeIds: matches, orderedEmployeeIds: names, assignability } = directory;
+  const needsReassignment = assignability ? needsReassignmentSql(assignability) : Prisma.sql`false`;
   const where = Prisma.sql`${filters(scope, query)}
     ${matches ? Prisma.sql`AND employee_id = ANY(${matches}::uuid[])` : Prisma.empty}
     ${query.needsReassignment ? Prisma.sql`AND ${needsReassignment}` : Prisma.empty}`;
@@ -240,7 +261,7 @@ export async function taskCounts(appraiser: AppraisalListScope, superior: Apprai
       ? [{ total: 0 }]
       : getPrisma().$queryRaw<{ total: number }[]>`
           SELECT count(*)::int AS total FROM appraisal.appraisals
-          WHERE ${filters(scope, { page: 1, pageSize: 1, sort: "period:desc", status })}
+          WHERE ${filters(scope, { status })}
         `;
   const [[appraisals], [approvals]] = await Promise.all([
     count(appraiser, ["AWAITING_APPRAISER"]),
@@ -263,4 +284,87 @@ export async function existingDrafts(
     select: existingSelect,
   });
   return new Map(rows.map((row) => [row.employeeId, row]));
+}
+
+// --- Rekap per PT per periode (§11). `filters()` sama dengan daftar, jadi angkanya tidak bisa berbeda. ---
+
+/** Penilai & superior dari penilaian yang masih berjalan di periode itu. */
+export async function recapAssigneeIds(
+  scope: Scope,
+  period: AppraisalRecapQuery,
+  tx: AppraisalTx = getPrisma(),
+) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT person.id FROM appraisal.appraisals
+    CROSS JOIN LATERAL (VALUES (appraiser_id), (superior_id)) AS person(id)
+    WHERE ${filters(scope, { ...period, status: ["AWAITING_APPRAISER", "AWAITING_SUPERIOR"] })}
+      AND person.id IS NOT NULL
+  `;
+  return rows.map(({ id }) => id);
+}
+
+/** Karyawan yang dinilai oleh salah satu `assigneeIds` di periode itu. */
+export async function recapSubjectIds(
+  scope: Scope,
+  period: AppraisalRecapQuery,
+  assigneeIds: string[],
+  tx: AppraisalTx = getPrisma(),
+) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT employee_id AS id FROM appraisal.appraisals WHERE ${filters(scope, period)}
+      AND (appraiser_id = ANY(${assigneeIds}::uuid[]) OR superior_id = ANY(${assigneeIds}::uuid[]))
+  `;
+  return rows.map(({ id }) => id);
+}
+
+/** Paling banyak satu baris per (status, templat, predikat); persen dijumlah sebagai seperseratus bulat. */
+export const recapGroups = (
+  scope: Scope,
+  period: AppraisalRecapQuery,
+  assignability: Assignability,
+  tx: AppraisalTx = getPrisma(),
+) =>
+  tx.$queryRaw<
+    (Pick<Appraisal, "status" | "templateCode" | "rating"> & {
+      count: number;
+      hundredths: number;
+      needsReassignment: number;
+    })[]
+  >`
+    SELECT status, template_code AS "templateCode", rating, count(*)::int AS count,
+      COALESCE(sum(percentage * 100), 0)::int AS hundredths,
+      count(*) FILTER (WHERE ${needsReassignmentSql(assignability)})::int AS "needsReassignment"
+    FROM appraisal.appraisals WHERE ${filters(scope, period)}
+    GROUP BY status, template_code, rating
+  `;
+
+/** Berapa dari `employeeIds` yang belum punya penilaian aktif di periode itu, di PT mana pun (PK-D4). */
+export async function countWithoutAppraisal(
+  employeeIds: string[],
+  { periodYear, periodSemester }: AppraisalRecapQuery,
+  tx: AppraisalTx = getPrisma(),
+) {
+  const [row] = await tx.$queryRaw<{ count: number }[]>`
+    SELECT count(*)::int AS count FROM unnest(${employeeIds}::uuid[]) AS employee(id)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM appraisal.appraisals
+      WHERE employee_id = employee.id AND deleted_at IS NULL AND period_year = ${periodYear}
+        AND period_semester = ${periodSemester}::appraisal."AppraisalSemester"
+    )
+  `;
+  return row?.count ?? 0;
+}
+
+export async function recapRows(
+  scope: Scope,
+  period: AppraisalRecapQuery,
+  tx: AppraisalTx = getPrisma(),
+) {
+  const found = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM appraisal.appraisals WHERE ${filters(scope, period)}
+  `;
+  return tx.appraisal.findMany({
+    where: { id: { in: found.map(({ id }) => id) } },
+    omit: { notes: true, developmentAreas: true },
+  });
 }

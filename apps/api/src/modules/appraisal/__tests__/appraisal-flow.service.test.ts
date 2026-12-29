@@ -21,6 +21,7 @@ const superiorId = crypto.randomUUID();
 const accountId = crypto.randomUUID();
 const companyId = crypto.randomUUID();
 const id = crypto.randomUUID();
+const EVENT_ID = crypto.randomUUID();
 const actor: Actor = {
   accountId,
   authUserId: crypto.randomUUID(),
@@ -119,6 +120,7 @@ function fixture(row: Appraisal, { scores = fullScores, conflict = false } = {})
       create: async ({ data }: { data: Prisma.AppraisalEventUncheckedCreateInput }) => {
         calls.push("event");
         events.push(data);
+        return { id: EVENT_ID };
       },
     },
     auditLog: {
@@ -149,7 +151,8 @@ describe("alur PK", () => {
           expect(calls).toEqual([]);
           return;
         }
-        const next = await result;
+        const { row: next, eventId } = await result;
+        expect(eventId).toBe(EVENT_ID);
         expect(next.status).toBe(expected.toStatus ?? status);
         expect(next.revision).toBe(row.revision + expected.revisionIncrement);
         expect(Boolean(next.deletedAt)).toBe(action === "DELETE");
@@ -233,7 +236,9 @@ describe("alur PK", () => {
         });
         const row = { ...rowOf("AWAITING_APPRAISER"), templateCode: code, maxScore: max };
         const { tx } = fixture(row, { scores });
-        const next = await applyTransition(tx, contextFor("SUBMIT"), row, "SUBMIT", { now: NOW });
+        const { row: next } = await applyTransition(tx, contextFor("SUBMIT"), row, "SUBMIT", {
+          now: NOW,
+        });
         expect([total, next.totalScore, next.rating]).toEqual([total, total, band.rating]);
       }
     }

@@ -22,8 +22,11 @@ export interface EmployeeBrief {
 }
 
 /** Ringkasan karyawan resmi per id (yang tidak ada / calon onboarding tidak ikut). */
-export async function getEmployeeBriefs(ids: string[]): Promise<Map<string, EmployeeBrief>> {
-  const rows = await repository.findBriefsByIds([...new Set(ids)]);
+export async function getEmployeeBriefs(
+  ids: string[],
+  tx?: repository.DirectoryTx,
+): Promise<Map<string, EmployeeBrief>> {
+  const rows = await repository.findBriefsByIds([...new Set(ids)], tx);
   return new Map(
     rows.map(({ workLocation, ...row }) => [
       row.id,
@@ -63,6 +66,15 @@ export async function listEmployeeBriefs(filter: {
     ...row,
     isHeadOffice: workLocation?.isHeadOffice ?? false,
   }));
+}
+
+/** Id karyawan resmi yang aktif di satu PT tanpa `excludedIds` (rekap PK); cakupan dicek pemanggil. */
+export function listActiveEmployeeIds(
+  companyId: string,
+  excludedIds: string[],
+  tx?: repository.DirectoryTx,
+): Promise<string[]> {
+  return repository.findActiveIds(companyId, excludedIds, tx);
 }
 
 /** Karyawan aktif resmi beserta tanggal masuk (jatah cuti 1 Januari, modul leave). */

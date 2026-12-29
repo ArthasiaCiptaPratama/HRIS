@@ -27,12 +27,13 @@ import {
   getEmployeeBriefs,
   listEmployeeBriefs,
 } from "../employee/index.ts";
-import { employeesWithActiveAccount } from "../iam/index.ts";
+import { getEmployeeAccountStates } from "../iam/index.ts";
 import { companyExists, getMasterLookup, type MasterLookup } from "../organization/index.ts";
 import * as policy from "./appraisal.policy.ts";
 import * as repo from "./appraisal.repository.ts";
 import {
   type AppraisalWarning,
+  type AssigneeIssue,
   applyTransition,
   audit,
   auditReassignment,
@@ -41,6 +42,8 @@ import {
   enforcePeople,
   type FlowAction,
   lock,
+  type PeopleDirectory,
+  publicWarnings,
   type RequestContext,
   recordEvent,
   requireReadyPeople,
@@ -49,11 +52,14 @@ import {
   templateCode,
   warningsFor,
 } from "./appraisal-flow.service.ts";
+import {
+  notifyBulkSent,
+  notifyReassigned,
+  notifyTransition,
+  type SentAppraisal,
+} from "./appraisal-notify.service.ts";
+import { buildAppraisalPdf } from "./appraisal-pdf.ts";
 
-type PeopleDirectory = {
-  employees: Map<string, EmployeeBrief>;
-  accounts: Set<string>;
-};
 type PersonIds = Pick<Appraisal, "employeeId" | "appraiserId" | "superiorId">;
 type Score = { criterionCode: string; score: number };
 type ScoredAppraisal = { row: Appraisal; scores: Score[] };
@@ -69,17 +75,34 @@ function assignees(rows: PersonIds[]) {
   return uniqueIds(rows.flatMap(({ appraiserId, superiorId }) => [appraiserId, superiorId]));
 }
 
-async function readPeople(rows: PersonIds[]): Promise<PeopleDirectory> {
-  const assignedIds = assignees(rows);
-  const [employees, accounts] = await Promise.all([
-    getEmployeeBriefs(uniqueIds([...rows.map(({ employeeId }) => employeeId), ...assignedIds])),
-    employeesWithActiveAccount(assignedIds),
-  ]);
-  return { employees, accounts };
+export async function readAccounts(assigneeIds: string[], tx?: repo.AppraisalTx) {
+  const active = (await getEmployeeAccountStates(assigneeIds, tx)).filter((a) => a.isActive);
+  return {
+    accounts: new Set(active.map((a) => a.employeeId)),
+    restricted: new Set(active.filter((a) => a.restrictHeadOffice).map((a) => a.employeeId)),
+  };
 }
 
-const warnings = (row: PersonIds, directory: PeopleDirectory) =>
-  warningsFor(row, directory.employees, directory.accounts);
+export async function readPeople(
+  rows: PersonIds[],
+  tx?: repo.AppraisalTx,
+): Promise<PeopleDirectory> {
+  const assignedIds = assignees(rows);
+  const employees = await getEmployeeBriefs(
+    uniqueIds([...rows.map(({ employeeId }) => employeeId), ...assignedIds]),
+    tx,
+  );
+  return { employees, ...(await readAccounts(assignedIds, tx)) };
+}
+
+/** Bahan `needsReassignment` di SQL; aturannya sama dengan `warningsFor`. */
+export const assignabilityOf = (directory: PeopleDirectory): repo.Assignability => ({
+  readyIds: [...directory.accounts].filter((id) => directory.employees.get(id)?.isActive),
+  restrictedIds: [...directory.restricted],
+  headOfficeEmployeeIds: directory.restricted.size
+    ? [...directory.employees.values()].filter((e) => e.isHeadOffice).map(({ id }) => id)
+    : [],
+});
 
 function assertHr(ctx: RequestContext) {
   if (ctx.actor.role !== ROLE.SUPER_ADMIN && ctx.actor.role !== ROLE.HR_ADMIN) {
@@ -142,7 +165,7 @@ const withScores = async (tx: repo.AppraisalTx, row: Appraisal): Promise<ScoredA
   scores: await repo.scores(tx, row.id),
 });
 
-function listItem(
+export function listItem(
   ctx: RequestContext,
   row: Omit<Appraisal, "notes" | "developmentAreas">,
   directory: PeopleDirectory,
@@ -208,7 +231,7 @@ const withWarnings = async (ctx: RequestContext, snapshot: ScoredAppraisal) => {
   const directory = await readPeople([snapshot.row]);
   return {
     data: await detail(ctx, snapshot, Promise.resolve(directory)),
-    warnings: warnings(snapshot.row, directory).map((code) => ({ code })),
+    warnings: publicWarnings(warningsFor(snapshot.row, directory)).map((code) => ({ code })),
   };
 };
 
@@ -266,8 +289,8 @@ export async function list(ctx: RequestContext, query: AppraisalListQuery) {
       : {}),
     ...(isHr
       ? {
-          readyAssigneeIds: [...(directory?.accounts ?? [])].filter(
-            (id) => directory?.employees.get(id)?.isActive,
+          assignability: assignabilityOf(
+            directory ?? { employees: new Map(), accounts: new Set(), restricted: new Set() },
           ),
         }
       : {}),
@@ -371,21 +394,25 @@ async function draftDirectory(employees: EmployeeBrief[], inputs: AppraisalCreat
     (id) => !people.has(id),
   );
   for (const [id, person] of await getEmployeeBriefs(managerIds)) people.set(id, person);
+  // Karyawan yang dinilai ikut: `warningsFor` perlu tahu ia HO atau bukan.
+  for (const employee of employees) people.set(employee.id, employee);
   return people;
 }
 
+/** `sent` terisi bila langsung dikirim; pemanggil memberi tahu Penilai (satuan atau sekali per massal). */
 async function insertDraft(
   ctx: RequestContext,
   plan: ReturnType<typeof draftPlan>,
   sendNow: boolean,
-  warnings: AppraisalWarning[],
+  warnings: AssigneeIssue[],
 ) {
-  return repo.transaction(async (tx) => {
+  return repo.transaction(async (tx): Promise<{ row: Appraisal; sent?: SentAppraisal }> => {
     const row = await repo.create(tx, plan);
     await recordEvent(tx, ctx, row, "CREATE", null);
     await audit(tx, ctx, "create", row.id, auditState(row));
-    // TODO(T2b): Dispatch §9 notifications only after commit using the persisted event ID.
-    return sendNow ? applyTransition(tx, ctx, row, "SEND_TO_APPRAISER", { warnings }) : row;
+    if (!sendNow) return { row };
+    const sent = await applyTransition(tx, ctx, row, "SEND_TO_APPRAISER", { warnings });
+    return { row: sent.row, sent };
   });
 }
 
@@ -426,15 +453,17 @@ export async function create(ctx: RequestContext, input: AppraisalCreateInput) {
     ["superior", input.superiorId],
   ]);
   const plan = draftPlan(ctx, employee, input, people, lookup);
-  const codes = warningsFor(plan, people, await employeesWithActiveAccount(assignees([plan])));
-  let row: Appraisal;
+  const accounts = await readAccounts(assignees([plan]));
+  const codes = warningsFor(plan, { employees: people, ...accounts });
+  let created: Awaited<ReturnType<typeof insertDraft>>;
   try {
-    row = await insertDraft(ctx, plan, input.sendNow === true, codes);
+    created = await insertDraft(ctx, plan, input.sendNow === true, codes);
   } catch (error) {
     if (isUniqueViolation(error)) throw duplicate();
     throw error;
   }
-  return withWarnings(ctx, { row, scores: [] });
+  if (created.sent) await notifyTransition("SEND_TO_APPRAISER", created.sent);
+  return withWarnings(ctx, { row: created.row, scores: [] });
 }
 
 export const BULK_OUTCOMES = [
@@ -545,14 +574,17 @@ export async function bulkDrafts(ctx: RequestContext, input: AppraisalBulkDraftI
     index,
     plan: draftPlan(ctx, employee, draft, directory, lookup),
   }));
-  const accounts = await employeesWithActiveAccount(assignees(plans.map(({ plan }) => plan)));
+  const accounts = await readAccounts(assignees(plans.map(({ plan }) => plan)));
 
+  const sent: SentAppraisal[] = [];
+  let failure: PromiseRejectedResult | undefined;
   // Leave a connection available for other API requests while processing the batch.
-  for (let start = 0; start < plans.length; start += 4) {
-    await Promise.all(
+  for (let start = 0; start < plans.length && !failure; start += 4) {
+    // `allSettled`: yang sekelompok dengan baris gagal bisa saja tetap commit; tunggu supaya ikut teraudit.
+    const settled = await Promise.allSettled(
       plans.slice(start, start + 4).map(async ({ index, plan }) => {
         const employeeId = plan.employeeId;
-        const codes = warningsFor(plan, directory, accounts);
+        const codes = warningsFor(plan, { employees: directory, ...accounts });
         const sendBlocked = input.sendNow === true && codes.length > 0;
         try {
           const created = await insertDraft(
@@ -564,29 +596,43 @@ export async function bulkDrafts(ctx: RequestContext, input: AppraisalBulkDraftI
           results[index] = {
             employeeId,
             outcome: sendBlocked ? "SEND_BLOCKED" : "CREATED",
-            appraisalId: created.id,
-            warnings: codes,
+            appraisalId: created.row.id,
+            warnings: publicWarnings(codes),
           };
+          if (created.sent) sent.push(created.sent);
         } catch (error) {
           if (!isUniqueViolation(error)) throw error;
           results[index] = existsResult(ctx, employeeId, await repo.findPeriod(plan));
         }
       }),
     );
+    failure = settled.find((result) => result.status === "rejected");
   }
-  const made = results.filter(({ outcome }) => outcome === "CREATED" || outcome === "SEND_BLOCKED");
-  await repo.transaction((tx) =>
-    audit(tx, ctx, "bulk_create", null, {
-      companyId: input.companyId,
-      outcomes: Object.fromEntries(
-        BULK_OUTCOMES.map((code) => [
-          code,
-          results.filter(({ outcome }) => outcome === code).length,
-        ]),
-      ),
-      appraisalIds: made.map(({ appraisalId }) => appraisalId),
-    }),
-  );
+  // Error di tengah: draf sebelumnya sudah commit, jadi tetap diaudit dan Penilainya tetap diberi tahu.
+  // Baris yang belum diproses kosong di `results`; permintaan yang diulang menjawab EXISTS untuk yang sudah.
+  const done = results.filter((result) => result !== undefined);
+  const made = done.filter(({ outcome }) => outcome === "CREATED" || outcome === "SEND_BLOCKED");
+  const [audited] = await Promise.allSettled([
+    repo.transaction((tx) =>
+      audit(tx, ctx, "bulk_create", null, {
+        companyId: input.companyId,
+        periodYear: input.periodYear,
+        periodSemester: input.periodSemester,
+        templateCode: input.templateCode,
+        outcomes: Object.fromEntries(
+          BULK_OUTCOMES.map((code) => [
+            code,
+            done.filter(({ outcome }) => outcome === code).length,
+          ]),
+        ),
+        appraisalIds: made.map(({ appraisalId }) => appraisalId),
+        ...(failure ? { incomplete: true } : {}),
+      }),
+    ),
+  ]);
+  await notifyBulkSent(sent);
+  if (failure) throw failure.reason;
+  if (audited.status === "rejected") throw audited.reason;
   return { created: made.length, skipped: results.length - made.length, results };
 }
 
@@ -716,16 +762,16 @@ export async function transition(
   const row = await loadVisible(ctx, id);
   const ready =
     action === "SEND_TO_APPRAISER" || action === "SUBMIT"
-      ? warnings(row, await readPeople([row]))
+      ? warningsFor(row, await readPeople([row]))
       : undefined;
-  const snapshot = await repo.transaction(async (tx) => {
-    const updated = await applyTransition(tx, ctx, row, action, {
+  const { sent, snapshot } = await repo.transaction(async (tx) => {
+    const sent = await applyTransition(tx, ctx, row, action, {
       ...options,
       ...(ready ? { warnings: ready } : {}),
     });
-    return withScores(tx, updated);
+    return { sent, snapshot: await withScores(tx, sent.row) };
   });
-  // TODO(T2b): Route successful transitions to §9 notifications after commit.
+  await notifyTransition(action, sent);
   return detail(ctx, snapshot);
 }
 
@@ -734,13 +780,12 @@ export async function reopen(
   id: string,
   { reason, expectedUpdatedAt }: Expected & { reason: string },
 ) {
-  const snapshot = await repo.transaction(async (tx) => {
+  const { sent, snapshot } = await repo.transaction(async (tx) => {
     const row = await loadVisible(ctx, id, tx);
-    return withScores(
-      tx,
-      await applyTransition(tx, ctx, row, "REOPEN", { note: reason, expectedUpdatedAt }),
-    );
+    const sent = await applyTransition(tx, ctx, row, "REOPEN", { note: reason, expectedUpdatedAt });
+    return { sent, snapshot: await withScores(tx, sent.row) };
   });
+  await notifyTransition("REOPEN", sent);
   return withWarnings(ctx, snapshot);
 }
 
@@ -775,30 +820,40 @@ export async function reassign(
   const directory = await readPeople([people.next]);
   const changes = await people.snapshot(directory.employees);
   // Review Oatse T2a (1): hanya orang yang DIGANTI yang wajib aktif + berakun. Peran yang tidak diganti boleh
-  // tetap bermasalah (ditandai `needsReassignment`; submit/approve tetap menolak). Bila keduanya dicek, penilaian
-  // di AWAITING_SUPERIOR dengan penilai & superior nonaktif macet permanen (ganti penilai ditolak policy).
+  // tetap bermasalah (ditandai `needsReassignment`; hanya SEND dan SUBMIT yang menolaknya, approve tidak).
+  // Bila keduanya dicek, penilaian di AWAITING_SUPERIOR dengan penilai & superior nonaktif macet permanen
+  // (ganti penilai ditolak policy).
   requireReadyPeople(
-    warnings(people.next, directory).filter((warning) =>
+    warningsFor(people.next, directory).filter((warning) =>
       warning.startsWith("APPRAISER_") ? people.changed.appraiser : people.changed.superior,
     ),
   );
-  const snapshot = await repo.transaction(async (tx) => {
+  const { snapshot, eventIds } = await repo.transaction(async (tx) => {
     const updated = await lock(tx, ctx, row, changes, { expectedUpdatedAt });
 
-    if (people.changed.appraiser)
-      await recordEvent(tx, ctx, updated, "REASSIGN_APPRAISER", row.status, {
+    const appraiser =
+      people.changed.appraiser &&
+      (await recordEvent(tx, ctx, updated, "REASSIGN_APPRAISER", row.status, {
         note: input.reason,
         details: { fromEmployeeId: row.appraiserId, toEmployeeId: updated.appraiserId },
-      });
-    if (people.changed.superior)
-      await recordEvent(tx, ctx, updated, "REASSIGN_SUPERIOR", row.status, {
+      }));
+    const superior =
+      people.changed.superior &&
+      (await recordEvent(tx, ctx, updated, "REASSIGN_SUPERIOR", row.status, {
         note: input.reason,
         details: { fromEmployeeId: row.superiorId, toEmployeeId: updated.superiorId },
         sequence: Number(people.changed.appraiser),
-      });
+      }));
     await auditReassignment(tx, ctx, row, updated);
-    return withScores(tx, updated);
+    return {
+      snapshot: await withScores(tx, updated),
+      eventIds: {
+        appraiser: appraiser ? appraiser.id : undefined,
+        superior: superior ? superior.id : undefined,
+      },
+    };
   });
+  await notifyReassigned(snapshot.row, eventIds);
   return detail(ctx, snapshot);
 }
 
@@ -807,11 +862,57 @@ export async function remove(
   id: string,
   { reason, expectedUpdatedAt }: Expected & { reason?: string | undefined } = {},
 ) {
-  await repo.transaction(async (tx) => {
+  const sent = await repo.transaction(async (tx) => {
     const row = await loadVisible(ctx, id, tx);
-    await applyTransition(tx, ctx, row, "DELETE", { note: reason, expectedUpdatedAt });
+    return applyTransition(tx, ctx, row, "DELETE", { note: reason, expectedUpdatedAt });
   });
+  await notifyTransition("DELETE", sent);
   return { id };
+}
+
+// Penilai/Superior HO yang tersembunyi dari aktor (IAM-D3), sama dengan `null` di detail.
+const HIDDEN_PERSON = "(tidak ditampilkan)";
+
+/** §10: dibuat saat diminta, tidak disimpan. Tidak terlihat → 404; belum Disetujui → 422. */
+export async function pdf(ctx: RequestContext, id: string) {
+  const { row, scores } = await repo.readSnapshot(async (tx) => {
+    const row = await loadVisible(ctx, id, tx);
+    enforce(policy.checkAppraisalAction(ctx.actor, row, "pdf"), row);
+    return withScores(tx, row);
+  });
+  const [directory, lookup] = await Promise.all([readPeople([row]), getMasterLookup()]);
+  const item = listItem(ctx, row, directory);
+  const template = scoringTemplate(row);
+  const person = (assignee: typeof item.appraiser) => ({
+    name: assignee ? (assignee.fullName ?? "-") : HIDDEN_PERSON,
+    position: assignee?.positionName ?? "-",
+  });
+  const { employeeNumber, fullName } = item.employee;
+  const bytes = await buildAppraisalPdf({
+    template,
+    templateRevision: row.templateRevision,
+    companyName: lookup.companies.get(row.companyId)?.name ?? "",
+    period: { year: row.periodYear, semester: row.periodSemester },
+    revision: row.revision,
+    approvedAt: row.approvedAt,
+    employee: {
+      name: fullName ?? "-",
+      number: employeeNumber ?? "-",
+      position: row.employeePositionName,
+      grade: row.employeeGradeName ?? "-",
+      department: row.employeeDepartmentName,
+    },
+    appraiser: person(item.appraiser),
+    superior: person(item.superior),
+    scores: Object.fromEntries(scores.map(({ criterionCode, score }) => [criterionCode, score])),
+    notes: row.notes,
+    developmentAreas: row.developmentAreas,
+  });
+  const number = (employeeNumber ?? row.id.slice(0, 8)).replace(/[^A-Za-z0-9-]+/g, "-");
+  return {
+    fileName: `PK-${number}-${row.periodYear}${row.periodSemester}.pdf`,
+    contentBase64: Buffer.from(bytes).toString("base64"),
+  };
 }
 
 export async function events(ctx: RequestContext, id: string) {

@@ -15,6 +15,7 @@ export {
   getEmployeeExitStatuses,
   getEmployeePhotoUrls,
   getPayslipHeaders,
+  listActiveEmployeeIds,
   listActiveEmployeeJoinDates,
   listAnalyticsEmployees,
   listEmployeeBriefs,

@@ -24,18 +24,26 @@ export async function createNotification(data: {
   return row ?? null;
 }
 
+/** `excludedPrefixes`: awalan `type` yang tidak dimuat (mis. notifikasi khusus web untuk app HP). */
+const withoutTypes = (excludedPrefixes: readonly string[]) =>
+  excludedPrefixes.length
+    ? { NOT: excludedPrefixes.map((prefix) => ({ type: { startsWith: prefix } })) }
+    : {};
+
 export async function listForRecipient(
   recipientAccountId: string,
   unreadOnly: boolean,
   skip: number,
   take: number,
+  excludedPrefixes: readonly string[] = [],
 ) {
   const prisma = getPrisma();
-  const where = { recipientAccountId, ...(unreadOnly ? { readAt: null } : {}) };
+  const visible = { recipientAccountId, ...withoutTypes(excludedPrefixes) };
+  const where = { ...visible, ...(unreadOnly ? { readAt: null } : {}) };
   const [rows, total, unread] = await prisma.$transaction([
     prisma.notification.findMany({ where, orderBy: { createdAt: "desc" }, skip, take }),
     prisma.notification.count({ where }),
-    prisma.notification.count({ where: { recipientAccountId, readAt: null } }),
+    prisma.notification.count({ where: { ...visible, readAt: null } }),
   ]);
   return { rows, total, unread };
 }
@@ -48,9 +56,13 @@ export async function markRead(recipientAccountId: string, id: string, at: Date)
   return count;
 }
 
-export async function markAllRead(recipientAccountId: string, at: Date) {
+export async function markAllRead(
+  recipientAccountId: string,
+  at: Date,
+  excludedPrefixes: readonly string[] = [],
+) {
   const { count } = await getPrisma().notification.updateMany({
-    where: { recipientAccountId, readAt: null },
+    where: { recipientAccountId, readAt: null, ...withoutTypes(excludedPrefixes) },
     data: { readAt: at },
   });
   return count;

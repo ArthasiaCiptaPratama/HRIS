@@ -1,5 +1,9 @@
 import { type Actor, hiddenFilter } from "../../core/access/index.ts";
 import { getPrisma } from "../../core/db.ts";
+import type { Prisma } from "../../generated/prisma/client.ts";
+
+/** Isi bila dipanggil di dalam transaksi (tidak meminta koneksi kedua dari pool). */
+export type DirectoryTx = Prisma.TransactionClient;
 
 // Direktori baca-saja untuk modul lain (lewat index.ts): data minimum karyawan & rujukan dokumen.
 // Hanya karyawan "resmi" (D-045: calon onboarding yang belum disetujui bukan karyawan).
@@ -17,9 +21,9 @@ const BRIEF_SELECT = {
   gradeId: true,
 } as const;
 
-export async function findBriefsByIds(ids: string[]) {
+export async function findBriefsByIds(ids: string[], tx: DirectoryTx = getPrisma()) {
   if (ids.length === 0) return [];
-  return getPrisma().employee.findMany({
+  return tx.employee.findMany({
     where: { id: { in: ids }, onboardingStatus: "APPROVED" },
     select: BRIEF_SELECT,
   });
@@ -65,6 +69,19 @@ export async function findBriefs(filter: {
     orderBy: { fullName: "asc" },
     take: filter.limit,
   });
+}
+
+/** Id karyawan resmi yang aktif di satu PT (rekap modul lain); hanya id, tanpa data lain. */
+export async function findActiveIds(
+  companyId: string,
+  excludedIds: string[],
+  tx: DirectoryTx = getPrisma(),
+) {
+  const rows = await tx.employee.findMany({
+    where: { companyId, isActive: true, onboardingStatus: "APPROVED", id: { notIn: excludedIds } },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
 }
 
 export async function findActiveJoinDates() {

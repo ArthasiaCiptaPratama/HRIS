@@ -332,10 +332,14 @@ describe("matriks §6.2", () => {
   );
 
   test("#33 rekap/ekspor: SA & HR PT A boleh; PT B 404; role lain 403", () => {
-    expect(canViewAppraisalRecap(SA, "co-B")).toEqual({ decision: "ok", excludedEmployeeIds: [] });
+    // Penilaian milik aktor sendiri juga dikecualikan, sama dengan daftar scope=hr.
+    expect(canViewAppraisalRecap(SA, "co-B")).toEqual({
+      decision: "ok",
+      excludedEmployeeIds: ["emp-sa"],
+    });
     expect(canViewAppraisalRecap(HR_A, "co-A")).toEqual({
       decision: "ok",
-      excludedEmployeeIds: [],
+      excludedEmployeeIds: ["emp-hr"],
     });
     expect(canViewAppraisalRecap(HR_A, "co-B")).toEqual({ decision: "not_found" });
     expect(canViewAppraisalRecap(actor("HR_PERSONNEL", "emp-hp"), "co-A")).toEqual({
@@ -345,11 +349,20 @@ describe("matriks §6.2", () => {
     expect(canViewAppraisalRecap(OWNER, "co-A")).toEqual({ decision: "forbidden" });
   });
 
+  test("#33 rekap mengecualikan orang yang sama dengan daftar scope=hr (termasuk aktor sendiri)", () => {
+    for (const hr of [HR_A, SA, actor("SUPER_ADMIN", "emp-sa"), actor("HR_ADMIN", null)]) {
+      const list = appraisalListScope(hr, "hr");
+      const recap = canViewAppraisalRecap(hr, "co-A");
+      if (!list || list.kind === "empty" || recap.decision !== "ok") throw new Error("uji");
+      expect(recap.excludedEmployeeIds).toEqual(list.excludedEmployeeIds);
+    }
+  });
+
   test("#33 rekap HR dibatasi HO: karyawan HO dibuang dari baris & agregat (IAM-D3, §11)", () => {
     const hr = actor("HR_ADMIN", "emp-hr", ["co-A"], { hiddenEmployeeIds: new Set(["emp-ho"]) });
     expect(canViewAppraisalRecap(hr, "co-A")).toEqual({
       decision: "ok",
-      excludedEmployeeIds: ["emp-ho"],
+      excludedEmployeeIds: ["emp-ho", "emp-hr"],
     });
   });
 

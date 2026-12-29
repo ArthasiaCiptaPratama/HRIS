@@ -58,6 +58,8 @@ export interface NotifyInput {
   /** Kunci anti-duplikat per penerima (cron). Notifikasi yang sudah ada tidak dibuat & tidak di-email ulang. */
   dedupeKey?: string;
   email: boolean;
+  /** `false` = tidak pernah push ke app HP (PK-D14). Bawaan: push bila dikonfigurasi. */
+  push?: boolean;
 }
 
 export interface NotifyResult {
@@ -171,7 +173,7 @@ export async function notify(input: NotifyInput, now: Date = new Date()): Promis
       continue;
     }
 
-    if (push.configured) {
+    if (push.configured && input.push !== false) {
       result.pushed += await pushToAccount(push, logger, recipient.accountId, {
         title: input.title,
         body: input.body ?? null,
@@ -283,6 +285,10 @@ export async function retryEmailOutbox(now: Date = new Date(), batchSize = 50) {
 // ---------------------------------------------------------------------------
 // Notifikasi milik sendiri (PLAN §4.3 "sendiri"): akun hanya melihat/menandai notifikasinya.
 
+/** Awalan `type` yang hanya untuk web/PWA; tidak dimuat maupun ditandai dibaca dari app HP (PK-D14). */
+const WEB_ONLY_TYPE_PREFIXES = ["appraisal."];
+const excludedFor = (nativeApp: boolean) => (nativeApp ? WEB_ONLY_TYPE_PREFIXES : []);
+
 type NotificationRow = Awaited<ReturnType<typeof repository.listForRecipient>>["rows"][number];
 
 function toDto(row: NotificationRow): NotificationDto {
@@ -298,12 +304,13 @@ function toDto(row: NotificationRow): NotificationDto {
   };
 }
 
-export async function listMine(actor: Actor, query: ListNotificationsQuery) {
+export async function listMine(actor: Actor, query: ListNotificationsQuery, nativeApp = false) {
   const { rows, total, unread } = await repository.listForRecipient(
     actor.accountId,
     query.unreadOnly ?? false,
     (query.page - 1) * query.pageSize,
     query.pageSize,
+    excludedFor(nativeApp),
   );
   return {
     data: rows.map(toDto),
@@ -318,8 +325,8 @@ export async function markMineRead(actor: Actor, id: string, now: Date = new Dat
   }
 }
 
-export async function markAllMineRead(actor: Actor, now: Date = new Date()) {
-  return { updated: await repository.markAllRead(actor.accountId, now) };
+export async function markAllMineRead(actor: Actor, nativeApp = false, now: Date = new Date()) {
+  return { updated: await repository.markAllRead(actor.accountId, now, excludedFor(nativeApp)) };
 }
 
 /** D-045 d: hapus jejak notifikasi akun yang dihapus permanen (data pribadi calon batal). */

@@ -296,6 +296,12 @@ export type AppraisalListScope =
     }
   | { kind: "empty" };
 
+/** Tidak pernah muncul di daftar maupun rekap HR: karyawan tersembunyi (IAM-D3) dan aktor sendiri. */
+const hrExcludedEmployeeIds = (actor: Actor): string[] => [
+  ...(actor.hiddenEmployeeIds ?? []),
+  ...(actor.employeeId ? [actor.employeeId] : []),
+];
+
 /**
  * §5.2: cakupan `GET /appraisals`. `null` → 403 (scope=hr oleh role lain, atau HR_ADMIN tanpa PT).
  * Bawaan: SA/HR_ADMIN → hr, lainnya → self. Scope non-hr tanpa `employeeId` → kosong.
@@ -306,10 +312,9 @@ export function appraisalListScope(
 ): AppraisalListScope | null {
   const isHr = actor.role === ROLE.SUPER_ADMIN || actor.role === ROLE.HR_ADMIN;
   const resolved = scope ?? (isHr ? "hr" : "self");
-  const hidden = [...(actor.hiddenEmployeeIds ?? [])];
   if (resolved === "hr") {
     if (!isHr) return null;
-    const excludedEmployeeIds = actor.employeeId ? [...hidden, actor.employeeId] : hidden;
+    const excludedEmployeeIds = hrExcludedEmployeeIds(actor);
     if (actor.companyIds === null) return { kind: "all", excludedEmployeeIds };
     if (actor.companyIds.size === 0) return null;
     return { kind: "companies", companyIds: [...actor.companyIds], excludedEmployeeIds };
@@ -325,7 +330,7 @@ export function appraisalListScope(
     kind: resolved,
     employeeId: actor.employeeId,
     statuses: [...statuses],
-    excludedEmployeeIds: hidden,
+    excludedEmployeeIds: [...(actor.hiddenEmployeeIds ?? [])],
   };
 }
 
@@ -339,15 +344,14 @@ export type AppraisalRecapAccess =
   | { decision: "not_found" | "forbidden" };
 
 /**
- * Rekap & ekspor per PT: SA/HR_ADMIN PT dalam cakupan; PT lain 404; role lain 403. `excludedEmployeeIds` =
- * karyawan tersembunyi (IAM-D3, §11) yang wajib dibuang dari baris & agregat. Penilaian milik aktor sendiri
- * tidak dibuang (rekap per PT, termasuk hitungan `notCreated`).
+ * Rekap & ekspor per PT: SA/HR_ADMIN PT dalam cakupan; PT lain 404; role lain 403. `excludedEmployeeIds`
+ * dibuang dari baris & agregat dan sama dengan daftar `scope=hr`: karyawan tersembunyi (IAM-D3, §11) dan
+ * aktor sendiri (nilainya sendiri tidak boleh terbaca sebelum disetujui, PK-D10).
  */
 export function canViewAppraisalRecap(actor: Actor, companyId: string): AppraisalRecapAccess {
   if (actor.role !== ROLE.SUPER_ADMIN && actor.role !== ROLE.HR_ADMIN) {
     return { decision: "forbidden" };
   }
   if (!isInCompanyScope(actor, { companyId, employeeId: null })) return { decision: "not_found" };
-  // Sengaja: penilaian milik HR sendiri tetap dihitung di rekap/ekspor; hanya karyawan HO tersembunyi dibuang.
-  return { decision: "ok", excludedEmployeeIds: [...(actor.hiddenEmployeeIds ?? [])] };
+  return { decision: "ok", excludedEmployeeIds: hrExcludedEmployeeIds(actor) };
 }

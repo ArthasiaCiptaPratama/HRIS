@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import { APP_VERSION_HEADER } from "../../core/app-version.ts";
 import { ForbiddenError } from "../../core/errors.ts";
 import { API_BASE_PATH, BEARER_SCHEME } from "../../core/openapi.ts";
 import { dataEnvelope, ERROR_RESPONSES, ok } from "../../core/response.ts";
@@ -106,8 +107,14 @@ export function registerNotificationRoutes(
     return actor;
   };
 
+  // Hanya app HP yang mengirim header ini; web/PWA tidak.
+  const isNativeApp = (c: Context) => c.req.header(APP_VERSION_HEADER) !== undefined;
+
   app.openapi(guard(routes.list), async (c) =>
-    c.json(await service.listMine(actorOf(c.get("actor")), c.req.valid("query")), 200),
+    c.json(
+      await service.listMine(actorOf(c.get("actor")), c.req.valid("query"), isNativeApp(c)),
+      200,
+    ),
   );
   app.openapi(guard(routes.markRead), async (c) => {
     const { id } = c.req.valid("param");
@@ -115,7 +122,7 @@ export function registerNotificationRoutes(
     return c.json(ok({ id }), 200);
   });
   app.openapi(guard(routes.markAllRead), async (c) =>
-    c.json(ok(await service.markAllMineRead(actorOf(c.get("actor")))), 200),
+    c.json(ok(await service.markAllMineRead(actorOf(c.get("actor")), isNativeApp(c))), 200),
   );
   app.openapi(guard(routes.registerDevice), async (c) =>
     c.json(ok(await service.registerMyDevice(actorOf(c.get("actor")), c.req.valid("json"))), 200),

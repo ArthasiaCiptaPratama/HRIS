@@ -12,6 +12,7 @@ import { dataEnvelope } from "../../core/response.ts";
 import type * as service from "./appraisal.service.ts";
 import { BULK_OUTCOMES } from "./appraisal.service.ts";
 import { WARNING_CODES } from "./appraisal-flow.service.ts";
+import type * as recapService from "./appraisal-recap.service.ts";
 
 const status = z.enum(APPRAISAL_STATUSES);
 const rating = z.enum(APPRAISAL_RATINGS);
@@ -179,3 +180,35 @@ assertExact<z.infer<typeof bulk>, Awaited<ReturnType<typeof service.bulkDrafts>>
 
 export const deleted = z.object({ id }).openapi("AppraisalDeleted");
 assertExact<z.infer<typeof deleted>, Awaited<ReturnType<typeof service.remove>>>(true);
+
+export const file = z
+  .object({
+    fileName: z.string(),
+    contentBase64: z.string().openapi({ description: "Isi berkas (base64)" }),
+  })
+  .openapi("AppraisalFile");
+assertExact<z.infer<typeof file>, Awaited<ReturnType<typeof service.pdf>>>(true);
+assertExact<z.infer<typeof file>, Awaited<ReturnType<typeof recapService.exportRecap>>>(true);
+
+const count = z.number().int();
+export const recap = z
+  .object({
+    companyId: id,
+    periodYear: z.number().int(),
+    periodSemester: z.enum(APPRAISAL_SEMESTERS),
+    activeEmployees: count,
+    notCreated: count,
+    byStatus: z.record(status, count),
+    byRating: z.record(rating, count),
+    averagePercentage: z.number().nullable(),
+    byTemplate: z.array(
+      z.object({
+        templateCode: z.enum(TEMPLATE_CODES),
+        approved: count,
+        averagePercentage: z.number().nullable(),
+      }),
+    ),
+    needsReassignment: count,
+  })
+  .openapi("AppraisalRecap");
+assertExact<z.infer<typeof recap>, Awaited<ReturnType<typeof recapService.recap>>>(true);

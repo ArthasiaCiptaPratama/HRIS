@@ -470,6 +470,55 @@ describe("perangkat push app mobile (MOB-D6)", () => {
     expect(push.sent[0]?.message.data.notificationId).toBe(row?.id ?? "");
   });
 
+  test("tipe khusus web tidak sampai ke app HP (X-App-Version): daftar, hitungan, read-all", async () => {
+    const own = await auth.loginAs("EMPLOYEE");
+    const native = { ...own.headers, "X-App-Version": "99.0.0" };
+    const recipients = [{ accountId: own.account.id, email: own.account.email }];
+    for (const type of ["appraisal.to_appraise", "appraisal.approved", "leave.uji"]) {
+      await notify({ recipients, type, title: type, email: false, push: false });
+    }
+    const list = async (headers: Headers, query = "") =>
+      (await (await call("GET", `/notifications${query}`, headers)).json()) as {
+        data: { type: string }[];
+        meta: { total: number; unreadCount: number };
+      };
+    for (const query of ["", "?unreadOnly=true"]) {
+      const app = await list(native, query);
+      expect(app.data.map(({ type }) => type)).toEqual(["leave.uji"]);
+      expect(app.meta).toMatchObject({ total: 1, unreadCount: 1 });
+    }
+    expect((await list(own.headers)).meta).toMatchObject({ total: 3, unreadCount: 3 });
+
+    const readAll = async (headers: Headers) =>
+      (await call("POST", "/notifications/read-all", headers)).json();
+    expect(await readAll(native)).toMatchObject({ data: { updated: 1 } });
+    expect((await list(own.headers)).meta.unreadCount).toBe(2);
+    expect(await readAll(own.headers)).toMatchObject({ data: { updated: 2 } });
+  });
+
+  test("push: false (PK-D14): in-app dibuat, push tidak dikirim; bawaannya tetap push", async () => {
+    const push = createFakePush();
+    configureNotification({
+      sender: email.sender,
+      appUrl: "http://localhost:5173",
+      logger,
+      push: push.sender,
+    });
+    await prisma.pushDevice.create({
+      data: { accountId: b.account.id, token: pushToken("off"), platform: "ANDROID" },
+    });
+    const input = {
+      recipients: [{ accountId: b.account.id, email: b.account.email }],
+      type: "test.push_off",
+      title: "Tanpa push",
+      email: false,
+    };
+    expect(await notify({ ...input, push: false })).toMatchObject({ created: 1, pushed: 0 });
+    expect(push.sent).toHaveLength(0);
+    expect(await notify(input)).toMatchObject({ created: 1, pushed: 1 });
+    expect(push.sent).toHaveLength(1);
+  });
+
   test("tanpa kredensial FCM: notifikasi tetap dibuat, push tidak dikirim", async () => {
     const result = await notify({
       recipients: [{ accountId: a.account.id, email: a.account.email }],
