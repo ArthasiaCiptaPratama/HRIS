@@ -73,6 +73,13 @@ export const routes: RouteObject[] = [
                         },
                       ]
                     : [{ index: true, lazy: pages.absen }]),
+                  // PK-D12/PK-D16: antrean Penilai/Superior; tanpa saklar `appraisal` tidak terdaftar.
+                  ...(FEATURES.appraisal && portalOn()
+                    ? [
+                        { path: "penilaian", lazy: pages.portalAppraisals },
+                        { path: "penilaian/:id", lazy: pages.portalAppraisalDetail },
+                      ]
+                    : []),
                   { path: "riwayat", lazy: pages.mobileHistory },
                   { path: "roster", lazy: pages.mobileRoster },
                   { path: "cuti", lazy: pages.leave },
@@ -185,16 +192,11 @@ export const routes: RouteObject[] = [
                     path: "kontrak-akan-habis",
                     lazy: FEATURES.contractExpiring ? pages.contractExpiring : pages.maintenance,
                   },
-                  // PK-D1: prototipe Penilaian Kinerja (hanya dev; tanpa saklar = rute tidak terdaftar).
-                  ...(FEATURES.appraisalPrototype
+                  // PK-D12: tanpa saklar `appraisal` rute tidak terdaftar.
+                  ...(FEATURES.appraisal
                     ? [
-                        {
-                          path: "penilaian-kinerja",
-                          lazy: () =>
-                            import("@/features/appraisal/pages/appraisal-page").then((m) => ({
-                              Component: m.AppraisalPage,
-                            })),
-                        },
+                        { path: "penilaian-kinerja", lazy: pages.appraisals },
+                        { path: "penilaian-kinerja/:id", lazy: pages.appraisalDetail },
                       ]
                     : []),
                   // ARS-D16: Laporan batch 1 (SA & HR; cakupan PT & grant dicek API).

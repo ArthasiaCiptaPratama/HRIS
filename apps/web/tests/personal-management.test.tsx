@@ -151,8 +151,8 @@ describe("navigation.ts (satu sumber menu per role)", () => {
       "Import Data Karyawan",
       "Pengaktifan Karyawan",
       "Kontrak Akan Habis",
-      // PK-D1: prototipe dev-only; hanya ada bila saklar menyala.
-      ...(FEATURES.appraisalPrototype ? ["Penilaian Kinerja"] : []),
+      // PK-D12: hanya ada bila saklar menyala.
+      ...(FEATURES.appraisal ? ["Penilaian Kinerja"] : []),
       "Data Karyawan Tidak Aktif",
       "Struktur Organisasi",
     ]);

@@ -45,14 +45,15 @@ export function mockApi(routesMap: Record<string, [number, unknown]>) {
 
 export function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const queryClient = createQueryClient();
   return Object.assign(
     render(
-      <QueryClientProvider client={createQueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <RouterProvider router={router} />
         </AuthProvider>
       </QueryClientProvider>,
     ),
-    { router },
+    { router, queryClient },
   );
 }

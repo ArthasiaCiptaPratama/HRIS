@@ -4,6 +4,7 @@ import { FEATURES } from "@/app/feature-flags";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAppraisalTasks } from "@/features/appraisal/api";
 import type { Me } from "@/features/auth/schemas";
 import { useMyPayslips } from "@/features/payroll/api";
 import { versionLabel } from "@/features/payroll/components";
@@ -203,6 +204,8 @@ function useActionRows(me: Me): { rows: ActionRow[]; loading: boolean } {
   const record = useMyAttendanceRecord(me.employeeId !== null).data;
   const approver = tmAccess.approvalInbox(me);
   const queue = useTimeQueue(approver).data?.total ?? 0;
+  // PK-D16: gagal memuat = tanpa baris; tidak ikut `loading` supaya Beranda tidak menunggu atau rusak.
+  const appraisals = useAppraisalTasks(FEATURES.appraisal && me.employeeId !== null).data;
   const rows: ActionRow[] = [];
 
   if (me.onboarding?.completionRequired && !me.onboarding.submitted)
@@ -249,6 +252,23 @@ function useActionRows(me: Me): { rows: ActionRow[]; loading: boolean } {
       id: "decisions",
       title: `${queue} keputusan menunggu Anda`,
       to: "/absen/approval",
+      tone: "normal",
+    });
+
+  if (appraisals?.toAppraise)
+    rows.push({
+      id: "appraise",
+      title: `Perlu saya nilai (${appraisals.toAppraise})`,
+      detail: "Penilaian Kinerja",
+      to: "/absen/penilaian?antrean=nilai",
+      tone: "normal",
+    });
+  if (appraisals?.toApprove)
+    rows.push({
+      id: "approve-appraisal",
+      title: `Perlu saya setujui (${appraisals.toApprove})`,
+      detail: "Penilaian Kinerja",
+      to: "/absen/penilaian?antrean=setujui",
       tone: "normal",
     });
 

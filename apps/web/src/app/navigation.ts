@@ -308,8 +308,8 @@ export const NAV_GROUPS: NavGroup[] = [
             summaryKey: "CONTRACTS_ENDING",
             keywords: "pkwt masa percobaan kontrak habis berakhir perpanjang lewat",
           },
-          // PK-D1: prototipe dev-only; saat saklar mati item tidak ada (bukan "Segera").
-          ...(FEATURES.appraisalPrototype
+          // PK-D12: saat saklar mati item tidak ada (bukan "Segera").
+          ...(FEATURES.appraisal
             ? [
                 {
                   id: "appraisal",

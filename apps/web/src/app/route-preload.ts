@@ -22,6 +22,22 @@ export const pages = {
     import("@/features/employee/pages/active-employees-page").then((m) => ({
       Component: m.ActiveEmployeesPage,
     })),
+  appraisals: () =>
+    import("@/features/appraisal/pages/appraisals-page").then((m) => ({
+      Component: m.AppraisalsPage,
+    })),
+  appraisalDetail: () =>
+    import("@/features/appraisal/pages/appraisal-detail-page").then((m) => ({
+      Component: m.AppraisalDetailPage,
+    })),
+  portalAppraisals: () =>
+    import("@/features/appraisal/pages/portal-queue-page").then((m) => ({
+      Component: m.PortalQueuePage,
+    })),
+  portalAppraisalDetail: () =>
+    import("@/features/appraisal/pages/portal-detail-page").then((m) => ({
+      Component: m.PortalDetailPage,
+    })),
   changeStatus: () =>
     import("@/features/employee/pages/change-status-page").then((m) => ({
       Component: m.ChangeStatusPage,

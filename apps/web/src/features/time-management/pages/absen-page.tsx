@@ -163,6 +163,7 @@ const MOBILE_TITLES: [prefix: string, title: string][] = [
   ["/absen/tukar-shift", "Tukar Shift"],
   ["/absen/kalender", "Kalender Libur"],
   ["/absen/approval", "Approval"],
+  ["/absen/penilaian", "Penilaian Kinerja"],
   ["/absen/notifikasi", "Notifikasi"],
   ["/absen/profil", "Profil"],
   // Portal Karyawan (ESS-D1): tab utama.
