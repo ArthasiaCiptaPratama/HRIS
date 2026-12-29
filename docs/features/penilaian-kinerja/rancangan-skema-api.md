@@ -110,9 +110,11 @@ Semua transisi: satu transaksi = ubah status lewat **update bersyarat** `WHERE i
 Berlaku saat diisi di POST/PATCH draf, saat `send`, `submit`, dan `reassign` (semua 422 kecuali disebut):
 1. Karyawan ada & terlihat aktor HR (404 bila tidak; untuk Penilai/Superior yang bukan HR, data orang tidak dicek terhadap cakupan HR).
 2. Karyawan aktif.
+   Saat `reassign`, butir 2 dan 3 hanya berlaku untuk orang yang **diganti**. Peran yang tidak diganti boleh masih bermasalah (`needsReassignment`); yang menolaknya hanya `send` dan `submit`, bukan `approve` (review Oatse T2a (1), OD-1 Mat).
 3. Punya **akun aktif tertaut** (`iam/index.ts:getEmployeeAccountStates`, `isActive`). Wajib mulai `send`/`reassign`; di `DRAFT` hanya peringatan (`warnings` di respons), supaya HR bisa menyiapkan draf lebih dulu. Tanpa akun, Penilai/Superior tidak bisa login untuk bertindak (pola `approval.service.ts:decidingManager` "atasan tanpa akun aktif belum bisa memutuskan").
+   Akun yang dibatasi "Tanpa akses karyawan Head Office" (IAM-D3) diperlakukan seperti tanpa akun aktif bila karyawan yang dinilai HO, karena rinciannya 404 baginya: `send`, `submit`, dan `reassign` (orang yang diganti) → 422 "Akun penilai/superior tidak punya akses ke karyawan ini."; `sendNow` massal → `SEND_BLOCKED`; draf tetap boleh, peringatannya memakai kode yang ada (`APPRAISER_NO_ACCOUNT`/`SUPERIOR_NO_ACCOUNT`). Penugasan lama tertandai `needsReassignment` di daftar, filter, dan rekap (2026-12-29).
 4. Penilai ≠ karyawan yang dinilai; Superior ≠ karyawan yang dinilai (juga CHECK DB).
-5. Penilai ≠ Superior → [PK-OD25](#17-keputusan-terbuka-pk-od) (rekomendasi: wajib beda, 422).
+5. Penilai ≠ Superior (422, [PK-D22](README.md#pk-d22)). Penilai/superior bawaan yang ternyata HR pembuat tetap boleh; HR menunjuk dirinya sendiri ditolak ([PK-D23](README.md#pk-d23)).
 
 ---
 
@@ -421,7 +423,7 @@ Body strict, field per §2.3: `templateCode?`, `periodYear?`, `periodSemester?`,
 
 <a id="dasar-isian"></a>**Dasar isian Penilai (`expectedRevision` + `baseUpdatedAt`, 2026-12-28).** Setiap simpan otomatis mengirim `revision` dan `updatedAt` dari isi yang sedang disunting, supaya isian tab lama tidak masuk ke putaran berikutnya. Tidak cocok → **409** `APPRAISAL_STALE`, tanpa perubahan apa pun:
 - `expectedRevision` ≠ `revision` baris: dibuka ulang (`reopen` menaikkan revisi). `revision` juga ada di `WHERE` update bersyarat, jadi tetap atomik.
-- ada event `REJECT` dengan `created_at` > `baseUpdatedAt`: diajukan lalu ditolak. `reject` tidak menaikkan `revision` (PK-D11), jadi dicari di riwayat setelah baris terkunci, di transaksi yang sama.
+- ada event `REJECT` atau `REASSIGN_APPRAISER` dengan `created_at` > `baseUpdatedAt`: diajukan lalu ditolak, atau penilai diganti A→B→A. Keduanya tidak menaikkan `revision` (PK-D11), jadi dicari di riwayat setelah baris terkunci, di transaksi yang sama.
 
 Autosave paralel dan ganti superior tidak mengubah keduanya, jadi tetap 200. Keduanya opsional; `expectedUpdatedAt` di PATCH tetap ada untuk klien yang ingin menolak perubahan apa pun.
 
@@ -585,6 +587,16 @@ Tautan (`link`): `/personal/penilaian-kinerja/<id>` untuk HR; untuk Penilai/Supe
 
 ---
 
+**Yang dibangun (T2b, 2026-12-29, `appraisal-notify.service.ts`):**
+- Tautan: HR `/personal/penilaian-kinerja/<id>`; Penilai, Superior, dan karyawan `/absen/penilaian/<id>`. Bila penerima belum atau tidak lagi boleh membuka rinciannya, tautannya ke antrean (`/absen/penilaian?antrean=nilai|setujui`): Superior saat buka ulang atau ditunjuk di Menunggu Penilai (PK-D17), dan Penilai setelah penilaian dihapus.
+- Superior yang ditunjuk saat Menunggu Penilai: judul "Anda ditunjuk sebagai Superior penilaian kinerja" (belum ada yang bisa disetujui).
+- `sendNow` massal: satu notifikasi per Penilai per permintaan ("Ada N penilaian kinerja untuk Anda isi", tautan antrean); hanya satu penilaian = sama dengan kirim satuan. Draf massal tanpa `sendNow` tidak mengirim apa pun.
+- `appraisal.approved` tidak dikirim ke HR yang dibatasi HO bila karyawannya HO, dan tidak ke HR yang penilaiannya sendiri. Penilai/Superior ber-akun HR yang dibatasi juga tidak diberi tahu tentang karyawan HO (rinciannya 404 baginya).
+- PK-D14 di app HP: selain `push: false`, permintaan ber-header `X-App-Version` (hanya dikirim app HP) tidak memuat tipe `appraisal.*` di `GET /notifications` (daftar, total, belum dibaca), dan `read-all`-nya tidak menandai baris itu. Aturannya awalan tipe khusus web di modul notification; web/PWA tidak berubah.
+- `sendNow` massal: karyawan HO yang tidak bisa dibuka Penilai disaring sebelum jumlah, tautan, dan `dedupeKey` dihitung.
+
+---
+
 ## 10. PDF formulir RDA-FRM-HMC-06
 
 Pola `discipline/warning-letter-pdf.ts`: **`pdf-lib`** (`apps/api/package.json`, `pdf-lib 1.17.1`), `StandardFonts` + `safe()` (WinAnsi), logo `core/brand-logo.ts:BRAND_LOGO_PNG_BASE64`, A4; **dibuat saat diminta, tidak disimpan** di storage; rute mengembalikan JSON `{ fileName, contentBase64 }` (`discipline.routes.ts` `GET …/warning-letters/{id}/pdf` → `discipline.service.ts:letterPdf`). Berkas baru `apps/api/src/modules/appraisal/appraisal-pdf.ts:buildAppraisalPdf(input: AppraisalPdfInput): Promise<Uint8Array>` (fungsi murni, input sudah berupa teks; `formatIndonesianDate` boleh dipindah ke util bersama atau diduplikasi kecil).
@@ -600,6 +612,10 @@ Pola `discipline/warning-letter-pdf.ts`: **`pdf-lib`** (`apps/api/package.json`,
 
 ---
 
+**Yang dibangun (T2b, 2026-12-29):** A4 tegak, kepala tabel diulang di halaman berikutnya, teks bebas dibungkus dan boleh melewati halaman. Karakter di luar WinAnsi (emoji, aksara lain) menjadi "?". Penilai/Superior HO yang tersembunyi dari HR pengunduh tertulis "(tidak ditampilkan)", sama dengan `null` di detail. **Belum dicocokkan dengan scan formulir kertas** (belum tersedia).
+
+---
+
 ## 11. Rekap & ekspor Excel
 
 **`GET /appraisal-recaps?companyId&periodYear&periodSemester`** (SA; HR_ADMIN PT dalam cakupan; karyawan HO tersembunyi tidak dihitung). Respons:
@@ -612,9 +628,10 @@ Pola `discipline/warning-letter-pdf.ts`: **`pdf-lib`** (`apps/api/package.json`,
   "byTemplate": [ { "templateCode": "G12", "approved": 6, "averagePercentage": 70.1 } ],
   "needsReassignment": 2 } }
 ```
+Rata-rata `null` bila belum ada yang disetujui; `byTemplate` selalu memuat semua templat. Yang dikecualikan sama dengan `GET /appraisals?scope=hr`: karyawan HO tersembunyi **dan penilaian milik aktor sendiri** (T2b; sebelumnya policy menghitung milik sendiri, sehingga nilai yang belum disetujui bisa terbaca lewat ekspor). Berlaku juga untuk `activeEmployees` dan `notCreated`. `notCreated` memeriksa penilaian aktif di PT mana pun (PK-D4), sedangkan `byStatus` memakai PT snapshot, jadi keduanya tidak harus berjumlah `activeEmployees`.
 `byRating` dan rata-rata hanya dari `APPROVED` (rata-rata dari kolom `percentage`, dibulatkan 2 desimal setengah-naik di service). `notCreated` = karyawan aktif PT tanpa penilaian aktif periode itu (bahan draf massal).
 
-**`GET /appraisal-recaps/export?…`** → 200 `{ data: { fileName: "rekap-penilaian-kinerja-<PT>-<2026S2>.xlsx", contentBase64 } }`. Memakai **`@hris/shared` `buildWorkbook`** (`packages/shared/src/xlsx.ts`, penulis xlsx minimal di atas `fflate`, tanpa pustaka Excel tambahan), pola `employee-export.service.ts` & `report.service.ts` (sheet ber-`title` = tata letak laporan, format `percent`/`int`). Sheet **Ringkasan** (angka di atas) + **Detail** (satu baris per penilaian: NIP, Nama, Jabatan, Divisi, Templat, Status, Penilai, Superior, Total, Maks, Persen, Predikat, Disetujui pada, Revisi). **Catatan & Area Pengembangan tidak diekspor** (teks bebas, [PK-OD27](#17-keputusan-terbuka-pk-od)). Audit `appraisal.recap.export` (`after`: PT, periode, jumlah baris), pola `employee.export`.
+**`GET /appraisal-recaps/export?…`** → 200 `{ data: { fileName: "rekap-penilaian-kinerja-<PT>-<2026S2>.xlsx", contentBase64 } }`. Memakai **`@hris/shared` `buildWorkbook`** (`packages/shared/src/xlsx.ts`, penulis xlsx minimal di atas `fflate`, tanpa pustaka Excel tambahan), pola `employee-export.service.ts` & `report.service.ts` (sheet ber-`title` = tata letak laporan, format `percent`/`int`). Sheet **Ringkasan** (angka di atas) + **Detail** (satu baris per penilaian: NIP, Nama, Jabatan, Divisi, Templat, Status, Penilai, Superior, Total, Maks, Persen, Predikat, Disetujui pada, Revisi). **Catatan & Area Pengembangan tidak diekspor** (teks bebas, [PK-OD27](#17-keputusan-terbuka-pk-od)). Semua angka rekap dan baris ekspor dibaca dari satu snapshot DB (`readSnapshot`, satu koneksi); workbook dibuat setelah transaksinya selesai. Audit `appraisal.recap.export` (`after`: PT, periode, jumlah baris), pola `employee.export`. Kolom persen ditulis sebagai angka ("Persen (%)", mis. 55,77), bukan format `percent`, karena format itu hanya menampilkan 1 desimal. Sel teks berupa `inlineStr`, jadi tidak pernah dibaca Excel sebagai rumus. Di atas 10.000 baris → 422.
 
 Siapa: SA dan HR_ADMIN dalam cakupan saja; MANAGER/Superior tidak ([PK-OD24](#17-keputusan-terbuka-pk-od)).
 
@@ -653,6 +670,8 @@ Tidak dimigrasikan (PK-OD4, rekomendasi a). Saat fitur sungguhan masuk: `storage
 | Ganti orang | `appraisal.appraisal.reassign` | `before`/`after`: id penilai/superior; `reason` |
 | Hapus | `appraisal.appraisal.delete` | `before`: ringkasan; `reason` bila ada |
 | Ekspor | `appraisal.recap.export` | `after`: PT, periode, jumlah baris |
+
+Ringkasan `bulk_create` ditulis setelah semua draf commit dan tidak punya mekanisme pemulihan sendiri: bila hilang, tiap draf tetap punya event `CREATE` dan audit `appraisal.appraisal.create` dari transaksi yang sama.
 
 Teks bebas `notes`/`developmentAreas` tidak ditulis isinya ke audit (hanya `…Changed: true`). Tidak ada nilai PK di log aplikasi atau pesan error.
 
@@ -699,6 +718,7 @@ Teks bebas `notes`/`developmentAreas` tidak ditulis isinya ke audit (hanya `…C
 | PK-OD20 | Tolak wajib catatan? | **Terjawab → PK-D13** (Oatse, 2026-12-10): a) wajib; CHECK `appraisal_events_note_check` (dipasang di T1) + 400 di API |
 | PK-OD23 | Kanal notifikasi | **Terjawab → PK-D14** (Oatse, 2026-12-10): notifikasi PK dikirim dengan `push: false` (opsi baru di `NotifyInput`, T2b), tidak pernah sampai ke app HP; tanpa dampak skema |
 | PK-OD26 | Karyawan selama dibuka ulang | **Terjawab → PK-D15** (Oatse, 2026-12-10): a) tidak melihat sampai disetujui lagi, tanpa notifikasi; tanpa dampak skema |
+| PK-OD25 | Penilai = Superior boleh? | **Terjawab → PK-D22, PK-D23** (Oatse, 2026-12-29): wajib beda (422 + CHECK) |
 | PK-OD10 | HR mana yang mengelola draf, ganti orang, buka ulang | **Terjawab → PK-D21** (Mat, 2026-12-28): SA & HR_ADMIN dalam cakupan PT |
 | PK-OD13 | Siapa yang menjalankan draf massal | **Terjawab → PK-D21** (Mat, 2026-12-28): SA + HR_ADMIN dalam cakupan PT |
 | PK-OD14 | HR membuat langsung "Menunggu Penilai"? | **Terjawab → PK-D18** (Mat, 2026-12-28): DRAF + opsi `sendNow` |
@@ -726,7 +746,6 @@ Teks bebas `notes`/`developmentAreas` tidak ditulis isinya ke audit (hanya `…C
 | PK-OD16 | Bentuk API antrean | a) `GET /appraisals?scope=…&status=…` + `GET /appraisals/my-tasks` (hitungan) · b) endpoint antrean terpisah `/appraisals/queue/appraise` & `/approve` | **a** (satu kontrak daftar, filter sama) |
 | PK-OD22 | Tandai penilai/superior nonaktif | a) filter `needsReassignment` + lencana, dihitung saat query · b) a + notifikasi HR saat karyawan dinonaktifkan · c) tidak ada | **a** sekarang, b lanjutan |
 | PK-OD24 | Rekap untuk MANAGER/Superior | a) SA/HR saja · b) Superior melihat rekap yang ia setujui | **a** |
-| PK-OD25 | Penilai = Superior boleh? | a) wajib beda (422 + CHECK) · b) boleh bila tidak ada atasan lain | **a**; tanpa atasan kedua HR menunjuk orang lain |
 | PK-OD27 | Ekspor Excel memuat Catatan & Area Pengembangan? | a) tidak · b) ya | **a** (teks bebas bisa sensitif; dibaca di detail/PDF) |
 
 ---
