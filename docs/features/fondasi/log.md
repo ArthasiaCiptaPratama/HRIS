@@ -13,6 +13,14 @@ Entri terbaru di **atas**. Format satu entri (salin):
 
 Log sebelum 2026-10-13 ada di [archive/log-2026-09.md](../../archive/log-2026-09.md) dan [archive/log-2026-10.md](../../archive/log-2026-10.md) (cari judul atau D-xxx fitur ini).
 
+### 2026-12-28 — Fondasi produksi, bahan lokal (Oatse)
+- **Dikerjakan:** item README "Fondasi produksi, bahan lokal": workflow `deploy-production.yml`, `check:production` (env, db, api), penjaga start api `EXPECTED_PROJECT_REF`, pengaman target pada bootstrap dan `storage:setup`, [env-produksi.md](env-produksi.md), [runbook-produksi.md](runbook-produksi.md).
+- **Keputusan:** tidak ada keputusan baru; OD-5, OD-8, OD-9, OD-12 tetap terbuka.
+- **Verifikasi:** typecheck ✔ · biome ✔ · boundaries ✔ · db:check ✔ · actionlint ✔ · api 2425 ✔ · shared 675 ✔ · web 977 ✔ (1 skip). Dua tinjauan kode independen, temuannya ditindaklanjuti.
+- **Tambahan TLS (sama hari):** pemindai keamanan menemukan koneksi `pg` tanpa `sslmode` berjalan polos. Produksi kini wajib TLS dengan sertifikat dan hostname terverifikasi di api, `check:production`, `audit-employee-data`, dan migrasi, dan database produksi ditolak bila `EXPECTED_PROJECT_REF` kosong. Satu peninjau khusus; diuji lokal dengan sertifikat benar, CA salah, hostname salah, dan server tanpa TLS. Staging tidak diubah.
+- **Masalah / catatan:** belum pernah dijalankan di GitHub, Vercel, atau project produksi; perintah rclone belum diuji.
+- **Berikutnya:** aksi keluar satu per satu dengan izin pengguna, mulai dari pagar GitHub (runbook §0).
+
 ### 2026-12-17 — Merge pindah app HRIS ⇄ HC (Mat `8a4f9f98`) + 3 perbaikan review (Oatse)
 - **Sumber:** KUTIPAN PENGGUNA 15:52 WIB: "1 aja. Untuk HC jangan sentuh sebelum saya minta" (1 = gabungkan commit Mat ke develop + perbaiki 3 catatan ringan) via supervisor.
 - **Dikerjakan:** merge tanpa konflik; perbaikan (a)–(c) di item README "Perbaikan review": `core/dev.ts` `isDirectLocal`, `dev-account-switcher.tsx` `fetchTestAccounts` (null = tidak bisa dibaca), `dev-app-switch.tsx` `hcDevBase`, `.env.example`.

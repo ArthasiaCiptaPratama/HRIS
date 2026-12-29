@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseEnv } from "../../env.ts";
+import { PRODUCTION_PROJECT_REF } from "../project-ref.ts";
 
 const BASE = {
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/hris",
@@ -13,6 +14,37 @@ describe("parseEnv", () => {
     expect(env.PORT).toBe(3000);
     expect(env.CORS_ORIGINS).toEqual(["http://a.test", "http://b.test"]);
     expect(env.SUPABASE_URL).toBe("https://project.supabase.co");
+  });
+
+  test("EXPECTED_PROJECT_REF: target lain menolak start tanpa membocorkan URL; kosong = tidak diperiksa", () => {
+    const db = (ref: string) =>
+      `postgresql://postgres.${ref}:rahasia@aws-0-x.pooler.supabase.com:6543/postgres`;
+    const good = {
+      DATABASE_URL: db("prodref"),
+      SUPABASE_URL: "https://prodref.supabase.co",
+      EXPECTED_PROJECT_REF: "prodref",
+    };
+    expect(parseEnv(good).EXPECTED_PROJECT_REF).toBe("prodref");
+    for (const wrong of [
+      { DATABASE_URL: db("stagingref") },
+      { DATABASE_URL: BASE.DATABASE_URL },
+      { DATABASE_URL: `${db("prodref")}?host=db.stagingref.supabase.co` },
+      { SUPABASE_URL: "https://stagingref.supabase.co" },
+    ]) {
+      expect(() => parseEnv({ ...good, ...wrong })).toThrow("not EXPECTED_PROJECT_REF");
+      expect(() => parseEnv({ ...good, ...wrong })).not.toThrow("rahasia");
+      expect(() => parseEnv({ ...good, ...wrong, EXPECTED_PROJECT_REF: "" })).not.toThrow();
+    }
+    // Database produksi tanpa EXPECTED_PROJECT_REF = tanpa TLS, jadi ditolak di mana pun dijalankan.
+    for (const query of ["", "?host=db.lain.test", "?options=x"])
+      expect(() => parseEnv({ ...BASE, DATABASE_URL: db(PRODUCTION_PROJECT_REF) + query })).toThrow(
+        "EXPECTED_PROJECT_REF: required for the production database",
+      );
+    // sslmode di URL membuat `pg` membuang CA, jadi parameter apa pun ditolak.
+    for (const query of ["?sslmode=disable", "?sslmode=no-verify", "?pgbouncer=true"])
+      expect(() => parseEnv({ ...good, DATABASE_URL: db("prodref") + query })).toThrow(
+        "DATABASE_URL: must not have parameters",
+      );
   });
 
   test("D-045: ONBOARDING_INVITES_PER_HOUR kosong → 25; angka dipakai; 0/bukan angka ditolak", () => {

@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { getEnv } from "../env.ts";
+import { type Env, getEnv } from "../env.ts";
 import { PrismaClient } from "../generated/prisma/client.ts";
+import { SUPABASE_SSL } from "./supabase-ca.ts";
 
 // PLAN §10: pool kecil per instance karena serverless + transaction pooler Supabase.
 const POOL_MAX = 5;
@@ -14,9 +15,18 @@ function activeDatabaseUrl(): string {
   return overrideUrl ?? getEnv().DATABASE_URL;
 }
 
+/** Tanpa `ssl`, `pg` menyambung polos dan Supabase menerimanya. Lokal/staging: ikut `sslmode` di URL seperti biasa. */
+export function databaseSsl(env: Pick<Env, "EXPECTED_PROJECT_REF">) {
+  return env.EXPECTED_PROJECT_REF ? { ssl: SUPABASE_SSL } : {};
+}
+
 export function getPrisma(): PrismaClient {
   client ??= new PrismaClient({
-    adapter: new PrismaPg({ connectionString: activeDatabaseUrl(), max: POOL_MAX }),
+    adapter: new PrismaPg({
+      connectionString: activeDatabaseUrl(),
+      max: POOL_MAX,
+      ...databaseSsl(getEnv()),
+    }),
   });
   return client;
 }
