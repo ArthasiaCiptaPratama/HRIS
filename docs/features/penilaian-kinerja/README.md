@@ -1,9 +1,9 @@
-# Penilaian Kinerja (prototipe)
+# Penilaian Kinerja
 
-> **Kode prefix:** `PK` · **PIC:** Mat · **Branch:** `HRIS/Mat/Mac` · **Saklar `FEATURES`:** `appraisalPrototype` (= `import.meta.env.DEV`)
-> **Status:** prototipe (dev-only, localStorage) berjalan. **Fitur penuh masuk cakupan (PK-D8, 2026-12-10)**; rancangan skema/API revisi 2 ([rancangan-skema-api.md](rancangan-skema-api.md)) lolos review Oatse (2026-12-10). **T1 selesai di DB lokal:** skema `appraisal` + migrasi `20261210092249_pk_appraisals` (belum di staging; masuk setelah 18 Des lewat Oatse). **T2a (API inti) di `HRIS/Mat/Mac`** (9f8135f2 + tindak lanjut review Oatse T1, 2026-12-11), belum di develop; route `/api/v1/appraisals` tanpa saklar API, web masih prototipe. Tidak tampil di staging/produksi.
+> **Kode prefix:** `PK` · **PIC:** Mat · **Branch:** `HRIS/Mat/Mac` · **Saklar `FEATURES`:** `appraisal` (= `import.meta.env.DEV`)
+> **Status:** halaman HR (T3a) memakai API sungguhan di `HRIS/Mat/Mac` (2026-12-28; prototipe localStorage dihapus). **Fitur penuh masuk cakupan (PK-D8, 2026-12-10)**; rancangan skema/API revisi 2 ([rancangan-skema-api.md](rancangan-skema-api.md)) lolos review Oatse (2026-12-10). **T1 selesai di DB lokal:** skema `appraisal` + migrasi `20261210092249_pk_appraisals` (belum di staging; masuk setelah 18 Des lewat Oatse). **T2a (API inti)** di `HRIS/Mat/Mac`; route `/api/v1/appraisals` tanpa saklar API. **T3b (antrean Penilai/Superior di portal)** 2026-12-28. Berikutnya T3c (hasil karyawan di portal) dan T2b. Tidak tampil di staging/produksi.
 
-Halaman demo CRUD penilaian kinerja karyawan berdasarkan dua formulir kertas ACP (RDA-FRM-HMC-06 Rev 00: Grade 1&2 dan Grade 3). Menu: Personal Management › Pengelolaan Karyawan › **Penilaian Kinerja** (`/personal/penilaian-kinerja`), terlihat SUPER_ADMIN & HR_ADMIN (`access.manageEmployees`).
+Penilaian kinerja karyawan berdasarkan dua formulir kertas ACP (RDA-FRM-HMC-06 Rev 00: Grade 1&2 dan Grade 3). Menu: Personal Management › Pengelolaan Karyawan › **Penilaian Kinerja** (`/personal/penilaian-kinerja`), terlihat SUPER_ADMIN & HR_ADMIN (`access.manageEmployees`).
 
 Dokumen fitur ini: **README** (status, checklist, keputusan) · [log.md](log.md). Induk: [PROGRESS](../../PROGRESS.md) (diperbarui oleh yang menggabungkan ke develop).
 
@@ -11,7 +11,7 @@ Dokumen fitur ini: **README** (status, checklist, keputusan) · [log.md](log.md)
 
 Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditunda.
 
-### Prototipe web
+### Prototipe web (riwayat; diganti halaman API di T3a, kode penyimpanan peramban dihapus)
 - [x] Templat G12 (11 kriteria, maks 44) dan G3 (13 kriteria, maks 52) di kode, disalin dari formulir (`apps/web/src/features/appraisal/templates.ts`)
 - [x] Hitung total, persen (2 desimal setengah-naik, bilangan bulat), predikat dari total, kelengkapan, templat dari grade, periode, duplikat (`scoring.ts`)
 - [x] Penyimpanan localStorage `hris.appraisalPrototype.v1`, divalidasi Zod saat dibaca (`storage.ts`)
@@ -31,32 +31,34 @@ Legenda: `[ ]` belum · `[~]` sedang · `[x]` selesai · `[-]` dibatalkan/ditund
 ### Pekerjaan setelah rancangan disetujui (urutan [rancangan §19](rancangan-skema-api.md#19-urutan-kerja-setelah-disetujui))
 - [x] T1 skema `appraisal` (4 enum, `appraisals`, `appraisal_scores`, `appraisal_events`) + satu migrasi aditif `20261210092249_pk_appraisals` di DB lokal + test CHECK `apps/api/tests/integration/appraisal/appraisal-checks.test.ts`
 - [~] T2a shared + API inti: policy (TDD), CRUD draf, draf massal per PT per periode, state machine (kirim, ajukan, setujui, tolak, buka ulang, ganti penilai/superior, hapus), riwayat, antrean
-  - [~] N1 kunci baris bersyarat di setiap PATCH Penilai/HR + test balapan (PATCH vs submit/reassign/delete) — [rancangan §2.2](rancangan-skema-api.md#n1). PATCH vs submit sungguhan di Postgres ✔ (`appraisals.test.ts`, 2026-12-14); reassign/DELETE belum
-  - [ ] N2 `needsReassignment` dihitung di SQL supaya total paginasi benar
-  - [ ] N3 HR yang reassign tidak bisa menunjuk dirinya sebagai Superior (422), atau minimal teraudit
-  - [ ] N4 karyawan yang dinonaktifkan di tengah alur tetap berjalan, dengan lencana di daftar HR
-  - [ ] N5 draf massal ≤ 200 per permintaan atau diproses bertahap (batas waktu serverless)
+  - [x] N1 kunci baris bersyarat di setiap PATCH Penilai/HR + test balapan (PATCH vs submit/reassign/delete) — [rancangan §2.2](rancangan-skema-api.md#n1). semua sungguhan di Postgres (`appraisals.test.ts`): vs submit 2026-12-14; vs reassign penilai dan vs DELETE 2026-12-28
+  - [x] N2 `needsReassignment` dihitung di SQL supaya total paginasi benar (`appraisal.repository.ts` `list`; test total + halaman 2026-12-28)
+  - [x] N3 HR yang reassign tidak bisa menunjuk dirinya sebagai Superior (422), atau minimal teraudit; diperluas di backlog (4)
+  - [x] N4 karyawan yang dinonaktifkan di tengah alur tetap berjalan, dengan lencana di daftar HR (API: `employeeInactive`; tampilan lencana = T3a)
+  - [x] N5 draf massal ≤ 200 per permintaan (`APPRAISAL_BULK_MAX`, 422 di atasnya)
   - [x] Sapuan semua kombinasi persen vs `@hris/shared` di `appraisal-checks.test.ts` (§12) — review Oatse T1 (3)
   - [x] Review Oatse T1 (1): calon onboarding & karyawan nonaktif ditolak 422 sebagai karyawan/penilai/superior (buat, draf massal, PATCH, ganti orang); skrip `seed-qa-tahap-g`, `seed-dashboard-demo`, `import-org-local` menghapus appraisal sebelum karyawan (FK RESTRICT); test `appraisal-people.test.ts`
   - [x] Review Oatse T1 (2): rating = pita predikat per templat dijaga service (dihitung `computeResult` saat SUBMIT) + sapuan semua total di `appraisal-flow.service.test.ts`
   - [x] Review Oatse T1 (4): develop `cd821627` (ONB W3) di-merge ke `HRIS/Mat/Mac`
   - [x] Review Oatse T2a (1) (2026-12-14): reassign hanya mewajibkan orang yang **diganti** aktif + berakun (`appraisal.service.ts` `reassign`); sebelumnya penilaian di AWAITING_SUPERIOR dengan penilai & superior nonaktif macet permanen. Peran yang tidak diganti tetap ditandai `needsReassignment`, dan SUBMIT tetap 422 sampai semuanya siap (OD-1 Mat: hanya orang yang diganti)
-  - [x] Review Oatse T2a (2) (2026-12-14): `apps/api/tests/integration/appraisal/appraisals.test.ts` lewat HTTP: karyawan tidak melihat draf/dibuka ulang (daftar + detail), MANAGER bukan penilai/HR PT lain/HR_PERSONNEL 404, cakupan daftar + `my-tasks`, reassign tidak macet, dan **balapan sungguhan di Postgres** PATCH skor vs submit (urutan dipaksa lewat kunci baris; PATCH 409, skor tidak berubah). Balapan PATCH vs reassign/DELETE masih tx tiruan di test alur
+  - [x] Review Oatse T2a (2) (2026-12-14): `apps/api/tests/integration/appraisal/appraisals.test.ts` lewat HTTP: karyawan tidak melihat draf/dibuka ulang (daftar + detail), MANAGER bukan penilai/HR PT lain/HR_PERSONNEL 404, cakupan daftar + `my-tasks`, reassign tidak macet, dan **balapan sungguhan di Postgres** PATCH skor vs submit (urutan dipaksa lewat kunci baris; PATCH 409, skor tidak berubah). Balapan PATCH vs reassign/DELETE menyusul 2026-12-28 (N1)
   - [ ] Backlog T2b dari review Oatse T2a (boleh menyusul):
-    - [ ] (3) `updateIfCurrent` ikut mencocokkan `updatedAt`: ganti superior membatalkan PATCH penilai dan 2 autosave paralel saling 409. Pakai `updatedAt` hanya bila `expectedUpdatedAt` dikirim, atau dokumentasikan
-    - [ ] (4) N3 konsisten: HR tidak boleh menunjuk dirinya sebagai penilai/superior juga lewat create, PATCH DRAFT, dan override draf massal (sekarang baru reassign)
+    - [x] (3) `updateIfCurrent` ikut mencocokkan `updatedAt`: ganti superior membatalkan PATCH penilai dan 2 autosave paralel saling 409. **Selesai 2026-12-28:** simpan Penilai (`AWAITING_APPRAISER`) mencocokkan `updatedAt` hanya bila `expectedUpdatedAt` dikirim; transisi, reassign, dan PATCH draf HR tetap mencocokkannya (superior/susunan orang tidak ada di syarat lain)
+    - [x] (4) N3 konsisten: HR tidak boleh menunjuk dirinya sebagai penilai/superior juga lewat create, PATCH DRAFT, dan override draf massal (422; reassign kini juga untuk penilai). **Selesai 2026-12-28.** Titik terbuka untuk Oatse: penilai/superior **bawaan** dari struktur atasan yang kebetulan HR pelaksana tetap diterima, supaya draf massal tidak gagal
     - [ ] (5) Draf massal: error selain P2002 di tengah membuat potongan sebelumnya sudah commit tanpa audit `bulk_create`. Tangkap per baris atau tulis audit di `finally`
     - [ ] (6) `listPeople` cakupan HR membaca DISTINCT seluruh penilaian di tiap permintaan; awasi saat data besar
-    - [ ] (7) `note` berisi spasi saja dinormalkan ke `null`
+    - [x] (7) `note` berisi spasi saja dinormalkan ke `null`
     - [ ] Review ulang Oatse (2026-12-14, minor): komentar `appraisal.service.ts` reassign menyebut approve ikut menolak, padahal hanya SUBMIT/SEND
     - [ ] Selaraskan `rancangan-skema-api.md` §2 (baris ±113) dengan OD-1: reassign hanya mewajibkan orang yang diganti siap
     - [ ] Test reassign: pengganti aktif tetapi tanpa akun aktif → 422
-    - [ ] `lockWaiters()` di test balapan disaring per sesi (pid transaksi yang diuji), supaya tidak flaky bila ada sesi lain menunggu kunci
+    - [x] `lockWaiters()` di test balapan disaring per sesi (pid transaksi yang diuji), supaya tidak flaky bila ada sesi lain menunggu kunci
+  - [x] Review silang 2026-12-28: `expectedUpdatedAt` di aksi alur (wajib approve/reject), `EXISTS` massal tidak membocorkan id lintas PT, alasan 409 `APPRAISAL_STALE` / `APPRAISAL_PERIOD_EXISTS`. API dan web selesai (web: versi di semua dialog, isian bertahan saat sesi berakhir, cache per akun). Putaran kedua: isian tab lama setelah buka ulang/tolak → 409 (`expectedRevision` + `baseUpdatedAt`), konfirmasi Ajukan diulang bila isi berubah
 - [ ] T2b notifikasi per langkah, PDF RDA-FRM-HMC-06 (hanya DISETUJUI), rekap per PT per periode + ekspor Excel
-- [ ] T3a web HR (Personal Management › Pengelolaan Karyawan › Penilaian Kinerja)
-- [ ] T3b antrean Penilai/Superior (letak: PK-OD17)
+- [x] T3a web HR (Personal Management › Pengelolaan Karyawan › Penilaian Kinerja), 2026-12-28: daftar (cari, status, tahun, semester, templat, predikat, "perlu ganti penilai atau superior", urut, paginasi, cakupan PT), draf satu & massal, kirim, ubah draf, ganti penilai/superior, buka ulang, hapus, detail + riwayat; tombol mengikuti `can`. Rekap/Excel dan PDF ikut T2b
+- [x] T3b antrean Penilai/Superior di portal (PK-D16), 2026-12-28: kartu "Perlu tindakan" di Beranda, antrean `/absen/penilaian`, form nilai Penilai dengan simpan otomatis + Ajukan, setujui/tolak Superior, alasan penolakan untuk Penilai
 - [ ] T3c hasil milik karyawan di portal
-- [ ] Saklar `appraisal` menggantikan `appraisalPrototype`; jalur rilis `false` sampai Oatse merilis (setelah 18 Des: db:deploy → API → saklar)
+- [x] Saklar `appraisal` menggantikan `appraisalPrototype` (2026-12-28, `import.meta.env.DEV`)
+- [ ] Rilis: jalur rilis tetap `false` sampai Oatse merilis (setelah 18 Des: db:deploy → API → saklar)
 
 ### Backlog (di luar rilis 1)
 - [-] ~~Penyimpanan DB/API, akses MANAGER & karyawan, draf & persetujuan, cetak PDF~~ → masuk cakupan (PK-D8–PK-D11), lihat daftar di atas
@@ -85,12 +87,18 @@ Prefix `PK-D1`, `PK-D2`, … Ratifikasi cakupan (PK-D8) dicatat juga di `docs/de
 | <a id="pk-d13"></a>PK-D13 | **Tolak wajib catatan:** Superior yang menolak wajib menulis catatan (1–2000 karakter); dijaga API (400) dan CHECK `appraisal_events_note_check`. Menjawab PK-OD20 (a). | Oatse, 2026-12-10 |
 | <a id="pk-d14"></a>PK-D14 | **Notifikasi tanpa push:** semua notifikasi PK dikirim dengan `push: false` (opsi baru di `NotifyInput`, T2b), jadi tidak pernah sampai ke app HP; Rilis 1 web/PWA saja (PK-D12). Menjawab PK-OD23. | Oatse, 2026-12-10 |
 | <a id="pk-d15"></a>PK-D15 | **Karyawan selama dibuka ulang:** tidak melihat hasil apa pun sampai disetujui lagi, tanpa notifikasi. Menjawab PK-OD26 (a). | Oatse, 2026-12-10 |
+| <a id="pk-d16"></a>PK-D16 | **Letak UI:** Penilai/Superior bekerja di portal karyawan lewat kartu "Perlu tindakan"; hasil karyawan di Portal › Profil › "Penilaian Kinerja Saya"; halaman HR tetap di Personal Management. Menjawab PK-OD17. | Mat, 2026-12-28 |
+| <a id="pk-d17"></a>PK-D17 | **Superior melihat skor hanya setelah diajukan.** Menjawab PK-OD18. | Mat, 2026-12-28 |
+| <a id="pk-d18"></a>PK-D18 | **HR boleh membuat draf lalu langsung mengirim** (`sendNow`). Menjawab PK-OD14. | Mat, 2026-12-28 |
+| <a id="pk-d19"></a>PK-D19 | **Hapus** hanya untuk Draf, dan Menunggu Penilai dengan alasan. Menjawab PK-OD15. | Mat, 2026-12-28 |
+| <a id="pk-d20"></a>PK-D20 | **Ganti orang:** Penilai saat Menunggu Penilai; Superior juga saat Menunggu Superior. Menjawab PK-OD21. | Mat, 2026-12-28 |
+| <a id="pk-d21"></a>PK-D21 | **Pengelola:** SUPER_ADMIN dan HR_ADMIN dalam cakupan PT-nya (termasuk draf massal); HR_PERSONNEL tanpa akses. Menjawab PK-OD10, PK-OD13, PK-OD19. | Mat, 2026-12-28 |
 
 ## Keputusan terbuka
 
 Rincian opsi & rekomendasi: [rancangan §17](rancangan-skema-api.md#17-keputusan-terbuka-pk-od). Tidak diputuskan sendiri; menunggu Oatse / pemilik projek.
 
-**Terjawab:** PK-OD1 → PK-D8 · PK-OD2 → PK-D9 · PK-OD3 → PK-D10 · PK-OD8 → PK-D9, PK-D11 · PK-OD9 → review Oatse (7), PDF hanya DISETUJUI · PK-OD20 → PK-D13 · PK-OD23 → PK-D14 · PK-OD26 → PK-D15.
+**Terjawab:** PK-OD1 → PK-D8 · PK-OD2 → PK-D9 · PK-OD3 → PK-D10 · PK-OD8 → PK-D9, PK-D11 · PK-OD9 → review Oatse (7), PDF hanya DISETUJUI · PK-OD20 → PK-D13 · PK-OD23 → PK-D14 · PK-OD26 → PK-D15 · PK-OD17 → PK-D16 · PK-OD18 → PK-D17 · PK-OD14 → PK-D18 · PK-OD15 → PK-D19 · PK-OD21 → PK-D20 · PK-OD10, 13, 19 → PK-D21.
 
 | ID | Pertanyaan | Rekomendasi |
 |---|---|---|
@@ -98,17 +106,9 @@ Rincian opsi & rekomendasi: [rancangan §17](rancangan-skema-api.md#17-keputusan
 | PK-OD5 | `companyId` snapshot vs PT sekarang | snapshot |
 | PK-OD6 | Model periode | semester saja |
 | PK-OD7 | Penilai/superior harus aktif + punya akun aktif saat kirim/ajukan/ganti | ya (422) |
-| PK-OD10 | HR mana yang mengelola draf, ganti orang, buka ulang | SA & HR_ADMIN mana pun dalam cakupan |
 | PK-OD11 | 422: karyawan nonaktif, menilai diri sendiri, periode belum dimulai (saat ajukan) | ya |
 | PK-OD12 | HR_ADMIN tanpa grant vs grant baru | tanpa grant |
-| PK-OD13 | Siapa yang menjalankan draf massal | SA + HR_ADMIN dalam cakupan |
-| PK-OD14 | HR membuat langsung "Menunggu Penilai"? | DRAF + opsi `sendNow` |
-| PK-OD15 | DELETE di status apa | Draf; Menunggu Penilai dengan alasan |
 | PK-OD16 | Bentuk API antrean | `GET /appraisals?scope=…` + `GET /appraisals/my-tasks` |
-| PK-OD17 | Letak UI Penilai/Superior/karyawan | portal ("Perlu Tindakan", "Penilaian Kinerja Saya"); HR tetap di Personal Management |
-| PK-OD18 | Superior melihat skor saat Menunggu Penilai? | tidak (404) |
-| PK-OD19 | Akses HR_PERSONNEL | tidak ada |
-| PK-OD21 | Ganti orang di status apa | penilai: Menunggu Penilai; superior: Menunggu Penilai/Superior |
 | PK-OD22 | Tandai penilai/superior nonaktif | filter + lencana, dihitung saat query |
 | PK-OD24 | Rekap untuk MANAGER/Superior | tidak, SA/HR saja |
 | PK-OD25 | Penilai = Superior boleh? | tidak (422) |

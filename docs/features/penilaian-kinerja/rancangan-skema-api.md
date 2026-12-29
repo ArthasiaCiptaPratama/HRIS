@@ -84,7 +84,7 @@ Semua transisi: satu transaksi = ubah status lewat **update bersyarat** `WHERE i
 
 **Transisi tidak sah** (status sekarang tidak cocok dengan "Dari") → **422 `BUSINESS_RULE_VIOLATION`** dengan pesan status, mengikuti konvensi repo (`discipline.service.ts:issueLetter` "SP ini sudah terbit.", `revokeLetter`; `leave-exit.service.ts` "Hanya yang belum diproses…"). **Balapan** (status/revisi berubah di antara baca dan update bersyarat, `count = 0`) → **409 `CONFLICT`** "Penilaian ini baru saja berubah; muat ulang." (pola `leave-report.service.ts` "Laporan ini baru saja berubah."). Aktor yang **melihat** rekaman tetapi bukan pelaku aksi itu (mis. Penilai menekan approve) → **403**.
 
-<a id="n1"></a>**Kunci baris untuk simpan Penilai (N1, review Oatse revisi 2).** Setiap `PATCH` skor/catatan oleh Penilai **mengunci baris induk lebih dulu** di transaksi yang sama dengan update bersyarat `UPDATE appraisals SET updated_at = now(), updated_by_account_id = ? WHERE id = ? AND status = 'AWAITING_APPRAISER' AND appraiser_id = <actor.employeeId> AND revision = ? AND deleted_at IS NULL`; `count = 0` → **409** "Penilaian ini baru saja berubah; muat ulang." Baru setelah itu baris `appraisal_scores` di-upsert/dihapus. `submit`, `reassign`, dan `DELETE` masing-masing **juga dimulai dengan update bersyaratnya sendiri** pada baris yang sama (tabel di atas). Alasannya: di Postgres READ COMMITTED, update kedua pada baris yang sama menunggu kunci baris sampai transaksi pertama commit, lalu menilai ulang `WHERE`-nya terhadap baris terbaru. Jadi PATCH yang datang setelah `submit` gagal di `status`, setelah ganti penilai gagal di `appraiser_id`, setelah hapus gagal di `deleted_at`; dan `submit` membaca skor hanya sesudah memegang kunci, sehingga tidak pernah melihat separuh PATCH. **Tidak perlu kolom baru:** `revision` tetap hanya naik saat `reopen`. Ganti superior saja di `AWAITING_APPRAISER` memang tidak membatalkan PATCH Penilai, dan PATCH setelah `reject` (status kembali `AWAITING_APPRAISER`) adalah suntingan sah. Opsional untuk *lost update* dua tab Penilai yang sama: klien mengirim `expectedUpdatedAt`, dan predikat ditambah `AND updated_at = ?` (kolom yang sudah ada). Pola yang sama berlaku untuk PATCH draf HR vs `send`/`DELETE` (`status = 'DRAFT'`).
+<a id="n1"></a>**Kunci baris untuk simpan Penilai (N1, review Oatse revisi 2).** Setiap `PATCH` skor/catatan oleh Penilai **mengunci baris induk lebih dulu** di transaksi yang sama dengan update bersyarat `UPDATE appraisals SET updated_at = now(), updated_by_account_id = ? WHERE id = ? AND status = 'AWAITING_APPRAISER' AND appraiser_id = <actor.employeeId> AND revision = ? AND deleted_at IS NULL`; `count = 0` → **409** "Penilaian ini baru saja berubah; muat ulang." Baru setelah itu baris `appraisal_scores` di-upsert/dihapus. `submit`, `reassign`, dan `DELETE` masing-masing **juga dimulai dengan update bersyaratnya sendiri** pada baris yang sama (tabel di atas). Alasannya: di Postgres READ COMMITTED, update kedua pada baris yang sama menunggu kunci baris sampai transaksi pertama commit, lalu menilai ulang `WHERE`-nya terhadap baris terbaru. Jadi PATCH yang datang setelah `submit` gagal di `status`, setelah ganti penilai gagal di `appraiser_id`, setelah hapus gagal di `deleted_at`; dan `submit` membaca skor hanya sesudah memegang kunci, sehingga tidak pernah melihat separuh PATCH. **Tidak perlu kolom baru:** `revision` tetap hanya naik saat `reopen`. Ganti superior saja di `AWAITING_APPRAISER` memang tidak membatalkan PATCH Penilai, dan PATCH setelah `reject` (status kembali `AWAITING_APPRAISER`) adalah suntingan sah, selama isiannya dibuat atas isi setelah penolakan ([dasar isian](#dasar-isian), 2026-12-28). Opsional untuk *lost update* dua tab Penilai yang sama: klien mengirim `expectedUpdatedAt`, dan predikat ditambah `AND updated_at = ?` (kolom yang sudah ada). Pola yang sama berlaku untuk PATCH draf HR vs `send`/`DELETE` (`status = 'DRAFT'`).
 
 ### 2.3 Aturan PATCH & DELETE per status
 
@@ -323,13 +323,27 @@ Pembagian integer Postgres pada bilangan positif = floor, sama dengan `Math.floo
 
 **Penilai/Superior = snapshot di baris, bukan `managerId` karyawan saat ini.** Perubahan atasan di data karyawan **tidak** memindah penilaian yang berjalan (beda dengan `approval.service.ts:reassignPendingManagerSteps` yang otomatis memindah); HR memindah secara sadar lewat `reassign` (§7). Nama orang tidak di-snapshot, dibaca lewat `employee/index.ts:getEmployeeBriefs`.
 
+<a id="versi-konfirmasi"></a>**Versi saat konfirmasi (`expectedUpdatedAt`, 2026-12-28).** Keputusan berlaku atas isi yang dilihat pengguna, bukan isi terbaru. Klien mengirim `updatedAt` dari detail yang sedang ditampilkan sebagai `expectedUpdatedAt` (ISO 8601, presisi milidetik, bentuk sama dengan PATCH): **wajib** di `approve` dan `reject` (tidak dikirim → 400), opsional di `send`, `submit`, `reopen`, `reassign`, `DELETE`, dan `PATCH`. Berbeda dengan baris → **409** `APPRAISAL_STALE`, tanpa perubahan apa pun; `updated_at` juga ada di `WHERE` update bersyarat, jadi perubahan di antara baca dan tulis tetap 409. Urutan pada aksi alur: akses (404/403) → versi (409) → status (422). Contoh yang dicegah: Superior membuka dialog setujui untuk pengajuan A, di tab lain A ditolak, dinilai ulang, dan diajukan sebagai B; konfirmasi lama tidak menyetujui B. Superior yang konfirmasinya basi saat penilaian sedang di `AWAITING_APPRAISER` mendapat 404 (PK-D17).
+
 ---
 
 ## 5. Endpoint
 
 Base `/api/v1`. Modul `apps/api/src/modules/appraisal/` (`appraisal.routes.ts`, `appraisal.contract.ts`, `appraisal.policy.ts`, `appraisal.service.ts`, `appraisal-flow.service.ts`, `appraisal-recap.service.ts`, `appraisal-pdf.ts`, `appraisal.repository.ts`, `index.ts`), didaftarkan di `apps/api/src/app.ts` (`registerAppraisalRoutes(app, { protect })`). Semua rute `@hono/zod-openapi`; respons error tercantum di OpenAPI; skema bernama dikunci `assertExact`. **Tidak ada** entri di `core/openapi.ts:APP_OPERATION_IDS` (PK-D12).
 
-Error umum: **400** `VALIDATION_ERROR` (body/query/param tidak sah, field tak dikenal) · **401** `UNAUTHENTICATED` · **403** `FORBIDDEN` (role tidak punya jalur sama sekali, atau melihat rekaman tetapi bukan pelaku aksi) · **404** `NOT_FOUND` (tidak ada, terhapus, **atau di luar cakupan aktor**, pola `discipline.service.ts:loadVisible`) · **409** `CONFLICT` (duplikat periode; balapan status) · **422** `BUSINESS_RULE_VIOLATION` (transisi tidak sah, aturan bisnis).
+Error umum: **400** `VALIDATION_ERROR` (body/query/param tidak sah, field tak dikenal) · **401** `UNAUTHENTICATED` · **403** `FORBIDDEN` (role tidak punya jalur sama sekali, atau melihat rekaman tetapi bukan pelaku aksi) · **404** `NOT_FOUND` (tidak ada, terhapus, **atau di luar cakupan aktor**, pola `discipline.service.ts:loadVisible`) · **409** `CONFLICT` (duplikat periode; versi basi/balapan; dibedakan lewat `details[0].reason`, lihat di bawah) · **422** `BUSINESS_RULE_VIOLATION` (transisi tidak sah, aturan bisnis).
+
+Dua jenis 409 (konstanta di `@hris/shared`, pola `details[0].reason` seperti modul cuti):
+
+| `details` | Arti | Muncul di |
+|---|---|---|
+| `[{ "reason": "APPRAISAL_STALE" }]` | penilaian berubah sejak dibaca; muat ulang ([versi saat konfirmasi](#versi-konfirmasi)) | PATCH, semua aksi alur, reassign, DELETE |
+| `[{ "reason": "APPRAISAL_PERIOD_EXISTS" }]` | karyawan sudah punya penilaian aktif di periode itu; ganti periode | `POST /appraisals`, PATCH draf |
+
+```json
+{ "error": { "code": "CONFLICT", "message": "Penilaian ini baru saja berubah. Muat ulang.",
+  "details": [ { "reason": "APPRAISAL_STALE" } ], "requestId": "…" } }
+```
 
 Bentuk `AppraisalDetail` (dipakai semua respons satu rekaman):
 ```json
@@ -386,9 +400,9 @@ Body strict:
   "overrides": [ { "employeeId": "uuid", "templateCode": "G3", "appraiserId": "uuid|null", "superiorId": "uuid|null" } ],
   "sendNow": false }
 ```
-- `employeeIds` tidak dikirim = **semua karyawan aktif** PT itu yang terlihat aktor (≤ 500, cukup untuk < 200 karyawan); dikirim = yang dipilih (1–500).
+- `employeeIds` tidak dikirim = **semua karyawan aktif** PT itu yang terlihat aktor; dikirim = yang dipilih. Batas keduanya, juga `overrides`: **200** karyawan per permintaan (`APPRAISAL_BULK_MAX`), di atasnya **422** (N5).
 - `templateCode` wajib = bawaan untuk semua (grade kosong di staging, §8); `overrides` per karyawan opsional. Penilai/superior bawaan per PK-D6.
-- **Idempoten**: karyawan yang sudah punya penilaian aktif di periode itu **dilewati** (`EXISTS`), tidak error; menjalankan ulang hanya membuat yang belum ada.
+- **Idempoten**: karyawan yang sudah punya penilaian aktif di periode itu **dilewati** (`EXISTS`), tidak error; menjalankan ulang hanya membuat yang belum ada. `appraisalId` pada `EXISTS` hanya dikirim bila aktor boleh melihat penilaian itu (`canViewAppraisal`); mis. karyawan pindah dari PT A ke PT B: HR PT B hanya menerima `EXISTS` tanpa id.
 - Satu transaksi per karyawan (kegagalan satu tidak membatalkan yang lain); `P2002` balapan = `EXISTS`.
 
 Respons **200**:
@@ -400,32 +414,38 @@ Respons **200**:
                { "employeeId": "…", "outcome": "NOT_IN_COMPANY" } ] } }
 ```
 `outcome`: `CREATED` · `EXISTS` · `INACTIVE` · `NOT_IN_COMPANY` (bukan karyawan PT itu / tersembunyi IAM-D3) · `SELF` (aktor sendiri) · `SEND_BLOCKED` (dibuat sebagai draf, `sendNow` gagal prasyarat). Hanya id + kode, tanpa nama (UI memetakan nama sendiri).
-Error: 400 (body, > 500 id); 401; 403 (role, lihat [PK-OD13](#17-keputusan-terbuka-pk-od)); 404 (PT tidak ada/di luar cakupan). Audit: satu baris `appraisal.appraisal.bulk_create` (`after`: PT, periode, templat, jumlah per outcome, id yang dibuat) + event `CREATE` per penilaian.
+Error: 400 (body); 401; 403 (role, lihat [PK-OD13](#17-keputusan-terbuka-pk-od)); 404 (PT tidak ada/di luar cakupan); 422 (> 200 karyawan). Audit: satu baris `appraisal.appraisal.bulk_create` (`after`: PT, periode, templat, jumlah per outcome, id yang dibuat) + event `CREATE` per penilaian.
 
 ### 5.6 `PATCH /appraisals/:id`
-Body strict, field per §2.3: `templateCode?`, `periodYear?`, `periodSemester?`, `appraiserId?`, `superiorId?` (HR di `DRAFT`); `scores?`, `notes?`, `developmentAreas?` (Penilai di `AWAITING_APPRAISER`). Respons 200 `{ data: AppraisalDetail, warnings }`. Error: 400, 401, 403 (melihat tetapi bukan pengubah yang sah), 404, 409 (periode bentrok, balapan), 422 (field tidak boleh pada status ini, aturan orang).
+Body strict, field per §2.3: `templateCode?`, `periodYear?`, `periodSemester?`, `appraiserId?`, `superiorId?` (HR di `DRAFT`); `scores?`, `notes?`, `developmentAreas?` (Penilai di `AWAITING_APPRAISER`); `expectedUpdatedAt?`, `expectedRevision?` (integer), `baseUpdatedAt?` (ISO). Respons 200 `{ data: AppraisalDetail, warnings }`. Error: 400, 401, 403 (melihat tetapi bukan pengubah yang sah), 404, 409 (periode bentrok, balapan), 422 (field tidak boleh pada status ini, aturan orang).
+
+<a id="dasar-isian"></a>**Dasar isian Penilai (`expectedRevision` + `baseUpdatedAt`, 2026-12-28).** Setiap simpan otomatis mengirim `revision` dan `updatedAt` dari isi yang sedang disunting, supaya isian tab lama tidak masuk ke putaran berikutnya. Tidak cocok → **409** `APPRAISAL_STALE`, tanpa perubahan apa pun:
+- `expectedRevision` ≠ `revision` baris: dibuka ulang (`reopen` menaikkan revisi). `revision` juga ada di `WHERE` update bersyarat, jadi tetap atomik.
+- ada event `REJECT` dengan `created_at` > `baseUpdatedAt`: diajukan lalu ditolak. `reject` tidak menaikkan `revision` (PK-D11), jadi dicari di riwayat setelah baris terkunci, di transaksi yang sama.
+
+Autosave paralel dan ganti superior tidak mengubah keduanya, jadi tetap 200. Keduanya opsional; `expectedUpdatedAt` di PATCH tetap ada untuk klien yang ingin menolak perubahan apa pun.
 
 ### 5.7 `POST /appraisals/:id/send` — T1
-Body kosong `{}`. 200 `AppraisalDetail`. Error: 401, 403, 404, 409 (balapan), 422 (bukan `DRAFT`; penilai/superior kosong; aturan orang §2.4).
+Body `{ "expectedUpdatedAt"?: ISO }`. 200 `AppraisalDetail`. Error: 401, 403, 404, 409 (balapan), 422 (bukan `DRAFT`; penilai/superior kosong; aturan orang §2.4).
 
 ### 5.8 `POST /appraisals/:id/submit` — T2 (Penilai)
-Body `{}`. Server: kunci baris (update bersyarat), cek kelengkapan skor terhadap templat **revisi rekaman**, cek periode sudah dimulai, hitung `computeResult`, simpan. 200 `AppraisalDetail`. Error: 401; 403 (bukan Penilai, mis. HR yang melihat); 404; 409; 422 (bukan `AWAITING_APPRAISER`; kriteria kosong, `details: [{ criterionCode }]`; penilai/superior kosong; **periode belum dimulai**).
+Body `{ "expectedUpdatedAt"?: ISO }`. Server: kunci baris (update bersyarat), cek kelengkapan skor terhadap templat **revisi rekaman**, cek periode sudah dimulai, hitung `computeResult`, simpan. 200 `AppraisalDetail`. Error: 401; 403 (bukan Penilai, mis. HR yang melihat); 404; 409; 422 (bukan `AWAITING_APPRAISER`; kriteria kosong, `details: [{ criterionCode }]`; penilai/superior kosong; **periode belum dimulai**).
 
 ### 5.9 `POST /appraisals/:id/approve` — T3 (Superior)
-Body `{ "note"?: string ≤ 2000 }`. 200. Error: 401, 403 (bukan Superior), 404, 409, 422 (bukan `AWAITING_SUPERIOR`).
+Body `{ "expectedUpdatedAt": ISO, "note"?: string ≤ 2000 }`. 200. Error: 400 (`expectedUpdatedAt` tidak dikirim), 401, 403 (bukan Superior), 404, 409, 422 (bukan `AWAITING_SUPERIOR`).
 
 ### 5.10 `POST /appraisals/:id/reject` — T4 (Superior)
-Body `{ "note": string 1–2000 }` (wajib, [PK-OD20](#17-keputusan-terbuka-pk-od)). 200. Error: 400 (catatan kosong), 401, 403, 404, 409, 422.
+Body `{ "expectedUpdatedAt": ISO, "note": string 1–2000 }` (keduanya wajib, [PK-OD20](#17-keputusan-terbuka-pk-od)). 200. Error: 400 (catatan kosong, `expectedUpdatedAt` tidak dikirim), 401, 403, 404, 409, 422.
 
 ### 5.11 `POST /appraisals/:id/reopen` — T5 (HR/SA)
-Body `{ "reason": string 1–2000 }`. 200 (status `AWAITING_APPRAISER`, `revision` +1). Error: 400, 401, 403 (role; HR_ADMIN membuka penilaian dirinya sendiri), 404, 409, 422 (bukan `APPROVED`).
+Body `{ "reason": string 1–2000, "expectedUpdatedAt"?: ISO }`. 200 (status `AWAITING_APPRAISER`, `revision` +1). Error: 400, 401, 403 (role; HR_ADMIN membuka penilaian dirinya sendiri), 404, 409, 422 (bukan `APPROVED`).
 Penilai/Superior lama yang kini nonaktif: buka ulang tetap boleh; respons membawa `warnings` dan baris muncul di filter `needsReassignment` (§7).
 
 ### 5.12 `POST /appraisals/:id/reassign` — T6 (HR/SA)
-Body `{ "appraiserId"?: uuid, "superiorId"?: uuid, "reason": string 1–2000 }` (minimal satu orang). 200. Error: 400; 401; 403; 404 (rekaman/orang baru tidak ada/tersembunyi); 409; 422 (status tidak mengizinkan, penilai diganti di `AWAITING_SUPERIOR`, aturan orang §2.4, orang baru = orang lama).
+Body `{ "appraiserId"?: uuid, "superiorId"?: uuid, "reason": string 1–2000, "expectedUpdatedAt"?: ISO }` (minimal satu orang). 200. Error: 400; 401; 403; 404 (rekaman/orang baru tidak ada/tersembunyi); 409; 422 (status tidak mengizinkan, penilai diganti di `AWAITING_SUPERIOR`, aturan orang §2.4, orang baru = orang lama).
 
 ### 5.13 `DELETE /appraisals/:id`
-Body opsional `{ "reason"?: string }` (wajib di luar `DRAFT`). Soft delete; periode bisa diisi lagi (index parsial). 200 `{ data: { id } }`. Error: 400, 401, 403, 404 (termasuk sudah terhapus), 409, 422 (status tidak boleh dihapus, PK-OD15).
+Body opsional `{ "reason"?: string, "expectedUpdatedAt"?: ISO }` (wajib di luar `DRAFT`). Soft delete; periode bisa diisi lagi (index parsial). 200 `{ data: { id } }`. Error: 400, 401, 403, 404 (termasuk sudah terhapus), 409, 422 (status tidak boleh dihapus, PK-OD15).
 
 ### 5.14 `GET /appraisals/:id/events`
 200 `{ data: [ { id, revision, action, fromStatus, toStatus, actor: { accountId, employeeId, fullName|null }, note, details, createdAt } ] }`, urut waktu naik. Akses: siapa pun yang boleh **melihat** rekaman itu kecuali karyawan (§6); `details.result` hanya untuk SA/HR. Error: 400, 401, 404.
@@ -527,7 +547,7 @@ Satu orang bisa memegang beberapa peran (mis. HR_ADMIN yang juga Penilai); hak =
 - `APPROVED`: tidak (nama di PDF = yang menyetujui); buka ulang dulu.
 - Efek: snapshot jabatan orang baru diambil ulang (`appraiserPositionName`/`superiorPositionName`); event `REASSIGN_*` dengan `details { fromEmployeeId, toEmployeeId }` + alasan; audit `appraisal.appraisal.reassign` (`before`/`after` id + `reason`); notifikasi ke **orang baru** (orang lama tidak dinotifikasi; aksesnya hilang).
 
-**Penanda penilai/superior bermasalah** (usulan, [PK-OD22](#17-keputusan-terbuka-pk-od)): filter `needsReassignment=true` di `scope=hr` = status `AWAITING_*` dan (penilai yang sedang ditunggu **atau** superior) nonaktif atau tanpa akun aktif, dihitung saat query (`employee/index.ts` + `iam/index.ts:getEmployeeAccountStates`), tanpa kolom baru dan tanpa cron. Item daftar membawa `appraiser.isActive`/`hasActiveAccount` sehingga web menampilkan lencana "Perlu ganti penilai". Notifikasi ke HR saat karyawan dinonaktifkan = lanjutan (butuh kait di modul employee).
+**Penanda penilai/superior bermasalah** (usulan, [PK-OD22](#17-keputusan-terbuka-pk-od)): filter `needsReassignment=true` di `scope=hr` = status `AWAITING_*` dan (penilai yang sedang ditunggu **atau** superior) nonaktif atau tanpa akun aktif, dihitung saat query (`employee/index.ts` + `iam/index.ts:getEmployeeAccountStates`), tanpa kolom baru dan tanpa cron. Item daftar membawa `appraiser.isActive`/`hasActiveAccount` sehingga web menampilkan lencana "Perlu ganti penilai atau superior". Notifikasi ke HR saat karyawan dinonaktifkan = lanjutan (butuh kait di modul employee).
 
 ---
 
@@ -679,6 +699,14 @@ Teks bebas `notes`/`developmentAreas` tidak ditulis isinya ke audit (hanya `…C
 | PK-OD20 | Tolak wajib catatan? | **Terjawab → PK-D13** (Oatse, 2026-12-10): a) wajib; CHECK `appraisal_events_note_check` (dipasang di T1) + 400 di API |
 | PK-OD23 | Kanal notifikasi | **Terjawab → PK-D14** (Oatse, 2026-12-10): notifikasi PK dikirim dengan `push: false` (opsi baru di `NotifyInput`, T2b), tidak pernah sampai ke app HP; tanpa dampak skema |
 | PK-OD26 | Karyawan selama dibuka ulang | **Terjawab → PK-D15** (Oatse, 2026-12-10): a) tidak melihat sampai disetujui lagi, tanpa notifikasi; tanpa dampak skema |
+| PK-OD10 | HR mana yang mengelola draf, ganti orang, buka ulang | **Terjawab → PK-D21** (Mat, 2026-12-28): SA & HR_ADMIN dalam cakupan PT |
+| PK-OD13 | Siapa yang menjalankan draf massal | **Terjawab → PK-D21** (Mat, 2026-12-28): SA + HR_ADMIN dalam cakupan PT |
+| PK-OD14 | HR membuat langsung "Menunggu Penilai"? | **Terjawab → PK-D18** (Mat, 2026-12-28): DRAF + opsi `sendNow` |
+| PK-OD15 | `DELETE` di status apa | **Terjawab → PK-D19** (Mat, 2026-12-28): Draf; Menunggu Penilai dengan alasan |
+| PK-OD17 | Letak UI | **Terjawab → PK-D16** (Mat, 2026-12-28): Penilai/Superior di portal (kartu "Perlu tindakan"), hasil di Profil › "Penilaian Kinerja Saya", HR di Personal Management |
+| PK-OD18 | Superior melihat skor saat Menunggu Penilai? | **Terjawab → PK-D17** (Mat, 2026-12-28): hanya setelah diajukan |
+| PK-OD19 | Akses HR_PERSONNEL | **Terjawab → PK-D21** (Mat, 2026-12-28): tidak ada |
+| PK-OD21 | Ganti orang di status apa | **Terjawab → PK-D20** (Mat, 2026-12-28): penilai: Menunggu Penilai; superior: Menunggu Penilai/Superior |
 
 ### 17.2 Masih terbuka (diperbarui)
 
@@ -688,7 +716,6 @@ Teks bebas `notes`/`developmentAreas` tidak ditulis isinya ke audit (hanya `…C
 | PK-OD5 | `companyId` snapshot vs PT karyawan sekarang | a) snapshot (pola SP) · b) selalu PT sekarang | **a** |
 | PK-OD6 | Model periode | a) semester saja · b) rentang bebas | **a** |
 | PK-OD7 | Penilai/superior aktif? (wajib-saat-kirim/ajukan sudah diputus review (6)) | a) boleh nonaktif · b) aktif + akun aktif saat kirim/ajukan/reassign (422) | **b** (§2.4) |
-| PK-OD10 | HR mana yang boleh mengelola draf, reassign, buka ulang | a) SA & HR_ADMIN mana pun dalam cakupan · b) hanya pembuat (+SA) | **a** (semua teraudit) |
 | PK-OD11 | Aturan 422 tambahan | karyawan nonaktif (buat) · menilai diri sendiri · periode belum dimulai (**saat submit**, bukan saat draf) | ketiganya **ya** sesuai §2.2 |
 | PK-OD12 | HR_ADMIN tanpa grant vs grant baru `employee.appraisal.write` | a) tanpa grant · b) grant baru (enum `Permission` = migrasi) | **a**; b bisa menyusul |
 
@@ -696,14 +723,7 @@ Teks bebas `notes`/`developmentAreas` tidak ditulis isinya ke audit (hanya `…C
 
 | ID | Pertanyaan | Opsi | Rekomendasi |
 |---|---|---|---|
-| PK-OD13 | Siapa yang boleh menjalankan **draf massal** | a) SA + HR_ADMIN dalam cakupan · b) SA saja | **a** (idempoten, teraudit, per PT cakupannya) |
-| PK-OD14 | HR membuat langsung sebagai `AWAITING_APPRAISER`? | a) selalu `DRAFT` lalu `send` · b) `DRAFT` + opsi `sendNow` (satu transaksi, dua event) · c) status awal bebas | **b** |
-| PK-OD15 | `DELETE` boleh di status apa | a) `DRAFT` saja · b) `DRAFT` + `AWAITING_APPRAISER` (alasan wajib, Penilai dinotifikasi) · c) semua kecuali `APPROVED` | **b**; `AWAITING_SUPERIOR` tolak dulu, `APPROVED` buka ulang dulu |
 | PK-OD16 | Bentuk API antrean | a) `GET /appraisals?scope=…&status=…` + `GET /appraisals/my-tasks` (hitungan) · b) endpoint antrean terpisah `/appraisals/queue/appraise` & `/approve` | **a** (satu kontrak daftar, filter sama) |
-| PK-OD17 | Letak UI | HR: Personal Management › Pengelolaan Karyawan › Penilaian Kinerja (tetap). Penilai/Superior: a) portal karyawan, kartu "Perlu Tindakan" di Beranda + halaman antrean · b) menu web terpisah untuk MANAGER. Karyawan: a) portal › Profil › "Penilaian Kinerja Saya" · b) menu web | **a / a** (semua karyawan punya portal; Penilai bisa role apa pun, bukan hanya MANAGER) |
-| PK-OD18 | Superior melihat skor selama `AWAITING_APPRAISER`? | a) tidak terlihat sama sekali sampai diajukan (404) · b) terlihat tanpa isi (status saja) · c) terlihat dengan skor | **a** (penilaian Penilai independen; aturan 404 sederhana) |
-| PK-OD19 | Akses HR_PERSONNEL | a) tidak ada · b) baca saja di PT-nya | **a** |
-| PK-OD21 | Reassign boleh di status apa | a) penilai: `AWAITING_APPRAISER`; superior: `AWAITING_APPRAISER` + `AWAITING_SUPERIOR` (DRAFT lewat PATCH) · b) keduanya di semua status non-final | **a** |
 | PK-OD22 | Tandai penilai/superior nonaktif | a) filter `needsReassignment` + lencana, dihitung saat query · b) a + notifikasi HR saat karyawan dinonaktifkan · c) tidak ada | **a** sekarang, b lanjutan |
 | PK-OD24 | Rekap untuk MANAGER/Superior | a) SA/HR saja · b) Superior melihat rekap yang ia setujui | **a** |
 | PK-OD25 | Penilai = Superior boleh? | a) wajib beda (422 + CHECK) · b) boleh bila tidak ada atasan lain | **a**; tanpa atasan kedua HR menunjuk orang lain |
@@ -754,4 +774,4 @@ Bukan perubahan rancangan; dikerjakan di T2a.
 - **N2** `needsReassignment` dihitung di SQL (bukan saring di memori setelah halaman diambil), supaya `meta.total` paginasi benar.
 - **N3** HR yang melakukan reassign tidak bisa menunjuk dirinya sendiri sebagai Superior (422), atau minimal tercatat jelas di audit.
 - **N4** karyawan yang dinilai menjadi nonaktif di tengah alur: penilaian tetap berjalan, dengan lencana di daftar HR.
-- **N5** draf massal ≤ 200 karyawan per permintaan, atau diproses bertahap (batas waktu serverless); batas 500 di §5.5 menyesuaikan.
+- **N5** draf massal ≤ 200 karyawan per permintaan, atau diproses bertahap (batas waktu serverless); batas di §5.5 sudah 200.
