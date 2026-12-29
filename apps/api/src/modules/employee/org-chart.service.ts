@@ -50,6 +50,10 @@ export async function getOrgChart(
     (post) => !post.archived && (post.companyId === company.id || post.companyId === null),
   );
   const ids = new Set(included.map((post) => post.id));
+  // Dihitung sebelum penyaringan: kursi terisi oleh orang tersembunyi tidak boleh tampak kosong (dibaca HC).
+  const holderCounts = new Map<string | null, number>();
+  for (const { orgPostId } of holders)
+    holderCounts.set(orgPostId, (holderCounts.get(orgPostId) ?? 0) + 1);
   const visibleHolders = holders.filter(
     (holder) =>
       !isHiddenEmployee(ctx.actor, holder.id) &&
@@ -117,6 +121,7 @@ export async function getOrgChart(
           : null,
       headcount: post.headcount,
       sortOrder: post.sortOrder,
+      holderCount: holderCounts.get(post.id) ?? 0,
       holders: holdersOf.get(post.id) ?? [],
     })),
     unplacedCount,

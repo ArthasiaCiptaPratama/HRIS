@@ -463,6 +463,44 @@ describe("IAM-D3: matriks API", () => {
       expect(JSON.stringify(dashboard)).toContain(String(expected));
     }
   });
+  test("bagan: holderCount menghitung pemegang HO tersembunyi tanpa membuka orangnya", async () => {
+    const post = await prisma.orgPost.create({
+      data: { positionId: ids.position, headcount: 3 },
+    });
+    try {
+      await prisma.employee.updateMany({
+        where: { id: { in: [ids.ho, ids.site, ids.empty] } },
+        data: { orgPostId: post.id },
+      });
+      // Nonaktif = bukan pemegang, jadi tidak ikut dihitung.
+      await prisma.employee.update({ where: { id: ids.empty }, data: { isActive: false } });
+      const read = async (headers: Record<string, string>) => {
+        const res = await call("GET", `/org-chart?companyId=${companyId}`, headers);
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        const { data } = JSON.parse(text) as {
+          data: { posts: { id: string; holderCount: number; holders: { id: string }[] }[] };
+        };
+        const row = data.posts.find((p) => p.id === post.id);
+        return { text, count: row?.holderCount, holders: row?.holders.map((p) => p.id).sort() };
+      };
+      const restricted = await read(h.restricted);
+      expect(restricted.count).toBe(2);
+      expect(restricted.holders).toEqual([ids.site]);
+      expect(restricted.text).not.toContain(ids.ho);
+      expect(restricted.text).not.toContain(`ho ${RUN}`);
+      const open = await read(h.open);
+      expect(open.count).toBe(2);
+      expect(open.holders).toEqual([ids.ho, ids.site].sort());
+    } finally {
+      await prisma.employee.update({ where: { id: ids.empty }, data: { isActive: true } });
+      await prisma.employee.updateMany({
+        where: { orgPostId: post.id },
+        data: { orgPostId: null },
+      });
+      await prisma.orgPost.delete({ where: { id: post.id } });
+    }
+  });
   test("aset pemegang HO, SP & akun tertaut disembunyikan", async () => {
     for (const who of ["restricted", "open"] as const) {
       for (const [endpoint, hiddenId] of [

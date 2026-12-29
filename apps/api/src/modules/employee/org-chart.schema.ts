@@ -40,6 +40,8 @@ export const orgChartSchema = z
         functionalReportsToId: z.uuid().nullable(),
         headcount: z.number().int(),
         sortOrder: z.number().int(),
+        /** Semua pemegang (sama dengan /org-posts), termasuk yang tidak tampil di `holders` bagi aktor. */
+        holderCount: z.number().int().min(0),
         holders: z.array(
           z.object({ id: z.uuid(), fullName: z.string(), photoUrl: z.string().nullable() }),
         ),
