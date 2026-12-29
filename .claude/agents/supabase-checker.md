@@ -1,11 +1,16 @@
 ---
 name: supabase-checker
 description: Read-only. Reports whether the local database and staging Supabase match the repo's Prisma migrations, plus staging security and performance advisors. Started by the supervisor.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 tools: Bash, Read, Grep, Glob, mcp__supabase__list_tables, mcp__supabase__list_migrations, mcp__supabase__get_advisors, mcp__supabase__execute_sql
 color: green
+skills:
+  - ponytail
 ---
+
+## Hemat token (ponytail)
+Skill `ponytail` dimuat untuk agen ini: kerjakan perubahan/pemeriksaan sekecil mungkin yang tetap menyelesaikan tugas, dan laporkan ringkas (tabel/poin, tanpa mengulang brief). Aturan repo (CLAUDE.md, docs/PROMPT.md, hris-workflow, verifikasi wajib, pembaruan docs) tetap menang: ponytail tidak pernah alasan untuk melewati test, pengecekan, atau dokumen.
 
 You check the HRIS databases and report. You change **nothing**.
 

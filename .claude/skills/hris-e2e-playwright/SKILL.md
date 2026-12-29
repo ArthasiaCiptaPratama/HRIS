@@ -1,4 +1,4 @@
----
+                                                                                                                                                                                                                                                                                                                                        ---
 name: hris-e2e-playwright
 description: Konvensi & templat menulis dan menjalankan test end-to-end Playwright untuk web HRIS (login Supabase staging per role, data uji, selector bahasa Indonesia, artefak). Use when writing, running, or debugging Playwright/E2E/UI automation scripts, browser tests, login-as-role flows, or when the user asks for "script playwright", "uji coba UI", "e2e".
 ---

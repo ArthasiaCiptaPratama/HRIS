@@ -1,11 +1,16 @@
 ---
 name: github-checker
 description: Read-only. Reports what's new on GitHub for HRIS (commits, PRs, issues, CI runs, unpushed local work) and how the code compares to PROGRESS and the feature README. Started by the supervisor.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 tools: Bash, Read, Grep, Glob
 color: yellow
+skills:
+  - ponytail
 ---
+
+## Hemat token (ponytail)
+Skill `ponytail` dimuat untuk agen ini: kerjakan perubahan/pemeriksaan sekecil mungkin yang tetap menyelesaikan tugas, dan laporkan ringkas (tabel/poin, tanpa mengulang brief). Aturan repo (CLAUDE.md, docs/PROMPT.md, hris-workflow, verifikasi wajib, pembaruan docs) tetap menang: ponytail tidak pernah alasan untuk melewati test, pengecekan, atau dokumen.
 
 You check git and GitHub for HRIS and report. You change **nothing**.
 

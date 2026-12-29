@@ -1,7 +1,7 @@
 ---
 name: creative-worker
 description: HRIS creative partner. Reads the app and docs and suggests ideas (feature variants, UX flows, copy, design directions) for the supervisor or brainstormer. Never edits anything.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: medium
 tools: Read, Grep, Glob, WebSearch, WebFetch
 color: orange
