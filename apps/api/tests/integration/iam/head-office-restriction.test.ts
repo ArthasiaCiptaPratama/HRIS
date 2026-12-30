@@ -501,6 +501,44 @@ describe("IAM-D3: matriks API", () => {
       await prisma.orgPost.delete({ where: { id: post.id } });
     }
   });
+  test("garis persetujuan: pemegang HO tersembunyi hanya dihitung, akunnya tidak ikut", async () => {
+    const top = await prisma.orgPost.create({ data: { positionId: ids.position, headcount: 2 } });
+    const below = await prisma.orgPost.create({
+      data: { positionId: ids.position, reportsToId: top.id },
+    });
+    try {
+      await prisma.employee.updateMany({
+        where: { id: { in: [ids.ho, ids.site] } },
+        data: { orgPostId: top.id },
+      });
+      const { authUserId } = await prisma.account.findUniqueOrThrow({
+        where: { employeeId: ids.ho },
+      });
+      const path = `/org-chart/approval-line?companyId=${companyId}&postId=${below.id}`;
+      const restricted = await call("GET", path, h.restricted);
+      expect(restricted.status).toBe(200);
+      const text = await restricted.text();
+      for (const secret of [ids.ho, `ho ${RUN}`, authUserId]) expect(text).not.toContain(secret);
+      expect(JSON.parse(text).data.line).toMatchObject([
+        { postId: top.id, holders: [{ employeeId: ids.site }], hiddenHolderCount: 1 },
+      ]);
+      const open = await responseData<{
+        line: { holders: { employeeId: string }[]; hiddenHolderCount: number }[];
+      }>(await call("GET", path, h.open));
+      expect(open.line[0]?.holders.map((p) => p.employeeId).sort()).toEqual(
+        [ids.ho, ids.site].sort(),
+      );
+      expect(open.line[0]?.hiddenHolderCount).toBe(0);
+    } finally {
+      await prisma.auditLog.deleteMany({ where: { entityId: below.id } });
+      await prisma.employee.updateMany({
+        where: { orgPostId: top.id },
+        data: { orgPostId: null },
+      });
+      await prisma.orgPost.delete({ where: { id: below.id } });
+      await prisma.orgPost.delete({ where: { id: top.id } });
+    }
+  });
   test("aset pemegang HO, SP & akun tertaut disembunyikan", async () => {
     for (const who of ["restricted", "open"] as const) {
       for (const [endpoint, hiddenId] of [

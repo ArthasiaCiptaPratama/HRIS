@@ -333,6 +333,14 @@ export function findEmployeeAccountRef(employeeId: string) {
   });
 }
 
+export async function findEmployeeAccountRefs(employeeIds: string[]) {
+  if (employeeIds.length === 0) return [];
+  return getPrisma().account.findMany({
+    where: { employeeId: { in: employeeIds } },
+    select: { employeeId: true, authUserId: true, isActive: true },
+  });
+}
+
 export async function findAccountsByEmployeeIds(employeeIds: string[]) {
   if (employeeIds.length === 0) return [];
   return getPrisma().account.findMany({

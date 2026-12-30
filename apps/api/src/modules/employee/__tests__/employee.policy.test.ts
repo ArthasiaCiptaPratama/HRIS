@@ -14,6 +14,7 @@ import {
   canPivotPersonal,
   canPrintEmployee,
   canReadAccountRef,
+  canReadApprovalLine,
   canReadArchive,
   canReadBank,
   canReadDocuments,
@@ -645,6 +646,22 @@ describe("identityUnverified (milik sendiri)", () => {
     expect(canReadPersonal(a, self)).toBe(true);
     expect(canSubmitDataChange(a, self)).toBe(true);
     expect(canChangePhoto(a, self)).toBe(true);
+  });
+});
+
+describe("canReadApprovalLine", () => {
+  test("SA/HR boleh; MANAGER/EMPLOYEE hanya bila posnya ada di atas pos itu", () => {
+    expect(canReadApprovalLine(actor("SA"), null, [])).toBe(true);
+    expect(canReadApprovalLine(actor("HR"), null, [])).toBe(true);
+    for (const role of ["MGR", "EMP"] as const) {
+      expect(canReadApprovalLine(actor(role), "p1", ["p1", "p2"])).toBe(true);
+      expect(canReadApprovalLine(actor(role), "p3", ["p1", "p2"])).toBe(false);
+      expect(canReadApprovalLine(actor(role), null, ["p1"])).toBe(false);
+    }
+  });
+  test("HR Kepegawaian dan akun tanpa karyawan ditolak", () => {
+    expect(canReadApprovalLine(actor("EMP", [], null), "p1", ["p1"])).toBe(false);
+    expect(canReadApprovalLine({ ...actor("HR"), role: "HR_PERSONNEL" }, "p1", ["p1"])).toBe(false);
   });
 });
 

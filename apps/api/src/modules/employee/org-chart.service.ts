@@ -1,6 +1,8 @@
 import { ROLE } from "@hris/shared";
 import { isHiddenEmployee } from "../../core/access/index.ts";
+import { writeAudit } from "../../core/audit.ts";
 import { ForbiddenError, NotFoundError } from "../../core/errors.ts";
+import { getEmployeeAccountRefs } from "../iam/index.ts";
 import {
   canManageOrgStructure,
   getMasterLookup,
@@ -8,9 +10,10 @@ import {
   listOrgPosts,
 } from "../organization/index.ts";
 import * as policy from "./employee.policy.ts";
-import { type RequestContext, signPhotoUrls } from "./employee.service.ts";
+import { auditBase, type RequestContext, signPhotoUrls } from "./employee.service.ts";
 import * as repository from "./org-chart.repository.ts";
-import type { OrgChart, OrgPersonCard } from "./org-chart.schema.ts";
+import type { ApprovalLine, OrgChart, OrgPersonCard } from "./org-chart.schema.ts";
+import { postsAbove } from "./org-post-line.ts";
 
 // D-051/D-052: bagan per PT = pos milik unit PT itu + panel fungsi korporat grup (unit tanpa PT).
 // Pemegang pos korporat terlihat oleh semua PT (bagian bagan grup, keputusan 2026-10-05); selain itu
@@ -127,6 +130,85 @@ export async function getOrgChart(
     unplacedCount,
     canOpenDetail: policy.canManageEmployees(ctx.actor),
     canManage: ctx.actor.role === ROLE.SUPER_ADMIN,
+  };
+}
+
+/** Garis atasan sebuah pos + referensi akun pemegangnya, untuk rute persetujuan di HC. */
+export async function getApprovalLine(
+  ctx: RequestContext,
+  { companyId, postId }: { companyId: string; postId: string },
+): Promise<ApprovalLine> {
+  if (!policy.canUseApprovalLine(ctx.actor)) throw new ForbiddenError();
+  const allowed = policy.directoryCompanyIds(ctx.actor);
+  const company = (await getMasterLookup()).companies.get(companyId);
+  if (!company || company.deleted || (allowed !== null && !allowed.has(companyId)))
+    throw new NotFoundError("Perusahaan tidak ditemukan.");
+
+  const [snapshot, holders] = await Promise.all([
+    getOrgChartPostsSnapshot(),
+    repository.listPostHolders(),
+  ]);
+  const posts = new Map(
+    snapshot.posts
+      .filter((post) => !post.archived && (post.companyId === companyId || !post.companyId))
+      .map((post) => [post.id, post]),
+  );
+  const line = postsAbove(posts, postId);
+  const ownPostId = holders.find((holder) => holder.id === ctx.actor.employeeId)?.orgPostId ?? null;
+  if (
+    !posts.has(postId) ||
+    !policy.canReadApprovalLine(
+      ctx.actor,
+      ownPostId,
+      line.map((post) => post.id),
+    )
+  )
+    throw new NotFoundError("Pos jabatan tidak ditemukan.");
+
+  const lineHolders = line.map((post) => {
+    const all = holders.filter((holder) => holder.orgPostId === post.id);
+    // Aturan tampil sama dengan bagan: IAM-D3, dan pos PT hanya menampilkan karyawan PT itu.
+    const visible = all.filter(
+      (holder) =>
+        !isHiddenEmployee(ctx.actor, holder.id) &&
+        (post.companyId === null || holder.companyId === companyId),
+    );
+    return { post, visible, hiddenHolderCount: all.length - visible.length };
+  });
+  const employeeIds = lineHolders.flatMap(({ visible }) => visible.map((holder) => holder.id));
+  const accounts = new Map(
+    (await getEmployeeAccountRefs(employeeIds)).map((account) => [account.employeeId, account]),
+  );
+  // Seperti account-ref: hanya pembacaan operator (SA/HR) yang dicatat.
+  if (policy.canManageEmployees(ctx.actor) && employeeIds.length > 0) {
+    await writeAudit({
+      ...auditBase(ctx),
+      entityType: "organization.org_post",
+      entityId: postId,
+      action: "organization.approval_line.read",
+      after: { companyId, employeeIds },
+    });
+  }
+  return {
+    company: { id: companyId },
+    revision: snapshot.revision,
+    postId,
+    line: lineHolders.map(({ post, visible, hiddenHolderCount }) => ({
+      postId: post.id,
+      positionId: post.positionId,
+      positionName: post.positionName,
+      level: post.level,
+      departmentId: post.departmentId,
+      departmentName: post.departmentName,
+      corporate: post.companyId === null,
+      holders: visible.map(({ id, fullName }) => ({
+        employeeId: id,
+        fullName,
+        authUserId: accounts.get(id)?.authUserId ?? null,
+        accountActive: accounts.get(id)?.isActive ?? false,
+      })),
+      hiddenHolderCount,
+    })),
   };
 }
 

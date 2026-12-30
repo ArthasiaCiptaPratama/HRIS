@@ -51,7 +51,13 @@ import { registerEmployeeImportRoutes } from "./employee-import.routes.ts";
 import * as homebase from "./homebase.service.ts";
 import { registerOnboardingRoutes } from "./onboarding.routes.ts";
 import type { InvitationDeps as OnboardingInvitationDeps } from "./onboarding.service.ts";
-import { orgChartQuerySchema, orgChartSchema, orgPersonCardSchema } from "./org-chart.schema.ts";
+import {
+  approvalLineQuerySchema,
+  approvalLineSchema,
+  orgChartQuerySchema,
+  orgChartSchema,
+  orgPersonCardSchema,
+} from "./org-chart.schema.ts";
 import * as orgChart from "./org-chart.service.ts";
 import {
   orgChartChangesBodySchema,
@@ -277,6 +283,19 @@ const routes = {
     request: { query: orgChartQuerySchema },
     responses: {
       200: json("Bagan organisasi", dataEnvelope(orgChartSchema)),
+      ...errors(400, 401, 403, 404, 500),
+    },
+  }),
+  orgApprovalLine: createRoute({
+    method: "get",
+    path: `${P}/org-chart/approval-line`,
+    tags: TAGS,
+    summary:
+      "Garis atasan sebuah pos beserta referensi akun (dibaca HC): SA, HR di PT-nya, MANAGER/EMPLOYEE untuk pos di bawah posnya",
+    security,
+    request: { query: approvalLineQuerySchema },
+    responses: {
+      200: json("Garis atasan", dataEnvelope(approvalLineSchema)),
       ...errors(400, 401, 403, 404, 500),
     },
   }),
@@ -605,6 +624,9 @@ export function registerEmployeeRoutes(app: OpenAPIHono, deps: EmployeeRouteDeps
   );
   app.openapi(guard(routes.orgChart), async (c) =>
     c.json(ok(await orgChart.getOrgChart(ctx(c), c.req.valid("query"))), 200),
+  );
+  app.openapi(guard(routes.orgApprovalLine), async (c) =>
+    c.json(ok(await orgChart.getApprovalLine(ctx(c), c.req.valid("query"))), 200),
   );
   app.openapi(guard(routes.orgChartChanges), async (c) =>
     c.json(ok(await orgChartEdit.applyOrgChartChanges(ctx(c), c.req.valid("json"))), 200),

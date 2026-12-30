@@ -136,6 +136,25 @@ export function directoryCompanyIds(actor: Actor): ReadonlySet<string> | null {
   return actor.companyIds ?? new Set();
 }
 
+/**
+ * Garis persetujuan (dibaca HC) memuat id login para atasan, jadi lebih sempit dari bagan:
+ * SA/HR di cakupan PT-nya; MANAGER/EMPLOYEE hanya untuk pos di bawah posnya sendiri (atasan menurut
+ * bagan, ORG-D9). Bukan `isSupervisor`: atasan yang semua kursi bawahannya kosong tetap boleh.
+ */
+export function canUseApprovalLine(actor: Actor): boolean {
+  if (isAdmin(actor)) return true;
+  return (actor.role === ROLE.MANAGER || actor.role === ROLE.EMPLOYEE) && actor.employeeId !== null;
+}
+
+export function canReadApprovalLine(
+  actor: Actor,
+  ownPostId: string | null,
+  postIdsAbove: readonly string[],
+): boolean {
+  if (isAdmin(actor)) return true;
+  return canUseApprovalLine(actor) && ownPostId !== null && postIdsAbove.includes(ownPostId);
+}
+
 // D-042 / PLAN §4.3 "Import karyawan (CSV/Excel)": SA ✅ HR ✅ (HR hanya ke PT dalam cakupan — dicek
 // per baris dengan canCreateInCompany / canViewEmployee).
 export function canImportEmployees(actor: Actor): boolean {

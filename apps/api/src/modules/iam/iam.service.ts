@@ -1766,6 +1766,10 @@ export function getEmployeeAccountRef(employeeId: string) {
   return repository.findEmployeeAccountRef(employeeId);
 }
 
+export function getEmployeeAccountRefs(employeeIds: string[]) {
+  return repository.findEmployeeAccountRefs(employeeIds);
+}
+
 export async function getEmployeeAccountStates(
   employeeIds: string[],
   /** Isi bila dipanggil di dalam transaksi (tidak meminta koneksi kedua dari pool). */

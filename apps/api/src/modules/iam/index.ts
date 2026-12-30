@@ -18,6 +18,7 @@ export {
   getAccountLinksForEmployees,
   getAccountSummaries,
   getEmployeeAccountRef,
+  getEmployeeAccountRefs,
   getEmployeeAccountStates,
   type IamEmployeeScope,
   inviteEmployeeAccount,

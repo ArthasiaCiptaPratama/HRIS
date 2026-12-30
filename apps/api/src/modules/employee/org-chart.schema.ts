@@ -57,6 +57,39 @@ export const orgChartSchema = z
   .openapi("OrgChart");
 export type OrgChart = z.infer<typeof orgChartSchema>;
 
+export const approvalLineQuerySchema = z.object({ companyId: z.uuid(), postId: z.uuid() });
+
+export const approvalLineSchema = z
+  .object({
+    company: z.object({ id: z.uuid() }),
+    revision: z.number().int(),
+    postId: z.uuid(),
+    /** Pos di atas `postId`, dari atasan terdekat sampai puncak; pos kosong tetap ada. */
+    line: z.array(
+      z.object({
+        postId: z.uuid(),
+        positionId: z.uuid(),
+        positionName: z.string(),
+        level: positionLevelSchema.nullable(),
+        departmentId: z.uuid(),
+        departmentName: z.string(),
+        corporate: z.boolean(),
+        holders: z.array(
+          z.object({
+            employeeId: z.uuid(),
+            fullName: z.string(),
+            authUserId: z.uuid().nullable(),
+            accountActive: z.boolean(),
+          }),
+        ),
+        /** Pemegang yang tidak boleh dilihat aktor: pos ini terisi, bukan kosong. */
+        hiddenHolderCount: z.number().int().min(0),
+      }),
+    ),
+  })
+  .openapi("OrgApprovalLine");
+export type ApprovalLine = z.infer<typeof approvalLineSchema>;
+
 export const orgPersonCardSchema = z
   .object({
     id: z.uuid(),

@@ -377,3 +377,112 @@ describe("bagan & kartu profil (D-051)", () => {
     );
   });
 });
+
+describe("garis persetujuan untuk HC", () => {
+  const line = (companyId: string, postId: string, headers: Headers) =>
+    call("GET", `/org-chart/approval-line?companyId=${companyId}&postId=${postId}`, headers);
+
+  test("SA & HR: terdekat ke puncak, pos kosong tetap ada, akun per pemegang; dicatat di audit", async () => {
+    const [dirPost, , mgrPost, staffPost] = ids.posts as [string, string, string, string];
+    for (const who of [sa, hr]) {
+      const res = await line(ids.acp, staffPost, who.headers);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain("@");
+      expect(JSON.parse(text).data).toMatchObject({
+        company: { id: ids.acp },
+        postId: staffPost,
+        line: [
+          { postId: mgrPost, positionId: ids.posMgr, holders: [], hiddenHolderCount: 0 },
+          {
+            postId: dirPost,
+            departmentId: ids.unitAcp,
+            departmentName: N("Unit ACP"),
+            corporate: false,
+            holders: [
+              {
+                employeeId: people.boss,
+                fullName: N("Orang B1"),
+                authUserId: bossLogin.account.authUserId,
+                accountActive: true,
+              },
+            ],
+          },
+        ],
+      });
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            action: "organization.approval_line.read",
+            entityId: staffPost,
+            actorAccountId: who.account.id,
+          },
+        }),
+      ).toBe(1);
+    }
+  });
+
+  test("MANAGER/EMPLOYEE hanya untuk pos di bawah posnya; tanpa audit", async () => {
+    const [dirPost, corpPost, mgrPost, staffPost] = ids.posts as [string, string, string, string];
+    expect((await line(ids.acp, staffPost, bossLogin.headers)).status).toBe(200);
+    for (const outside of [dirPost, corpPost])
+      expect((await line(ids.acp, outside, bossLogin.headers)).status).toBe(404);
+    const m = await employee("M2", ids.posMgr);
+    expect((await place(m, mgrPost)).status).toBe(200);
+    // Pemegang tanpa akun tetap tampil.
+    const body = await data(await line(ids.acp, staffPost, hr.headers));
+    expect(body.line[0].holders).toEqual([
+      { employeeId: m, fullName: N("Orang M2"), authUserId: null, accountActive: false },
+    ]);
+    // Manajer melihat atasannya sampai puncak, termasuk yang di atas dirinya.
+    const mgrLogin = await auth.loginAs("MANAGER", { employeeId: m });
+    const own = await data(await line(ids.acp, staffPost, mgrLogin.headers));
+    expect(own.line.map((p: { postId: string }) => p.postId)).toEqual([mgrPost, dirPost]);
+    expect((await line(ids.acp, mgrPost, mgrLogin.headers)).status).toBe(404);
+    const staffLogin = await auth.loginAs("EMPLOYEE", { employeeId: people.s1 });
+    // Karyawan biasa tanpa pos di bawahnya: tidak untuk posnya sendiri maupun pos lain.
+    for (const outside of [staffPost, mgrPost])
+      expect((await line(ids.acp, outside, staffLogin.headers)).status).toBe(404);
+    // Atasan menurut bagan berperan EMPLOYEE (ORG-D9), walau semua kursi di bawahnya kosong.
+    const emptyBelow = await post({ positionId: ids.posStaff, reportsToId: staffPost });
+    const lead = await data(await line(ids.acp, emptyBelow, staffLogin.headers));
+    expect(lead.line.map((p: { postId: string }) => p.postId)).toEqual([
+      staffPost,
+      mgrPost,
+      dirPost,
+    ]);
+    expect((await line(ids.acp, staffPost, {})).status).toBe(401);
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          action: "organization.approval_line.read",
+          actorAccountId: {
+            in: [bossLogin.account.id, mgrLogin.account.id, staffLogin.account.id],
+          },
+        },
+      }),
+    ).toBe(0);
+  });
+
+  test("lintas PT dan pos tak dikenal 404; input salah 400", async () => {
+    const staffPost = ids.posts[3] as string;
+    const otherPost = await post({ positionId: ids.posOther });
+    expect((await line(ids.other, otherPost, hr.headers)).status).toBe(404);
+    expect((await line(ids.acp, otherPost, hr.headers)).status).toBe(404);
+    expect((await line(ids.other, staffPost, sa.headers)).status).toBe(404);
+    expect((await line(ids.other, staffPost, bossLogin.headers)).status).toBe(404);
+    expect((await line(ids.acp, crypto.randomUUID(), sa.headers)).status).toBe(404);
+    expect((await line(ids.acp, "bukan-uuid", sa.headers)).status).toBe(400);
+  });
+
+  test("garis yang terlanjur melingkar di data tidak menggantung", async () => {
+    const [dirPost, , mgrPost, staffPost] = ids.posts as [string, string, string, string];
+    await prisma.orgPost.update({ where: { id: dirPost }, data: { reportsToId: staffPost } });
+    try {
+      const body = await data(await line(ids.acp, staffPost, sa.headers));
+      expect(body.line.map((p: { postId: string }) => p.postId)).toEqual([mgrPost, dirPost]);
+    } finally {
+      await prisma.orgPost.update({ where: { id: dirPost }, data: { reportsToId: null } });
+    }
+  });
+});
